@@ -1,3 +1,4 @@
+use app::http::handlers::{home, sessions};
 use app::models::User;
 use laravel::testing::prelude::*;
 
@@ -5,14 +6,14 @@ use laravel::testing::prelude::*;
 async fn the_home_page_renders_in_english_by_default(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
 
-    app.get("/")
+    app.get(route!(home::show)?)
         .acting_as(&user)
         .await
         .assert_ok()
         .assert_see(r#"<html lang="en" dir="ltr" class="dark">"#)
         .assert_inertia()
         .component("Home")
-        .has("today")
+        .has("now")
         .equals("locale", "en")
         .equals("dir", "ltr")
         .equals("messages.home.title", "Your office, at a glance");
@@ -24,7 +25,7 @@ async fn the_home_page_renders_in_english_by_default(app: Application) -> larave
 async fn the_home_page_follows_an_arabic_browser(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
 
-    app.get("/")
+    app.get(route!(home::show)?)
         .acting_as(&user)
         .header("accept-language", "ar-SA,ar;q=0.9,en;q=0.8")
         .await
@@ -42,7 +43,7 @@ async fn the_home_page_follows_an_arabic_browser(app: Application) -> laravel::R
 async fn the_chosen_language_wins_over_the_browser(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
 
-    app.get("/")
+    app.get(route!(home::show)?)
         .acting_as(&user)
         .header("accept-language", "ar")
         .cookie("locale", "en")
@@ -57,7 +58,7 @@ async fn the_chosen_language_wins_over_the_browser(app: Application) -> laravel:
 async fn an_unsupported_browser_language_falls_back_to_english(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
 
-    app.get("/")
+    app.get(route!(home::show)?)
         .acting_as(&user)
         .header("accept-language", "fr-FR,fr;q=0.9")
         .await
@@ -71,7 +72,7 @@ async fn an_unsupported_browser_language_falls_back_to_english(app: Application)
 async fn pages_receive_only_the_catalog_sections_they_use(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
 
-    app.get("/")
+    app.get(route!(home::show)?)
         .acting_as(&user)
         .await
         .assert_inertia()
@@ -83,6 +84,23 @@ async fn pages_receive_only_the_catalog_sections_they_use(app: Application) -> l
 }
 
 #[laravel::test]
-async fn guests_are_sent_to_sign_in(app: Application) {
-    app.get("/").await.assert_redirect_to("/login");
+async fn guests_are_sent_to_sign_in(app: Application) -> laravel::Result<()> {
+    app.get(route!(home::show)?)
+        .await
+        .assert_redirect_to(route!(sessions::create)?);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_missing_page_speaks_the_readers_language(app: Application) -> laravel::Result<()> {
+    app.get("/no-such-page")
+        .header("accept-language", "ar")
+        .await
+        .assert_not_found()
+        .assert_inertia()
+        .component("Error")
+        .equals("messages.errors.not_found", "لم يُعثَر على السجل المطلوب.");
+
+    Ok(())
 }

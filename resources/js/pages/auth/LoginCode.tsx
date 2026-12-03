@@ -1,6 +1,6 @@
-import { Head, Link, useForm } from '@inertiajs/react';
+import { Form, Head, Link, useForm } from '@inertiajs/react';
 import { ArrowRight } from 'lucide-react';
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { Button } from '@/components/Button';
@@ -43,42 +43,50 @@ LoginCode.layout = (page: ReactNode) => <AuthFrame>{page}</AuthFrame>;
 function EmailStep({ onSent }: { onSent: (email: string) => void }) {
     const t = useTranslations('auth');
     const errors = useTranslations('errors');
-    const form = useForm({ email: '' });
+    const [ready, setReady] = useState(false);
+    const sentTo = useRef('');
 
-    const submit = (event: FormEvent) => {
-        event.preventDefault();
-        form.transform((data) => ({ email: data.email.trim().toLowerCase() }));
-        form.post('/login/code', {
-            preserveState: true,
-            preserveScroll: true,
-            onSuccess: () => onSent(form.data.email.trim().toLowerCase()),
-        });
-    };
-
-    const error = form.errors.email;
-    const message = error === 'rate_limited' ? errors('rate_limited') : error ? t('emailInvalid') : undefined;
+    const message = (error: string | undefined) =>
+        error === 'rate_limited' ? errors('rate_limited') : error ? t('emailInvalid') : undefined;
 
     return (
-        <form className="grid gap-5" onSubmit={submit} noValidate>
-            <Field label={t('email')} error={message}>
-                {(control) => (
-                    <Input
-                        type="email"
-                        autoComplete="username"
-                        autoCapitalize="none"
-                        autoCorrect="off"
-                        required
-                        value={form.data.email}
-                        onChange={(event) => form.setData('email', event.target.value)}
-                        {...control}
-                    />
-                )}
-            </Field>
-            <Button type="submit" disabled={form.processing || form.data.email.trim() === ''}>
-                {t('codeSend')}
-                <ArrowRight className="rtl:rotate-180" aria-hidden={true} />
-            </Button>
-        </form>
+        <Form
+            action="/login/code"
+            method="post"
+            className="grid gap-5"
+            noValidate
+            options={{ preserveState: true, preserveScroll: true }}
+            transform={(data) => {
+                sentTo.current = String(data.email ?? '')
+                    .trim()
+                    .toLowerCase();
+                return { email: sentTo.current };
+            }}
+            onSuccess={() => onSent(sentTo.current)}
+            onInput={(event) => setReady(event.currentTarget.checkValidity())}
+        >
+            {({ errors: failed, processing }) => (
+                <>
+                    <Field label={t('email')} error={message(failed.email)}>
+                        {(control) => (
+                            <Input
+                                name="email"
+                                type="email"
+                                autoComplete="username"
+                                autoCapitalize="none"
+                                autoCorrect="off"
+                                required
+                                {...control}
+                            />
+                        )}
+                    </Field>
+                    <Button type="submit" disabled={processing || !ready}>
+                        {t('codeSend')}
+                        <ArrowRight className="rtl:rotate-180" aria-hidden={true} />
+                    </Button>
+                </>
+            )}
+        </Form>
     );
 }
 

@@ -1,9 +1,9 @@
 use laravel::auth::Auth;
 use laravel::prelude::*;
-use laravel::validation::InvalidInput;
-use laravel::{cache, hash};
+use laravel::validation::invalid;
 
-use super::login_codes::{MAX_ATTEMPTS, MINUTES, code_key, failures_key};
+use crate::actions::login_codes;
+use crate::http::handlers::home;
 use crate::models::User;
 
 #[laravel::input]
@@ -16,40 +16,17 @@ pub struct SignInWithCode {
     code: String,
 }
 
-/// Signs in with an emailed code. A code works once, and five wrong guesses discard it.
+/// Signs in with an emailed code. A code works once, and five attempts use it up.
 pub async fn store(auth: Auth<User>, Valid(form): Valid<SignInWithCode>) -> laravel::Result<Redirect> {
-    let key = code_key(&form.email);
-
-    let Some(hashed) = cache::get::<String>(&key).await? else {
-        return Err(rejected());
-    };
-
-    if !hash::check(&form.code, &hashed).await {
-        let failures = cache::increment_or_add(&failures_key(&form.email), 1, MINUTES.minutes()).await?;
-
-        if failures >= MAX_ATTEMPTS {
-            cache::forget(&key).await?;
-        }
-
-        return Err(rejected());
-    }
-
-    // Only the request that removes the code may use it, so two submissions can't both sign in.
-    if !cache::forget(&key).await? {
-        return Err(rejected());
+    if !login_codes::redeem(&form.email, &form.code).await? {
+        invalid!(code => "code_wrong");
     }
 
     let Some(user) = User::first_where(User::email.eq(&form.email)).await? else {
-        return Err(rejected());
+        invalid!(code => "code_wrong");
     };
 
     auth.login(&user).await?;
 
-    Ok(Redirect::to("/"))
-}
-
-fn rejected() -> laravel::Error {
-    let mut errors = InvalidInput::new();
-    errors.add("code", "code_wrong");
-    errors.into()
+    Ok(Redirect::intended(home::show, ()))
 }

@@ -7,16 +7,19 @@ import { AppShell } from '@/layouts/AppShell';
 // Ported from Enan's HomePage: the day, the page's headline, and the board of tiles. No module that
 // feeds a tile exists yet, so the board shows Enan's own empty state.
 type Props = {
-    today: string;
+    /** The request's moment, in milliseconds since the epoch. */
+    now: number;
 };
 
 const page = 'home-page mx-auto max-w-[1280px] px-4 pt-8 pb-10 sm:px-6 lg:px-10 lg:pt-8 lg:pb-5';
 
-export default function Home({ today }: Props) {
+export default function Home({ now }: Props) {
     const t = useTranslations('home');
     const common = useTranslations('common');
     const format = useFormatter();
-    const date = format.dateTime(new Date(`${today}T00:00:00Z`), {
+    // The day is the reader's own, so it turns at their midnight rather than the server's...
+    const date = format.dateTime(new Date(now), {
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         weekday: 'long',
         day: 'numeric',
         month: 'long',

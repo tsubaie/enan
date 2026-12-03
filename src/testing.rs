@@ -15,6 +15,9 @@ pub fn configure() -> ApplicationBuilder {
             ("BCRYPT_ROUNDS", "4"),
             ("BROADCAST_CONNECTION", "discard"),
             ("CACHE_STORE", "memory"),
+            // Each test gets its own in-memory database, so parallel tests never wait on a shared file's lock...
+            ("DATABASE_URL", "sqlite::memory:"),
+            ("DB_CONNECTION", "sqlite"),
             ("FEATURE_STORE", "memory"),
             ("INERTIA_SSR", "false"),
             ("MAIL_MAILER", "log"),

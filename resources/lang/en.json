@@ -819,7 +819,8 @@
         "ai_unavailable": "AI is unavailable.",
         "internal": "Something went wrong. Retry or contact your administrator.",
         "ai_failed": "AI request failed. Please try again.",
-        "mail_failed": "Email could not be sent."
+        "mail_failed": "Email could not be sent.",
+        "expired": "This page expired. Reload it and try again."
     },
     "tasks": {
         "searchList": "Search tasks",

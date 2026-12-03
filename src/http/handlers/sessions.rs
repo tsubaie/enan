@@ -7,7 +7,7 @@ use laravel::validation::{ValidRequest, invalid};
 
 use crate::http::handlers::home;
 use crate::models::User;
-use crate::support::locale::Locale;
+use crate::support::locale::sign_in_messages;
 
 #[laravel::input]
 #[validate(anyone)]
@@ -49,10 +49,5 @@ pub async fn destroy(auth: Auth<User>, inertia: Inertia) -> laravel::Result<Redi
 
     inertia.clear_history();
 
-    Ok(Redirect::to("/login"))
-}
-
-/// The catalog sections the sign-in pages read.
-pub fn sign_in_messages(request: &Request) -> serde_json::Value {
-    Locale::of(request).messages(&["common", "auth", "errors"])
+    Ok(redirect!(create))
 }

@@ -9,7 +9,9 @@ pub fn routes(route: &mut Router) {
 
     route.middleware(RedirectIfAuthenticated).group(|route| {
         route.get("/login", sessions::create);
-        route.post("/login", sessions::store);
+        route
+            .post("/login", sessions::store)
+            .middleware(Throttle::per_minute(10).bucket("login"));
         route.get("/login/code", login_codes::create);
         route
             .post("/login/code", login_codes::store)

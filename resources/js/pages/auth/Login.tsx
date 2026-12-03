@@ -1,6 +1,6 @@
-import { Head, Link, useForm } from '@inertiajs/react';
+import { Form, Head, Link } from '@inertiajs/react';
 import { ArrowRight, Mail } from 'lucide-react';
-import type { FormEvent, ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { Button } from '@/components/Button';
@@ -13,16 +13,10 @@ import { AuthFrame } from '@/layouts/AuthFrame';
 export default function Login() {
     const t = useTranslations('auth');
     const errors = useTranslations('errors');
-    const form = useForm({ email: '', password: '' });
+    // The button waits for a well-formed email and a password; the form itself knows when it has them...
+    const [ready, setReady] = useState(false);
 
-    const submit = (event: FormEvent) => {
-        event.preventDefault();
-        form.transform((data) => ({ ...data, email: data.email.trim().toLowerCase() }));
-        form.post('/login', { preserveScroll: true, onError: () => form.reset('password') });
-    };
-
-    const error = form.errors.email;
-    const message =
+    const message = (error: string | undefined) =>
         error === 'rate_limited'
             ? errors('rate_limited')
             : error === 'credentials_wrong'
@@ -38,41 +32,55 @@ export default function Login() {
                 <h1 className="text-2xl font-semibold tracking-tight">{t('loginTitle')}</h1>
                 <p className="mt-2 text-sm text-text-muted">{t('loginDescription')}</p>
             </div>
-            <form className="grid gap-5" onSubmit={submit} noValidate>
-                <Field label={t('email')} error={message}>
-                    {(control) => (
-                        <Input
-                            type="email"
-                            autoComplete="username"
-                            autoCapitalize="none"
-                            autoCorrect="off"
-                            required
-                            value={form.data.email}
-                            onChange={(event) => form.setData('email', event.target.value)}
-                            {...control}
-                        />
-                    )}
-                </Field>
-                <Field label={t('password')}>
-                    {(control) => (
-                        <Input
-                            type="password"
-                            autoComplete="current-password"
-                            required
-                            value={form.data.password}
-                            onChange={(event) => form.setData('password', event.target.value)}
-                            {...control}
-                        />
-                    )}
-                </Field>
-                <Button
-                    type="submit"
-                    disabled={form.processing || form.data.email.trim() === '' || form.data.password === ''}
-                >
-                    {t('login')}
-                    <ArrowRight className="rtl:rotate-180" aria-hidden={true} />
-                </Button>
-            </form>
+            <Form
+                action="/login"
+                method="post"
+                className="grid gap-5"
+                noValidate
+                options={{ preserveScroll: true }}
+                transform={(data) => ({
+                    ...data,
+                    email: String(data.email ?? '')
+                        .trim()
+                        .toLowerCase(),
+                })}
+                resetOnError={['password']}
+                onError={() => setReady(false)}
+                onInput={(event) => setReady(event.currentTarget.checkValidity())}
+            >
+                {({ errors: failed, processing }) => (
+                    <>
+                        <Field label={t('email')} error={message(failed.email)}>
+                            {(control) => (
+                                <Input
+                                    name="email"
+                                    type="email"
+                                    autoComplete="username"
+                                    autoCapitalize="none"
+                                    autoCorrect="off"
+                                    required
+                                    {...control}
+                                />
+                            )}
+                        </Field>
+                        <Field label={t('password')}>
+                            {(control) => (
+                                <Input
+                                    name="password"
+                                    type="password"
+                                    autoComplete="current-password"
+                                    required
+                                    {...control}
+                                />
+                            )}
+                        </Field>
+                        <Button type="submit" disabled={processing || !ready}>
+                            {t('login')}
+                            <ArrowRight className="rtl:rotate-180" aria-hidden={true} />
+                        </Button>
+                    </>
+                )}
+            </Form>
             <div className="mt-5 grid gap-3">
                 <p className="flex items-center gap-3 text-xs text-text-muted before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">
                     {t('or')}
