@@ -4,9 +4,8 @@ use laravel::rate_limit::{self, Limit};
 use laravel::validation::{ValidRequest, invalid};
 
 use crate::actions::login_codes::MINUTES;
-use crate::http::handlers::sessions::sign_in_messages;
 use crate::jobs::SendLoginCode;
-use crate::support::locale::Locale;
+use crate::support::locale::{Locale, sign_in_messages};
 
 #[laravel::input]
 #[validate(anyone)]

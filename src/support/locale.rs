@@ -87,6 +87,11 @@ impl Locale {
     }
 }
 
+/// The catalog sections the sign-in pages read, in the reader's language.
+pub fn sign_in_messages(request: &Request) -> Value {
+    Locale::of(request).messages(&["common", "auth", "errors"])
+}
+
 fn load(json: &str) -> Value {
     serde_json::from_str(json).unwrap_or_default()
 }

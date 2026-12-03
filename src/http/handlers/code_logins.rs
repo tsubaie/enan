@@ -3,6 +3,7 @@ use laravel::prelude::*;
 use laravel::validation::invalid;
 
 use crate::actions::login_codes;
+use crate::http::handlers::home;
 use crate::models::User;
 
 #[laravel::input]
@@ -27,5 +28,5 @@ pub async fn store(auth: Auth<User>, Valid(form): Valid<SignInWithCode>) -> lara
 
     auth.login(&user).await?;
 
-    Ok(Redirect::to("/"))
+    Ok(Redirect::intended(home::show, ()))
 }
