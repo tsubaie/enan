@@ -1,11 +1,13 @@
 import { Link, router, usePage } from '@inertiajs/react';
-import { House, type LucideIcon } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { House, LogOut, type LucideIcon } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { IntlProvider, useTranslations } from 'use-intl';
 
-import { LanguageToggle, type Language } from '@/components/LanguageToggle';
+import { LanguageToggle } from '@/components/LanguageToggle';
 import { Logo } from '@/components/Logo';
 import { cn } from '@/lib/cn';
+import { useDocumentLanguage } from '@/lib/useDocumentLanguage';
+import { useLanguageChoice } from '@/lib/useLanguageChoice';
 import type { SharedProps } from '@/types/shared';
 
 // Ported from Enan's AppShell (ADR 0086): one persistent shell around every page. From 1024 px the
@@ -18,11 +20,7 @@ const destinations: Destination[] = [{ href: '/', key: 'home', icon: House }];
 export function AppShell({ children }: { children: ReactNode }) {
     const { locale, dir, messages } = usePage<SharedProps>().props;
 
-    // sync: external system — the document element sits outside React's tree...
-    useEffect(() => {
-        document.documentElement.lang = locale;
-        document.documentElement.dir = dir;
-    }, [locale, dir]);
+    useDocumentLanguage(locale, dir);
 
     return (
         <IntlProvider locale={locale} messages={messages} timeZone="UTC">
@@ -90,16 +88,8 @@ function Destinations({ rail }: { rail: boolean }) {
 
 function Header() {
     const t = useTranslations('common');
-    const { locale } = usePage<SharedProps>().props;
-    const [pending, setPending] = useState(false);
-
-    const choose = (language: Language) => {
-        router.put(
-            '/locale',
-            { locale: language },
-            { preserveScroll: true, onStart: () => setPending(true), onFinish: () => setPending(false) },
-        );
-    };
+    const { locale, user } = usePage<SharedProps>().props;
+    const { pending, choose } = useLanguageChoice();
 
     return (
         <header className="flex min-h-[calc(3.5rem+env(safe-area-inset-top))] shrink-0 items-center gap-2 border-b px-4 pt-[env(safe-area-inset-top)] lg:px-6">
@@ -118,6 +108,16 @@ function Header() {
                     pending={pending}
                     onChoose={choose}
                 />
+                {user && (
+                    <button
+                        type="button"
+                        onClick={() => router.delete('/logout')}
+                        className="inline-flex h-8 items-center gap-2 rounded-full px-3 text-sm text-text-muted transition-colors hover:bg-[var(--nav-hover)] hover:text-text"
+                    >
+                        <LogOut className="size-4 rtl:rotate-180" aria-hidden={true} />
+                        {t('logout')}
+                    </button>
+                )}
             </div>
         </header>
     );

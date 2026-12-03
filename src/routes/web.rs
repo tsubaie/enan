@@ -1,11 +1,28 @@
-use laravel::http::middleware::PreventRequestForgery;
+use laravel::auth::{Authenticate, RedirectIfAuthenticated};
+use laravel::http::middleware::{PreventRequestForgery, Throttle};
 use laravel::prelude::*;
 
-use crate::http::handlers::{home, locale};
+use crate::http::handlers::{code_logins, home, locale, login_codes, sessions};
 
 pub fn routes(route: &mut Router) {
-    route.get("/", home::show);
     route.put("/locale", locale::update);
+
+    route.middleware(RedirectIfAuthenticated).group(|route| {
+        route.get("/login", sessions::create);
+        route.post("/login", sessions::store);
+        route.get("/login/code", login_codes::create);
+        route
+            .post("/login/code", login_codes::store)
+            .middleware(Throttle::per_minute(10).bucket("login-code"));
+        route
+            .post("/login/code/sign-in", code_logins::store)
+            .middleware(Throttle::per_minute(10).bucket("code-login"));
+    });
+
+    route.middleware(Authenticate).group(|route| {
+        route.get("/", home::show);
+        route.delete("/logout", sessions::destroy);
+    });
 
     route
         .fallback(async || laravel::abort(404))
