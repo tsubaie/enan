@@ -1,8 +1,10 @@
+use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit};
 use laravel::validation::InvalidInput;
 use laravel::{cache, hash, mail, str};
 
+use crate::http::handlers::sessions::sign_in_messages;
 use crate::mail::LoginCode;
 use crate::models::User;
 
@@ -17,6 +19,10 @@ pub struct RequestLoginCode {
     #[transform(lowercase)]
     #[validate(required, email)]
     email: String,
+}
+
+pub async fn create(request: Request) -> Page {
+    inertia::render("auth/LoginCode", props! { messages => sign_in_messages(&request) })
 }
 
 /// Emails a sign-in code. The response is the same whether or not the address has an account.

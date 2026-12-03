@@ -7,9 +7,11 @@ use crate::models::User;
 pub async fn database() -> laravel::Result<()> {
     // User::factory().count(10).create().await?;
 
+    // The local administrator for trying the app; change the password after the first sign-in.
     create!(User::factory() {
-        name: "Test User",
-        email: "test@example.com",
+        name: "Admin",
+        email: "admin@example.local",
+        password: "ChangeMe123!",
     })
     .await?;
 

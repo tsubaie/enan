@@ -200,7 +200,8 @@
         "googleUnknown": "That Google account has no account here. Ask an administrator to add you with its email address.",
         "codeWrong": "That code is wrong or has expired. Check it, or send a new code.",
         "emailInvalid": "Enter a valid email address.",
-        "useAnotherEmail": "Use a different email"
+        "useAnotherEmail": "Use a different email",
+        "credentialsWrong": "That email and password don’t match an account here."
     },
     "home": {
         "title": "Your office, at a glance",
