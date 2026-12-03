@@ -1,0 +1,13 @@
+{% extends "laravel::mail.message" %}
+{% import "laravel::mail.components" as mail %}
+
+{% block content %}
+    <h1>Your sign-in code</h1>
+    <p>Enter this code to sign in. It works once and expires in {{ minutes }} minutes.</p>
+
+    {% call mail.panel() %}
+        <strong style="font-size: 24px; letter-spacing: 4px;">{{ code }}</strong>
+    {% endcall %}
+
+    <p>If you didn't ask for a code, you can ignore this email.</p>
+{% endblock %}
