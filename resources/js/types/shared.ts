@@ -1,0 +1,12 @@
+import type { AbstractIntlMessages } from 'use-intl';
+
+import type { Language } from '@/components/LanguageToggle';
+
+/** The props HandleInertiaRequests::share sends with every page. */
+export type SharedProps = {
+    name: string;
+    status: string | null;
+    locale: Language;
+    dir: 'ltr' | 'rtl';
+    messages: AbstractIntlMessages;
+};

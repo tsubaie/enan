@@ -1,0 +1,124 @@
+import { Link, router, usePage } from '@inertiajs/react';
+import { House, type LucideIcon } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { IntlProvider, useTranslations } from 'use-intl';
+
+import { LanguageToggle, type Language } from '@/components/LanguageToggle';
+import { Logo } from '@/components/Logo';
+import { cn } from '@/lib/cn';
+import type { SharedProps } from '@/types/shared';
+
+// Ported from Enan's AppShell (ADR 0086): one persistent shell around every page. From 1024 px the
+// menu and the page are two panels inset from the window; below it the page fills the screen under
+// a header and over a floating bottom bar. Only the destinations that exist yet are listed.
+type Destination = { href: string; key: 'home'; icon: LucideIcon };
+
+const destinations: Destination[] = [{ href: '/', key: 'home', icon: House }];
+
+export function AppShell({ children }: { children: ReactNode }) {
+    const { locale, dir, messages } = usePage<SharedProps>().props;
+
+    // sync: external system — the document element sits outside React's tree...
+    useEffect(() => {
+        document.documentElement.lang = locale;
+        document.documentElement.dir = dir;
+    }, [locale, dir]);
+
+    return (
+        <IntlProvider locale={locale} messages={messages} timeZone="UTC">
+            <div className="flex h-dvh flex-col overflow-hidden bg-bg lg:grid lg:grid-cols-[240px_minmax(0,1fr)]">
+                <Sidebar />
+                <div className="app-canvas flex min-h-0 min-w-0 flex-1 flex-col bg-surface lg:m-2 lg:overflow-hidden lg:rounded-2xl lg:border">
+                    <Header />
+                    <main
+                        id="content"
+                        className="min-h-0 min-w-0 flex-1 overflow-y-auto pb-[var(--mobile-nav-clear)] lg:pb-0"
+                    >
+                        {children}
+                    </main>
+                </div>
+                <nav className="mobile-navigation fixed inset-x-3 bottom-[var(--mobile-nav-bottom)] z-30 flex gap-0.5 rounded-[28px] border p-1 lg:hidden">
+                    <Destinations rail={false} />
+                </nav>
+            </div>
+        </IntlProvider>
+    );
+}
+
+function Sidebar() {
+    const t = useTranslations('common');
+
+    return (
+        <aside className="app-sidebar hidden min-h-0 flex-col overflow-y-auto px-2 py-3 lg:my-2 lg:ms-2 lg:flex lg:rounded-[20px] lg:border">
+            <Link
+                href="/"
+                className="mb-8 flex min-w-0 items-center gap-3 rounded-lg px-2 py-1.5 font-display text-brand"
+            >
+                <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent ring-1 ring-accent/25 ring-inset">
+                    <Logo className="size-[22px]" />
+                </span>
+                <span className="min-w-0 truncate">{t('brand')}</span>
+            </Link>
+            <nav className="space-y-0.5">
+                <Destinations rail={true} />
+            </nav>
+        </aside>
+    );
+}
+
+function Destinations({ rail }: { rail: boolean }) {
+    const t = useTranslations('common');
+    const { url } = usePage();
+    const path = url.split('?')[0] ?? '/';
+
+    return destinations.map(({ href, key, icon: Icon }) => (
+        <Link
+            key={href}
+            href={href}
+            aria-current={path === href ? 'page' : undefined}
+            className="group/nav flex h-11 items-center gap-3.5 rounded-xl px-3 text-sm font-light text-text-muted transition-colors duration-150 hover:bg-[var(--nav-hover)] hover:text-text aria-[current=page]:bg-[var(--nav-selected)] aria-[current=page]:font-normal aria-[current=page]:text-text rtl:text-nav"
+        >
+            <Icon
+                className="size-[19px] shrink-0 group-aria-[current=page]/nav:text-accent"
+                strokeWidth={1.75}
+                aria-hidden={true}
+            />
+            <span className={cn('min-w-0 truncate', rail && 'flex-1')}>{t(key)}</span>
+        </Link>
+    ));
+}
+
+function Header() {
+    const t = useTranslations('common');
+    const { locale } = usePage<SharedProps>().props;
+    const [pending, setPending] = useState(false);
+
+    const choose = (language: Language) => {
+        router.put(
+            '/locale',
+            { locale: language },
+            { preserveScroll: true, onStart: () => setPending(true), onFinish: () => setPending(false) },
+        );
+    };
+
+    return (
+        <header className="flex min-h-[calc(3.5rem+env(safe-area-inset-top))] shrink-0 items-center gap-2 border-b px-4 pt-[env(safe-area-inset-top)] lg:px-6">
+            <Link
+                href="/"
+                aria-label={t('home')}
+                className="me-1 inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent ring-1 ring-accent/25 ring-inset lg:hidden"
+            >
+                <Logo className="size-5" />
+            </Link>
+            <div className="ms-auto flex shrink-0 items-center gap-1">
+                <LanguageToggle
+                    current={locale}
+                    label={t('language')}
+                    names={{ en: t('english'), ar: t('arabic') }}
+                    pending={pending}
+                    onChoose={choose}
+                />
+            </div>
+        </header>
+    );
+}
