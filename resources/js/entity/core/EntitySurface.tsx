@@ -3,7 +3,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { cn } from '@/lib/cn';
 
 import { pressedAway } from './pointer-away';
-import { useEntityKeyboard } from './use-entity-keyboard';
+import { useEntityKeyboard, type KeyboardOptions } from './use-entity-keyboard';
 import { useSheetDismiss } from './use-sheet-dismiss';
 
 type Props = {
@@ -16,6 +16,8 @@ type Props = {
     create: () => void;
     clear: () => void;
     narrowed: boolean;
+    move: KeyboardOptions['move'];
+    selection?: KeyboardOptions['selection'];
     /** How many rows the list holds, so focus can return to one that has only just arrived. */
     rows: number;
     /** The views rail, shown beside the list from 1024 px (EP-B07). */

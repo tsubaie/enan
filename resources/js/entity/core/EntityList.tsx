@@ -2,10 +2,11 @@ import type { ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { Button } from '@/components/Button';
+import { Checkbox } from '@/components/Checkbox';
 import { cn } from '@/lib/cn';
 import { useCount } from '@/lib/format';
 
-import type { Entity, Group } from './types';
+import type { Entity, Group, Selection } from './types';
 import { rowMotionClass, useRowMotion } from './use-row-motion';
 
 type Props<T extends Entity> = {
@@ -15,6 +16,10 @@ type Props<T extends Entity> = {
     row: (item: T) => ReactNode;
     /** A row's leading control, outside the button that opens it (EP-B20). */
     lead?: (item: T) => ReactNode;
+    /** While rows are being selected, a checkbox takes the leading slot. */
+    selection?: Selection | undefined;
+    /** What a row's checkbox is named after. */
+    name?: (item: T) => string;
     /** EP-B14: the heading each row belongs under. The rows arrive already in group order. */
     group?: ((item: T) => Group | null) | undefined;
     /** More rows are still to be shown, so the last group's size is not known yet. */
@@ -36,7 +41,8 @@ const opener =
     'entity-card-open h-auto min-h-14 min-w-0 flex-1 justify-start rounded-none px-3 py-3.5 text-start whitespace-normal hover:bg-transparent active:bg-transparent';
 
 export function EntityList<T extends Entity>(props: Props<T>) {
-    const { items, current, row, lead, open } = props;
+    const { items, current, row, lead, open, selection } = props;
+    const t = useTranslations('common');
     const rows = useRowMotion(items, props.pending ?? false);
 
     if (rows.length === 0) {
@@ -71,7 +77,16 @@ export function EntityList<T extends Entity>(props: Props<T>) {
                             )}
                             data-current={current === item.id ? '' : undefined}
                         >
-                            {lead && <div className="ms-3 flex shrink-0 items-center">{lead(item)}</div>}
+                            {selection ? (
+                                <Checkbox
+                                    className="entity-check ms-3 shrink-0 self-center"
+                                    aria-label={t('selectItem', { name: props.name?.(item) ?? '' })}
+                                    checked={selection.selected.includes(item.id)}
+                                    onCheckedChange={(checked) => selection.toggle(item.id, checked)}
+                                />
+                            ) : (
+                                lead && <div className="ms-3 flex shrink-0 items-center">{lead(item)}</div>
+                            )}
                             <Button
                                 variant="ghost"
                                 data-row-id={leaving ? undefined : item.id}
@@ -89,7 +104,7 @@ export function EntityList<T extends Entity>(props: Props<T>) {
     );
 }
 
-function groupSizes<T extends Entity>(items: T[], group: Props<T>['group']): Map<string, number> {
+export function groupSizes<T extends Entity>(items: T[], group: Props<T>['group']): Map<string, number> {
     const sizes = new Map<string, number>();
 
     for (const item of items) {
@@ -106,6 +121,21 @@ function groupSizes<T extends Entity>(items: T[], group: Props<T>['group']): Map
 // Ported from Enan's CardGroupHeading (ADR 0030): in a card list the heading is the structure of
 // the list, so it is set to be read, in the tone the group carries. The count takes the tone too:
 // what is late is red, what is due today is the accent.
+export function GroupCount({ size, tone }: { size: string; tone?: Group['tone'] }) {
+    return (
+        <span
+            className={cn(
+                'inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 font-sans text-[11px] leading-none font-medium tracking-normal normal-case tabular-nums',
+                tone === 'danger' && 'bg-danger-soft text-danger',
+                tone === 'accent' && 'bg-accent-soft text-accent',
+                !tone && 'bg-surface-raised text-text-muted',
+            )}
+        >
+            {size}
+        </span>
+    );
+}
+
 function GroupHeading({ group, size }: { group: Group; size: number | null | undefined }) {
     const count = useCount();
     const { tone } = group;
@@ -120,18 +150,7 @@ function GroupHeading({ group, size }: { group: Group; size: number | null | und
             )}
         >
             {group.heading}
-            {typeof size === 'number' && (
-                <span
-                    className={cn(
-                        'inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 font-sans text-[11px] leading-none font-medium tabular-nums',
-                        tone === 'danger' && 'bg-danger-soft text-danger',
-                        tone === 'accent' && 'bg-accent-soft text-accent',
-                        !tone && 'bg-surface-raised text-text-muted',
-                    )}
-                >
-                    {count(size)}
-                </span>
-            )}
+            {typeof size === 'number' && <GroupCount size={count(size)} tone={tone} />}
         </h2>
     );
 }

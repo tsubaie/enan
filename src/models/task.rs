@@ -96,6 +96,10 @@ impl TaskPolicy {
         true
     }
 
+    pub fn delete_any(_user: &User) -> bool {
+        true
+    }
+
     pub fn restore(_user: &User, _task: &Task) -> bool {
         true
     }

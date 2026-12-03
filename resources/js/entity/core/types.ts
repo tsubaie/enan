@@ -1,4 +1,4 @@
-import type { ComponentType } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 
 /** What every record the framework lists has in common. */
 export type Entity = { id: string };
@@ -49,4 +49,33 @@ export type RecordApi<P> = {
     save: (patch: P) => void;
     /** The server's error code for a field the last save was refused for. */
     errors: Partial<Record<string, string>>;
+};
+
+/** EP-B29: one column of a module's table layout. */
+export type Column<T> = {
+    key: string;
+    head: string;
+    /** The column that names the record: its cell is the row header and opens the record. */
+    primary?: boolean;
+    /** Set at the end edge with tabular figures. */
+    numeric?: boolean;
+    /** EP-B31: the sort this column's header orders by. */
+    sort?: string;
+    cell: (item: T) => ReactNode;
+};
+
+/** Which rows are selected, and how a row joins or leaves them. */
+export type Selection = { selected: string[]; toggle: (id: string, on?: boolean) => void };
+
+/** Something the bulk bar can do to the selected rows. */
+export type BulkAction<T> = {
+    id: string;
+    label: string;
+    enabled?: (items: T[]) => boolean;
+    /** Runs at once, or after `confirm` when that is set. */
+    run?: (items: T[]) => Promise<void>;
+    /** EP-B21: asked in the framework's small dialog before `run`. */
+    confirm?: { title: string; description: string };
+    /** An action with a dialog of its own. `finish` says whether to clear the selection, and whether it failed. */
+    render?: (items: T[], finish: (clear: boolean, failed?: boolean) => void) => ReactNode;
 };

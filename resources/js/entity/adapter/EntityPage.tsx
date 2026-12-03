@@ -1,3 +1,4 @@
+import type { InfiniteScrollRef } from '@inertiajs/core';
 import { Head, InfiniteScroll, router } from '@inertiajs/react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
@@ -7,23 +8,31 @@ import { ErrorPanel } from '@/components/ErrorPanel';
 import { ShowMore } from '@/components/ShowMore';
 import { ShellTitle } from '@/layouts/AppShell';
 
+import { EntityBulkBar } from '../core/EntityBulkBar';
 import { EntityDeleteDialog, EntityUnsavedDialog } from '../core/EntityDialogs';
 import { EntityFooter, EntityUpdated } from '../core/EntityFooter';
 import { EntityList } from '../core/EntityList';
 import { EntityPanel } from '../core/EntityPanel';
 import { EntityDetailSkeleton, EntityListSkeleton, EntityNotFound, EntityOutside } from '../core/EntityStates';
 import { EntitySurface } from '../core/EntitySurface';
+import { EntityTable } from '../core/EntityTable';
 import { EntitySort, EntityToolbar, RailCreate, narrowed } from '../core/EntityToolbar';
 import { EntityViewSummary, EntityViews } from '../core/EntityViews';
-import type { CreateApi, Entity, Group, RecordApi, Revised, SortOption, View } from '../core/types';
+import type { BulkAction, Column, CreateApi, Entity, Group, RecordApi, Revised, SortOption, View } from '../core/types';
 import { panelKey } from '../core/url-state';
+import { useSelection } from '../core/use-selection';
 import { markListStale, useStaleList } from './stale-list';
 import { useBreakpoint } from './useBreakpoint';
+import { useBulkRemove } from './useBulkRemove';
+import { useLayout } from './useLayout';
 import { useListState, type AppliedFilters } from './useListState';
+import { useNeighbours } from './useNeighbours';
 import { usePanelState } from './usePanelState';
 import { useRecord, type Leave } from './useRecord';
 
 type Props<T extends Entity, D extends Revised, C, P> = {
+    /** Names the module where the reader's layout choice is remembered. */
+    module: string;
     title: string;
     /** The name of the page prop that holds the list, which "Show more" reloads. */
     listProp: string;
@@ -43,8 +52,17 @@ type Props<T extends Entity, D extends Revised, C, P> = {
     storeUrl: string;
     /** EP-B36a: what the Undo toast says. It names the kind of record, not its title. */
     deletedMessage: string;
-    name: (record: D) => string;
+    name: (record: D | T) => string;
     row: (item: T) => ReactNode;
+    /** EP-B29: declaring columns offers the table layout. */
+    columns?: Column<T>[];
+    /**
+     * Offers "Move to trash" for selected rows: where the operation is posted, and what its Undo
+     * toast says. Left out in a view whose rows are already in the trash.
+     */
+    bulkRemove?: { url: string; message: string } | undefined;
+    /** The module's own bulk actions. */
+    bulkActions?: BulkAction<T>[];
     record: (record: D, api: RecordApi<P>) => ReactNode;
     createForm: (api: CreateApi<C>) => ReactNode;
 };
@@ -70,15 +88,32 @@ export function EntityPage<T extends Entity, D extends Revised, C extends Record
         create: guarded(moves.create),
         close: guarded(moves.close),
     };
+    const chosen = useSelection(props.items.map((item) => item.id));
+    // EP-B01: a different list is a different set of rows, so the selection does not follow it.
+    const fresh =
+        <A extends unknown[]>(action: (...args: A) => void) =>
+        (...args: A) => {
+            chosen.clear();
+            action(...args);
+        };
     const list = {
         ...lists,
-        change: guarded(lists.change),
-        clear: guarded(lists.clear),
+        change: guarded(fresh(lists.change)),
+        clear: guarded(fresh(lists.clear)),
         showAll: guarded(lists.showAll),
     };
     const create = useCreate<C>(props.storeUrl, moves.close);
 
     useStaleList(props.listProp);
+
+    const scroll = useRef<InfiniteScrollRef>(null);
+    const move = useNeighbours(props.items, moves.state.panel, panel.open, scroll);
+    const bulkActions = useBulkActions(props);
+    const selectable = bulkActions.length > 0;
+    const layouts = useLayout(props.module);
+    // A table cannot be read on a phone, whatever the address or the last choice says.
+    const table = desktop && props.columns !== undefined && layouts.layout === 'table';
+    const selection = selectable && chosen.selecting ? chosen : undefined;
 
     const [filtersOpen, setFiltersOpen] = useState(false);
     const { state } = panel;
@@ -114,6 +149,12 @@ export function EntityPage<T extends Entity, D extends Revised, C extends Record
                 create={panel.create}
                 clear={list.clear}
                 narrowed={narrowed(list.state)}
+                move={move}
+                selection={
+                    selectable
+                        ? { ...chosen, count: chosen.selected.length, toggle: (id: string) => chosen.toggle(id) }
+                        : undefined
+                }
                 rail={
                     <>
                         <RailCreate create={panel.create} />
@@ -131,7 +172,24 @@ export function EntityPage<T extends Entity, D extends Revised, C extends Record
                             clear={list.clear}
                             create={panel.create}
                             openFilters={() => setFiltersOpen(true)}
-                        />
+                            layout={props.columns ? { value: layouts.layout, set: layouts.setLayout } : undefined}
+                            selection={
+                                selectable
+                                    ? {
+                                          selecting: chosen.selecting,
+                                          toggle: chosen.selecting ? chosen.clear : chosen.start,
+                                      }
+                                    : undefined
+                            }
+                        >
+                            {selection && selection.selected.length > 0 && (
+                                <EntityBulkBar
+                                    items={props.items.filter((item) => selection.selected.includes(item.id))}
+                                    actions={bulkActions}
+                                    clear={chosen.clear}
+                                />
+                            )}
+                        </EntityToolbar>
                     </>
                 }
                 list={
@@ -148,6 +206,7 @@ export function EntityPage<T extends Entity, D extends Revised, C extends Record
                             <EntityListSkeleton />
                         ) : (
                             <InfiniteScroll
+                                ref={scroll}
                                 data={props.listProp}
                                 manual={true}
                                 preserveUrl={true}
@@ -162,19 +221,38 @@ export function EntityPage<T extends Entity, D extends Revised, C extends Record
                                     )
                                 }
                             >
-                                <EntityList
-                                    items={props.items}
-                                    current={state.panel}
-                                    row={props.row}
-                                    // EP-B14: an order the reader chose turns the headings off.
-                                    group={list.state.sort ? undefined : props.group}
-                                    partial={total !== undefined && props.items.length < total}
-                                    narrowed={narrowed(list.state)}
-                                    pending={list.pending}
-                                    open={panel.open}
-                                    create={panel.create}
-                                    clear={list.clear}
-                                />
+                                {table && props.columns && props.items.length > 0 ? (
+                                    <EntityTable
+                                        title={props.title}
+                                        items={props.items}
+                                        columns={props.columns}
+                                        current={state.panel}
+                                        sort={list.state.sort}
+                                        changeSort={(sort) => list.change({ sort })}
+                                        group={list.state.sort ? undefined : props.group}
+                                        partial={total !== undefined && props.items.length < total}
+                                        pending={list.pending}
+                                        selection={selection}
+                                        name={props.name}
+                                        open={panel.open}
+                                    />
+                                ) : (
+                                    <EntityList
+                                        items={props.items}
+                                        current={state.panel}
+                                        row={props.row}
+                                        // EP-B14: an order the reader chose turns the headings off.
+                                        group={list.state.sort ? undefined : props.group}
+                                        partial={total !== undefined && props.items.length < total}
+                                        narrowed={narrowed(list.state)}
+                                        pending={list.pending}
+                                        selection={selection}
+                                        name={props.name}
+                                        open={panel.open}
+                                        create={panel.create}
+                                        clear={list.clear}
+                                    />
+                                )}
                             </InfiniteScroll>
                         )}
                     </>
@@ -216,6 +294,49 @@ export function EntityPage<T extends Entity, D extends Revised, C extends Record
             </Dialog>
         </>
     );
+}
+
+// The bar's actions: the module's own, then the framework's "Move to trash" where the module offers it.
+function useBulkActions<T extends Entity>(
+    props: Pick<Props<T, Revised, unknown, unknown>, 'bulkRemove' | 'bulkActions' | 'listProp'>,
+): BulkAction<T>[] {
+    const t = useTranslations('common');
+    const remove = useBulkRemove({
+        url: props.bulkRemove?.url ?? '',
+        listProp: props.listProp,
+        toast: { message: props.bulkRemove?.message ?? '', undo: t('undo'), failed: t('undoFailed') },
+    });
+
+    if (!props.bulkRemove) {
+        return props.bulkActions ?? [];
+    }
+
+    return [
+        ...(props.bulkActions ?? []),
+        {
+            id: 'trash',
+            label: t('delete'),
+            // ADR 0085: the same confirm-and-reason dialog a single delete goes through.
+            render: (items, finish) => (
+                <EntityDeleteDialog
+                    open={true}
+                    pending={false}
+                    title={t('deleteManyTitle')}
+                    description={t('deleteManyDescription')}
+                    cancel={() => finish(false)}
+                    confirm={(reason) => {
+                        void remove(
+                            items.map((item) => item.id),
+                            reason,
+                        ).then(
+                            () => finish(true),
+                            () => finish(false, true),
+                        );
+                    }}
+                />
+            ),
+        },
+    ];
 }
 
 // Posting a new record: the server redirects to the list with the new record open. The visit

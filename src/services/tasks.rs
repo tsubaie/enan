@@ -53,6 +53,13 @@ pub trait TaskService: Send + Sync {
 
     /// EP-B36b: brings back what one delete operation removed, unless it changed since.
     async fn restore(&self, user: &User, task: &Task, input: RestoreTask) -> laravel::Result<Write>;
+
+    /// EP-B21: moves every live task among `input.ids` to the trash under one operation id, and
+    /// says how many went.
+    async fn delete_many(&self, user: &User, input: DeleteTasks) -> laravel::Result<u64>;
+
+    /// EP-B36b for a bulk delete: brings back every task the operation removed, and says how many.
+    async fn restore_operation(&self, user: &User, op: Uuid) -> laravel::Result<u64>;
 }
 
 /// How a write that carries a revision ended (ADR 0095).
@@ -116,6 +123,19 @@ pub struct DeleteTask {
     pub op: Uuid,
     #[validate(max_length(1000))]
     pub reason: Option<String>,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct DeleteTasks {
+    /// The id the reader's Undo will name.
+    #[validate(required)]
+    pub op: Uuid,
+    #[validate(max_length(1000))]
+    pub reason: Option<String>,
+    /// At most 200: more than a reader selects by hand.
+    #[validate(required, min_items(1), max_items(200))]
+    pub ids: Vec<Uuid>,
 }
 
 #[laravel::input]
@@ -190,6 +210,11 @@ impl Tasks {
         .await?;
 
         Ok(Write::Done)
+    }
+
+    /// The tasks one delete operation removed and nothing has restored.
+    fn of_operation(op: Uuid) -> Builder<Task> {
+        Task::query().filter(Task::trashed() & Task::deleted_op_id.eq(op))
     }
 
     /// The one definition of what a view holds: its rows and its count both come from here.
@@ -410,6 +435,48 @@ impl TaskService for Tasks {
             }
 
             Self::record(user, task, "task.restored", None).await
+        })
+        .await
+    }
+
+    async fn delete_many(&self, user: &User, input: DeleteTasks) -> laravel::Result<u64> {
+        // A delete loses nothing a reader wrote and can be undone, so it does not name revisions.
+        let delete = Task::query()
+            .filter(Task::id.is_in(&input.ids) & Task::live())
+            .update()
+            .increment(Task::revision, 1)
+            .deleted_at(laravel::now())
+            .deleted_op_id(input.op)
+            .updated_by(user.id);
+
+        db::transaction(async |_| {
+            let deleted = delete.await?;
+
+            for task in Self::of_operation(input.op).get().await? {
+                Self::record(user, &task, "task.deleted", input.reason.clone()).await?;
+            }
+
+            Ok(deleted)
+        })
+        .await
+    }
+
+    async fn restore_operation(&self, user: &User, op: Uuid) -> laravel::Result<u64> {
+        db::transaction(async |_| {
+            // Nothing edits a task in the trash, so what the operation removed is as it left it.
+            let tasks = Self::of_operation(op).get().await?;
+
+            for task in &tasks {
+                Self::record(user, task, "task.restored", None).await?;
+            }
+
+            Self::of_operation(op)
+                .update()
+                .increment(Task::revision, 1)
+                .deleted_at(None::<Timestamp>)
+                .deleted_op_id(None::<Uuid>)
+                .updated_by(user.id)
+                .await
         })
         .await
     }
