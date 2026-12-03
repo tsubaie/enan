@@ -1,5 +1,5 @@
-import { cleanup, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vite-plus/test';
+import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import { renderWithMessages } from '@/testing/render';
 
@@ -60,25 +60,76 @@ describe('TaskRow', () => {
 });
 
 describe('TaskDetail', () => {
+    const record: TaskRecord = {
+        ...task,
+        description: 'Slides and the minutes.',
+        priority: 'high',
+        due_date: today,
+        band: 'today',
+        revision: 1,
+        created_at: '2026-12-01T08:00:00Z',
+        updated_at: '2026-12-02T09:30:00Z',
+        deleted_at: null,
+        deleted_op_id: null,
+    };
+
     it('renders the record from the props the server test asserts', () => {
-        const record: TaskRecord = {
-            ...task,
-            description: 'Slides and the minutes.',
-            priority: 'high',
-            due_date: today,
-            band: 'today',
-            revision: 1,
-            created_at: '2026-12-01T08:00:00Z',
-            updated_at: '2026-12-02T09:30:00Z',
-            deleted_at: null,
-        };
+        renderWithMessages(<TaskDetail task={record} today={today} api={{ save: () => {}, errors: {} }} />);
 
-        renderWithMessages(<TaskDetail task={record} today={today} />);
-
-        expect(screen.getByRole('heading', { level: 2, name: 'Send the board pack' })).toBeTruthy();
+        expect(screen.getByRole('heading', { level: 2 })).toBeTruthy();
+        expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Task title' }).value).toBe(
+            'Send the board pack',
+        );
         expect(screen.getByText('Inbox')).toBeTruthy();
         expect(screen.getByText('High')).toBeTruthy();
-        expect(screen.getByText('Today')).toBeTruthy();
-        expect(screen.getByText('Slides and the minutes.')).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'Due date' }).textContent).toContain('2026');
+        expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Description' }).value).toBe(
+            'Slides and the minutes.',
+        );
+    });
+
+    it('EP-B25: leaving the title saves a trimmed, changed name and nothing else', () => {
+        const save = vi.fn<(patch: object) => void>();
+
+        renderWithMessages(<TaskDetail task={record} today={today} api={{ save, errors: {} }} />);
+
+        const title = screen.getByRole('textbox', { name: 'Task title' });
+
+        fireEvent.blur(title);
+        expect(save).not.toHaveBeenCalled();
+
+        fireEvent.change(title, { target: { value: '  Send the pack  ' } });
+        fireEvent.blur(title);
+
+        expect(save).toHaveBeenCalledExactlyOnceWith({ title: 'Send the pack' });
+    });
+
+    it('EP-B11: an empty title says why and is not saved', () => {
+        const save = vi.fn<(patch: object) => void>();
+
+        renderWithMessages(<TaskDetail task={record} today={today} api={{ save, errors: {} }} />);
+
+        const title = screen.getByRole('textbox', { name: 'Task title' });
+
+        fireEvent.change(title, { target: { value: ' ' } });
+        fireEvent.blur(title);
+
+        expect(save).not.toHaveBeenCalled();
+        expect(title.getAttribute('aria-invalid')).toBe('true');
+        expect(screen.getByRole('alert').textContent).toBe('Enter a title before leaving this field.');
+    });
+
+    it('a task in the trash is read, not edited', () => {
+        renderWithMessages(
+            <TaskDetail
+                task={{ ...record, deleted_at: '2026-12-02T10:00:00Z', deleted_op_id: 'op' }}
+                today={today}
+                api={{ save: () => {}, errors: {} }}
+            />,
+        );
+
+        expect(screen.getByRole('heading', { level: 2, name: 'Send the board pack' })).toBeTruthy();
+        expect(screen.queryByRole('textbox', { name: 'Task title' })).toBeNull();
+        expect(screen.getByRole<HTMLFieldSetElement>('group').disabled).toBe(true);
     });
 });

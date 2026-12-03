@@ -33,3 +33,23 @@ export type CreateApi<C> = {
     pending: boolean;
     errors: Partial<Record<string, string>>;
 };
+
+/** EP-B10: where the open record's save stands. */
+export type SaveState = 'idle' | 'saving' | 'saved' | 'error' | 'conflict';
+
+/** What every record that is edited in place carries (ADR 0095). */
+export type Revised = Entity & {
+    revision: number;
+    updated_at: string;
+    deleted_at: string | null;
+    /** The delete operation that removed it, which Restore names. */
+    deleted_op_id: string | null;
+};
+
+/** What a module's record is given: it reports edits, the framework saves them. */
+export type RecordApi<P> = {
+    /** Queues the changed fields. */
+    save: (patch: P) => void;
+    /** The server's error code for a field the last save was refused for. */
+    errors: Partial<Record<string, string>>;
+};

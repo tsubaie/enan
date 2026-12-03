@@ -1,6 +1,6 @@
 # Feature: Entity pages (shared list + detail framework)
 
-**Status:** in progress. Delivered so far (slices 1 and 2): EP-B02, EP-B03, EP-B04, EP-B17, EP-B20 (card rows), EP-B21 (create form), EP-B26, EP-B30, EP-B38, EP-B43, and Esc closing the record from anywhere on the page. Slice 2 added EP-B01, EP-B07, EP-B14, EP-B15, EP-B32, EP-B33, EP-B35, EP-B41 and EP-B47: the views rail and its counts, the featured strip and the filter sheet below 1024 px, search, sort, group headings, the two empty states and Show more. EP-B16 (the error panel for a failed list load) moved to slice 3. The **Slice** column says which pull request delivers each requirement; a requirement is done only when its named test exists and passes.
+**Status:** in progress. Delivered so far (slices 1 to 3): EP-B02, EP-B03, EP-B04, EP-B17, EP-B20 (card rows), EP-B21 (create form), EP-B26, EP-B30, EP-B38, EP-B43, and Esc closing the record from anywhere on the page. Slice 2 added EP-B01, EP-B07, EP-B14, EP-B15, EP-B32, EP-B33, EP-B35, EP-B41 and EP-B47: the views rail and its counts, the featured strip and the filter sheet below 1024 px, search, sort, group headings, the two empty states and Show more. Slice 3 added EP-B10, EP-B11, EP-B25, EP-B36a to EP-B36d and EP-B37: queued autosave with the save state, conflict recovery, the leave guard, the record as facts that become controls, the shared footer, confirm-and-reason delete with a 60-second Undo, restore from the trash, and the audit log. The reason on a delete is optional. EP-B05 (focus to the next row after a delete) and EP-B16 (the error panel for a failed list load) moved to slice 4. The **Slice** column says which pull request delivers each requirement; a requirement is done only when its named test exists and passes.
 **Owner:** `resources/js/entity`
 **Source:** ported from the original Enan app's `docs/features/entity-pages.md`. Requirement ids are kept so the two can be compared. Rules in the architecture repository win where they differ: ADR 0085 (pure components, deletion), ADR 0086 (panel state), ADR 0087 (one breakpoint).
 
@@ -50,7 +50,7 @@ Writes are ordinary routes that redirect back: `POST` creates, `PATCH` saves wit
 | EP-B02 | Opening a record from closed adds a history entry. Switching records replaces it. Closing goes back one entry when the record was opened in this page session, otherwise it replaces the entry without `panel`. Filter changes replace. | 1 |
 | EP-B03 | A deep link to a record that is not in the current view still opens it, and the list shows "not in current view" with "Show in All". | 1 |
 | EP-B04 | A deep link to a deleted or missing record shows a not-found state with Close. The URL keeps `panel` until Close. | 1 |
-| EP-B05 | When the reader deletes the open record the panel closes and focus goes to the next row. When it disappears on a refresh, the panel shows the not-found state. | 3 |
+| EP-B05 | When the reader deletes the open record the panel closes and focus goes to the next row. When it disappears on a refresh, the panel shows the not-found state. | 4 |
 | EP-B30 | Opening a record reloads only `detail`; the list stays mounted with its scroll position. A list reload keeps the rows it has until the new ones arrive. | 1 |
 | EP-B44 | A record may show one field expanded; which one is `focus=<key>` in the URL and ends with the record. | later |
 
@@ -119,7 +119,7 @@ Writes are ordinary routes that redirect back: `POST` creates, `PATCH` saves wit
 | EP-B13 | Moving to the next record at the end of the loaded rows loads more first. | 4 |
 | EP-B14 | Grouping renders headings with counts. A sort the reader chooses turns grouping off. | 2 |
 | EP-B15 | Empty states: nothing at all (primary action) versus no matches (Clear filters). The first load shows six placeholder rows; a loading record shows a placeholder title and rows. | 2 |
-| EP-B16 | A failed list load shows an error panel with Retry; a failed record load shows the error inline. | 3 |
+| EP-B16 | A failed list load shows an error panel with Retry; a failed record load shows the error inline. | 4 |
 | EP-B17 | Opening a record moves focus to its heading; closing returns focus to its row; create returns focus to the new row. | 1 |
 | EP-B18 | The list refreshes every 60 seconds while visible. | 6 |
 | EP-B24 | A change the reader caused is acknowledged where it shows: a count that changes swaps in, the bulk bar arrives, the save tick lands. None of it loops, none runs under reduced motion. | 4 |

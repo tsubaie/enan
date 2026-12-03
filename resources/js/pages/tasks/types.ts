@@ -20,7 +20,13 @@ export type TaskRecord = Task & {
     created_at: string;
     updated_at: string;
     deleted_at: string | null;
+    deleted_op_id: string | null;
 };
+
+/** What a save may carry (`EditTask` in src/services/tasks.rs), without the revision. */
+export type TaskPatch = Partial<Pick<Task, 'title' | 'description' | 'status' | 'priority' | 'due_date'>>;
+
+export const openStatuses: TaskStatus[] = ['inbox', 'next_action', 'waiting_on', 'someday'];
 
 /** What the create form posts (`NewTask` in src/services/tasks.rs). */
 export type NewTask = {

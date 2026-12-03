@@ -1,6 +1,6 @@
 # Feature: Tasks
 
-**Status:** in progress. Delivered so far (slices 1 and 2): TASKS-B01, TASKS-B03, TASKS-B04, TASKS-B06, TASKS-B07, TASKS-B16, TASKS-B18, TASKS-I02, TASKS-I03. The facets of TASKS-B05 are not built yet and move to a later slice. The **Slice** column says which pull request delivers each requirement; a requirement is done only when its named test exists and passes.
+**Status:** in progress. Delivered so far (slices 1 to 3): TASKS-B01, TASKS-B02 (the status rule), TASKS-B03, TASKS-B04, TASKS-B06, TASKS-B07, TASKS-B11, TASKS-B12, TASKS-B16, TASKS-B18, TASKS-B19, TASKS-I02, TASKS-I03. The facets of TASKS-B05 are not built yet and move to a later slice. The **Slice** column says which pull request delivers each requirement; a requirement is done only when its named test exists and passes.
 **Owner:** `src/services/tasks.rs`, `src/models/task.rs`, `resources/js/pages/tasks`
 **Source:** ported from the original Enan app's `docs/features/tasks.md`. Requirement ids are kept. The list and record behaviour is in [entity-pages.md](entity-pages.md).
 
@@ -36,6 +36,8 @@ Table `tasks`, with framework conventions (UUIDv7 key, `created_at`/`updated_at`
 | `search_text` | text | Normalised title and description, written by the service |
 | `created_by`, `updated_by` | uuid, nullable | Users |
 | `deleted_op_id` | uuid, nullable | The delete operation that removed the row |
+
+Table `audit_log` holds one row per update, delete and restore: `actor_id`, `action` (`task.updated`, `task.deleted`, `task.restored`), `subject_id`, and the `reason` given on a delete.
 
 Later columns, each a nullable foreign key added when its module exists: `owner_id` (People), `committee_id`, `source_note_id`.
 
@@ -80,8 +82,8 @@ Deferred with their modules: owner and assignment (B10), source notes (B16 in th
 | GET | `/tasks` | `tasks::index` (list, counts, filters, and `detail` when `?panel=` is set) | 1 |
 | POST | `/tasks` | `tasks::store` | 1 |
 | PATCH | `/tasks/{task}` | `tasks::update` (with `revision`) | 3 |
-| DELETE | `/tasks/{task}` | `tasks::destroy` (with `revision` and a reason) | 3 |
-| POST | `/tasks/{task}/restoration` | `task_restorations::store` (with the operation id) | 3 |
+| DELETE | `/tasks/{task}` | `tasks::destroy` (with `revision`, the operation id the reader's Undo will name, and an optional reason) | 3 |
+| POST | `/tasks/{task}/restoration` | `task_restorations::store` (with `revision` and the operation id) | 3 |
 | POST, DELETE | `/tasks/{task}/completion` | `task_completions::store`, `destroy` | 6 |
 
 Handlers only authorize, validate, call `TaskService`, and return a page or a redirect (ADR 0076).
@@ -107,7 +109,7 @@ Handlers only authorize, validate, call `TaskService`, and return a page or a re
 - `tests/tasks.rs` (HTTP): guest is redirected; invalid input names the field; each happy path asserts the response and the database.
 - `tests/task_views.rs`: each view's rows equal its count; the 90-day reach of Completed; the default view; the default order with missing dates and each chosen sort; Arabic and case-folded search with its counts; twenty rows a page.
 - `tests/task_bands.rs`: band boundaries around midnight in two timezones; search-text folding.
-- Later: revision conflict; delete and restore by operation id.
+- `tests/task_editing.rs`: a save writes only the fields it carries; null clears a field; a stale revision is a conflict; completing is refused; delete, the trash and the audit log; restore by operation id and its refusals.
 - A query-count assertion on the list page.
 - JS: the row, the band headings, the record's fields, the completion toast.
 

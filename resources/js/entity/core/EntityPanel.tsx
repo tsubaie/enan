@@ -3,18 +3,23 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'rea
 import { useTranslations } from 'use-intl';
 
 import { Button } from '@/components/Button';
+import { SaveStatus } from '@/components/SaveStatus';
 import { cn } from '@/lib/cn';
+
+import type { SaveState } from './types';
 
 type Props = {
     /** The record's name, shown in the bar once its heading has scrolled away. */
     name: string;
     close: () => void;
+    /** EP-B10: where the record's save stands, shown beside the way out. */
+    saving?: SaveState;
     children: ReactNode;
 };
 
-// Ported from Enan's EntityPanel: the bar with the one way out (EP-B38), then the record. Editing,
-// the save state and deletion join it in a later slice.
-export function EntityPanel({ name, close, children }: Props) {
+// Ported from Enan's EntityPanel: the bar with the save state and the one way out (EP-B38), then
+// the record.
+export function EntityPanel({ name, close, saving = 'idle', children }: Props) {
     const t = useTranslations('common');
     const root = useRef<HTMLDivElement>(null);
     const scrolled = useHeadingGone(root);
@@ -36,6 +41,7 @@ export function EntityPanel({ name, close, children }: Props) {
                 <div className="flex min-w-0 flex-1 items-center gap-2 ps-1 text-xs text-text-muted">
                     {scrolled && <bdi className="min-w-0 truncate text-sm font-medium text-text">{name}</bdi>}
                 </div>
+                {saving !== 'idle' && <SaveStatus state={saving} />}
                 <Button
                     variant="ghost"
                     size="icon-sm"

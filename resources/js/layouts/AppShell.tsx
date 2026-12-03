@@ -4,6 +4,7 @@ import { createContext, use, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { IntlProvider, useTranslations } from 'use-intl';
 
+import { ToastHost } from '@/components/Toast';
 import { LanguageToggle } from '@/components/LanguageToggle';
 import { Logo } from '@/components/Logo';
 import { cn } from '@/lib/cn';
@@ -47,7 +48,9 @@ export function AppShell({ children }: { children: ReactNode }) {
                         id="content"
                         className="min-h-0 min-w-0 flex-1 overflow-y-auto pb-[var(--mobile-nav-clear)] lg:pb-0"
                     >
-                        <TitleSlot value={title}>{children}</TitleSlot>
+                        <TitleSlot value={title}>
+                            <Toasts>{children}</Toasts>
+                        </TitleSlot>
                     </main>
                 </div>
                 <nav className="mobile-navigation fixed inset-x-3 bottom-[var(--mobile-nav-bottom)] z-30 flex gap-0.5 rounded-[28px] border p-1 lg:hidden">
@@ -55,6 +58,17 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </nav>
             </div>
         </IntlProvider>
+    );
+}
+
+// The app's receipts (Undo after a delete) stand in one place, on every page.
+function Toasts({ children }: { children: ReactNode }) {
+    const t = useTranslations('common');
+
+    return (
+        <ToastHost label={t('notices')} closeLabel={t('close')}>
+            {children}
+        </ToastHost>
     );
 }
 

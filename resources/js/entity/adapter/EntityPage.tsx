@@ -1,24 +1,29 @@
 import { Head, InfiniteScroll, router } from '@inertiajs/react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/Dialog';
+import { ErrorPanel } from '@/components/ErrorPanel';
 import { ShowMore } from '@/components/ShowMore';
 import { ShellTitle } from '@/layouts/AppShell';
 
+import { EntityDeleteDialog, EntityUnsavedDialog } from '../core/EntityDialogs';
+import { EntityFooter, EntityUpdated } from '../core/EntityFooter';
 import { EntityList } from '../core/EntityList';
 import { EntityPanel } from '../core/EntityPanel';
 import { EntityDetailSkeleton, EntityListSkeleton, EntityNotFound, EntityOutside } from '../core/EntityStates';
 import { EntitySurface } from '../core/EntitySurface';
 import { EntitySort, EntityToolbar, RailCreate, narrowed } from '../core/EntityToolbar';
 import { EntityStats, EntityViews } from '../core/EntityViews';
-import type { CreateApi, Entity, Group, SortOption, View } from '../core/types';
+import type { CreateApi, Entity, Group, RecordApi, Revised, SortOption, View } from '../core/types';
 import { panelKey } from '../core/url-state';
+import { markListStale, useStaleList } from './stale-list';
 import { useBreakpoint } from './useBreakpoint';
 import { useListState, type AppliedFilters } from './useListState';
 import { usePanelState } from './usePanelState';
+import { useRecord, type Leave } from './useRecord';
 
-type Props<T extends Entity, D extends Entity, C> = {
+type Props<T extends Entity, D extends Revised, C, P> = {
     title: string;
     /** The name of the page prop that holds the list, which "Show more" reloads. */
     listProp: string;
@@ -34,24 +39,47 @@ type Props<T extends Entity, D extends Entity, C> = {
     searchLabel: string;
     /** The heading a row is listed under while the list is in the module's own order (EP-B14). */
     group?: (item: T) => Group | null;
-    /** Where a new record is posted. */
+    /** Where a new record is posted; a record is saved and deleted at its id under it. */
     storeUrl: string;
+    /** EP-B36a: what the Undo toast says. It names the kind of record, not its title. */
+    deletedMessage: string;
     name: (record: D) => string;
     row: (item: T) => ReactNode;
-    record: (record: D) => ReactNode;
+    record: (record: D, api: RecordApi<P>) => ReactNode;
     createForm: (api: CreateApi<C>) => ReactNode;
 };
 
 // The one place a module's list + detail page meets Inertia. A module's page hands over its props
 // and renderers and writes no address, breakpoint or visit code of its own (EP-A01).
-export function EntityPage<T extends Entity, D extends Entity, C extends Record<string, unknown>>(
-    props: Props<T, D, C>,
+export function EntityPage<T extends Entity, D extends Revised, C extends Record<string, unknown>, P extends object>(
+    props: Props<T, D, C, P>,
 ) {
     const t = useTranslations('common');
     const desktop = useBreakpoint();
-    const panel = usePanelState('detail');
-    const list = useListState(props.listProp, props.filters);
-    const create = useCreate<C>(props.storeUrl, props.listProp, panel.close);
+    const moves = usePanelState('detail');
+    const lists = useListState(props.listProp, props.filters);
+    // EP-B11: every way off the open record goes through its guard, which waits for a pending save.
+    const guard = useRef<Leave>(passthrough);
+    const guarded =
+        <A extends unknown[]>(action: (...args: A) => void) =>
+        (...args: A) =>
+            guard.current(() => action(...args));
+    const panel = {
+        ...moves,
+        open: guarded(moves.open),
+        create: guarded(moves.create),
+        close: guarded(moves.close),
+    };
+    const list = {
+        ...lists,
+        change: guarded(lists.change),
+        clear: guarded(lists.clear),
+        showAll: guarded(lists.showAll),
+    };
+    const create = useCreate<C>(props.storeUrl, moves.close);
+
+    useStaleList(props.listProp);
+
     const [filtersOpen, setFiltersOpen] = useState(false);
     const { state } = panel;
     const detail = props.detail && props.detail.id === state.panel ? props.detail : null;
@@ -143,9 +171,18 @@ export function EntityPage<T extends Entity, D extends Entity, C extends Record<
                         {props.createForm(create)}
                     </EntityPanel>
                 ) : detail ? (
-                    <EntityPanel name={props.name(detail)} close={panel.close}>
-                        {props.record(detail)}
-                    </EntityPanel>
+                    <RecordPanel<D, P>
+                        // Restoring swaps the read-only record for the editable one, so it starts afresh.
+                        key={`${detail.id}:${detail.deleted_at ? 'trash' : 'live'}`}
+                        record={detail}
+                        name={props.name(detail)}
+                        listProp={props.listProp}
+                        url={`${props.storeUrl}/${detail.id}`}
+                        deletedMessage={props.deletedMessage}
+                        close={moves.close}
+                        guard={guard}
+                        render={props.record}
+                    />
                 ) : panel.loading ? (
                     <EntityDetailSkeleton />
                 ) : (
@@ -168,29 +205,11 @@ export function EntityPage<T extends Entity, D extends Entity, C extends Record<
 }
 
 // Posting a new record: the server redirects to the list with the new record open. The visit
-// replaces the create form's history entry, so closing the record goes back to the list. That
-// entry holds the rows from before the record existed, so it is told to fetch them again. Going
-// back mounts the page afresh, which is why the flag lives outside the component.
-let staleList = false;
-
-function useCreate<C extends Record<string, unknown>>(
-    storeUrl: string,
-    listProp: string,
-    cancel: () => void,
-): CreateApi<C> {
+// replaces the create form's history entry, so closing the record goes back to the list, whose
+// rows are then fetched again.
+function useCreate<C extends Record<string, unknown>>(storeUrl: string, cancel: () => void): CreateApi<C> {
     const [pending, setPending] = useState(false);
     const [errors, setErrors] = useState<Partial<Record<string, string>>>({});
-
-    useEffect(
-        () =>
-            router.on('navigate', () => {
-                if (staleList && !new URLSearchParams(window.location.search).has('panel')) {
-                    staleList = false;
-                    router.reload({ only: [listProp], reset: [listProp] });
-                }
-            }),
-        [listProp],
-    );
 
     return {
         pending,
@@ -204,9 +223,83 @@ function useCreate<C extends Record<string, unknown>>(
                 onFinish: () => setPending(false),
                 onError: setErrors,
                 onSuccess: () => {
-                    staleList = true;
+                    markListStale();
                     setErrors({});
                 },
             }),
     };
 }
+
+type RecordProps<D extends Revised, P extends object> = {
+    record: D;
+    name: string;
+    listProp: string;
+    url: string;
+    deletedMessage: string;
+    close: () => void;
+    /** Hands the page the way to leave this record without losing a save (EP-B11). */
+    guard: { current: Leave };
+    render: (record: D, api: RecordApi<P>) => ReactNode;
+};
+
+// The open record: its saves, its delete and restore, and what the reader is told about each.
+function RecordPanel<D extends Revised, P extends object>(props: RecordProps<D, P>) {
+    const t = useTranslations('common');
+    const { record, guard } = props;
+    const [deleting, setDeleting] = useState(false);
+    const api = useRecord<D, P>(record, {
+        listProp: props.listProp,
+        url: props.url,
+        close: props.close,
+        toast: { message: props.deletedMessage, undo: t('undo'), failed: t('undoFailed') },
+    });
+
+    useEffect(() => {
+        guard.current = api.leave;
+
+        return () => {
+            guard.current = passthrough;
+        };
+    });
+
+    return (
+        <EntityPanel name={props.name} saving={api.state} close={() => api.leave(props.close)}>
+            <div className="mb-4 grid gap-3 empty:hidden">
+                {api.state === 'conflict' && (
+                    <ErrorPanel action={{ label: t('reapply'), run: api.retry }}>{t('conflictReapply')}</ErrorPanel>
+                )}
+                {api.state === 'error' && (
+                    <ErrorPanel action={{ label: t('retry'), run: api.retry }}>{t('errorState')}</ErrorPanel>
+                )}
+                {api.failed && <ErrorPanel>{t('error')}</ErrorPanel>}
+                {record.deleted_at && <p className="text-sm text-text-muted">{t('inTrash')}</p>}
+            </div>
+            {props.render(record, { save: api.save, errors: api.error?.fields ?? {} })}
+            {/* EP-B37: every record ends the same way; a module renders no delete of its own. */}
+            <EntityFooter
+                pending={api.acting}
+                remove={record.deleted_at ? undefined : () => setDeleting(true)}
+                restore={record.deleted_at ? () => void api.restore() : undefined}
+            >
+                <EntityUpdated at={record.updated_at} />
+            </EntityFooter>
+            <EntityDeleteDialog
+                open={deleting}
+                pending={api.acting}
+                cancel={() => setDeleting(false)}
+                confirm={(reason) => {
+                    setDeleting(false);
+                    void api.remove(reason);
+                }}
+            />
+            <EntityUnsavedDialog
+                open={api.blocked !== null}
+                cancel={() => api.resolveBlocked('cancel')}
+                retry={() => api.resolveBlocked('retry')}
+                discard={() => api.resolveBlocked('discard')}
+            />
+        </EntityPanel>
+    );
+}
+
+const passthrough: Leave = (action) => action();
