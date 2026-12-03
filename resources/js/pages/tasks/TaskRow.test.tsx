@@ -72,6 +72,15 @@ describe('TaskRow', () => {
     });
 });
 
+describe('TaskRow progress', () => {
+    it('TASKS-B08: a task with a checklist says how far it is', () => {
+        renderWithMessages(<TaskRow task={{ ...task, subtasks: { done: 1, total: 3 } }} today={today} />);
+
+        expect(screen.getByText('1/3')).toBeTruthy();
+        expect(screen.getByText('1 / 3 subtasks')).toBeTruthy();
+    });
+});
+
 describe('TaskDetail', () => {
     const record: TaskRecord = {
         ...task,
@@ -83,6 +92,8 @@ describe('TaskDetail', () => {
         updated_at: '2026-12-02T09:30:00Z',
         deleted_at: null,
         deleted_op_id: null,
+        subtasks: [],
+        deleted_subtasks: [],
     };
 
     it('renders the record from the props the server test asserts', () => {

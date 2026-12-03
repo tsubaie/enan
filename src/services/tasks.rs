@@ -14,6 +14,9 @@ use crate::models::{AuditEntry, Task, TaskPolicy, TaskPriority, TaskStatus, User
 use crate::support::tasks::{Band, TaskSort, TaskView, band_of, normalize, search_text, today};
 
 mod completion;
+mod subtasks;
+
+pub use subtasks::{GroupTasks, Grouping, OrderSubtasks, Progress, PromoteTask, Subtask};
 
 /// How many rows one "Show more" adds (EP-B47).
 const PAGE: u64 = 20;
@@ -44,8 +47,9 @@ pub trait TaskService: Send + Sync {
     /// One task by id, whether or not the current list shows it; `None` when it does not exist.
     async fn find(&self, id: Uuid) -> laravel::Result<Option<TaskDetail>>;
 
-    /// TASKS-B01: a new task goes to the inbox, at the end of its siblings.
-    async fn create(&self, user: &User, input: NewTask) -> laravel::Result<Task>;
+    /// TASKS-B01: a new task goes to the inbox, at the end of its siblings. `None` when the parent
+    /// it names cannot take a subtask (TASKS-I01).
+    async fn create(&self, user: &User, input: NewTask) -> laravel::Result<Option<Task>>;
 
     /// TASKS-B12: saves the fields that were sent, if `input.revision` is still the task's.
     async fn update(&self, user: &User, task: &Task, input: EditTask) -> laravel::Result<Write>;
@@ -74,6 +78,15 @@ pub trait TaskService: Send + Sync {
 
     /// TASKS-B17: how many top-level tasks are open.
     async fn open_count(&self) -> laravel::Result<u64>;
+
+    /// TASKS-B08: a subtask becomes a task of its own, at the end of the top-level tasks.
+    async fn promote(&self, user: &User, task: &Task, revision: i64) -> laravel::Result<Write>;
+
+    /// TASKS-I05: puts the parent's live subtasks in the order given, which must name each one once.
+    async fn reorder(&self, user: &User, parent: &Task, ids: &[Uuid]) -> laravel::Result<Write>;
+
+    /// TASKS-B09: a new parent over the chosen top-level tasks, in the order given.
+    async fn group(&self, user: &User, input: GroupTasks) -> laravel::Result<Grouping>;
 }
 
 /// How completing a task ended.
@@ -119,6 +132,8 @@ pub struct NewTask {
     pub description: Option<String>,
     pub priority: Option<TaskPriority>,
     pub due_date: Option<Date>,
+    /// TASKS-B08: the task this one is a subtask of.
+    pub parent_id: Option<Uuid>,
 }
 
 /// The fields a save may carry; one that is left out keeps its value.
@@ -209,6 +224,9 @@ pub struct TaskRow {
     pub priority: Option<TaskPriority>,
     pub due_date: Option<Date>,
     pub band: Option<Band>,
+    /// How far its checklist is, when it has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subtasks: Option<Progress>,
 }
 
 /// A task as its record shows it.
@@ -221,6 +239,10 @@ pub struct TaskDetail {
     pub deleted_at: Option<Timestamp>,
     /// The operation that deleted it, which Restore names.
     pub deleted_op_id: Option<Uuid>,
+    /// TASKS-B08: its checklist, in order. For a task in the trash, the subtasks that went with it.
+    pub subtasks: Vec<Subtask>,
+    /// Subtasks trashed on their own, which the checklist offers to restore.
+    pub deleted_subtasks: Vec<Subtask>,
 }
 
 impl TaskRow {
@@ -234,6 +256,7 @@ impl TaskRow {
             status: task.status,
             priority: task.priority,
             due_date: task.due_date,
+            subtasks: None,
         }
     }
 }
@@ -348,8 +371,13 @@ impl TaskService for Tasks {
             .filter(Self::matching(query.search.as_deref()));
 
         let page = Self::ordered(rows, query.view, query.sort).paginate(PAGE).await?;
+        let parents: Vec<Uuid> = page.items().iter().map(|task| task.id).collect();
+        let mut progress = subtasks::progress(&parents).await?;
 
-        Ok(page.map(|task| TaskRow::of(task, today)))
+        Ok(page.map(|task| TaskRow {
+            subtasks: progress.remove(&task.id),
+            ..TaskRow::of(task, today)
+        }))
     }
 
     async fn counts(&self, search: Option<&str>) -> laravel::Result<TaskCounts> {
@@ -381,7 +409,15 @@ impl TaskService for Tasks {
     async fn find(&self, id: Uuid) -> laravel::Result<Option<TaskDetail>> {
         let today = today()?;
 
-        Ok(Task::find(id).await?.map(|task| TaskDetail {
+        let Some(task) = Task::find(id).await? else {
+            return Ok(None);
+        };
+
+        let (subtasks, deleted_subtasks) = subtasks::checklist(&task, today).await?;
+
+        Ok(Some(TaskDetail {
+            subtasks,
+            deleted_subtasks,
             created_at: task.created_at,
             updated_at: task.updated_at,
             deleted_at: task.deleted_at,
@@ -390,22 +426,26 @@ impl TaskService for Tasks {
         }))
     }
 
-    async fn create(&self, user: &User, input: NewTask) -> laravel::Result<Task> {
-        let last: Option<i64> = Task::query()
-            .filter(Task::live() & Task::top_level())
-            .max(Task::sort_order)
-            .await?;
+    async fn create(&self, user: &User, input: NewTask) -> laravel::Result<Option<Task>> {
+        if let Some(parent) = input.parent_id
+            && !subtasks::takes_subtasks(parent).await?
+        {
+            return Ok(None);
+        }
 
         let search_text = search_text(&input.title, input.description.as_deref());
+        let sort_order = subtasks::next_order(input.parent_id).await?;
 
-        create!(Task {
-            sort_order: last.map_or(0, |order| order + 1),
+        let task = create!(Task {
+            sort_order,
             search_text,
             created_by: user.id,
             updated_by: user.id,
             ..input
         })
-        .await
+        .await?;
+
+        Ok(Some(task))
     }
 
     async fn update(&self, user: &User, task: &Task, input: EditTask) -> laravel::Result<Write> {
@@ -466,26 +506,36 @@ impl TaskService for Tasks {
                 return Ok(Write::Stale);
             }
 
+            subtasks::trash_under(user, &[task.id], input.op).await?;
+
             Self::record(user, task, "task.deleted", input.reason).await
         })
         .await
     }
 
     async fn restore(&self, user: &User, task: &Task, input: RestoreTask) -> laravel::Result<Write> {
-        let restore = Self::at_revision(task, input.revision)
-            .filter(Task::deleted_op_id.eq(input.op))
-            .update()
-            .increment(Task::revision, 1)
-            .deleted_at(None::<Timestamp>)
-            .deleted_op_id(None::<Uuid>)
-            .updated_by(user.id);
-
         db::transaction(async |_| {
-            if restore.await? == 0 {
+            let removed = Self::at_revision(task, input.revision)
+                .filter(Task::deleted_op_id.eq(input.op))
+                .exists()
+                .await?;
+
+            if !removed {
                 return Ok(Write::Stale);
             }
 
-            Self::record(user, task, "task.restored", None).await
+            // TASKS-I04: the subtasks that went with it come back with it; one trashed earlier stays.
+            let rows = Self::of_operation(input.op)
+                .filter(Task::id.eq(task.id) | Task::parent_id.eq(task.id))
+                .get()
+                .await?;
+
+            // A subtask cannot come back to a parent that is itself in the trash.
+            if subtasks::restore(user, &rows).await? < rows.len() {
+                return Ok(Write::Refused);
+            }
+
+            Ok(Write::Done)
         })
         .await
     }
@@ -507,6 +557,8 @@ impl TaskService for Tasks {
                 Self::record(user, &task, "task.deleted", input.reason.clone()).await?;
             }
 
+            subtasks::trash_under(user, &input.ids, input.op).await?;
+
             Ok(deleted)
         })
         .await
@@ -515,19 +567,9 @@ impl TaskService for Tasks {
     async fn restore_operation(&self, user: &User, op: Uuid) -> laravel::Result<u64> {
         db::transaction(async |_| {
             // Nothing edits a task in the trash, so what the operation removed is as it left it.
-            let tasks = Self::of_operation(op).get().await?;
+            let rows = Self::of_operation(op).get().await?;
 
-            for task in &tasks {
-                Self::record(user, task, "task.restored", None).await?;
-            }
-
-            Self::of_operation(op)
-                .update()
-                .increment(Task::revision, 1)
-                .deleted_at(None::<Timestamp>)
-                .deleted_op_id(None::<Uuid>)
-                .updated_by(user.id)
-                .await
+            Ok(subtasks::restore(user, &rows).await? as u64)
         })
         .await
     }
@@ -546,5 +588,17 @@ impl TaskService for Tasks {
 
     async fn open_count(&self) -> laravel::Result<u64> {
         Self::count(TaskView::All, today()?, None).await
+    }
+
+    async fn promote(&self, user: &User, task: &Task, revision: i64) -> laravel::Result<Write> {
+        subtasks::promote(user, task, revision).await
+    }
+
+    async fn reorder(&self, user: &User, parent: &Task, ids: &[Uuid]) -> laravel::Result<Write> {
+        subtasks::reorder(user, parent, ids).await
+    }
+
+    async fn group(&self, user: &User, input: GroupTasks) -> laravel::Result<Grouping> {
+        subtasks::group(user, input).await
     }
 }

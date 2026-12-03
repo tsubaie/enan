@@ -1,3 +1,5 @@
+use std::sync::atomic::{AtomicI64, Ordering};
+
 use laravel::auth::policy;
 use laravel::db::Condition;
 use laravel::model::{Faker, IntoCreate, create, factory, model};
@@ -140,9 +142,11 @@ impl TaskFactory {
     }
 
     pub fn subtask_of(self, parent: &Task) -> Self {
+        // TASKS-I05: each subtask of a parent has its own position, so no two made here share one.
+        static NEXT: AtomicI64 = AtomicI64::new(0);
         let parent = parent.id;
 
-        self.state(move |task, _| task.parent_id(parent))
+        self.state(move |task, _| task.parent_id(parent).sort_order(NEXT.fetch_add(1, Ordering::Relaxed)))
     }
 
     pub fn trashed(self) -> Self {

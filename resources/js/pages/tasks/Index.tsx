@@ -7,6 +7,7 @@ import { AppShell } from '@/layouts/AppShell';
 
 import { useTaskColumns } from './columns';
 import { CreateTask } from './CreateTask';
+import { useGroupAction } from './GroupTasks';
 import { TaskDetail } from './TaskDetail';
 import { TaskRow } from './TaskRow';
 import { TaskToggle } from './TaskToggle';
@@ -30,6 +31,7 @@ export default function Index({ tasks, counts, filters, detail, today }: Props) 
     const sorts = useTaskSorts();
     const group = useTaskGroup(filters.view);
     const columns = useTaskColumns(today);
+    const groupTasks = useGroupAction();
 
     return (
         <EntityPage<Task, TaskRecord, NewTask, TaskPatch>
@@ -56,6 +58,8 @@ export default function Index({ tasks, counts, filters, detail, today }: Props) 
             bulkRemove={
                 filters.view === 'trash' ? undefined : { url: '/tasks/deletions', message: t('tasks.deletedManyToast') }
             }
+            // TASKS-B09: what is in the trash or completed is not gathered under a new parent.
+            bulkActions={filters.view === 'trash' || filters.view === 'completed' ? [] : [groupTasks]}
             record={(task, api) => <TaskDetail task={task} today={today} api={api} />}
             createForm={(api) => <CreateTask api={api} today={today} />}
         />

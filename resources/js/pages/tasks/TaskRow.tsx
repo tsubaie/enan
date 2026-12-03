@@ -1,4 +1,4 @@
-import { CalendarDays } from 'lucide-react';
+import { CalendarDays, ListChecks } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 
 import { CardBody, CardExcerpt, CardFacts, CardTitle, cardFact, cardFactIcon } from '@/entity/core/Card';
@@ -38,6 +38,13 @@ export function TaskRow({ task, today }: { task: Task; today: string }) {
                     </time>
                 )}
                 {status && <span className={cardFact}>{t(task.status)}</span>}
+                {task.subtasks && (
+                    <span className={cn(cardFact, 'tabular-nums')} title={t('progress', task.subtasks)}>
+                        <ListChecks className={cardFactIcon} aria-hidden={true} />
+                        <span aria-hidden={true}>{t('progressShort', task.subtasks)}</span>
+                        <span className="sr-only">{t('progress', task.subtasks)}</span>
+                    </span>
+                )}
             </CardFacts>
         </CardBody>
     );

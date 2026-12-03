@@ -6,7 +6,7 @@ import { SaveError } from '../core/save-queue';
 // page's props are asked for again and the fresh ones are what this resolves to. It runs beside
 // other visits (`async`) and never adds a history entry.
 export function write(
-    method: 'patch' | 'delete' | 'post',
+    method: 'patch' | 'put' | 'delete' | 'post',
     url: string,
     data: Record<string, unknown>,
     only: string[],
