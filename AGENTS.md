@@ -45,3 +45,16 @@ Load the relevant skill under `.agents/skills/` when working on these areas:
 - `queues-and-workflows` — Queued jobs, durable workflows, events, listeners, and scheduled tasks.
 - `testing-laravel-rust-apps` — Writing feature tests, database/factory/seeder setup, faking subsystems, and testing jobs and scheduled code directly.
 - `inertia-frontend` — Building Inertia v3 + React + TypeScript pages, forms, shared props, and Vite Plus assets.
+
+## Project Standards
+
+This file is the developer entry point. Detailed records live in the private architecture repository, which is the source of truth: https://github.com/tsubaie/enan-architecture
+
+That repository covers:
+
+- Rust Best Practices (ownership, error handling, clippy, Tokio, Serde, module size)
+- Compilation and Caching (incremental builds, sccache, CI caching, LTO, dependency tree review)
+
+Rules in brief: https://github.com/tsubaie/enan-architecture/blob/main/AGENTS.md
+
+ADR index (full records, especially 0083 and 0091): https://github.com/tsubaie/enan-architecture/blob/main/adrs/README.md
