@@ -28,6 +28,7 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 npm run types:check
 npm run check
+npm run test
 npm run build
 ```
 
