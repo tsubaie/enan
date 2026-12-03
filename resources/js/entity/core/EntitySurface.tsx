@@ -2,6 +2,8 @@ import { useEffect, useRef, type ReactNode } from 'react';
 
 import { cn } from '@/lib/cn';
 
+import { insidePopup, pressedAway } from './pointer-away';
+
 type Props = {
     /** What the panel shows: a record's id, `new`, or nothing. */
     panel: string | null;
@@ -22,17 +24,10 @@ export function EntitySurface({ panel, desktop, close, rows, toolbar, list, chil
     const root = useRef<HTMLElement>(null);
 
     useRowFocus(root, panel, rows);
+    useDismiss(root, { open: panel !== null, desktop, close });
 
     return (
-        <section
-            ref={root}
-            className={cn('entity-page min-w-0', panel && 'entity-page-open')}
-            onKeyDown={(event) => {
-                if (event.key === 'Escape' && panel && !event.defaultPrevented) {
-                    close();
-                }
-            }}
-        >
+        <section ref={root} className={cn('entity-page min-w-0', panel && 'entity-page-open')}>
             <div className="entity-workspace flex min-h-0 flex-1 overflow-hidden min-[32rem]:ps-6 lg:gap-6">
                 <div data-entity-list={true} scroll-region="" className="@container min-w-0 flex-1 overflow-y-auto">
                     {toolbar}
@@ -62,6 +57,45 @@ export function EntitySurface({ panel, desktop, close, rows, toolbar, list, chil
             </div>
         </section>
     );
+}
+
+// Esc closes the record wherever focus is, and from 1024 px so does a press on the page outside
+// it (EP-B43). Below that the dimmed page above the sheet is the tap target. An open popup, such as
+// a dropdown or the date picker, takes Esc first.
+function useDismiss(
+    root: { current: HTMLElement | null },
+    options: { open: boolean; desktop: boolean; close: () => void },
+) {
+    const latest = useRef(options);
+
+    useEffect(() => {
+        latest.current = options;
+    });
+
+    useEffect(() => {
+        if (!options.open) {
+            return;
+        }
+
+        const key = (event: KeyboardEvent) => {
+            if (event.key === 'Escape' && !event.defaultPrevented && !insidePopup(event.target)) {
+                latest.current.close();
+            }
+        };
+        const press = (event: PointerEvent) => {
+            if (latest.current.desktop && event.button === 0 && pressedAway(root.current, event.target)) {
+                latest.current.close();
+            }
+        };
+
+        document.addEventListener('keydown', key);
+        document.addEventListener('pointerdown', press, true);
+
+        return () => {
+            document.removeEventListener('keydown', key);
+            document.removeEventListener('pointerdown', press, true);
+        };
+    }, [root, options.open]);
 }
 
 // EP-B17: when the panel closes, focus returns to the row it was opened from. Going back in

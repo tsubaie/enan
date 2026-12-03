@@ -1,21 +1,10 @@
 import { useFormatter, useTranslations } from 'use-intl';
 
+import { addDays, atUtc } from '@/lib/days';
+
 import type { Task } from './types';
 
 export type DueLabel = { label: string; absolute: string; tone: 'danger' | 'accent' | 'muted' };
-
-/** A calendar day as a moment at midnight UTC, the zone every day here is formatted in. */
-export function atUtc(day: string): Date {
-    return new Date(`${day}T00:00:00Z`);
-}
-
-export function addDays(day: string, days: number): string {
-    const date = atUtc(day);
-
-    date.setUTCDate(date.getUTCDate() + days);
-
-    return date.toISOString().slice(0, 10);
-}
 
 // Ported from Enan's useDueLabel: lists show relative due wording and keep the absolute date for
 // hover. Overdue counts days back, today and tomorrow are words, the rest of the week is a weekday,

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { Field } from '@/components/Field';
@@ -5,15 +6,18 @@ import { Input } from '@/components/Input';
 import { EntityCreateForm } from '@/entity/core/EntityCreateForm';
 import type { CreateApi } from '@/entity/core/types';
 
-import { priorities, type NewTask, type TaskPriority } from './types';
+import { DueDateField, PrioritySelect } from './TaskPickers';
+import type { NewTask, TaskPriority } from './types';
 
 const control =
     'w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1.5 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm dark:bg-input/30';
 
 // TASKS-B01: a task needs only a title; the rest can be set now or on the record.
-export function CreateTask({ api }: { api: CreateApi<NewTask> }) {
+export function CreateTask({ api, today }: { api: CreateApi<NewTask>; today: string }) {
     const t = useTranslations('tasks');
     const errors = useTranslations('errors');
+    const [priority, setPriority] = useState<TaskPriority | ''>('');
+    const [dueDate, setDueDate] = useState<string | null>(null);
     const failed = (field: keyof NewTask) => (api.errors[field] ? errors('validation_failed') : undefined);
 
     function submit(form: FormData) {
@@ -26,8 +30,8 @@ export function CreateTask({ api }: { api: CreateApi<NewTask> }) {
         api.submit({
             title: text('title') ?? '',
             description: text('description'),
-            priority: text('priority') as TaskPriority | null,
-            due_date: text('due_date'),
+            priority: priority || null,
+            due_date: dueDate,
         });
     }
 
@@ -37,19 +41,10 @@ export function CreateTask({ api }: { api: CreateApi<NewTask> }) {
                 {(field) => <Input name="title" required={true} maxLength={500} dir="auto" {...field} />}
             </Field>
             <Field label={t('priority')} error={failed('priority')}>
-                {(field) => (
-                    <select name="priority" defaultValue="" className={`${control} h-9`} {...field}>
-                        <option value="">{t('none')}</option>
-                        {priorities.map((priority) => (
-                            <option key={priority} value={priority}>
-                                {t(priority)}
-                            </option>
-                        ))}
-                    </select>
-                )}
+                {(field) => <PrioritySelect value={priority} onChange={setPriority} id={field.id} />}
             </Field>
             <Field label={t('dueDate')} error={failed('due_date')}>
-                {(field) => <Input name="due_date" type="date" {...field} />}
+                {(field) => <DueDateField value={dueDate} onChange={setDueDate} today={today} id={field.id} />}
             </Field>
             <Field label={t('description')} error={failed('description')}>
                 {(field) => <textarea name="description" rows={5} dir="auto" className={control} {...field} />}
