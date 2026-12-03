@@ -2,30 +2,44 @@ import type { ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { EntityPage } from '@/entity/adapter/EntityPage';
+import type { AppliedFilters } from '@/entity/adapter/useListState';
 import { AppShell } from '@/layouts/AppShell';
 
 import { CreateTask } from './CreateTask';
 import { TaskDetail } from './TaskDetail';
 import { TaskRow } from './TaskRow';
 import type { NewTask, Task, TaskRecord } from './types';
+import { useTaskGroup, useTaskSorts, useTaskViews } from './views';
 
 type Props = {
     tasks: { data: Task[] };
+    /** How many top-level tasks each view holds under the current search (TASKS-B16). */
+    counts: Record<string, number>;
+    filters: AppliedFilters;
     /** The open record, when the address names one that exists (ADR 0086). */
     detail: TaskRecord | null;
     /** Today in the workspace's timezone, `YYYY-MM-DD`. */
     today: string;
 };
 
-export default function Index({ tasks, detail, today }: Props) {
-    const t = useTranslations('common');
+export default function Index({ tasks, counts, filters, detail, today }: Props) {
+    const t = useTranslations();
+    const views = useTaskViews();
+    const sorts = useTaskSorts();
+    const group = useTaskGroup(filters.view);
 
     return (
         <EntityPage<Task, TaskRecord, NewTask>
-            title={t('tasks')}
+            title={t('common.tasks')}
             listProp="tasks"
             items={tasks.data}
             detail={detail}
+            views={views}
+            counts={counts}
+            filters={filters}
+            sorts={sorts}
+            searchLabel={t('tasks.searchList')}
+            group={group}
             storeUrl="/tasks"
             name={(task) => task.title}
             row={(task) => <TaskRow task={task} today={today} />}

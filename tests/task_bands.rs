@@ -32,6 +32,7 @@ fn tasks_b06_search_text_folds_case_and_arabic_forms() {
     assert_eq!(normalize("Call The BANK"), "call the bank");
     assert_eq!(normalize("إِجْتِمَاعُ الأُسْبُوعِ"), "اجتماع الاسبوع");
     assert_eq!(normalize("مستشفــى"), "مستشفي");
+    assert_eq!(normalize("ﻻ Ｆｕｌｌ"), "لا full");
     assert_eq!(search_text("Title", Some("Body")), "title\nbody");
     assert_eq!(search_text("Title", None), "title\n");
 }

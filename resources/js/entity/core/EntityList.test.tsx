@@ -63,4 +63,52 @@ describe('EntityList', () => {
         expect(screen.getByText('Nothing here yet')).toBeTruthy();
         expect(create).toHaveBeenCalledOnce();
     });
+
+    it('EP-B14: rows are listed under their group heading, with its count', () => {
+        const rows = [
+            { id: 'a', title: 'First', band: 'late' },
+            { id: 'b', title: 'Second', band: 'late' },
+            { id: 'c', title: 'Third', band: 'soon' },
+        ];
+
+        renderWithMessages(
+            <EntityList
+                items={rows}
+                current={null}
+                row={(item) => item.title}
+                group={(item) => ({ key: item.band, heading: item.band === 'late' ? 'Overdue' : 'This week' })}
+                partial={true}
+                open={() => {}}
+                create={() => {}}
+            />,
+        );
+
+        const headings = screen.getAllByRole('heading', { level: 2 });
+
+        // The last group may have more rows to come, so it does not claim a size.
+        expect(headings.map((heading) => heading.textContent)).toEqual(['Overdue2', 'This week']);
+    });
+
+    it('EP-B15, EP-B41: a narrowed list with no rows offers Clear filters, not Create', () => {
+        const clear = vi.fn<() => void>();
+
+        renderWithMessages(
+            <EntityList
+                items={[]}
+                current={null}
+                row={() => null}
+                narrowed={true}
+                open={() => {}}
+                create={() => {}}
+                clear={clear}
+            />,
+        );
+
+        expect(screen.getByText('No matching results')).toBeTruthy();
+        expect(screen.queryByRole('button', { name: 'Create' })).toBeNull();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+
+        expect(clear).toHaveBeenCalledOnce();
+    });
 });

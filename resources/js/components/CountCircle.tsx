@@ -1,0 +1,18 @@
+import type { ReactNode } from 'react';
+
+import { cn } from '@/lib/cn';
+
+// Ported from Enan's CountCircle: one or two digits sit in a 20 px disc, more stretch it into a
+// capsule. `current` gives it the accent, as the selected row of a navigation list has.
+export function CountCircle({ children, current }: { children: ReactNode; current?: boolean }) {
+    return (
+        <span
+            className={cn(
+                'count-tick inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-xs leading-5 font-normal tabular-nums',
+                current ? 'bg-accent-soft text-accent' : 'bg-[var(--nav-selected)] text-text-muted',
+            )}
+        >
+            {children}
+        </span>
+    );
+}

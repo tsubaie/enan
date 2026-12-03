@@ -1,6 +1,8 @@
+use laravel::prelude::Enum;
 use laravel::time::ToSpan;
 use laravel::time::civil::Date;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use unicode_normalization::UnicodeNormalization;
 
 use crate::config::workspace::Workspace;
 
@@ -13,6 +15,33 @@ pub enum Band {
     Week,
     Later,
     Nodate,
+}
+
+/// A named slice of the task list (TASKS-B04).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskView {
+    Inbox,
+    Next,
+    Waiting,
+    Someday,
+    Today,
+    Overdue,
+    Upcoming,
+    Completed,
+    Trash,
+    All,
+}
+
+/// The order a reader can put the list in (TASKS-B07). Without one, the list is in band order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskSort {
+    DueDate,
+    Priority,
+    Title,
+    CreatedAt,
+    UpdatedAt,
 }
 
 /// The band of a task that is due on `due_date`; a completed task has none.
@@ -49,8 +78,9 @@ pub fn search_text(title: &str, description: Option<&str>) -> String {
 }
 
 pub fn normalize(text: &str) -> String {
-    text.to_lowercase()
-        .chars()
+    // NFKC first: presentation forms and full-width letters become the letters people type.
+    text.nfkc()
+        .flat_map(char::to_lowercase)
         .filter(|letter| !matches!(letter, '\u{064b}'..='\u{0670}' | '\u{0640}'))
         .map(|letter| match letter {
             'أ' | 'إ' | 'آ' | 'ٱ' => 'ا',

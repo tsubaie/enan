@@ -1,0 +1,54 @@
+import { Search } from 'lucide-react';
+import { useEffect, useState } from 'react';
+
+import { Input } from '@/components/Input';
+
+type Props = {
+    /** The search the list is showing. */
+    query: string;
+    /** EP-B41: the module's own name for the field; the placeholder and the accessible name both. */
+    label: string;
+    search: (query: string) => void;
+};
+
+/** How long the reader must pause before a draft becomes the search. */
+export const SEARCH_DELAY = 250;
+
+// Ported from Enan's EntitySearch: typing is a draft that becomes the search after a pause. A
+// search that changes from outside (Clear, Back) replaces a stale draft.
+export function EntitySearch({ query, label, search }: Props) {
+    const [draft, setDraft] = useState({ source: query, value: query });
+    const [submitted, setSubmitted] = useState<string | null>(null);
+    const value = draft.source === query || submitted === query ? draft.value : query;
+
+    if (draft.source !== query) {
+        setDraft({ source: query, value });
+    }
+
+    useEffect(() => {
+        if (value === query) {
+            return;
+        }
+
+        const timer = setTimeout(() => {
+            setSubmitted(value);
+            search(value);
+        }, SEARCH_DELAY);
+
+        return () => clearTimeout(timer);
+    }, [value, query, search]);
+
+    return (
+        <div className="flex min-w-0 flex-1 items-center gap-2 rounded-full border border-input ps-3 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50">
+            <Search aria-hidden={true} className="pointer-events-none size-4 shrink-0 text-text-muted" />
+            <Input
+                type="search"
+                className="flex-1 border-0 bg-transparent ps-0 focus-visible:ring-0 dark:bg-transparent"
+                aria-label={label}
+                placeholder={label}
+                value={value}
+                onChange={(event) => setDraft({ source: query, value: event.target.value })}
+            />
+        </div>
+    );
+}

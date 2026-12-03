@@ -4,9 +4,14 @@ use laravel::model::create;
 use laravel::testing::prelude::*;
 use laravel::time::ToSpan;
 
+/// Every open task, whatever view the list would pick by default.
+fn all() -> laravel::Result<String> {
+    Ok(format!("{}?view=all", route!(tasks::index)?))
+}
+
 /// The list with one record open (ADR 0086).
 fn record(id: &str) -> laravel::Result<String> {
-    Ok(format!("{}?panel={id}", route!(tasks::index)?))
+    Ok(format!("{}&panel={id}", all()?))
 }
 
 #[laravel::test]
@@ -31,7 +36,7 @@ async fn the_list_shows_live_top_level_tasks_newest_first(app: Application) -> l
     Task::factory().subtask_of(&older).create().await?;
     Task::factory().trashed().create().await?;
 
-    app.get(route!(tasks::index)?)
+    app.get(all()?)
         .acting_as(&user)
         .await
         .assert_ok()
@@ -52,27 +57,24 @@ async fn the_list_shows_live_top_level_tasks_newest_first(app: Application) -> l
 async fn tasks_b03_a_row_carries_its_band(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
     let today = laravel::time::today();
-    let later = Task::factory().due(today.saturating_add(8.days()));
-    let week = Task::factory().due(today.saturating_add(7.days()));
-    let overdue = Task::factory().due(today.saturating_sub(1.days()));
 
-    // Created a second apart, so the newest-first list is in the reverse of this order...
-    for task in [later, week, Task::factory().due(today), overdue, Task::factory()] {
-        task.create().await?;
-        app.travel(1.seconds());
+    Task::factory().create().await?;
+    for days in [8, 7, 0, -1] {
+        Task::factory().due(today.saturating_add(days.days())).create().await?;
     }
     Task::factory().due(today).completed().create().await?;
 
-    app.get(route!(tasks::index)?)
+    // TASKS-B07: without a chosen sort the open tasks are in band order, undated last...
+    app.get(all()?)
         .acting_as(&user)
         .await
         .assert_inertia()
-        .equals("tasks.data.0.band", None::<String>)
-        .equals("tasks.data.1.band", "nodate")
-        .equals("tasks.data.2.band", "overdue")
-        .equals("tasks.data.3.band", "today")
-        .equals("tasks.data.4.band", "week")
-        .equals("tasks.data.5.band", "later");
+        .has_count("tasks.data", 5)
+        .equals("tasks.data.0.band", "overdue")
+        .equals("tasks.data.1.band", "today")
+        .equals("tasks.data.2.band", "week")
+        .equals("tasks.data.3.band", "later")
+        .equals("tasks.data.4.band", "nodate");
 
     Ok(())
 }

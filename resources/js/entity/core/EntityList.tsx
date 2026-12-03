@@ -3,8 +3,9 @@ import { useTranslations } from 'use-intl';
 
 import { Button } from '@/components/Button';
 import { cn } from '@/lib/cn';
+import { useCount } from '@/lib/format';
 
-import type { Entity } from './types';
+import type { Entity, Group } from './types';
 
 type Props<T extends Entity> = {
     items: T[];
@@ -13,8 +14,15 @@ type Props<T extends Entity> = {
     row: (item: T) => ReactNode;
     /** A row's leading control, outside the button that opens it (EP-B20). */
     lead?: (item: T) => ReactNode;
+    /** EP-B14: the heading each row belongs under. The rows arrive already in group order. */
+    group?: ((item: T) => Group | null) | undefined;
+    /** More rows are still to be shown, so the last group's size is not known yet. */
+    partial?: boolean;
+    /** EP-B15: the view or the search narrowed the list, so an empty one is "no matches". */
+    narrowed?: boolean;
     open: (id: string) => void;
     create: () => void;
+    clear?: () => void;
 };
 
 // EP-B20: a card row is an inset sheet with a 56 px minimum target, and it is one button. The
@@ -24,43 +32,115 @@ const card =
 const opener =
     'entity-card-open h-auto min-h-14 min-w-0 flex-1 justify-start rounded-none px-3 py-3.5 text-start whitespace-normal hover:bg-transparent active:bg-transparent';
 
-export function EntityList<T extends Entity>({ items, current, row, lead, open, create }: Props<T>) {
-    const t = useTranslations('common');
+export function EntityList<T extends Entity>(props: Props<T>) {
+    const { items, current, row, lead, open } = props;
 
     if (items.length === 0) {
-        return (
-            <div className="grid justify-items-start gap-3 px-4 py-10 min-[32rem]:ps-0">
-                <p className="text-nav">{t('empty')}</p>
-                <p className="text-sm text-text-muted">{t('emptyDescription')}</p>
-                <Button onClick={create}>{t('create')}</Button>
-            </div>
-        );
+        return <Empty {...props} />;
     }
+
+    const sizes = groupSizes(items, props.group);
 
     return (
         <ul className="min-w-0 pt-1">
-            {items.map((item) => (
-                <li key={item.id} className="min-w-0">
-                    <div
-                        className={cn(
-                            'entity-row group/row relative flex min-w-0 items-center transition-colors',
-                            card,
+            {items.map((item, index) => {
+                const group = props.group?.(item) ?? null;
+                const previous = index > 0 ? (props.group?.(items[index - 1] as T) ?? null) : null;
+                const last = items.slice(index + 1).every((later) => props.group?.(later)?.key === group?.key);
+
+                return (
+                    <li key={item.id} className="min-w-0">
+                        {group && group.key !== previous?.key && (
+                            <GroupHeading group={group} size={props.partial && last ? null : sizes.get(group.key)} />
                         )}
-                        data-current={current === item.id ? '' : undefined}
-                    >
-                        {lead && <div className="ms-3 flex shrink-0 items-center">{lead(item)}</div>}
-                        <Button
-                            variant="ghost"
-                            data-row-id={item.id}
-                            aria-current={current === item.id ? 'true' : undefined}
-                            className={opener}
-                            onClick={() => open(item.id)}
+                        <div
+                            className={cn(
+                                'entity-row group/row relative flex min-w-0 items-center transition-colors',
+                                card,
+                            )}
+                            data-current={current === item.id ? '' : undefined}
                         >
-                            {row(item)}
-                        </Button>
-                    </div>
-                </li>
-            ))}
+                            {lead && <div className="ms-3 flex shrink-0 items-center">{lead(item)}</div>}
+                            <Button
+                                variant="ghost"
+                                data-row-id={item.id}
+                                aria-current={current === item.id ? 'true' : undefined}
+                                className={opener}
+                                onClick={() => open(item.id)}
+                            >
+                                {row(item)}
+                            </Button>
+                        </div>
+                    </li>
+                );
+            })}
         </ul>
+    );
+}
+
+function groupSizes<T extends Entity>(items: T[], group: Props<T>['group']): Map<string, number> {
+    const sizes = new Map<string, number>();
+
+    for (const item of items) {
+        const key = group?.(item)?.key;
+
+        if (key !== undefined) {
+            sizes.set(key, (sizes.get(key) ?? 0) + 1);
+        }
+    }
+
+    return sizes;
+}
+
+// Ported from Enan's CardGroupHeading (ADR 0030): in a card list the heading is the structure of
+// the list, so it is set to be read, in the tone the group carries. The count takes the tone too:
+// what is late is red, what is due today is the accent.
+function GroupHeading({ group, size }: { group: Group; size: number | null | undefined }) {
+    const count = useCount();
+    const { tone } = group;
+
+    return (
+        <h2
+            className={cn(
+                'flex items-center gap-2.5 px-4 pt-6 pb-2.5 font-display text-heading leading-none @lg:ps-1',
+                tone === 'danger' && 'text-danger',
+                tone === 'accent' && 'text-accent',
+                !tone && 'text-text',
+            )}
+        >
+            {group.heading}
+            {typeof size === 'number' && (
+                <span
+                    className={cn(
+                        'inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 font-sans text-[11px] leading-none font-medium tabular-nums',
+                        tone === 'danger' && 'bg-danger-soft text-danger',
+                        tone === 'accent' && 'bg-accent-soft text-accent',
+                        !tone && 'bg-surface-raised text-text-muted',
+                    )}
+                >
+                    {count(size)}
+                </span>
+            )}
+        </h2>
+    );
+}
+
+// EP-B15: nothing at all offers the primary action; nothing under the view or the search offers
+// the way back to everything (EP-B41).
+function Empty<T extends Entity>({ narrowed, create, clear }: Props<T>) {
+    const t = useTranslations('common');
+
+    return (
+        <div className="grid justify-items-start gap-3 px-4 py-10 min-[32rem]:ps-0">
+            <p className="text-nav">{t(narrowed ? 'noMatches' : 'empty')}</p>
+            <p className="text-sm text-text-muted">{t(narrowed ? 'noMatchesDescription' : 'emptyDescription')}</p>
+            {narrowed && clear ? (
+                <Button variant="outline" onClick={clear}>
+                    {t('clear')}
+                </Button>
+            ) : (
+                <Button onClick={create}>{t('create')}</Button>
+            )}
+        </div>
     );
 }
