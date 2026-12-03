@@ -1,5 +1,6 @@
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import { X } from 'lucide-react';
+import type { ComponentProps } from 'react';
 
 import { cn } from '@/lib/cn';
 
@@ -70,6 +71,19 @@ export function DialogDescription({ className, ...props }: DialogPrimitive.Descr
         <DialogPrimitive.Description
             data-slot="dialog-description"
             className={cn('text-sm text-muted-foreground', className)}
+            {...props}
+        />
+    );
+}
+
+export function DialogFooter({ className, ...props }: ComponentProps<'div'>) {
+    return (
+        <div
+            data-slot="dialog-footer"
+            className={cn(
+                '-mx-4 -mb-4 flex flex-col-reverse gap-2 rounded-b-xl border-t bg-muted/50 p-4 sm:flex-row sm:justify-end',
+                className,
+            )}
             {...props}
         />
     );

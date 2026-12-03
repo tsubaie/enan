@@ -8,7 +8,7 @@ import { AppShell } from '@/layouts/AppShell';
 import { CreateTask } from './CreateTask';
 import { TaskDetail } from './TaskDetail';
 import { TaskRow } from './TaskRow';
-import type { NewTask, Task, TaskRecord } from './types';
+import type { NewTask, Task, TaskPatch, TaskRecord } from './types';
 import { useTaskGroup, useTaskSorts, useTaskViews } from './views';
 
 type Props = {
@@ -29,7 +29,7 @@ export default function Index({ tasks, counts, filters, detail, today }: Props) 
     const group = useTaskGroup(filters.view);
 
     return (
-        <EntityPage<Task, TaskRecord, NewTask>
+        <EntityPage<Task, TaskRecord, NewTask, TaskPatch>
             title={t('common.tasks')}
             listProp="tasks"
             items={tasks.data}
@@ -41,9 +41,10 @@ export default function Index({ tasks, counts, filters, detail, today }: Props) 
             searchLabel={t('tasks.searchList')}
             group={group}
             storeUrl="/tasks"
+            deletedMessage={t('tasks.deletedToast')}
             name={(task) => task.title}
             row={(task) => <TaskRow task={task} today={today} />}
-            record={(task) => <TaskDetail task={task} today={today} />}
+            record={(task, api) => <TaskDetail task={task} today={today} api={api} />}
             createForm={(api) => <CreateTask api={api} today={today} />}
         />
     );

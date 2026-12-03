@@ -87,6 +87,18 @@ impl TaskPolicy {
     pub fn create(_user: &User) -> bool {
         true
     }
+
+    pub fn update(_user: &User, _task: &Task) -> bool {
+        true
+    }
+
+    pub fn delete(_user: &User, _task: &Task) -> bool {
+        true
+    }
+
+    pub fn restore(_user: &User, _task: &Task) -> bool {
+        true
+    }
 }
 
 #[factory(Task)]

@@ -1,10 +1,11 @@
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::str::Uuid;
+use laravel::validation::invalid;
 use serde::Serialize;
 
-use crate::models::{TaskPolicy, User};
-use crate::services::tasks::{NewTask, TaskQuery, TaskService};
+use crate::models::{Task, TaskPolicy, User};
+use crate::services::tasks::{DeleteTask, EditTask, NewTask, TaskQuery, TaskService, Write};
 use crate::support::locale::Locale;
 use crate::support::tasks::{TaskSort, TaskView, today};
 
@@ -74,4 +75,36 @@ pub async fn store(
 
     // A new task is in the inbox, so the list behind its record shows every open task...
     Ok(redirect!(index).with_query([("view", "all".to_owned()), ("panel", task.id.to_string())]))
+}
+
+pub async fn update(
+    user: Authenticated<User>,
+    tasks: Inject<dyn TaskService>,
+    task: Task,
+    Valid(input): Valid<EditTask>,
+) -> laravel::Result<Redirect> {
+    user.authorize(TaskPolicy::update, &task).await?;
+
+    answer(tasks.update(&user, &task, input).await?)
+}
+
+pub async fn destroy(
+    user: Authenticated<User>,
+    tasks: Inject<dyn TaskService>,
+    task: Task,
+    Valid(input): Valid<DeleteTask>,
+) -> laravel::Result<Redirect> {
+    user.authorize(TaskPolicy::delete, &task).await?;
+
+    answer(tasks.delete(&user, &task, input).await?)
+}
+
+/// The page asks for its props again after a write, so every outcome goes back to it. The error
+/// codes are keys of the `errors` messages; the page words them.
+pub fn answer(write: Write) -> laravel::Result<Redirect> {
+    match write {
+        Write::Done => Ok(Redirect::back()),
+        Write::Stale => invalid!(revision => "conflict"),
+        Write::Refused => invalid!(status => "rule_violation"),
+    }
 }

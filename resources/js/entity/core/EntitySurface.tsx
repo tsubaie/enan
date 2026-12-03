@@ -85,9 +85,18 @@ function useDismiss(
         }
 
         const key = (event: KeyboardEvent) => {
-            if (event.key === 'Escape' && !event.defaultPrevented && !insidePopup(event.target)) {
-                latest.current.close();
+            if (event.key !== 'Escape' || event.defaultPrevented || insidePopup(event.target)) {
+                return;
             }
+
+            // Esc leaves the text first, which commits it, and closes the record the next time.
+            if (event.target instanceof HTMLElement && event.target.matches('input, textarea')) {
+                event.target.blur();
+
+                return;
+            }
+
+            latest.current.close();
         };
         const press = (event: PointerEvent) => {
             if (latest.current.desktop && event.button === 0 && pressedAway(root.current, event.target)) {

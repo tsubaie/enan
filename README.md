@@ -2,7 +2,7 @@
 
 Enan, a clear view of your office, ported to [Laravel for Rust](https://laravel.com/rust/docs) with an Inertia, React, TypeScript and Tailwind frontend. The interface is in English and Arabic.
 
-So far the app has the app shell, the home page, sign-in with a password or an emailed one-time code, and the first slices of Tasks: a list with views, counts, search and sort, a record panel and a create form. `docs/features/` holds the numbered requirements.
+So far the app has the app shell, the home page, sign-in with a password or an emailed one-time code, and the first slices of Tasks: a list with views, counts, search and sort, a record that saves as you edit it, a create form, and delete with Undo and a trash. `docs/features/` holds the numbered requirements.
 
 ## Getting started
 

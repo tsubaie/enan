@@ -1,0 +1,39 @@
+import { router } from '@inertiajs/react';
+
+import { SaveError } from '../core/save-queue';
+
+// A write that leaves the reader where they are. The server answers with a redirect back, so the
+// page's props are asked for again and the fresh ones are what this resolves to. It runs beside
+// other visits (`async`) and never adds a history entry.
+export function write(
+    method: 'patch' | 'delete' | 'post',
+    url: string,
+    data: Record<string, unknown>,
+    only: string[],
+): Promise<Record<string, unknown>> {
+    return new Promise((resolve, reject) => {
+        const fail = () => {
+            reject(new SaveError('failed'));
+
+            // Handled here, so Inertia does not put its own error dialog over the record.
+            return false;
+        };
+
+        router.visit(url, {
+            method,
+            data: data as Record<string, never>,
+            only,
+            async: true,
+            replace: true,
+            preserveState: true,
+            preserveScroll: true,
+            showProgress: false,
+            onSuccess: (page) => resolve(page.props),
+            // TASKS-B12: a stale revision comes back as an error on `revision`.
+            onError: (errors) => reject(new SaveError(errors.revision ? 'conflict' : 'invalid', errors)),
+            onCancel: fail,
+            onHttpException: fail,
+            onNetworkError: fail,
+        });
+    });
+}

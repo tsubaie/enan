@@ -7,7 +7,7 @@ import { DatePicker } from '@/components/DatePicker';
 import { cn } from '@/lib/cn';
 
 import { useDueLabel } from './due-label';
-import { priorities, type TaskPriority } from './types';
+import { openStatuses, priorities, type TaskPriority, type TaskStatus } from './types';
 
 type Size = 'sm' | 'default';
 
@@ -36,6 +36,28 @@ type PickerProps<V> = {
     id?: string;
     size?: Size;
 };
+
+// TASKS-B02: completing is its own action, so "Completed" is listed only for a task that is.
+export function StatusSelect({ value, onChange, name, id, size }: PickerProps<TaskStatus>) {
+    const t = useTranslations('tasks');
+    const statuses = value === 'completed' ? (['completed', ...openStatuses] as TaskStatus[]) : openStatuses;
+
+    return (
+        <ChoiceSelect
+            items={statuses.map((status) => ({
+                value: status,
+                text: t(status),
+                label: <Option>{t(status)}</Option>,
+            }))}
+            value={value}
+            label={t('status')}
+            name={name}
+            id={id}
+            size={size}
+            onChange={onChange}
+        />
+    );
+}
 
 export function PrioritySelect({ value, onChange, name, id, size }: PickerProps<TaskPriority | ''>) {
     const t = useTranslations('tasks');

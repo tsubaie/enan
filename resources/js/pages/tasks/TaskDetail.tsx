@@ -1,75 +1,102 @@
-import type { ReactNode } from 'react';
-import { useFormatter, useTranslations } from 'use-intl';
+import { useState } from 'react';
+import { useTranslations } from 'use-intl';
 
+import { Property, PropertySheet } from '@/components/Property';
+import { RecordTitleField, recordTitle } from '@/components/RecordTitleField';
+import { Textarea } from '@/components/Textarea';
+import type { RecordApi } from '@/entity/core/types';
 import { cn } from '@/lib/cn';
 
-import { useDueLabel } from './due-label';
-import type { TaskRecord } from './types';
+import { DueDateField, PrioritySelect, StatusSelect } from './TaskPickers';
+import type { TaskPatch, TaskRecord } from './types';
 
-// The record reads as a record: a heading, its properties as facts, then the description. Editing
-// in place arrives with autosave (EP-B25).
-export function TaskDetail({ task, today }: { task: TaskRecord; today: string }) {
+type Props = { task: TaskRecord; today: string; api: RecordApi<TaskPatch> };
+
+// The record reads as a record (EP-B25): the title is its heading and the place it is edited, the
+// properties are facts that become controls on contact, and each change saves on its own.
+export function TaskDetail({ task, today, api }: Props) {
     const t = useTranslations('tasks');
     const common = useTranslations('common');
-    const format = useFormatter();
-    const due = useDueLabel(today)(task);
+    // A task in the trash or already completed is read, not edited.
+    const locked = task.deleted_at !== null || task.status === 'completed';
 
     return (
-        <div className="grid min-w-0 gap-6">
-            <h2
-                tabIndex={-1}
-                dir="auto"
-                className={cn(
-                    'plaintext text-xl font-semibold outline-none',
-                    task.status === 'completed' && 'text-text-muted line-through',
-                )}
-            >
-                {task.title}
-            </h2>
-            <dl className="grid gap-3 text-sm">
-                <Fact label={t('status')}>{t(task.status)}</Fact>
-                <Fact label={t('priority')} unset={!task.priority}>
-                    {task.priority ? t(task.priority) : t('none')}
-                </Fact>
-                <Fact label={t('dueDate')} unset={!due}>
-                    {due ? (
-                        <>
-                            {due.absolute}
-                            {due.tone !== 'muted' && (
-                                <span
-                                    className={cn(
-                                        'ms-3 font-medium',
-                                        due.tone === 'danger' ? 'text-danger' : 'text-accent',
-                                    )}
-                                >
-                                    {due.label}
-                                </span>
-                            )}
-                        </>
-                    ) : (
-                        common('noDate')
+        <fieldset disabled={locked} data-autosave={true} className="grid min-w-0 gap-6">
+            {locked ? (
+                <h2
+                    tabIndex={-1}
+                    dir="auto"
+                    className={cn(
+                        recordTitle,
+                        'plaintext px-2 outline-none',
+                        task.status === 'completed' && 'text-text-muted line-through',
                     )}
-                </Fact>
-            </dl>
-            {task.description && (
-                <p dir="auto" className="plaintext text-sm leading-relaxed whitespace-pre-wrap">
-                    {task.description}
-                </p>
+                >
+                    {task.title}
+                </h2>
+            ) : (
+                <RecordTitleField
+                    value={task.title}
+                    label={t('title')}
+                    required={common('titleRequired')}
+                    save={(title) => api.save({ title })}
+                />
             )}
-            <p className="border-t pt-4 text-xs text-text-muted">
-                {common('updated', {
-                    date: format.dateTime(new Date(task.updated_at), { dateStyle: 'medium', timeStyle: 'short' }),
-                })}
-            </p>
-        </div>
+            <PropertySheet>
+                <Property label={t('status')} quiet={true}>
+                    <StatusSelect
+                        value={task.status}
+                        onChange={(status) => status !== 'completed' && api.save({ status })}
+                    />
+                </Property>
+                <Property label={t('priority')} quiet={true} empty={!task.priority}>
+                    <PrioritySelect
+                        value={task.priority ?? ''}
+                        onChange={(priority) => api.save({ priority: priority || null })}
+                    />
+                </Property>
+                <Property label={t('dueDate')} quiet={true} empty={!task.due_date}>
+                    <DueDateField value={task.due_date} today={today} onChange={(due_date) => api.save({ due_date })} />
+                </Property>
+            </PropertySheet>
+            <Description
+                value={task.description ?? ''}
+                label={t('description')}
+                save={(description) => api.save({ description })}
+            />
+        </fieldset>
     );
 }
 
-function Fact({ label, unset = false, children }: { label: string; unset?: boolean; children: ReactNode }) {
+type DescriptionProps = { value: string; label: string; save: (value: string | null) => void };
+
+// Saves on leave. The draft is re-based whenever the saved text changes, as the title's is.
+function Description({ value, label, save }: DescriptionProps) {
+    const [draft, setDraft] = useState(value);
+    const [seen, setSeen] = useState(value);
+
+    if (seen !== value) {
+        setSeen(value);
+        setDraft(value);
+    }
+
     return (
-        <div className="grid grid-cols-[7.5rem_minmax(0,1fr)] items-baseline gap-3">
-            <dt className="text-text-muted">{label}</dt>
-            <dd className={cn('min-w-0', unset && 'text-text-muted')}>{children}</dd>
-        </div>
+        <Textarea
+            dir="auto"
+            rows={4}
+            maxLength={50000}
+            aria-label={label}
+            placeholder={label}
+            value={draft}
+            className="plaintext leading-relaxed"
+            onChange={(event) => setDraft(event.target.value)}
+            onBlur={(event) => {
+                const next = event.target.value.trim();
+
+                if (next !== value) {
+                    save(next || null);
+                }
+            }}
+        />
     );
 }
