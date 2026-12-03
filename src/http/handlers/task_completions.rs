@@ -1,3 +1,4 @@
+use laravel::inertia;
 use laravel::prelude::*;
 use laravel::validation::invalid;
 
@@ -17,8 +18,12 @@ pub async fn store(
     match tasks.complete(&user, &task, input).await? {
         Completion::Done => Ok(Redirect::back()),
         Completion::Stale => invalid!(revision => "conflict"),
-        // The page asks whether they go too, and says how many there are.
-        Completion::OpenSubtasks(open) => invalid!(open_subtasks => open.to_string()),
+        // The page asks whether they go too; how many there are rides beside the refusal...
+        Completion::OpenSubtasks(open) => {
+            inertia::flash("open_subtasks", open)?;
+
+            invalid!(subtasks => "rule_violation")
+        }
     }
 }
 

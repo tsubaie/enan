@@ -26,6 +26,7 @@ export function useAction(listProp: string) {
 // parent: an ordinary visit that follows the server's redirect. It rejects as `useAction` does.
 export function submit(url: string, data: Record<string, unknown>): Promise<void> {
     return new Promise((resolve, reject) => {
+        let detail: Record<string, unknown> = {};
         const fail = () => {
             reject(new SaveError('failed'));
 
@@ -34,7 +35,10 @@ export function submit(url: string, data: Record<string, unknown>): Promise<void
 
         router.post(url, data as Record<string, never>, {
             onSuccess: () => resolve(),
-            onError: (errors) => reject(new SaveError('invalid', errors)),
+            onFlash: (flash) => {
+                detail = flash;
+            },
+            onError: (errors) => reject(new SaveError('invalid', errors, detail)),
             onCancel: fail,
             onHttpException: fail,
             onNetworkError: fail,

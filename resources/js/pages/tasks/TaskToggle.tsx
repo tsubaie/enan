@@ -61,7 +61,7 @@ export function TaskToggle({ task, onCompleted, subtask = false }: Props) {
             setOpen(null);
         } catch (error) {
             const fields = error instanceof SaveError ? error.fields : {};
-            const subtasks = Number(fields.open_subtasks);
+            const subtasks = error instanceof SaveError && fields.subtasks ? Number(error.detail.open_subtasks) : 0;
 
             if (subtasks > 0) {
                 setOpen(subtasks);

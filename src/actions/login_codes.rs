@@ -5,7 +5,7 @@ use crate::mail::LoginCode;
 use crate::models::User;
 use crate::support::locale::Locale;
 
-// Enan's email codes (Enan ADR 0055): six digits, ten minutes, five attempts, stored hashed.
+// Enan's email codes (Enan ADR 0055): six digits, ten minutes, five attempts, stored hashed...
 pub const MINUTES: i64 = 10;
 pub const MAX_ATTEMPTS: i64 = 5;
 const DIGITS: usize = 6;
@@ -71,7 +71,7 @@ pub fn attempts_key(email: &str) -> String {
     format!("login-code-attempts:{email}")
 }
 
-// Keeps only the digits of a uniformly random alphanumeric string, so each digit stays uniform.
+// Keeps only the digits of a uniformly random alphanumeric string, so each digit stays uniform...
 fn generate() -> String {
     let mut code = String::with_capacity(DIGITS);
 

@@ -1,0 +1,48 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use app::http::handlers::tasks;
+use app::models::{Task, User};
+use laravel::db;
+use laravel::testing::prelude::*;
+
+// The listener outlives the test, so this file holds one test and nothing else...
+static QUERIES: AtomicUsize = AtomicUsize::new(0);
+
+async fn queries_for_the_list(app: &Application, user: &User, rows: usize) -> laravel::Result<usize> {
+    let before = QUERIES.load(Ordering::SeqCst);
+
+    app.get(format!("{}?view=all", route!(tasks::index)?))
+        .acting_as(user)
+        .await
+        .assert_inertia()
+        .has_count("tasks.data", rows);
+
+    Ok(QUERIES.load(Ordering::SeqCst) - before)
+}
+
+#[laravel::test]
+async fn the_list_page_asks_the_same_few_questions_however_long_it_is(app: Application) -> laravel::Result<()> {
+    db::listen(|_| {
+        QUERIES.fetch_add(1, Ordering::SeqCst);
+    });
+
+    let user = User::factory().create().await?;
+    Task::factory().create().await?;
+
+    let short = queries_for_the_list(&app, &user, 1).await?;
+
+    for _ in 0..8 {
+        let parent = Task::factory().create().await?;
+
+        Task::factory().subtask_of(&parent).create().await?;
+        Task::factory().subtask_of(&parent).completed().create().await?;
+    }
+
+    let long = queries_for_the_list(&app, &user, 9).await?;
+
+    assert_eq!(long, short, "rows or their checklists added queries");
+    // The rows, their total, the view counts and the shell's count, with room for the session...
+    assert!(long <= 8, "the list page ran {long} queries");
+
+    Ok(())
+}

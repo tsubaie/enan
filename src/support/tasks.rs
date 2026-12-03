@@ -78,7 +78,7 @@ pub fn search_text(title: &str, description: Option<&str>) -> String {
 }
 
 pub fn normalize(text: &str) -> String {
-    // NFKC first: presentation forms and full-width letters become the letters people type.
+    // NFKC first: presentation forms and full-width letters become the letters people type...
     text.nfkc()
         .flat_map(char::to_lowercase)
         .filter(|letter| !matches!(letter, '\u{064b}'..='\u{0670}' | '\u{0640}'))

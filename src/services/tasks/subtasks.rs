@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use laravel::db;
 use laravel::model::create;
@@ -8,7 +8,7 @@ use laravel::time::civil::Date;
 use serde::Serialize;
 
 use super::{TaskRow, Tasks, Write};
-use crate::models::{Task, TaskStatus, User};
+use crate::models::{Task, User};
 use crate::support::tasks::search_text;
 
 /// How far a checklist is (TASKS-B08).
@@ -16,6 +16,18 @@ use crate::support::tasks::search_text;
 pub struct Progress {
     pub done: u64,
     pub total: u64,
+}
+
+impl Progress {
+    /// From the counts a list query loaded with the task; a task without subtasks has none.
+    pub fn of(task: &Task) -> Option<Self> {
+        let total = task.subtasks.count();
+
+        (total > 0).then(|| Self {
+            done: task.done_subtasks.count(),
+            total,
+        })
+    }
 }
 
 /// One line of a record's checklist.
@@ -84,31 +96,6 @@ pub async fn takes_subtasks(parent: Uuid) -> laravel::Result<bool> {
         .await
 }
 
-/// Checklist progress for the rows of one page, in one query.
-pub async fn progress(parents: &[Uuid]) -> laravel::Result<HashMap<Uuid, Progress>> {
-    let mut progress: HashMap<Uuid, Progress> = HashMap::new();
-
-    if parents.is_empty() {
-        return Ok(progress);
-    }
-
-    let subtasks = Task::query()
-        .filter(Task::parent_id.is_in(parents) & Task::live())
-        .get()
-        .await?;
-
-    for subtask in subtasks {
-        if let Some(parent) = subtask.parent_id {
-            let entry = progress.entry(parent).or_default();
-
-            entry.total += 1;
-            entry.done += u64::from(subtask.status == TaskStatus::Completed);
-        }
-    }
-
-    Ok(progress)
-}
-
 /// The record's checklist, and the subtasks trashed on their own.
 pub async fn checklist(task: &Task, today: Date) -> laravel::Result<(Vec<Subtask>, Vec<Subtask>)> {
     let children = Task::query()
@@ -121,7 +108,7 @@ pub async fn checklist(task: &Task, today: Date) -> laravel::Result<(Vec<Subtask
     let (mut shown, mut trashed) = (Vec::new(), Vec::new());
 
     for child in children {
-        // A task in the trash shows what its Restore brings back; a live one shows what is live.
+        // A task in the trash shows what its Restore brings back; a live one shows what is live...
         let with_parent = match task.deleted_op_id {
             Some(op) => child.deleted_op_id == Some(op),
             None => child.deleted_at.is_none(),
@@ -211,7 +198,9 @@ pub async fn promote(user: &User, task: &Task, revision: i64) -> laravel::Result
             return Ok(Write::Stale);
         }
 
-        Tasks::record(user, task, "task.promoted", None).await
+        Tasks::record(user, task, "task.promoted", None).await?;
+
+        Ok(Write::Done)
     })
     .await
 }
@@ -222,14 +211,13 @@ pub async fn reorder(user: &User, parent: &Task, ids: &[Uuid]) -> laravel::Resul
     let live: HashSet<Uuid> = subtasks().get().await?.iter().map(|task| task.id).collect();
     let named: HashSet<Uuid> = ids.iter().copied().collect();
 
-    // A checklist that gained or lost a line since the reader saw it is not the one they ordered.
+    // A checklist that gained or lost a line since the reader saw it is not the one they ordered...
     if named != live || named.len() != ids.len() {
         return Ok(Write::Stale);
     }
 
     db::transaction(async |_| {
-        // TASKS-I05: no two live subtasks share a position, even mid-way, so every row first
-        // moves out of the range the new positions use.
+        // TASKS-I05: positions are unique even mid-way, so every row first leaves the new range...
         for pass in [-(ids.len() as i64), 0] {
             for (position, id) in (0_i64..).zip(ids) {
                 subtasks()
@@ -240,7 +228,9 @@ pub async fn reorder(user: &User, parent: &Task, ids: &[Uuid]) -> laravel::Resul
             }
         }
 
-        Tasks::record(user, parent, "task.subtasks_reordered", None).await
+        Tasks::record(user, parent, "task.subtasks_reordered", None).await?;
+
+        Ok(Write::Done)
     })
     .await
 }
@@ -255,7 +245,7 @@ pub async fn group(user: &User, input: GroupTasks) -> laravel::Result<Grouping> 
         .filter_map(|subtask| subtask.parent_id)
         .collect();
 
-    // TASKS-I01: a task that has subtasks, or is one, cannot go under a parent.
+    // TASKS-I01: a task that has subtasks, or is one, cannot go under a parent...
     let refused: Vec<String> = chosen
         .iter()
         .filter(|task| task.deleted_at.is_some() || task.parent_id.is_some() || parents.contains(&task.id))

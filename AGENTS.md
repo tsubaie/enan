@@ -9,7 +9,7 @@ This is a full-stack Laravel for Rust application with an Inertia + React + Type
 - `src/http/handlers/` — Request handlers organized by resource.
 - `src/http/middleware/` — Application middleware (including `HandleInertiaRequests`).
 - `src/actions/` — Reusable domain operations (such as sending and redeeming sign-in codes).
-- `src/services/` — One service trait per module, bound in `src/app.rs` and injected into handlers with `Inject` (ADR 0076). A module's business rules live here; handlers authorize, validate, call one service method, and return a page or a redirect.
+- `src/services/` — One service trait per module, bound beside its implementation with `#[singleton(as = dyn ...)]` and injected into handlers with `Inject` (ADR 0076). A module's business rules live here; handlers authorize, validate, call one service method, and return a page or a redirect.
 - `src/jobs/` — Queued jobs.
 - `src/models/` — Database models and factories.
 - `src/config/` — Application configuration structs.
