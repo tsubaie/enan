@@ -24,15 +24,15 @@ async fn a_guest_cannot_change_a_task(app: Application) -> laravel::Result<()> {
     let task = Task::factory().create().await?;
 
     app.patch(route!(tasks::update, &task)?)
-        .json(&json!({"revision": 1, "title": "x"}))
+        .json(json!({"revision": 1, "title": "x"}))
         .await
         .assert_unauthorized();
     app.delete(route!(tasks::destroy, &task)?)
-        .json(&json!({"revision": 1, "op": OP}))
+        .json(json!({"revision": 1, "op": OP}))
         .await
         .assert_unauthorized();
     app.post(route!(task_restorations::store, &task)?)
-        .json(&json!({"revision": 2, "op": OP}))
+        .json(json!({"revision": 2, "op": OP}))
         .await
         .assert_unauthorized();
 
@@ -55,7 +55,7 @@ async fn tasks_b12_a_save_writes_only_the_fields_it_carries(app: Application) ->
     app.patch(route!(tasks::update, &task)?)
         .acting_as(&user)
         .from(&route!(tasks::index)?)
-        .json(&json!({"revision": 1, "title": "  Call the BANK today ", "status": "waiting_on"}))
+        .json(json!({"revision": 1, "title": "  Call the BANK today ", "status": "waiting_on"}))
         .await
         .assert_redirect_to(route!(tasks::index)?);
 
@@ -84,7 +84,7 @@ async fn tasks_b19_a_null_clears_the_field(app: Application) -> laravel::Result<
 
     app.patch(route!(tasks::update, &task)?)
         .acting_as(&user)
-        .json(&json!({"revision": 1, "due_date": null, "priority": null, "description": "Ask about the fee"}))
+        .json(json!({"revision": 1, "due_date": null, "priority": null, "description": "Ask about the fee"}))
         .await
         .assert_redirect();
 
@@ -105,7 +105,7 @@ async fn tasks_b12_a_stale_revision_is_refused_as_a_conflict(app: Application) -
 
     app.patch(route!(tasks::update, &task)?)
         .acting_as(&user)
-        .json(&json!({"revision": 1, "title": "First"}))
+        .json(json!({"revision": 1, "title": "First"}))
         .await
         .assert_redirect();
 
@@ -151,7 +151,7 @@ async fn tasks_b02_completing_is_not_a_plain_save(app: Application) -> laravel::
         let status = app
             .patch(route!(tasks::update, &task)?)
             .acting_as(&user)
-            .json(&body)
+            .json(body.clone())
             .await
             .status();
 
@@ -176,7 +176,7 @@ async fn tasks_b11_delete_moves_the_task_to_the_trash(app: Application) -> larav
 
     app.delete(route!(tasks::destroy, &task)?)
         .acting_as(&user)
-        .json(&json!({"revision": 1, "op": OP, "reason": "Entered twice"}))
+        .json(json!({"revision": 1, "op": OP, "reason": "Entered twice"}))
         .await
         .assert_redirect();
 
@@ -242,7 +242,7 @@ async fn ep_b36b_undo_restores_by_operation_unless_the_record_changed(app: Appli
     app.travel(1.seconds());
     app.post(route!(task_restorations::store, &task)?)
         .acting_as(&user)
-        .json(&json!({"revision": 1, "op": op}))
+        .json(json!({"revision": 1, "op": op}))
         .await
         .assert_redirect();
 
