@@ -1,0 +1,28 @@
+import { describe, expect, it } from 'vite-plus/test';
+
+import { panelKey, panelUrl, readPanel } from './url-state';
+
+describe('url-state', () => {
+    it('EP-B01: new=1 wins over panel', () => {
+        expect(readPanel('/tasks?panel=abc&new=1')).toEqual({ panel: null, creating: true });
+        expect(readPanel('/tasks?panel=abc')).toEqual({ panel: 'abc', creating: false });
+        expect(readPanel('/tasks?panel=')).toEqual({ panel: null, creating: false });
+        expect(readPanel('/tasks')).toEqual({ panel: null, creating: false });
+    });
+
+    it('EP-B01: opening create removes panel, and opening a record removes new', () => {
+        expect(panelUrl('/tasks?view=today&panel=abc', { creating: true })).toBe('/tasks?view=today&new=1');
+        expect(panelUrl('/tasks?view=today&new=1', { panel: 'abc' })).toBe('/tasks?view=today&panel=abc');
+    });
+
+    it('EP-B02: closing keeps every other part of the address', () => {
+        expect(panelUrl('/tasks?view=today&panel=abc', {})).toBe('/tasks?view=today');
+        expect(panelUrl('/tasks?panel=abc', {})).toBe('/tasks');
+    });
+
+    it('keys the panel by what it shows', () => {
+        expect(panelKey({ panel: 'abc', creating: false })).toBe('abc');
+        expect(panelKey({ panel: null, creating: true })).toBe('new');
+        expect(panelKey({ panel: null, creating: false })).toBeNull();
+    });
+});

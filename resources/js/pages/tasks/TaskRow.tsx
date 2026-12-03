@@ -1,0 +1,66 @@
+import { CalendarDays } from 'lucide-react';
+import { useTranslations } from 'use-intl';
+
+import { CardBody, CardExcerpt, CardFacts, CardTitle, cardFact, cardFactIcon } from '@/entity/core/Card';
+import { cn } from '@/lib/cn';
+
+import { useDueLabel } from './due-label';
+import type { Task } from './types';
+
+// Ported from Enan's TaskRow: a card reads top to bottom like a note: the title, a line of the
+// description, then the facts that decide what to do with it.
+export function TaskRow({ task, today }: { task: Task; today: string }) {
+    const t = useTranslations('tasks');
+    const excerpt = task.description?.replace(/\s+/gu, ' ').trim();
+    const due = useDueLabel(today)(task);
+    const status = task.status !== 'next_action' && task.status !== 'completed';
+
+    return (
+        <CardBody>
+            <CardTitle done={task.status === 'completed'} after={<TaskPriorityMark priority={task.priority} />}>
+                {task.title}
+            </CardTitle>
+            {excerpt && <CardExcerpt>{excerpt}</CardExcerpt>}
+            <CardFacts>
+                {due && task.due_date && (
+                    <time
+                        dateTime={task.due_date}
+                        title={due.absolute}
+                        className={cn(
+                            cardFact,
+                            'tabular-nums',
+                            due.tone === 'danger' && 'font-medium text-danger',
+                            due.tone === 'accent' && 'font-medium text-accent',
+                        )}
+                    >
+                        <CalendarDays className={cardFactIcon} aria-hidden={true} />
+                        {due.label}
+                    </time>
+                )}
+                {status && <span className={cardFact}>{t(task.status)}</span>}
+            </CardFacts>
+        </CardBody>
+    );
+}
+
+// Only urgent and high are marked, so the eye lands on what needs it; medium and low live in the
+// record and leave the card quiet.
+function TaskPriorityMark({ priority }: { priority: Task['priority'] }) {
+    const t = useTranslations('tasks');
+
+    if (priority !== 'urgent' && priority !== 'high') {
+        return null;
+    }
+
+    return (
+        <span
+            className={cn(
+                'inline-flex shrink-0 items-center gap-1.5 text-xs leading-none font-normal',
+                priority === 'urgent' ? 'text-danger' : 'text-warning',
+            )}
+        >
+            <span aria-hidden={true} className="size-1.5 rounded-full bg-current" />
+            {t(priority)}
+        </span>
+    );
+}

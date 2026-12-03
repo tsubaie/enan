@@ -1,6 +1,7 @@
 import { Link, router, usePage } from '@inertiajs/react';
-import { House, LogOut, type LucideIcon } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { House, ListTodo, LogOut, type LucideIcon } from 'lucide-react';
+import { createContext, use, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { IntlProvider, useTranslations } from 'use-intl';
 
 import { LanguageToggle } from '@/components/LanguageToggle';
@@ -13,12 +14,26 @@ import type { SharedProps } from '@/types/shared';
 // Ported from Enan's AppShell (ADR 0086): one persistent shell around every page. From 1024 px the
 // menu and the page are two panels inset from the window; below it the page fills the screen under
 // a header and over a floating bottom bar. Only the destinations that exist yet are listed.
-type Destination = { href: string; key: 'home'; icon: LucideIcon };
+type Destination = { href: string; key: 'home' | 'tasks'; icon: LucideIcon };
 
-const destinations: Destination[] = [{ href: '/', key: 'home', icon: House }];
+const destinations: Destination[] = [
+    { href: '/', key: 'home', icon: House },
+    { href: '/tasks', key: 'tasks', icon: ListTodo },
+];
+
+// EP-B07: a page's title sits in the shell's header. The header owns the place and the page fills it.
+const TitleSlot = createContext<HTMLElement | null>(null);
+
+export function ShellTitle({ children }: { children: ReactNode }) {
+    const slot = use(TitleSlot);
+
+    return slot ? createPortal(children, slot) : null;
+}
 
 export function AppShell({ children }: { children: ReactNode }) {
     const { locale, dir, messages } = usePage<SharedProps>().props;
+
+    const [title, setTitle] = useState<HTMLElement | null>(null);
 
     useDocumentLanguage(locale, dir);
 
@@ -27,12 +42,12 @@ export function AppShell({ children }: { children: ReactNode }) {
             <div className="flex h-dvh flex-col overflow-hidden bg-bg lg:grid lg:grid-cols-[240px_minmax(0,1fr)]">
                 <Sidebar />
                 <div className="app-canvas flex min-h-0 min-w-0 flex-1 flex-col bg-surface lg:m-2 lg:overflow-hidden lg:rounded-2xl lg:border">
-                    <Header />
+                    <Header title={setTitle} />
                     <main
                         id="content"
                         className="min-h-0 min-w-0 flex-1 overflow-y-auto pb-[var(--mobile-nav-clear)] lg:pb-0"
                     >
-                        {children}
+                        <TitleSlot value={title}>{children}</TitleSlot>
                     </main>
                 </div>
                 <nav className="mobile-navigation fixed inset-x-3 bottom-[var(--mobile-nav-bottom)] z-30 flex gap-0.5 rounded-[28px] border p-1 lg:hidden">
@@ -86,7 +101,7 @@ function Destinations({ rail }: { rail: boolean }) {
     ));
 }
 
-function Header() {
+function Header({ title }: { title: (slot: HTMLElement | null) => void }) {
     const t = useTranslations('common');
     const { locale, user } = usePage<SharedProps>().props;
     const { pending, choose } = useLanguageChoice();
@@ -100,6 +115,7 @@ function Header() {
             >
                 <Logo className="size-5" />
             </Link>
+            <h1 ref={title} className="min-w-0 truncate text-nav font-normal empty:hidden" />
             <div className="ms-auto flex shrink-0 items-center gap-1">
                 <LanguageToggle
                     current={locale}

@@ -1,6 +1,6 @@
 # Feature: Entity pages (shared list + detail framework)
 
-**Status:** in progress. The **Slice** column says which pull request delivers each requirement; a requirement is done only when its named test exists and passes.
+**Status:** in progress. Delivered so far (slice 1): EP-B02, EP-B03 (the notice; "Show in All" arrives with views in slice 2), EP-B04, EP-B17, EP-B20 (card rows), EP-B21 (create form), EP-B26, EP-B30, EP-B38. The **Slice** column says which pull request delivers each requirement; a requirement is done only when its named test exists and passes.
 **Owner:** `resources/js/entity`
 **Source:** ported from the original Enan app's `docs/features/entity-pages.md`. Requirement ids are kept so the two can be compared. Rules in the architecture repository win where they differ: ADR 0085 (pure components, deletion), ADR 0086 (panel state), ADR 0087 (one breakpoint).
 
@@ -36,7 +36,7 @@ The module's `index` handler renders one page with these props:
 | `items` (named per module, e.g. `tasks`) | First load and list reloads | A cursor page wrapped for `<InfiniteScroll>` |
 | `counts` | With the list | One number per view |
 | `filters` | With the list | The resolved view, search phrase, sort, facets, and the default view |
-| `detail` | Only when `?panel=<id>` is present | The open record, or absent when it is missing or not allowed |
+| `detail` | When asked for; evaluated lazily, so a "Show more" request skips it | The record `?panel=<id>` names, or `null` when no record is open, or it is missing or not allowed |
 
 Writes are ordinary routes that redirect back: `POST` creates, `PATCH` saves with the record's `revision`, `DELETE` soft-deletes, and a restorations resource restores.
 
@@ -137,7 +137,7 @@ Writes are ordinary routes that redirect back: `POST` creates, `PATCH` saves wit
 
 ## Tests
 
-- Rust, per module page: `assert_inertia()` on the list, `reload_only(&["detail"])` for the record, missing `detail` for an unknown id.
+- Rust, per module page: `assert_inertia()` on the list, `reload_only(&["detail"])` for the record, a `null` `detail` for an unknown id.
 - JS, ported from the original where the logic is pure: `url-state`, `save-queue`, `keyboard`, `pointer-away`, `row-motion`, `neighbors`, `list-window`.
 - One render test per page from the props the Rust test asserted (ADR 0084).
 - Every test name carries the requirement id it proves.
