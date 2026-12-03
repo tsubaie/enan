@@ -14,7 +14,7 @@ import { EntityPanel } from '../core/EntityPanel';
 import { EntityDetailSkeleton, EntityListSkeleton, EntityNotFound, EntityOutside } from '../core/EntityStates';
 import { EntitySurface } from '../core/EntitySurface';
 import { EntitySort, EntityToolbar, RailCreate, narrowed } from '../core/EntityToolbar';
-import { EntityStats, EntityViews } from '../core/EntityViews';
+import { EntityViewSummary, EntityViews } from '../core/EntityViews';
 import type { CreateApi, Entity, Group, RecordApi, Revised, SortOption, View } from '../core/types';
 import { panelKey } from '../core/url-state';
 import { markListStale, useStaleList } from './stale-list';
@@ -98,12 +98,22 @@ export function EntityPage<T extends Entity, D extends Revised, C extends Record
     return (
         <>
             <Head title={props.title} />
-            <ShellTitle>{props.title}</ShellTitle>
+            <ShellTitle
+                after={
+                    // EP-B35: the rail says the same thing wherever it is showing.
+                    !desktop && <EntityViewSummary {...views} open={() => setFiltersOpen(true)} />
+                }
+            >
+                {props.title}
+            </ShellTitle>
             <EntitySurface
                 panel={panelKey(state)}
                 desktop={desktop}
                 close={panel.close}
                 rows={props.items.length}
+                create={panel.create}
+                clear={list.clear}
+                narrowed={narrowed(list.state)}
                 rail={
                     <>
                         <RailCreate create={panel.create} />
@@ -122,8 +132,6 @@ export function EntityPage<T extends Entity, D extends Revised, C extends Record
                             create={panel.create}
                             openFilters={() => setFiltersOpen(true)}
                         />
-                        {/* EP-B35: the strip stands in for the rail, so it shows only where the rail does not. */}
-                        {!desktop && <EntityStats {...views} />}
                     </>
                 }
                 list={
@@ -131,7 +139,12 @@ export function EntityPage<T extends Entity, D extends Revised, C extends Record
                         {detail && !list.pending && !props.items.some((item) => item.id === detail.id) && (
                             <EntityOutside showAll={list.showAll} />
                         )}
-                        {list.pending ? (
+                        {list.retry ? (
+                            // EP-B16: a list that did not load says so where the rows would be.
+                            <div className="px-3 py-6 @lg:ps-0 @lg:pe-6">
+                                <ErrorPanel action={{ label: t('retry'), run: list.retry }}>{t('error')}</ErrorPanel>
+                            </div>
+                        ) : list.pending ? (
                             <EntityListSkeleton />
                         ) : (
                             <InfiniteScroll
@@ -157,6 +170,7 @@ export function EntityPage<T extends Entity, D extends Revised, C extends Record
                                     group={list.state.sort ? undefined : props.group}
                                     partial={total !== undefined && props.items.length < total}
                                     narrowed={narrowed(list.state)}
+                                    pending={list.pending}
                                     open={panel.open}
                                     create={panel.create}
                                     clear={list.clear}

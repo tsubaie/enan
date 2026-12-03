@@ -32,7 +32,6 @@ export function EntityDeleteDialog({ open, pending, cancel, confirm }: DeletePro
                     }}
                 >
                     <Input
-                        dir="auto"
                         maxLength={1000}
                         aria-label={t('deleteReason')}
                         placeholder={t('deleteReason')}

@@ -13,10 +13,19 @@ export type AppliedFilters = { view: string; q: string | null; sort: string | nu
 export function useListState(listProp: string, filters: AppliedFilters) {
     const { url } = usePage();
     const [pending, setPending] = useState(false);
+    // EP-B16: the last list the reader asked for did not arrive.
+    const [failed, setFailed] = useState<(() => void) | null>(null);
     const state: ListState = { view: filters.view, q: filters.q ?? '', sort: filters.sort ?? '' };
 
     const visit = useCallback(
-        (target: string, only: string[]) =>
+        (target: string, only: string[]) => {
+            const fail = () => {
+                setFailed(() => () => visit(target, only));
+
+                // Said in the list's place, so Inertia does not put its own error dialog over the page.
+                return false;
+            };
+
             router.get(
                 target,
                 {},
@@ -25,10 +34,16 @@ export function useListState(listProp: string, filters: AppliedFilters) {
                     reset: [listProp],
                     preserveState: true,
                     replace: true,
-                    onStart: () => setPending(true),
+                    onStart: () => {
+                        setPending(true);
+                        setFailed(null);
+                    },
                     onFinish: () => setPending(false),
+                    onHttpException: fail,
+                    onNetworkError: fail,
                 },
-            ),
+            );
+        },
         [listProp],
     );
 
@@ -42,6 +57,8 @@ export function useListState(listProp: string, filters: AppliedFilters) {
         state,
         /** The rows on screen belong to the list the reader has just left. */
         pending,
+        /** Asks again for the list that failed to load, or null when the last one arrived. */
+        retry: failed,
         change,
         clear: () => change({ view: 'all', q: '', sort: '' }),
         /** EP-B03: keeps the open record and widens the list around it. */

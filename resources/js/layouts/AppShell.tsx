@@ -25,10 +25,21 @@ const destinations: Destination[] = [
 // EP-B07: a page's title sits in the shell's header. The header owns the place and the page fills it.
 const TitleSlot = createContext<HTMLElement | null>(null);
 
-export function ShellTitle({ children }: { children: ReactNode }) {
+export function ShellTitle({ children, after }: { children: ReactNode; after?: ReactNode }) {
     const slot = use(TitleSlot);
 
-    return slot ? createPortal(children, slot) : null;
+    return slot
+        ? createPortal(
+              <>
+                  {/* A phone's header has room for one of the two, and what follows says more. */}
+                  <h1 className={cn('min-w-0 shrink-0 truncate text-nav font-normal', after && 'max-sm:sr-only')}>
+                      {children}
+                  </h1>
+                  {after}
+              </>,
+              slot,
+          )
+        : null;
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -129,7 +140,7 @@ function Header({ title }: { title: (slot: HTMLElement | null) => void }) {
             >
                 <Logo className="size-5" />
             </Link>
-            <h1 ref={title} className="min-w-0 truncate text-nav font-normal empty:hidden" />
+            <div ref={title} className="flex min-w-0 items-center gap-2 empty:hidden" />
             <div className="ms-auto flex shrink-0 items-center gap-1">
                 <LanguageToggle
                     current={locale}
@@ -145,7 +156,8 @@ function Header({ title }: { title: (slot: HTMLElement | null) => void }) {
                         className="inline-flex h-8 items-center gap-2 rounded-full px-3 text-sm text-text-muted transition-colors hover:bg-[var(--nav-hover)] hover:text-text"
                     >
                         <LogOut className="size-4 rtl:rotate-180" aria-hidden={true} />
-                        {t('logout')}
+                        {/* The name stays for assistive tech where a phone's header has no room to show it. */}
+                        <span className="max-sm:sr-only">{t('logout')}</span>
                     </button>
                 )}
             </div>

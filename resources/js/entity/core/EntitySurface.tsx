@@ -2,7 +2,9 @@ import { useEffect, useRef, type ReactNode } from 'react';
 
 import { cn } from '@/lib/cn';
 
-import { insidePopup, pressedAway } from './pointer-away';
+import { pressedAway } from './pointer-away';
+import { useEntityKeyboard } from './use-entity-keyboard';
+import { useSheetDismiss } from './use-sheet-dismiss';
 
 type Props = {
     /** What the panel shows: a record's id, `new`, or nothing. */
@@ -10,6 +12,10 @@ type Props = {
     /** From 1024 px the record is a slide-over beside the list; below it, a sheet over it. */
     desktop: boolean;
     close: () => void;
+    /** EP-B06: `n` opens the create form, and Esc clears a narrowed list. */
+    create: () => void;
+    clear: () => void;
+    narrowed: boolean;
     /** How many rows the list holds, so focus can return to one that has only just arrived. */
     rows: number;
     /** The views rail, shown beside the list from 1024 px (EP-B07). */
@@ -22,11 +28,15 @@ type Props = {
 // Ported from Enan's EntitySurface. EP-B26: from 1024 px the record is a slide-over, fixed against
 // the window, so the list keeps the width it had and no row moves when one is opened. It is not
 // modal: nothing behind it is inert. Below 1024 px it is a sheet over the dimmed list (EP-B08).
-export function EntitySurface({ panel, desktop, close, rows, rail, toolbar, list, children }: Props) {
+export function EntitySurface({ panel, desktop, close, rows, rail, toolbar, list, children, ...keys }: Props) {
     const root = useRef<HTMLElement>(null);
 
+    const sheet = useRef<HTMLElement>(null);
+
     useRowFocus(root, panel, rows);
-    useDismiss(root, { open: panel !== null, desktop, close });
+    useEntityKeyboard(root, { panel: panel !== null, close, ...keys });
+    usePressAway(root, { open: panel !== null, desktop, close });
+    useSheetDismiss(sheet, { key: panel, phone: !desktop, close });
 
     return (
         <section ref={root} className={cn('entity-page min-w-0', panel && 'entity-page-open')}>
@@ -55,6 +65,7 @@ export function EntitySurface({ panel, desktop, close, rows, rail, toolbar, list
                     ))}
                 {panel && (
                     <aside
+                        ref={sheet}
                         key={panel}
                         className="entity-detail min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain bg-surface lg:fixed lg:inset-y-2 lg:end-2 lg:z-30 lg:w-[clamp(480px,46%,880px)] lg:rounded-[20px] lg:border lg:[box-shadow:var(--shadow-slideover)]"
                     >
@@ -66,10 +77,9 @@ export function EntitySurface({ panel, desktop, close, rows, rail, toolbar, list
     );
 }
 
-// Esc closes the record wherever focus is, and from 1024 px so does a press on the page outside
-// it (EP-B43). Below that the dimmed page above the sheet is the tap target. An open popup, such as
-// a dropdown or the date picker, takes Esc first.
-function useDismiss(
+// EP-B43: from 1024 px a press on the page's ground outside the record closes it, as Esc does.
+// Below that the dimmed page above the sheet is the tap target.
+function usePressAway(
     root: { current: HTMLElement | null },
     options: { open: boolean; desktop: boolean; close: () => void },
 ) {
@@ -84,45 +94,39 @@ function useDismiss(
             return;
         }
 
-        const key = (event: KeyboardEvent) => {
-            if (event.key !== 'Escape' || event.defaultPrevented || insidePopup(event.target)) {
-                return;
-            }
-
-            // Esc leaves the text first, which commits it, and closes the record the next time.
-            if (event.target instanceof HTMLElement && event.target.matches('input, textarea')) {
-                event.target.blur();
-
-                return;
-            }
-
-            latest.current.close();
-        };
         const press = (event: PointerEvent) => {
             if (latest.current.desktop && event.button === 0 && pressedAway(root.current, event.target)) {
                 latest.current.close();
             }
         };
 
-        document.addEventListener('keydown', key);
         document.addEventListener('pointerdown', press, true);
 
-        return () => {
-            document.removeEventListener('keydown', key);
-            document.removeEventListener('pointerdown', press, true);
-        };
+        return () => document.removeEventListener('pointerdown', press, true);
     }, [root, options.open]);
 }
 
 // EP-B17: when the panel closes, focus returns to the row it was opened from. Going back in
 // history mounts the page afresh, so the row to return to is remembered outside the component. A
 // record that was just created has no row until the list reloads, so the effect waits for it.
-let lastOpened: string | null = null;
+// EP-B05: a record that was deleted has no row to return to, so focus goes to the one after it.
+let lastOpened: { id: string; neighbour: string | null } | null = null;
 
 function useRowFocus(root: { current: HTMLElement | null }, panel: string | null, rows: number) {
     useEffect(() => {
+        const find = (id: string | null) =>
+            id ? root.current?.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(id)}"]`) : null;
+
         if (panel) {
-            lastOpened = panel;
+            const all = [...(root.current?.querySelectorAll<HTMLElement>('[data-row-id]') ?? [])];
+            const index = all.findIndex((row) => row.dataset.rowId === panel);
+            const neighbour = index === -1 ? null : (all[index + 1] ?? all[index - 1])?.dataset.rowId;
+
+            // The neighbour is kept from the last time the row was on screen.
+            lastOpened = {
+                id: panel,
+                neighbour: neighbour ?? (lastOpened?.id === panel ? lastOpened.neighbour : null),
+            };
 
             return;
         }
@@ -131,14 +135,24 @@ function useRowFocus(root: { current: HTMLElement | null }, panel: string | null
             return;
         }
 
-        const row = root.current?.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(lastOpened)}"]`);
+        const row = find(lastOpened.id);
+        const lost = document.activeElement === document.body;
 
         if (row) {
-            row.focus({ preventScroll: true });
+            if (lost) {
+                row.focus({ preventScroll: true });
+            }
+
+            // The row may still be on its way out; the next change to the list settles it.
+            return;
+        }
+
+        if (lost) {
+            find(lastOpened.neighbour)?.focus({ preventScroll: true });
         }
 
         // The reader has moved on once focus is somewhere of their choosing...
-        if (row || document.activeElement !== document.body) {
+        if (document.activeElement !== document.body) {
             lastOpened = null;
         }
     }, [root, panel, rows]);

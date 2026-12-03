@@ -16,18 +16,18 @@ import type { Group, SortOption, View } from '@/entity/core/types';
 
 import type { Task, TaskBand } from './types';
 
-/** TASKS-B04, in the order the rail lists them. The featured ones are the strip's readings. */
+/** TASKS-B04, in the order the rail lists them. */
 export function useTaskViews(): View[] {
     const t = useTranslations('tasks');
 
     return [
         { id: 'all', label: t('all'), icon: ListChecks },
-        { id: 'today', label: t('today'), icon: Sun, featured: 1, tone: 'accent' },
-        { id: 'overdue', label: t('overdue'), icon: AlertCircle, featured: 2, tone: 'danger' },
+        { id: 'today', label: t('today'), icon: Sun },
+        { id: 'overdue', label: t('overdue'), icon: AlertCircle },
         { id: 'upcoming', label: t('upcoming'), icon: CalendarDays },
-        { id: 'next', label: t('next'), icon: Play, featured: 3 },
-        { id: 'waiting', label: t('waiting'), icon: Clock, featured: 4 },
-        { id: 'inbox', label: t('inbox'), icon: Inbox, featured: 0 },
+        { id: 'next', label: t('next'), icon: Play },
+        { id: 'waiting', label: t('waiting'), icon: Clock },
+        { id: 'inbox', label: t('inbox'), icon: Inbox },
         { id: 'someday', label: t('someday'), icon: Moon },
         { id: 'completed', label: t('completed'), icon: CheckCircle2, separated: true },
         { id: 'trash', label: t('trash'), icon: Trash2 },
