@@ -10,7 +10,8 @@ use laravel::time::{Timestamp, ToSpan};
 use laravel::validation::Sometimes;
 use serde::Serialize;
 
-use crate::models::{AuditEntry, Task, TaskPolicy, TaskPriority, TaskStatus, User};
+use crate::models::{Task, TaskPolicy, TaskPriority, TaskStatus, User};
+use crate::support::audit;
 use crate::support::tasks::{Band, TaskSort, TaskView, band_of, normalize, search_text, today};
 
 mod completion;
@@ -279,19 +280,6 @@ impl Tasks {
         Task::query().filter(Task::id.eq(task.id) & Task::revision.eq(revision))
     }
 
-    /// EP-B36d: the audit log names who did what to which record, and why when they said.
-    async fn record(user: &User, task: &Task, action: &str, reason: Option<String>) -> laravel::Result<()> {
-        create!(AuditEntry {
-            actor_id: user.id,
-            action: action,
-            subject_id: task.id,
-            reason: reason,
-        })
-        .await?;
-
-        Ok(())
-    }
-
     /// The tasks one delete operation removed and nothing has restored.
     fn of_operation(op: Uuid) -> Builder<Task> {
         Task::query().filter(Task::trashed() & Task::deleted_op_id.eq(op))
@@ -531,7 +519,7 @@ impl TaskService for Tasks {
                 return Ok(Write::Stale);
             }
 
-            Self::record(user, task, "task.updated", None).await?;
+            audit::record(user, "task.updated", task.id, None).await?;
 
             Ok(Write::Done)
         })
@@ -554,7 +542,7 @@ impl TaskService for Tasks {
 
             subtasks::trash_under(user, &[task.id], input.op).await?;
 
-            Self::record(user, task, "task.deleted", input.reason).await?;
+            audit::record(user, "task.deleted", task.id, input.reason).await?;
 
             Ok(Write::Done)
         })
@@ -602,7 +590,7 @@ impl TaskService for Tasks {
             let deleted = delete.await?;
 
             for task in Self::of_operation(input.op).get().await? {
-                Self::record(user, &task, "task.deleted", input.reason.clone()).await?;
+                audit::record(user, "task.deleted", task.id, input.reason.clone()).await?;
             }
 
             subtasks::trash_under(user, &input.ids, input.op).await?;

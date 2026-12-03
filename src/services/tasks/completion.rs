@@ -5,6 +5,7 @@ use laravel::time::Timestamp;
 
 use super::{CompleteTask, Completion, Tasks, Write};
 use crate::models::{Task, TaskCompletion, TaskCompletionItem, TaskStatus, User};
+use crate::support::audit;
 
 fn open_subtasks(task: &Task) -> Builder<Task> {
     Task::query().filter(Task::parent_id.eq(task.id) & Task::live() & Task::status.ne(TaskStatus::Completed))
@@ -62,7 +63,7 @@ pub async fn complete(user: &User, task: &Task, input: CompleteTask) -> laravel:
             })
             .await?;
 
-            Tasks::record(user, row, "task.completed", None).await?;
+            audit::record(user, "task.completed", row.id, None).await?;
         }
 
         Ok(Completion::Done)
@@ -116,7 +117,7 @@ pub async fn undo(user: &User, task: &Task, op: Uuid) -> laravel::Result<Write> 
                 .updated_by(user.id)
                 .await?;
 
-            Tasks::record(user, &row, "task.completion_undone", None).await?;
+            audit::record(user, "task.completion_undone", row.id, None).await?;
         }
 
         TaskCompletion::query()
@@ -145,7 +146,7 @@ pub async fn reopen(user: &User, task: &Task, revision: i64) -> laravel::Result<
             return Ok(Write::Stale);
         }
 
-        Tasks::record(user, task, "task.reopened", None).await?;
+        audit::record(user, "task.reopened", task.id, None).await?;
 
         Ok(Write::Done)
     })

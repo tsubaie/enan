@@ -9,6 +9,7 @@ use serde::Serialize;
 
 use super::{TaskRow, Tasks, Write};
 use crate::models::{Task, User};
+use crate::support::audit;
 use crate::support::tasks::search_text;
 
 /// How far a checklist is (TASKS-B08).
@@ -145,7 +146,7 @@ pub async fn trash_under(user: &User, parents: &[Uuid], op: Uuid) -> laravel::Re
             .updated_by(user.id)
             .await?;
 
-        Tasks::record(user, subtask, "task.deleted", None).await?;
+        audit::record(user, "task.deleted", subtask.id, None).await?;
     }
 
     Ok(())
@@ -178,7 +179,7 @@ pub async fn restore(user: &User, rows: &[Task]) -> laravel::Result<usize> {
 
         restored += usize::try_from(restore.await?).unwrap_or(0);
 
-        Tasks::record(user, row, "task.restored", None).await?;
+        audit::record(user, "task.restored", row.id, None).await?;
     }
 
     Ok(restored)
@@ -198,7 +199,7 @@ pub async fn promote(user: &User, task: &Task, revision: i64) -> laravel::Result
             return Ok(Write::Stale);
         }
 
-        Tasks::record(user, task, "task.promoted", None).await?;
+        audit::record(user, "task.promoted", task.id, None).await?;
 
         Ok(Write::Done)
     })
@@ -228,7 +229,7 @@ pub async fn reorder(user: &User, parent: &Task, ids: &[Uuid]) -> laravel::Resul
             }
         }
 
-        Tasks::record(user, parent, "task.subtasks_reordered", None).await?;
+        audit::record(user, "task.subtasks_reordered", parent.id, None).await?;
 
         Ok(Write::Done)
     })
@@ -279,7 +280,7 @@ pub async fn group(user: &User, input: GroupTasks) -> laravel::Result<Grouping> 
                 .await?;
         }
 
-        Tasks::record(user, &parent, "task.grouped", None).await?;
+        audit::record(user, "task.grouped", parent.id, None).await?;
 
         Ok(Grouping::Done(parent.id))
     })

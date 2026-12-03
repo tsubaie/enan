@@ -13,13 +13,13 @@ This is a full-stack Laravel for Rust application with an Inertia + React + Type
 - `src/jobs/` — Queued jobs.
 - `src/models/` — Database models and factories.
 - `src/config/` — Application configuration structs.
-- `src/support/` — Shared value objects (such as `Locale`).
+- `src/support/` — Shared value objects (such as `Locale`) and `audit::record`, the one writer of the audit log. Services call it inside the transaction of the change; reactions to a change are domain events delivered after the commit (ADR 0096).
 - `src/console/`, `src/events/` & `src/listeners/` — Console commands, events and listeners, created when the first one is needed.
 - `database/migrations/` — SQL migrations.
 - `resources/js/pages/` — Inertia React page components.
 - `resources/js/components/` — Design-system primitives. Pure: they take data and callbacks as properties and may not import `@inertiajs/*` (ADR 0085, enforced by lint).
 - `resources/js/entity/core/` — The shared list + detail framework's pure logic and components (same import rule).
-- `resources/js/entity/adapter/` — The only entity code that talks to Inertia (`EntityPage`, `usePanelState`, `useBreakpoint`).
+- `resources/js/entity/adapter/` — The only entity code that talks to Inertia (`EntityPage`, `usePanelState`, `useBreakpoint`). A form that is filled in and then sent (a create form, an action's dialog) posts through `useSubmitForm`, which wraps Inertia's `useForm`; a record edited in place saves through the save queue.
 - `docs/features/` — Numbered requirements per feature (`entity-pages.md`, `tasks.md`). Update them in the same pull request as the behaviour, and name each test after the requirement id it proves.
 - `tests/` — Feature and direct component tests (`#[laravel::test]`).
 

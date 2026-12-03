@@ -1,5 +1,5 @@
 import type { InfiniteScrollRef } from '@inertiajs/core';
-import { Head, InfiniteScroll, router, usePoll } from '@inertiajs/react';
+import { Head, InfiniteScroll, usePoll } from '@inertiajs/react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
 
@@ -45,6 +45,7 @@ import { useBulkRemove } from './useBulkRemove';
 import { useLayout } from './useLayout';
 import { useListState, type AppliedFilters } from './useListState';
 import { useNeighbours } from './useNeighbours';
+import { useSubmitForm } from './useSubmitForm';
 import { usePanelState } from './usePanelState';
 import { useRecord, type Leave } from './useRecord';
 
@@ -393,26 +394,9 @@ function useRefresh(listProp: string, firstPageOnly: boolean) {
 // replaces the create form's history entry, so closing the record goes back to the list, whose
 // rows are then fetched again.
 function useCreate<C extends Record<string, unknown>>(storeUrl: string, cancel: () => void): CreateApi<C> {
-    const [pending, setPending] = useState(false);
-    const [errors, setErrors] = useState<Partial<Record<string, string>>>({});
+    const form = useSubmitForm<C>(storeUrl, { replace: true, onSuccess: markListStale });
 
-    return {
-        pending,
-        errors,
-        cancel,
-        submit: (fields) =>
-            router.post(storeUrl, fields as Record<string, never>, {
-                replace: true,
-                preserveScroll: true,
-                onStart: () => setPending(true),
-                onFinish: () => setPending(false),
-                onError: setErrors,
-                onSuccess: () => {
-                    markListStale();
-                    setErrors({});
-                },
-            }),
-    };
+    return { ...form, cancel };
 }
 
 type RecordProps<D extends Revised, P extends object> = {
