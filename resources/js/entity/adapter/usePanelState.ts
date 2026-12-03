@@ -16,8 +16,11 @@ export function usePanelState(detailProp: string) {
     const [target, setTarget] = useState<PanelState | null>(null);
     // EP-B02: whether the open panel added a history entry in this page session.
     const pushed = useRef(false);
+    // EP-B16: the record the reader asked for did not arrive. The address has not moved, so the
+    // panel stays on what was asked for and says so.
+    const [failed, setFailed] = useState<PanelState | null>(null);
 
-    const state = target ?? current;
+    const state = target ?? failed ?? current;
     const open = panelKey(current) !== null;
 
     useEffect(() => {
@@ -27,6 +30,13 @@ export function usePanelState(detailProp: string) {
     }, [open]);
 
     function visit(next: PanelState, replace: boolean) {
+        const fail = () => {
+            setFailed(next);
+
+            // Said in the record's place, so Inertia does not put its own error dialog over the page.
+            return false;
+        };
+
         router.get(
             panelUrl(url, next),
             {},
@@ -35,8 +45,13 @@ export function usePanelState(detailProp: string) {
                 preserveState: true,
                 preserveScroll: true,
                 replace,
-                onStart: () => setTarget(next),
+                onStart: () => {
+                    setTarget(next);
+                    setFailed(null);
+                },
                 onFinish: () => setTarget(null),
+                onHttpException: fail,
+                onNetworkError: fail,
             },
         );
     }
@@ -54,10 +69,23 @@ export function usePanelState(detailProp: string) {
         state,
         /** A visit is on its way, so the record on screen may not be the one asked for yet. */
         loading: target !== null,
+        /** Asks again for the record that failed to load, or null when the last one arrived. */
+        retry: failed && target === null ? () => show(failed) : null,
         open: (id: string) => show({ panel: id, creating: false }),
         create: () => show({ panel: null, creating: true }),
         // EP-B02: closing goes back one entry when this session opened the panel, else replaces it.
         close: () => {
+            // Nothing was opened, so there is nothing in the address to close.
+            if (failed) {
+                setFailed(null);
+
+                if (!open) {
+                    pushed.current = false;
+                }
+
+                return;
+            }
+
             if (!pushed.current) {
                 visit(closed, true);
 

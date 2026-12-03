@@ -7,7 +7,19 @@ export type Entity = { id: string };
 export type PanelState = { panel: string | null; creating: boolean };
 
 /** What the list is showing, as the URL says it. An empty `sort` is the module's own order. */
-export type ListState = { view: string; q: string; sort: string };
+export type ListState = { view: string; q: string; sort: string; facets: Record<string, string> };
+
+/** A change to the list: any of its keys, and any facet by its own key. */
+export type ListPatch = Partial<Omit<ListState, 'facets'>> & { facets?: Record<string, string> };
+
+/**
+ * EP-B42: one URL key the list is narrowed by. Most are a choice from a fixed list, whose first
+ * option is the empty value; a date facet is one calendar day.
+ */
+export type Facet = { key: string; label: string } & (
+    | { kind?: 'choice'; options: { value: string; label: string }[] }
+    | { kind: 'date'; today: string }
+);
 
 /** A named slice of a module's list, as the rail and the featured strip show it. */
 export type View = {

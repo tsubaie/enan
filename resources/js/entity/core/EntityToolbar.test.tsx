@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { renderWithMessages } from '@/testing/render';
 
 import { EntitySearch, SEARCH_DELAY } from './EntitySearch';
-import { narrowed } from './EntityToolbar';
+import { EntityToolbar, narrowed } from './EntityToolbar';
 
 afterEach(() => {
     cleanup();
@@ -13,9 +13,29 @@ afterEach(() => {
 
 describe('the list bar', () => {
     it('EP-B33: a sort is not a filter', () => {
-        expect(narrowed({ view: 'all', q: '', sort: 'title' })).toBe(false);
-        expect(narrowed({ view: 'all', q: 'lease', sort: '' })).toBe(true);
-        expect(narrowed({ view: 'today', q: '', sort: '' })).toBe(true);
+        const all = { view: 'all', q: '', sort: '', facets: {} };
+
+        expect(narrowed({ ...all, sort: 'title' })).toBe(false);
+        expect(narrowed({ ...all, q: 'lease' })).toBe(true);
+        expect(narrowed({ ...all, view: 'today' })).toBe(true);
+    });
+
+    it('TASKS-B05: a facet in use narrows the list and is counted on Filter; an empty one is neither', () => {
+        const state = { view: 'all', q: '', sort: '', facets: { priority: 'urgent', due: '' } };
+        const openFilters = vi.fn<() => void>();
+        const bar = { searchLabel: 'Search tasks', sorts: [], covered: false, facets: true };
+        const noop = () => {};
+
+        expect(narrowed(state)).toBe(true);
+        expect(narrowed({ ...state, facets: { priority: '', due: '' } })).toBe(false);
+
+        renderWithMessages(
+            <EntityToolbar {...bar} state={state} change={noop} clear={noop} create={noop} openFilters={openFilters} />,
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'Filters · 1' }));
+
+        expect(openFilters).toHaveBeenCalledOnce();
     });
 
     it("EP-B41: the search field carries the module's name and searches after a pause", () => {
