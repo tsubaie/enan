@@ -102,6 +102,19 @@ impl TaskFactory {
         })
     }
 
+    /// Sets the title together with the text search reads.
+    pub fn titled(self, title: &'static str) -> Self {
+        self.state(move |task, _| task.title(title).search_text(search_text(title, None)))
+    }
+
+    pub fn status(self, status: TaskStatus) -> Self {
+        self.state(move |task, _| task.status(status))
+    }
+
+    pub fn priority(self, priority: TaskPriority) -> Self {
+        self.state(move |task, _| task.priority(priority))
+    }
+
     pub fn due(self, date: Date) -> Self {
         self.state(move |task, _| task.due_date(date))
     }
