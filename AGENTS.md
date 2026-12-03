@@ -5,13 +5,15 @@ This is a full-stack Laravel for Rust application with an Inertia + React + Type
 ## Project Layout
 
 - `src/app.rs` — Application configuration (`Application::configure()`), migrations, auth, routing, and middleware.
-- `src/routes/` — Route definitions (`web.rs`, `api.rs`, `channels.rs`).
+- `src/routes/` — Route definitions (`web.rs`, `api.rs`; add `channels.rs` when broadcasting is needed).
 - `src/http/handlers/` — Request handlers organized by resource.
 - `src/http/middleware/` — Application middleware (including `HandleInertiaRequests`).
+- `src/actions/` — Reusable domain operations (such as sending and redeeming sign-in codes).
+- `src/jobs/` — Queued jobs.
 - `src/models/` — Database models and factories.
 - `src/config/` — Application configuration structs.
-- `src/console/` — Console commands.
-- `src/events/` & `src/listeners/` — Application events and listeners.
+- `src/support/` — Shared value objects (such as `Locale`).
+- `src/console/`, `src/events/` & `src/listeners/` — Console commands, events and listeners, created when the first one is needed.
 - `database/migrations/` — SQL migrations.
 - `resources/js/pages/` — Inertia React page components.
 - `tests/` — Feature and direct component tests (`#[laravel::test]`).

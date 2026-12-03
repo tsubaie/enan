@@ -12,7 +12,7 @@ async fn the_home_page_renders_in_english_by_default(app: Application) -> larave
         .assert_see(r#"<html lang="en" dir="ltr" class="dark">"#)
         .assert_inertia()
         .component("Home")
-        .has("today")
+        .has("now")
         .equals("locale", "en")
         .equals("dir", "ltr")
         .equals("messages.home.title", "Your office, at a glance");
@@ -85,4 +85,15 @@ async fn pages_receive_only_the_catalog_sections_they_use(app: Application) -> l
 #[laravel::test]
 async fn guests_are_sent_to_sign_in(app: Application) {
     app.get("/").await.assert_redirect_to("/login");
+}
+
+#[laravel::test]
+async fn a_missing_page_speaks_the_readers_language(app: Application) {
+    app.get("/no-such-page")
+        .header("accept-language", "ar")
+        .await
+        .assert_not_found()
+        .assert_inertia()
+        .component("Error")
+        .equals("messages.errors.not_found", "لم يُعثَر على السجل المطلوب.");
 }

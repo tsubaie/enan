@@ -125,3 +125,12 @@ async fn failed_passwords_are_throttled(app: Application) -> laravel::Result<()>
 
     Ok(())
 }
+
+#[laravel::test]
+async fn trying_many_addresses_from_one_place_is_throttled(app: Application) {
+    for n in 0..10 {
+        sign_in(&app, &format!("person{n}@example.com"), "wrong").await;
+    }
+
+    sign_in(&app, "person10@example.com", "wrong").await.assert_status(429);
+}

@@ -1,9 +1,10 @@
-use app::http::handlers::login_codes::code_key;
+use app::actions::login_codes::{MAX_ATTEMPTS, MINUTES, attempts_key, code_key};
+use app::jobs::SendLoginCode;
 use app::mail::LoginCode;
 use app::models::User;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
-use laravel::{cache, mail};
+use laravel::{cache, mail, queue};
 
 async fn request_code(app: &Application, email: &str) -> TestResponse {
     app.post("/login/code").from("/login").form([("email", email)]).await
@@ -178,4 +179,57 @@ async fn guessing_from_one_address_is_throttled(app: Application) {
     }
 
     sign_in(&app, "someone@example.com", "000000").await.assert_status(429);
+}
+
+#[laravel::test]
+async fn attempts_still_in_flight_count_against_the_code(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let mail = mail::fake();
+    request_code(&app, &user.email).await;
+    let code = last_code(&mail);
+
+    cache::increment_or_add(&attempts_key(&user.email), MAX_ATTEMPTS, MINUTES.minutes()).await?;
+
+    sign_in(&app, &user.email, &code)
+        .await
+        .assert_redirect_back_with_errors(&["code"])
+        .assert_guest();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn every_address_gets_the_same_work_queued(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let queue = queue::fake();
+
+    request_code(&app, &user.email)
+        .await
+        .assert_redirect_back_without_errors();
+    request_code(&app, "nobody@example.com")
+        .await
+        .assert_redirect_back_without_errors();
+
+    queue.assert_pushed_times::<SendLoginCode>(2);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_code_email_is_in_the_readers_language(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let mail = mail::fake();
+
+    app.post("/login/code")
+        .from("/login")
+        .header("accept-language", "ar")
+        .form([("email", user.email.as_str())])
+        .await
+        .assert_redirect_back_without_errors();
+
+    mail.assert_queued_where::<LoginCode>(|queued| {
+        queued.subject().starts_with("رمز دخولك") && queued.html().is_some_and(|html| html.contains(r#"dir="rtl""#))
+    });
+
+    Ok(())
 }

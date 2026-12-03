@@ -4,8 +4,8 @@ use laravel::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-static ENGLISH: LazyLock<Value> = LazyLock::new(|| catalog(include_str!("../../resources/lang/en.json")));
-static ARABIC: LazyLock<Value> = LazyLock::new(|| catalog(include_str!("../../resources/lang/ar.json")));
+static ENGLISH: LazyLock<Value> = LazyLock::new(|| load(include_str!("../../resources/lang/en.json")));
+static ARABIC: LazyLock<Value> = LazyLock::new(|| load(include_str!("../../resources/lang/ar.json")));
 
 /// A language the interface is offered in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
@@ -44,10 +44,7 @@ impl Locale {
 
     /// The catalog sections a page needs, in this language.
     pub fn messages(self, sections: &[&str]) -> Value {
-        let catalog = match self {
-            Self::En => &*ENGLISH,
-            Self::Ar => &*ARABIC,
-        };
+        let catalog = self.catalog();
 
         let picked: Map<String, Value> = sections
             .iter()
@@ -55,6 +52,22 @@ impl Locale {
             .collect();
 
         Value::Object(picked)
+    }
+
+    /// One message from the catalog, such as `mail.codeSubject`, or nothing when it is missing.
+    pub fn message(self, section: &str, key: &str) -> &'static str {
+        self.catalog()
+            .get(section)
+            .and_then(|messages| messages.get(key))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+    }
+
+    fn catalog(self) -> &'static Value {
+        match self {
+            Self::En => &ENGLISH,
+            Self::Ar => &ARABIC,
+        }
     }
 
     fn parse(code: &str) -> Option<Self> {
@@ -74,6 +87,6 @@ impl Locale {
     }
 }
 
-fn catalog(json: &str) -> Value {
+fn load(json: &str) -> Value {
     serde_json::from_str(json).unwrap_or_default()
 }

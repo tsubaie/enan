@@ -17,7 +17,7 @@ impl inertia::Middleware for HandleInertiaRequests {
             status => request.session().ok().and_then(|session| session.get::<String>("status")),
             locale => locale.code(),
             dir => locale.dir(),
-            messages => locale.messages(&["common", "home"]),
+            messages => locale.messages(&["common", "home", "errors"]),
         })
     }
 
