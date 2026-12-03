@@ -1,6 +1,6 @@
 # Feature: Tasks
 
-**Status:** in progress. The **Slice** column says which pull request delivers each requirement; a requirement is done only when its named test exists and passes.
+**Status:** in progress. Delivered so far (slice 1): TASKS-B01, TASKS-B03, TASKS-I02, TASKS-I03, and the list newest first with the record panel. The **Slice** column says which pull request delivers each requirement; a requirement is done only when its named test exists and passes.
 **Owner:** `src/services/tasks.rs`, `src/models/task.rs`, `resources/js/pages/tasks`
 **Source:** ported from the original Enan app's `docs/features/tasks.md`. Requirement ids are kept. The list and record behaviour is in [entity-pages.md](entity-pages.md).
 

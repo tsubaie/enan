@@ -1,0 +1,33 @@
+export type TaskStatus = 'inbox' | 'next_action' | 'waiting_on' | 'someday' | 'completed';
+export type TaskPriority = 'low' | 'medium' | 'high' | 'urgent';
+export type TaskBand = 'overdue' | 'today' | 'week' | 'later' | 'nodate';
+
+/** A task as a list row shows it (`TaskRow` in src/services/tasks.rs). */
+export type Task = {
+    id: string;
+    title: string;
+    description: string | null;
+    status: TaskStatus;
+    priority: TaskPriority | null;
+    /** A calendar day, `YYYY-MM-DD`. */
+    due_date: string | null;
+    band: TaskBand | null;
+};
+
+/** A task as its record shows it (`TaskDetail` in src/services/tasks.rs). */
+export type TaskRecord = Task & {
+    revision: number;
+    created_at: string;
+    updated_at: string;
+    deleted_at: string | null;
+};
+
+/** What the create form posts (`NewTask` in src/services/tasks.rs). */
+export type NewTask = {
+    title: string;
+    description: string | null;
+    priority: TaskPriority | null;
+    due_date: string | null;
+};
+
+export const priorities: TaskPriority[] = ['low', 'medium', 'high', 'urgent'];
