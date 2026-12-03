@@ -35,7 +35,7 @@ describe('entity keyboard', () => {
     it('EP-B06: with a record open the rows do not move, and Esc closes it', () => {
         const open = { ...list, panel: true };
 
-        expect(keyAction(press('j'), open)).toBeNull();
+        expect(keyAction(press('ArrowDown'), open)).toBeNull();
         expect(keyAction(press('Escape'), open)).toBe('close');
         // Focus sits on the body while the record loads, outside the surface, and Esc still closes.
         expect(keyAction(press('Escape'), { ...open, inside: false })).toBe('close');
@@ -65,5 +65,32 @@ describe('entity keyboard', () => {
         expect(keyAction(press('Escape', element('<button aria-expanded="true"></button>')), open)).toBeNull();
         expect(keyAction(press('n', document.body, { metaKey: true }), list)).toBeNull();
         expect(keyAction(press('Escape', document.body, { defaultPrevented: true }), open)).toBeNull();
+    });
+
+    it('EP-B06: x selects, Shift with an arrow extends, and a goes to the bulk bar', () => {
+        const selectable = { ...list, selectable: true };
+
+        expect(keyAction(press('x'), selectable)).toBe('select');
+        expect(keyAction(press('x'), list)).toBeNull();
+        expect(keyAction(press('ArrowDown', document.body, { shiftKey: true }), selectable)).toBe('extend-next');
+        expect(keyAction(press('ArrowUp', document.body, { shiftKey: true }), selectable)).toBe('extend-previous');
+        expect(keyAction(press('ArrowDown', document.body, { shiftKey: true }), list)).toBe('next');
+        expect(keyAction(press('a'), { ...selectable, selected: 2 })).toBe('bulk');
+        expect(keyAction(press('a'), selectable)).toBeNull();
+    });
+
+    it('EP-B06: Esc clears the filters before the selection', () => {
+        const selecting = { ...list, selectable: true, selecting: true };
+
+        expect(keyAction(press('Escape'), { ...selecting, narrowed: true })).toBe('clear');
+        expect(keyAction(press('Escape'), selecting)).toBe('clear-selection');
+    });
+
+    it('EP-B13: with a record open, j and k step through the records', () => {
+        const open = { ...list, panel: true };
+
+        expect(keyAction(press('j'), open)).toBe('next-record');
+        expect(keyAction(press('k'), open)).toBe('previous-record');
+        expect(keyAction(press('ArrowDown'), open)).toBeNull();
     });
 });

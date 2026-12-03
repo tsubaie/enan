@@ -1,6 +1,6 @@
 # Feature: Entity pages (shared list + detail framework)
 
-**Status:** in progress. Delivered so far (slices 1 to 4): EP-B02, EP-B03, EP-B04, EP-B17, EP-B20 (card rows), EP-B21 (create form), EP-B26, EP-B30, EP-B38, EP-B43, and Esc closing the record from anywhere on the page. Slice 2 added EP-B01, EP-B07, EP-B14, EP-B15, EP-B32, EP-B33, EP-B35, EP-B41 and EP-B47: the views rail and its counts, the featured strip and the filter sheet below 1024 px, search, sort, group headings, the two empty states and Show more. Slice 3 added EP-B10, EP-B11, EP-B25, EP-B36a to EP-B36d and EP-B37: queued autosave with the save state, conflict recovery, the leave guard, the record as facts that become controls, the shared footer, confirm-and-reason delete with a 60-second Undo, restore from the trash, and the audit log. The reason on a delete is optional. EP-B05 (focus to the next row after a delete) and EP-B16 (the error panel for a failed list load) moved to slice 4. The **Slice** column says which pull request delivers each requirement; a requirement is done only when its named test exists and passes. Slice 4 added EP-B05, EP-B06 (row focus, Enter, Esc, `n`; the selection keys come with selection in slice 5), EP-B08 (pull to dismiss), EP-B09, EP-B12, EP-B16 (the list; a failed record load still shows the not-found state), EP-B23, EP-B24, EP-B40 and EP-B45. EP-B13 moved to slice 5.
+**Status:** in progress. Delivered so far (slices 1 to 5): EP-B02, EP-B03, EP-B04, EP-B17, EP-B20 (card rows), EP-B21 (create form), EP-B26, EP-B30, EP-B38, EP-B43, and Esc closing the record from anywhere on the page. Slice 2 added EP-B01, EP-B07, EP-B14, EP-B15, EP-B32, EP-B33, EP-B35, EP-B41 and EP-B47: the views rail and its counts, the featured strip and the filter sheet below 1024 px, search, sort, group headings, the two empty states and Show more. Slice 3 added EP-B10, EP-B11, EP-B25, EP-B36a to EP-B36d and EP-B37: queued autosave with the save state, conflict recovery, the leave guard, the record as facts that become controls, the shared footer, confirm-and-reason delete with a 60-second Undo, restore from the trash, and the audit log. The reason on a delete is optional. EP-B05 (focus to the next row after a delete) and EP-B16 (the error panel for a failed list load) moved to slice 4. The **Slice** column says which pull request delivers each requirement; a requirement is done only when its named test exists and passes. Slice 4 added EP-B05, EP-B06 (row focus, Enter, Esc, `n`; the selection keys come with selection in slice 5), EP-B08 (pull to dismiss), EP-B09, EP-B12, EP-B16 (the list; a failed record load still shows the not-found state), EP-B23, EP-B24, EP-B40 and EP-B45. Slice 5 added selection with the rest of EP-B06 (`x`, `Shift+↑/↓`, `a`), the bulk bar and its dialog (EP-B21) with a framework "Move to trash" action, the table layout (EP-B29, EP-B31), EP-B13 (`j`/`k` with a record open), EP-B34 and EP-B39.
 **Owner:** `resources/js/entity`
 **Source:** ported from the original Enan app's `docs/features/entity-pages.md`. Requirement ids are kept so the two can be compared. Rules in the architecture repository win where they differ: ADR 0085 (pure components, deletion), ADR 0086 (panel state), ADR 0087 (one breakpoint).
 
@@ -19,6 +19,7 @@ One implementation of list + detail behaviour for every module: URL state, the r
 | Save replay protection | Idempotency key per payload | The revision check alone | A replayed save carries a stale revision and is refused |
 | Phone layout | Full-screen view swap (EP-B08) | Bottom sheet that is pulled down to dismiss | ADR 0087 |
 | Refresh | Refetch on focus and every 60 s | `usePoll` every 60 s while visible | No query client |
+| Selection | `sel=<ids>` in the URL | Page state, cleared when the list changes | A selection is a step towards an action, not a place to return to, and each URL change is a server visit here |
 
 ## Structure
 
@@ -42,11 +43,11 @@ Writes are ordinary routes that redirect back: `POST` creates, `PATCH` saves wit
 
 ## URL state
 
-`?view=&<facets>&q=&sort=&layout=&panel=<uuid>&new=1&sel=<ids>`
+`?view=&<facets>&q=&sort=&layout=&panel=<uuid>&new=1`
 
 | Id | Requirement | Slice |
 |---|---|---|
-| EP-B01 | `new=1` wins over `panel`; opening create removes `panel`; opening a record removes `new`. `sel` and the open record are cleared when the view, a facet, the sort or the search changes. | 2 |
+| EP-B01 | `new=1` wins over `panel`; opening create removes `panel`; opening a record removes `new`. The selection and the open record are cleared when the view, a facet, the sort or the search changes. | 2 |
 | EP-B02 | Opening a record from closed adds a history entry. Switching records replaces it. Closing goes back one entry when the record was opened in this page session, otherwise it replaces the entry without `panel`. Filter changes replace. | 1 |
 | EP-B03 | A deep link to a record that is not in the current view still opens it, and the list shows "not in current view" with "Show in All". | 1 |
 | EP-B04 | A deep link to a deleted or missing record shows a not-found state with Close. The URL keeps `panel` until Close. | 1 |
@@ -58,7 +59,7 @@ Writes are ordinary routes that redirect back: `POST` creates, `PATCH` saves wit
 
 | Id | Requirement | Slice |
 |---|---|---|
-| EP-B06 | `↑/↓` or `k/j` move row focus; `Enter` opens; `Esc` closes the record, then clears filters, then clears the selection; `n` opens create; `x` toggles selection; `Shift+↑/↓` extends it; `a` focuses the bulk bar. Shortcuts are off inside fields and dialogs, except `Esc` in a plain field, which leaves the field and closes the record once saves settle. | 4, 5 |
+| EP-B06 | `↑/↓` or `k/j` move row focus; `Enter` opens; `Esc` closes the record, then clears filters, then clears the selection; `n` opens create; `x` toggles selection; `Shift+↑/↓` extends it; `a` focuses the bulk bar. With a record open, `j` and `k` step to the next and previous record. Shortcuts are off inside fields and dialogs, except `Esc` in a plain field, which leaves the field and closes the record once saves settle. | 4, 5 |
 
 ## Layout
 
@@ -71,7 +72,7 @@ Writes are ordinary routes that redirect back: `POST` creates, `PATCH` saves wit
 | EP-B26 | The slide-over is not modal: no focus trap, the list scrolls and takes Tab, `Esc` closes. It is its own scroll container. | 1 |
 | EP-B27 | `rowStyle: 'grid'` lays rows out as tiles with container-query columns; arrows move by row and by tile. | later |
 | EP-B28 | `filters.mode` is one reading the whole list is taken under, shown as a segmented control and never counted as a filter. | later |
-| EP-B29 | Declaring `columns` offers a table layout: a real `<table>` with one row header per record and one focusable control per row. `?layout=table` wins; local storage remembers the last choice per module. | 5 |
+| EP-B29 | Declaring `columns` offers a table layout: a real `<table>` with one row header per record and one focusable control per row. `?layout=table` wins; local storage remembers the last choice per module. The table is offered from 1024 px only. | 5 |
 | EP-B31 | A column that names a sort orders by it from its header; pressing it again returns to the default. | 5 |
 | EP-B32 | Below 1024 px the bar is one row: search, Filter, and a round Create. | 2 |
 | EP-B33 | A sort is not a filter: it is not counted on the Filter button and does not make an empty list "no matches". | 2 |
@@ -90,7 +91,7 @@ Writes are ordinary routes that redirect back: `POST` creates, `PATCH` saves wit
 |---|---|---|
 | EP-B19 | `Field` owns the ids for one control: label `htmlFor`, `aria-errormessage`, and `aria-invalid` only while an error shows. | done (sign-in) |
 | EP-B20 | A row is one button. Anything interactive on a row sits in the leading slot (checkbox, row action) or the trailing slot, outside that button. `rowStyle: 'card'` gives inset cards with a 56 px minimum target. | 1 |
-| EP-B21 | The framework owns the create form shell and the small dialog a bulk action uses. | 1, 5 |
+| EP-B21 | The framework owns the create form shell, the bulk bar, and the small dialog a bulk action uses. A module that names a deletions route gets "Move to trash" for selected rows: the confirm-and-reason dialog, one operation, one Undo (EP-B36a, EP-B36b). | 1, 5 |
 | EP-B25 | A record reads as a record before a form: a property shows as a fact and takes its control's chrome on hover or focus. Unset values are muted. Create forms show every control ready. | 3 |
 | EP-B37 | Every record ends with the same footer: the module's metadata at the start, its closing actions and the one delete control at the end. Modules do not render their own delete button. The delete control is hidden for a record already in the trash. | 3 |
 | EP-B45 | Every text field runs in the direction of what is typed in it; an empty field follows the interface. | 4 |
@@ -116,7 +117,7 @@ Writes are ordinary routes that redirect back: `POST` creates, `PATCH` saves wit
 
 | Id | Requirement | Slice |
 |---|---|---|
-| EP-B13 | Moving to the next record at the end of the loaded rows loads more first. | 5 |
+| EP-B13 | With a record open, `j` and `k` step to the record after or before it. At the end of the loaded rows the next step loads more first. | 5 |
 | EP-B14 | Grouping renders headings with counts. A sort the reader chooses turns grouping off. | 2 |
 | EP-B15 | Empty states: nothing at all (primary action) versus no matches (Clear filters). The first load shows six placeholder rows; a loading record shows a placeholder title and rows. | 2 |
 | EP-B16 | A failed list load shows an error panel with Retry in the list's place. A failed record load showing its error inline is not built yet. | 4 |

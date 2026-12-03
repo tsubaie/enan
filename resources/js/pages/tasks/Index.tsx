@@ -5,6 +5,7 @@ import { EntityPage } from '@/entity/adapter/EntityPage';
 import type { AppliedFilters } from '@/entity/adapter/useListState';
 import { AppShell } from '@/layouts/AppShell';
 
+import { useTaskColumns } from './columns';
 import { CreateTask } from './CreateTask';
 import { TaskDetail } from './TaskDetail';
 import { TaskRow } from './TaskRow';
@@ -27,9 +28,11 @@ export default function Index({ tasks, counts, filters, detail, today }: Props) 
     const views = useTaskViews();
     const sorts = useTaskSorts();
     const group = useTaskGroup(filters.view);
+    const columns = useTaskColumns(today);
 
     return (
         <EntityPage<Task, TaskRecord, NewTask, TaskPatch>
+            module="tasks"
             title={t('common.tasks')}
             listProp="tasks"
             items={tasks.data}
@@ -44,6 +47,11 @@ export default function Index({ tasks, counts, filters, detail, today }: Props) 
             deletedMessage={t('tasks.deletedToast')}
             name={(task) => task.title}
             row={(task) => <TaskRow task={task} today={today} />}
+            columns={columns}
+            // What is already in the trash has nowhere further to go.
+            bulkRemove={
+                filters.view === 'trash' ? undefined : { url: '/tasks/deletions', message: t('tasks.deletedManyToast') }
+            }
             record={(task, api) => <TaskDetail task={task} today={today} api={api} />}
             createForm={(api) => <CreateTask api={api} today={today} />}
         />

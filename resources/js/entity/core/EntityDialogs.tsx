@@ -8,6 +8,9 @@ import { Input } from '@/components/Input';
 type DeleteProps = {
     open: boolean;
     pending: boolean;
+    /** The question and what follows it, when they are not about one record. */
+    title?: string;
+    description?: string;
     cancel: () => void;
     /** Called with the reason the reader gave, or null. */
     confirm: (reason: string | null) => void;
@@ -15,15 +18,15 @@ type DeleteProps = {
 
 // EP-B36a, ADR 0085: the one confirm-and-reason dialog every delete goes through. It collects a
 // reason and calls back; it knows nothing about the record.
-export function EntityDeleteDialog({ open, pending, cancel, confirm }: DeleteProps) {
+export function EntityDeleteDialog({ open, pending, title, description, cancel, confirm }: DeleteProps) {
     const t = useTranslations('common');
     const [reason, setReason] = useState('');
 
     return (
         <Dialog open={open} onOpenChange={(next) => !next && cancel()}>
             <DialogContent closeLabel={t('close')}>
-                <DialogTitle>{t('deleteTitle')}</DialogTitle>
-                <DialogDescription>{t('deleteDescription')}</DialogDescription>
+                <DialogTitle>{title ?? t('deleteTitle')}</DialogTitle>
+                <DialogDescription>{description ?? t('deleteDescription')}</DialogDescription>
                 <form
                     className="grid gap-4"
                     onSubmit={(event) => {
