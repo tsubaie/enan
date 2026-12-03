@@ -37,7 +37,6 @@ export function RecordTitleField({ value, label, required, save, className }: Pr
                     required={true}
                     rows={1}
                     maxLength={500}
-                    dir="auto"
                     aria-label={label}
                     aria-invalid={empty}
                     value={draft}

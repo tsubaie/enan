@@ -1,6 +1,6 @@
 # Feature: Entity pages (shared list + detail framework)
 
-**Status:** in progress. Delivered so far (slices 1 to 3): EP-B02, EP-B03, EP-B04, EP-B17, EP-B20 (card rows), EP-B21 (create form), EP-B26, EP-B30, EP-B38, EP-B43, and Esc closing the record from anywhere on the page. Slice 2 added EP-B01, EP-B07, EP-B14, EP-B15, EP-B32, EP-B33, EP-B35, EP-B41 and EP-B47: the views rail and its counts, the featured strip and the filter sheet below 1024 px, search, sort, group headings, the two empty states and Show more. Slice 3 added EP-B10, EP-B11, EP-B25, EP-B36a to EP-B36d and EP-B37: queued autosave with the save state, conflict recovery, the leave guard, the record as facts that become controls, the shared footer, confirm-and-reason delete with a 60-second Undo, restore from the trash, and the audit log. The reason on a delete is optional. EP-B05 (focus to the next row after a delete) and EP-B16 (the error panel for a failed list load) moved to slice 4. The **Slice** column says which pull request delivers each requirement; a requirement is done only when its named test exists and passes.
+**Status:** in progress. Delivered so far (slices 1 to 4): EP-B02, EP-B03, EP-B04, EP-B17, EP-B20 (card rows), EP-B21 (create form), EP-B26, EP-B30, EP-B38, EP-B43, and Esc closing the record from anywhere on the page. Slice 2 added EP-B01, EP-B07, EP-B14, EP-B15, EP-B32, EP-B33, EP-B35, EP-B41 and EP-B47: the views rail and its counts, the featured strip and the filter sheet below 1024 px, search, sort, group headings, the two empty states and Show more. Slice 3 added EP-B10, EP-B11, EP-B25, EP-B36a to EP-B36d and EP-B37: queued autosave with the save state, conflict recovery, the leave guard, the record as facts that become controls, the shared footer, confirm-and-reason delete with a 60-second Undo, restore from the trash, and the audit log. The reason on a delete is optional. EP-B05 (focus to the next row after a delete) and EP-B16 (the error panel for a failed list load) moved to slice 4. The **Slice** column says which pull request delivers each requirement; a requirement is done only when its named test exists and passes. Slice 4 added EP-B05, EP-B06 (row focus, Enter, Esc, `n`; the selection keys come with selection in slice 5), EP-B08 (pull to dismiss), EP-B09, EP-B12, EP-B16 (the list; a failed record load still shows the not-found state), EP-B23, EP-B24, EP-B40 and EP-B45. EP-B13 moved to slice 5.
 **Owner:** `resources/js/entity`
 **Source:** ported from the original Enan app's `docs/features/entity-pages.md`. Requirement ids are kept so the two can be compared. Rules in the architecture repository win where they differ: ADR 0085 (pure components, deletion), ADR 0086 (panel state), ADR 0087 (one breakpoint).
 
@@ -58,7 +58,7 @@ Writes are ordinary routes that redirect back: `POST` creates, `PATCH` saves wit
 
 | Id | Requirement | Slice |
 |---|---|---|
-| EP-B06 | `↑/↓` or `k/j` move row focus; `Enter` opens; `Esc` closes the record, then clears filters, then clears the selection; `n` opens create; `x` toggles selection; `Shift+↑/↓` extends it; `a` focuses the bulk bar. Shortcuts are off inside fields and dialogs, except `Esc` in a plain field, which leaves the field and closes the record once saves settle. | 4 |
+| EP-B06 | `↑/↓` or `k/j` move row focus; `Enter` opens; `Esc` closes the record, then clears filters, then clears the selection; `n` opens create; `x` toggles selection; `Shift+↑/↓` extends it; `a` focuses the bulk bar. Shortcuts are off inside fields and dialogs, except `Esc` in a plain field, which leaves the field and closes the record once saves settle. | 4, 5 |
 
 ## Layout
 
@@ -76,10 +76,10 @@ Writes are ordinary routes that redirect back: `POST` creates, `PATCH` saves wit
 | EP-B32 | Below 1024 px the bar is one row: search, Filter, and a round Create. | 2 |
 | EP-B33 | A sort is not a filter: it is not counted on the Filter button and does not make an empty list "no matches". | 2 |
 | EP-B34 | While a record is open the bar keeps clear of the panel and carries only search and Filter. | 5 |
-| EP-B35 | The featured counts strip and the current-view summary appear only where the rail is hidden. | 2 |
+| EP-B35 | Where the rail is hidden, the current view and its count sit beside the page title and open the sheet that lists every view. There is no strip of featured counts (EP-B40). | 2, 4 |
 | EP-B38 | The open record's bar has one way out at every width: a close button at the end edge, named "Close". | 1 |
 | EP-B39 | No control in the bar sits past the end of the screen; the bar wraps. | 5 |
-| EP-B40 | Below 1024 px there is no featured strip; the first thing under the bar is a record. | 4 |
+| EP-B40 | Below 1024 px there is no featured strip; the first thing under the bar is a record. On a phone the header gives the page title's place to the view summary. | 4 |
 | EP-B41 | The search field names its module ("Search tasks"). The no-matches state offers Clear filters. | 2 |
 | EP-B42 | A facet may be a single calendar day, picked with the date picker. | later |
 | EP-B43 | From 1024 px a press on the page's ground outside the record closes it, as `Esc` does. A press on a control does only what that control does. | 4 |
@@ -116,10 +116,10 @@ Writes are ordinary routes that redirect back: `POST` creates, `PATCH` saves wit
 
 | Id | Requirement | Slice |
 |---|---|---|
-| EP-B13 | Moving to the next record at the end of the loaded rows loads more first. | 4 |
+| EP-B13 | Moving to the next record at the end of the loaded rows loads more first. | 5 |
 | EP-B14 | Grouping renders headings with counts. A sort the reader chooses turns grouping off. | 2 |
 | EP-B15 | Empty states: nothing at all (primary action) versus no matches (Clear filters). The first load shows six placeholder rows; a loading record shows a placeholder title and rows. | 2 |
-| EP-B16 | A failed list load shows an error panel with Retry; a failed record load shows the error inline. | 4 |
+| EP-B16 | A failed list load shows an error panel with Retry in the list's place. A failed record load showing its error inline is not built yet. | 4 |
 | EP-B17 | Opening a record moves focus to its heading; closing returns focus to its row; create returns focus to the new row. | 1 |
 | EP-B18 | The list refreshes every 60 seconds while visible. | 6 |
 | EP-B24 | A change the reader caused is acknowledged where it shows: a count that changes swaps in, the bulk bar arrives, the save tick lands. None of it loops, none runs under reduced motion. | 4 |

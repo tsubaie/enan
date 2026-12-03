@@ -6,6 +6,7 @@ import { cn } from '@/lib/cn';
 import { useCount } from '@/lib/format';
 
 import type { Entity, Group } from './types';
+import { rowMotionClass, useRowMotion } from './use-row-motion';
 
 type Props<T extends Entity> = {
     items: T[];
@@ -18,6 +19,8 @@ type Props<T extends Entity> = {
     group?: ((item: T) => Group | null) | undefined;
     /** More rows are still to be shown, so the last group's size is not known yet. */
     partial?: boolean;
+    /** The list is being fetched again, so what arrives next is a new list, not new rows. */
+    pending?: boolean;
     /** EP-B15: the view or the search narrowed the list, so an empty one is "no matches". */
     narrowed?: boolean;
     open: (id: string) => void;
@@ -34,23 +37,31 @@ const opener =
 
 export function EntityList<T extends Entity>(props: Props<T>) {
     const { items, current, row, lead, open } = props;
+    const rows = useRowMotion(items, props.pending ?? false);
 
-    if (items.length === 0) {
+    if (rows.length === 0) {
         return <Empty {...props} />;
     }
 
     const sizes = groupSizes(items, props.group);
+    const headed = new Set<string>();
 
     return (
         <ul className="min-w-0 pt-1">
-            {items.map((item, index) => {
-                const group = props.group?.(item) ?? null;
-                const previous = index > 0 ? (props.group?.(items[index - 1] as T) ?? null) : null;
-                const last = items.slice(index + 1).every((later) => props.group?.(later)?.key === group?.key);
+            {rows.map(({ item, leaving, entering }) => {
+                const group = leaving ? null : (props.group?.(item) ?? null);
+                const heads = group !== null && !headed.has(group.key);
+                const last =
+                    group !== null && items.at(-1) !== undefined && props.group?.(items.at(-1) as T)?.key === group.key;
+
+                if (group) {
+                    headed.add(group.key);
+                }
 
                 return (
-                    <li key={item.id} className="min-w-0">
-                        {group && group.key !== previous?.key && (
+                    // EP-B12: a row that has left stays for its exit, out of reach of pointer and keyboard.
+                    <li key={item.id} className={cn('min-w-0', rowMotionClass({ leaving, entering }))} inert={leaving}>
+                        {heads && group && (
                             <GroupHeading group={group} size={props.partial && last ? null : sizes.get(group.key)} />
                         )}
                         <div
@@ -63,7 +74,7 @@ export function EntityList<T extends Entity>(props: Props<T>) {
                             {lead && <div className="ms-3 flex shrink-0 items-center">{lead(item)}</div>}
                             <Button
                                 variant="ghost"
-                                data-row-id={item.id}
+                                data-row-id={leaving ? undefined : item.id}
                                 aria-current={current === item.id ? 'true' : undefined}
                                 className={opener}
                                 onClick={() => open(item.id)}

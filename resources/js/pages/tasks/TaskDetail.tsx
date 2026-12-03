@@ -82,7 +82,6 @@ function Description({ value, label, save }: DescriptionProps) {
 
     return (
         <Textarea
-            dir="auto"
             rows={4}
             maxLength={50000}
             aria-label={label}

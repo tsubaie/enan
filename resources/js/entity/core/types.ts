@@ -14,9 +14,6 @@ export type View = {
     id: string;
     label: string;
     icon?: ComponentType<{ className?: string; strokeWidth?: number }>;
-    /** Shown in the strip of counts where the rail is hidden (EP-B35), lowest `featured` first. */
-    featured?: number;
-    tone?: 'accent' | 'danger';
     /** Set apart from the views before it by a rule. */
     separated?: boolean;
 };

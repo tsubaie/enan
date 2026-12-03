@@ -1,3 +1,4 @@
+import { ChevronDown } from 'lucide-react';
 import { Fragment } from 'react';
 
 import { Button } from '@/components/Button';
@@ -13,8 +14,6 @@ type Props = {
     current: string;
     choose: (view: string) => void;
 };
-
-const toneInk = { danger: 'text-danger', accent: 'text-accent' };
 
 // Ported from Enan's EntityViews: every view with its count, in the rows the main menu uses, so
 // the two navigations read as one family.
@@ -58,57 +57,23 @@ export function EntityViews({ views, counts, current, choose }: Props) {
     );
 }
 
-// EP-B35: the featured views as a strip of counts, each a shortcut to its view. It is what a
-// surface without a rail gets instead of one, so the page shows it only where the rail is not.
-// Narrow, the readings are one scrolling line, so the strip costs a single row of a phone.
-export function EntityStats({ views, counts, current, choose }: Props) {
-    const count = useCount();
-    const featured = views
-        .filter((view) => view.featured !== undefined)
-        .sort((a, b) => (a.featured ?? 0) - (b.featured ?? 0));
+type SummaryProps = Pick<Props, 'views' | 'counts' | 'current'> & { open: () => void };
 
-    if (featured.length === 0) {
-        return null;
-    }
+// Ported from Enan's toolbar summary (EP-B35, EP-B40): where there is no rail, the current view and
+// its count sit beside the page title, and are the way into the sheet that lists every view.
+export function EntityViewSummary({ views, counts, current, open }: SummaryProps) {
+    const count = useCount();
 
     return (
-        <div
-            data-entity-stats={true}
-            className="grid snap-x scroll-px-3 auto-cols-max grid-flow-col gap-2 overflow-x-auto border-b px-3 py-2"
+        <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 min-w-0 shrink justify-start gap-1.5 px-1.5 text-sm font-normal text-text-muted"
+            onClick={open}
         >
-            {featured.map((view) => {
-                const Icon = view.icon;
-                const value = counts[view.id] ?? 0;
-                const active = current === view.id;
-
-                return (
-                    <Button
-                        key={view.id}
-                        variant="ghost"
-                        aria-pressed={active}
-                        className={cn(
-                            'h-auto min-w-0 shrink-0 snap-start items-center gap-2 rounded-lg px-2.5 py-1.5 text-start',
-                            active ? 'bg-surface-raised hover:bg-surface-raised' : 'hover:bg-surface-raised/60',
-                        )}
-                        onClick={() => choose(view.id)}
-                    >
-                        <span className="flex min-w-0 items-center gap-1.5 text-xs text-text-muted">
-                            {Icon && <Icon className="size-3.5 shrink-0 opacity-70" aria-hidden={true} />}
-                            <span className="truncate">{view.label}</span>
-                        </span>
-                        <span
-                            key={value}
-                            className={cn(
-                                'count-tick font-display text-lg leading-none tabular-nums',
-                                value === 0 && 'text-text-muted',
-                                value > 0 && view.tone && toneInk[view.tone],
-                            )}
-                        >
-                            {count(value)}
-                        </span>
-                    </Button>
-                );
-            })}
-        </div>
+            <span className="truncate">{views.find((view) => view.id === current)?.label}</span>
+            <span className="tabular-nums">{count(counts[current] ?? 0)}</span>
+            <ChevronDown aria-hidden={true} className="size-3.5 opacity-70" />
+        </Button>
     );
 }

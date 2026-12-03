@@ -3,13 +3,13 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import { renderWithMessages } from '@/testing/render';
 
-import { EntityStats, EntityViews } from './EntityViews';
+import { EntityViewSummary, EntityViews } from './EntityViews';
 import type { View } from './types';
 
 const views: View[] = [
     { id: 'all', label: 'All tasks' },
-    { id: 'today', label: 'Today', featured: 1 },
-    { id: 'inbox', label: 'Inbox', featured: 0 },
+    { id: 'today', label: 'Today' },
+    { id: 'inbox', label: 'Inbox' },
 ];
 const counts = { all: 12, today: 3 };
 
@@ -30,9 +30,13 @@ describe('EntityViews', () => {
         expect(choose).toHaveBeenCalledWith('all');
     });
 
-    it('EP-B35: the strip shows only the featured views, in their featured order', () => {
-        renderWithMessages(<EntityStats views={views} counts={counts} current="all" choose={() => {}} />);
+    it('EP-B35: without a rail, the current view and its count open the list of views', () => {
+        const open = vi.fn<() => void>();
 
-        expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['Inbox0', 'Today3']);
+        renderWithMessages(<EntityViewSummary views={views} counts={counts} current="today" open={open} />);
+
+        fireEvent.click(screen.getByRole('button', { name: /^Today\s*3$/ }));
+
+        expect(open).toHaveBeenCalledOnce();
     });
 });

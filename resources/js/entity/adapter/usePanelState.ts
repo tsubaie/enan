@@ -57,6 +57,17 @@ export function usePanelState(detailProp: string) {
         open: (id: string) => show({ panel: id, creating: false }),
         create: () => show({ panel: null, creating: true }),
         // EP-B02: closing goes back one entry when this session opened the panel, else replaces it.
-        close: () => (pushed.current ? window.history.back() : visit(closed, true)),
+        close: () => {
+            if (!pushed.current) {
+                visit(closed, true);
+
+                return;
+            }
+
+            // Going back takes a moment to reach the page; a second Esc in that moment must not go
+            // back twice and leave the list.
+            pushed.current = false;
+            window.history.back();
+        },
     };
 }

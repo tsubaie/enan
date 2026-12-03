@@ -91,7 +91,7 @@ Handlers only authorize, validate, call `TaskService`, and return a page or a re
 ## UI
 
 - **Row:** a card. The title (struck through when completed); priority after it for urgent and high only; a one-line excerpt of the description; a facts line with the due wording (danger ink when late, accent when today), the status unless it is next action or completed, and subtask progress. The completion toggle is the row's leading control, outside the opening button.
-- **List:** grouped by band under headings (Overdue in the danger ink, Today in the accent), except in Completed and Trash. Featured counts: Inbox, Today, Overdue, Next action, Waiting.
+- **List:** grouped by band under headings (Overdue in the danger ink, Today in the accent), except in Completed and Trash.
 - **Record:** the title is the editable heading; then status, priority and due date as label and value rows (EP-B25); then the description; then subtasks; then the shared footer with "Updated" and Move to trash. A task in the trash shows its title and Restore only.
 - **Create:** the same fields, every control ready.
 
