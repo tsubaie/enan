@@ -67,7 +67,7 @@ Invariants:
 | TASKS-B06 | **Search** on title and description through `search_text`, case-folded and with Arabic letter forms normalised. The field is labelled "Search tasks". | 2 |
 | TASKS-B07 | **Sort.** Default: band, then due date (none last), then priority (highest first), then newest, then id. Also: `due_date`, `priority`, `title`, `created_at`, `updated_at`, each ending in id. | 2 |
 | TASKS-B08 | **Subtasks** are created from the record as a checklist with a completion toggle, and can be renamed in place, reordered, made into tasks, and trashed with Undo. Subtasks trashed on their own are listed under the checklist with Restore. Order is changed with "move earlier" and "move later" buttons instead of the original's drag handle, so it works the same by pointer, keyboard and touch. A list row shows its checklist's progress. | 6b |
-| TASKS-B09 | **Group** creates a parent over 2 or more selected top-level tasks in one transaction, keeping their order. A task that has children or a parent, or is in the trash, is refused by name. The new parent is in the inbox and opens once it is made. | 6b |
+| TASKS-B09 | **Group** creates a parent over 2 or more selected top-level tasks in one transaction, keeping their order. A task that has children or a parent, or is in the trash, is refused with an `ids` error, and the titles ride beside it as the flashed `refused`. The new parent is in the inbox and opens once it is made. | 6b |
 | TASKS-B11 | **Trash.** Delete is a soft delete under one operation id. The trash view lists deleted top-level tasks. Restore is by operation id. Selected tasks can be trashed together under one operation, which one Undo restores; a bulk delete does not name revisions, because it loses nothing a reader wrote. | 3, 5 |
 | TASKS-B12 | **Concurrency.** Every save and action carries `revision`. A stale one is refused and the reader is offered "Reload and reapply". | 3 |
 | TASKS-B16 | **Counts** for every view ship with every list response, with the facets and search applied. | 2 |
@@ -88,7 +88,7 @@ Deferred with their modules: owner and assignment (B10), source notes (B16 in th
 | POST | `/tasks/{task}/restoration` | `task_restorations::store` (with `revision` and the operation id) | 3 |
 | POST | `/tasks/deletions` | `task_deletions::store` (an operation id, an optional reason, and up to 200 task ids; trashes the live ones under that operation) | 5 |
 | DELETE | `/tasks/deletions/{op}` | `task_deletions::destroy` (Undo: restores every task that operation removed) | 5 |
-| POST | `/tasks/{task}/completion` | `task_completions::store` (with `revision`, the operation id the reader's Undo will name, and `force`). Open subtasks without `force` are refused with their count as the `open_subtasks` error. | 6a |
+| POST | `/tasks/{task}/completion` | `task_completions::store` (with `revision`, the operation id the reader's Undo will name, and `force`). Open subtasks without `force` are refused with a `subtasks` error; their count rides beside it as the flashed `open_subtasks`. | 6a |
 | DELETE | `/tasks/{task}/completion` | `task_completions::destroy` (Undo, with the operation id) | 6a |
 | POST | `/tasks/{task}/reopening` | `task_reopenings::store` (with `revision`) | 6a |
 | POST | `/tasks/{task}/promotion` | `task_promotions::store` (with `revision`; a subtask becomes a top-level task) | 6b |
@@ -123,7 +123,7 @@ Handlers only authorize, validate, call `TaskService`, and return a page or a re
 - `tests/task_deletions.rs`: a bulk delete trashes the chosen tasks under one operation and audits each; Undo restores exactly those and leaves an earlier deletion in the trash.
 - `tests/task_completions.rs`: completing sets the status and the time; a completed or stale task is a conflict; open subtasks refuse until forced; Undo restores each row's status, is a replay the second time, and is refused once a row changed; reopen lands on next action; every page carries the open count.
 - `tests/task_subtasks.rs`: a subtask joins the end of its parent's checklist and stays out of the list and its counts; a second level is refused by the service and by the triggers; deleting a parent takes its live subtasks and restore brings back exactly those, for one task and for a bulk delete; a subtask restored alone goes to the end and never under a trashed parent; promotion; a reorder rewrites every position or none; grouping keeps the given order and refuses a parent or a subtask.
-- A query-count assertion on the list page.
+- `tests/task_queries.rs`: the list page runs the same number of queries however many rows and subtasks it shows, and no more than eight. The view counts are one query; checklist progress is two counts for the whole page.
 - JS: the row and its checklist progress, the band headings, the record's fields, the completion toast, the checklist's writes, the group dialog.
 
 ## Audit items

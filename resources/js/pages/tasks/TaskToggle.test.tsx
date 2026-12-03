@@ -52,7 +52,7 @@ describe('TaskToggle', () => {
     });
 
     it('TASKS-A03: open subtasks are named, and confirming completes them too', async () => {
-        act_.mockRejectedValueOnce(new SaveError('invalid', { open_subtasks: '2' }));
+        act_.mockRejectedValueOnce(new SaveError('invalid', { subtasks: 'rule_violation' }, { open_subtasks: 2 }));
 
         mount();
         await click('Complete Send the board pack', 'checkbox');

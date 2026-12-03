@@ -1,4 +1,4 @@
-use app::http::handlers::{task_deletions, tasks};
+use app::http::handlers::{sessions, task_deletions, tasks};
 use app::models::{AuditEntry, Task, User};
 use laravel::str::Uuid;
 use laravel::testing::prelude::*;
@@ -22,10 +22,9 @@ async fn a_guest_cannot_delete_tasks_in_bulk(app: Application) -> laravel::Resul
     let task = Task::factory().create().await?;
 
     app.post(route!(task_deletions::store)?)
-        .json(json!({"op": OP, "ids": [task.id]}))
         .await
-        .assert_unauthorized();
-    app.delete(undo()?).json(json!({})).await.assert_unauthorized();
+        .assert_redirect_to(route!(sessions::create)?);
+    app.delete(undo()?).await.assert_redirect_to(route!(sessions::create)?);
 
     assert!(reloaded(&task).await?.deleted_at.is_none());
 
@@ -101,7 +100,7 @@ async fn ep_b36b_undo_restores_exactly_what_the_operation_removed(app: Applicati
         assert_eq!(task.deleted_op_id, None);
         assert_eq!(task.revision, 3);
     }
-    // A task already in the trash was not this operation's, so Undo leaves it there.
+    // A task already in the trash was not this operation's, so Undo leaves it there...
     assert!(reloaded(&earlier).await?.deleted_at.is_some());
     assert_eq!(audited("task.restored").await?, 2);
 

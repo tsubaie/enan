@@ -12,6 +12,7 @@ export function write(
     only: string[],
 ): Promise<Record<string, unknown>> {
     return new Promise((resolve, reject) => {
+        let detail: Record<string, unknown> = {};
         const fail = () => {
             reject(new SaveError('failed'));
 
@@ -31,7 +32,11 @@ export function write(
             showProgress: false,
             onSuccess: (page) => resolve(page.props),
             // TASKS-B12: a stale revision comes back as an error on `revision`.
-            onError: (errors) => reject(new SaveError(errors.revision ? 'conflict' : 'invalid', errors)),
+            // Flashed data arrives before the errors it explains.
+            onFlash: (flash) => {
+                detail = flash;
+            },
+            onError: (errors) => reject(new SaveError(errors.revision ? 'conflict' : 'invalid', errors, detail)),
             onCancel: fail,
             onHttpException: fail,
             onNetworkError: fail,

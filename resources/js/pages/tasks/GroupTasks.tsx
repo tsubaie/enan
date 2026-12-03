@@ -34,7 +34,7 @@ function GroupDialog({ tasks, finish }: Props) {
     const [pending, setPending] = useState(false);
     const [missing, setMissing] = useState(false);
     // The server's refusal: the titles of the tasks that cannot become subtasks.
-    const [refused, setRefused] = useState<string | null>(null);
+    const [refused, setRefused] = useState<string[] | null>(null);
 
     async function group() {
         const name = title.trim();
@@ -53,7 +53,9 @@ function GroupDialog({ tasks, finish }: Props) {
             await submit('/tasks/groups', { title: name, ids: tasks.map((task) => task.id) });
             finish(true);
         } catch (error) {
-            setRefused((error instanceof SaveError && error.fields.ids) || '');
+            const titles = error instanceof SaveError ? error.detail.refused : null;
+
+            setRefused(Array.isArray(titles) ? titles.map(String) : []);
         } finally {
             setPending(false);
         }
@@ -85,7 +87,9 @@ function GroupDialog({ tasks, finish }: Props) {
                     {refused !== null && (
                         <ErrorPanel>
                             {errors('rule_violation')}
-                            {refused && <span className="mt-1 block whitespace-pre-line">{refused}</span>}
+                            {refused.length > 0 && (
+                                <span className="mt-1 block whitespace-pre-line">{refused.join('\n')}</span>
+                            )}
                         </ErrorPanel>
                     )}
                     <DialogFooter>

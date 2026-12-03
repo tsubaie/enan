@@ -6,6 +6,8 @@ export class SaveError extends Error {
         readonly kind: 'conflict' | 'invalid' | 'failed',
         /** The server's error code per field, for `invalid`. */
         readonly fields: Partial<Record<string, string>> = {},
+        /** What the server sent beside a refusal, such as the records that stopped it. */
+        readonly detail: Record<string, unknown> = {},
     ) {
         super(kind);
     }

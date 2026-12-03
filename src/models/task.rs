@@ -2,7 +2,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 
 use laravel::auth::policy;
 use laravel::db::Condition;
-use laravel::model::{Faker, IntoCreate, create, factory, model};
+use laravel::model::{Faker, HasMany, IntoCreate, create, factory, model};
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::civil::Date;
@@ -56,6 +56,15 @@ pub struct Task {
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
     pub deleted_at: Option<Timestamp>,
+
+    /// TASKS-B08: the live checklist, and the part of it that is done.
+    #[has_many(foreign_key = "parent_id", filter = Task::deleted_at.is_null())]
+    pub subtasks: HasMany<Task>,
+    #[has_many(
+        foreign_key = "parent_id",
+        filter = Task::deleted_at.is_null() & Task::status.eq(TaskStatus::Completed)
+    )]
+    pub done_subtasks: HasMany<Task>,
 }
 
 // The framework's soft deletes add the column only, so every query goes through these scopes...
@@ -75,7 +84,7 @@ impl Task {
 
 pub struct TaskPolicy;
 
-// One workspace: everyone who can sign in works on the same tasks.
+// One workspace: everyone who can sign in works on the same tasks...
 #[policy]
 impl TaskPolicy {
     pub fn view_any(_user: &User) -> bool {
@@ -142,7 +151,7 @@ impl TaskFactory {
     }
 
     pub fn subtask_of(self, parent: &Task) -> Self {
-        // TASKS-I05: each subtask of a parent has its own position, so no two made here share one.
+        // A factory's `sequence` restarts with each `create`, so positions come from one counter...
         static NEXT: AtomicI64 = AtomicI64::new(0);
         let parent = parent.id;
 

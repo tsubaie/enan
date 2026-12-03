@@ -37,7 +37,7 @@ impl inertia::Middleware for HandleInertiaRequests {
             locale => locale.code(),
             dir => locale.dir(),
             messages => locale.messages(&["common", "home", "errors"]),
-            // TASKS-B17: counted when the page renders, after the handler's own writes.
+            // TASKS-B17: counted when the page renders, after the handler's own writes...
             nav => inertia::lazy(async move || nav(signed_in).await),
         })
     }

@@ -32,7 +32,7 @@ pub async fn complete(user: &User, task: &Task, input: CompleteTask) -> laravel:
     }
 
     db::transaction(async |_| {
-        // The task the reader asked for goes first: if it has moved, nothing else is written.
+        // The task the reader asked for goes first: if it has moved, nothing else is written...
         if !complete_row(user, task, input.revision).await? {
             return Ok(Completion::Stale);
         }
@@ -47,7 +47,7 @@ pub async fn complete(user: &User, task: &Task, input: CompleteTask) -> laravel:
         let mut changed = vec![(task, input.revision)];
 
         for subtask in &subtasks {
-            // A subtask someone completed in the meantime is not this operation's to undo.
+            // A subtask someone completed in the meantime is not this operation's to undo...
             if complete_row(user, subtask, subtask.revision).await? {
                 changed.push((subtask, subtask.revision));
             }
@@ -80,7 +80,7 @@ pub async fn undo(user: &User, task: &Task, op: Uuid) -> laravel::Result<Write> 
         return Ok(Write::Stale);
     };
 
-    // A second Undo is a replay of the first, not another write.
+    // A second Undo is a replay of the first, not another write...
     if completion.undone_at.is_some() {
         return Ok(Write::Done);
     }
@@ -93,8 +93,7 @@ pub async fn undo(user: &User, task: &Task, op: Uuid) -> laravel::Result<Write> 
     db::transaction(async |_| {
         let mut plan = Vec::with_capacity(items.len());
 
-        // TASKS-B02b: every row is checked before any is written, so an Undo never restores half
-        // an operation.
+        // TASKS-B02b: every row is checked before any is written, so Undo never restores half...
         for item in &items {
             let row = Task::query()
                 .filter(Task::id.eq(item.task_id) & Task::live() & Task::status.eq(TaskStatus::Completed))
@@ -146,7 +145,9 @@ pub async fn reopen(user: &User, task: &Task, revision: i64) -> laravel::Result<
             return Ok(Write::Stale);
         }
 
-        Tasks::record(user, task, "task.reopened", None).await
+        Tasks::record(user, task, "task.reopened", None).await?;
+
+        Ok(Write::Done)
     })
     .await
 }

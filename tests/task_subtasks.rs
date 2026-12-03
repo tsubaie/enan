@@ -1,8 +1,9 @@
 use app::http::handlers::{
-    task_deletions, task_groups, task_promotions, task_restorations, task_subtask_orders, tasks,
+    sessions, task_deletions, task_groups, task_promotions, task_restorations, task_subtask_orders, tasks,
 };
 use app::models::{Task, TaskStatus, User};
 use laravel::model::create;
+use laravel::str::Uuid;
 use laravel::testing::prelude::*;
 
 const OP: &str = "0195c1f0-0000-7000-8000-000000000004";
@@ -26,17 +27,14 @@ async fn a_guest_cannot_change_a_checklist(app: Application) -> laravel::Result<
     let subtask = Task::factory().subtask_of(&parent).create().await?;
 
     app.post(route!(task_promotions::store, &subtask)?)
-        .json(json!({"revision": 1}))
         .await
-        .assert_unauthorized();
+        .assert_redirect_to(route!(sessions::create)?);
     app.put(route!(task_subtask_orders::update, &parent)?)
-        .json(json!({"ids": [subtask.id]}))
         .await
-        .assert_unauthorized();
+        .assert_redirect_to(route!(sessions::create)?);
     app.post(route!(task_groups::store)?)
-        .json(json!({"title": "Parent", "ids": [parent.id, subtask.id]}))
         .await
-        .assert_unauthorized();
+        .assert_redirect_to(route!(sessions::create)?);
 
     assert_eq!(reloaded(&subtask).await?.parent_id, Some(parent.id));
 
@@ -73,7 +71,7 @@ async fn tasks_b08_a_subtask_joins_the_end_of_its_parents_checklist(app: Applica
         .equals("detail.subtasks.1.title", "Send the agenda")
         .equals("tasks.data.0.subtasks.total", 2)
         .equals("tasks.data.0.subtasks.done", 0)
-        // TASKS-B04: the list and its counts hold top-level tasks only.
+        // TASKS-B04: the list and its counts hold top-level tasks only...
         .has_count("tasks.data", 1)
         .equals("counts.all", 1);
 
@@ -107,7 +105,7 @@ async fn tasks_i01_the_database_refuses_a_second_level(_app: Application) -> lar
     let subtask = Task::factory().subtask_of(&parent).create().await?;
     let other = Task::factory().create().await?;
 
-    // Under a subtask.
+    // Under a subtask...
     assert!(
         create!(Task {
             title: "Too deep",
@@ -116,7 +114,7 @@ async fn tasks_i01_the_database_refuses_a_second_level(_app: Application) -> lar
         .await
         .is_err()
     );
-    // A task with subtasks becoming a subtask.
+    // A task with subtasks becoming a subtask...
     assert!(
         Task::query()
             .filter(Task::id.eq(parent.id))
@@ -157,7 +155,7 @@ async fn tasks_i04_deleting_a_parent_takes_its_live_subtasks_and_restore_brings_
         Some(OP.to_owned())
     );
 
-    // The trashed record shows what Restore will bring back.
+    // The trashed record shows what Restore will bring back...
     app.get(format!("{}?view=trash&panel={}", route!(tasks::index)?, parent.id))
         .acting_as(&user)
         .await
@@ -195,7 +193,7 @@ async fn tasks_i04_a_bulk_delete_takes_subtasks_and_its_undo_returns_them(app: A
 
     assert!(reloaded(&subtask).await?.deleted_at.is_some());
 
-    app.delete(format!("/tasks/deletions/{OP}"))
+    app.delete(route!(task_deletions::destroy, OP.parse::<Uuid>()?)?)
         .acting_as(&user)
         .from(&route!(tasks::index)?)
         .await
@@ -221,7 +219,7 @@ async fn tasks_i05_a_subtask_restored_alone_goes_to_the_end_and_never_under_a_tr
         .await
         .assert_redirect_to(route!(tasks::index)?);
 
-    // Its position is taken while it is in the trash.
+    // Its position is taken while it is in the trash...
     let taker = create!(Task {
         title: "Took its place",
         parent_id: parent.id,
@@ -236,7 +234,7 @@ async fn tasks_i05_a_subtask_restored_alone_goes_to_the_end_and_never_under_a_tr
         .has_count("detail.subtasks", 1)
         .has_count("detail.deleted_subtasks", 1);
 
-    app.delete(format!("/tasks/deletions/{OP}"))
+    app.delete(route!(task_deletions::destroy, OP.parse::<Uuid>()?)?)
         .acting_as(&user)
         .from(&route!(tasks::index)?)
         .await
@@ -249,7 +247,7 @@ async fn tasks_i05_a_subtask_restored_alone_goes_to_the_end_and_never_under_a_tr
         [taker.id, subtask.id]
     );
 
-    // Trashed again on its own, then its parent goes: Restore of the subtask alone is refused.
+    // Trashed again on its own, then its parent goes: Restore of the subtask alone is refused...
     let other_op = "0195c1f0-0000-7000-8000-000000000005";
 
     app.delete(route!(tasks::destroy, &subtask)?)
@@ -295,7 +293,7 @@ async fn tasks_b08_making_a_subtask_a_task_puts_it_in_the_list(app: Application)
     assert_eq!(promoted.parent_id, None);
     assert_eq!(promoted.revision, 2);
 
-    // A stale revision, and a task that is not a subtask, are conflicts.
+    // A stale revision, and a task that is not a subtask, are conflicts...
     for (task, revision) in [(&subtask, 1), (&parent, 1)] {
         app.post(route!(task_promotions::store, task)?)
             .acting_as(&user)
@@ -328,16 +326,18 @@ async fn tasks_i05_a_reorder_rewrites_every_position_or_none(app: Application) -
 
     assert_eq!(order.iter().map(|task| task.id).collect::<Vec<_>>(), [c.id, a.id, b.id]);
     assert_eq!(order.iter().map(|task| task.sort_order).collect::<Vec<_>>(), [0, 1, 2]);
-    // A position is not something a reader wrote, so it does not move the revision.
+    // A position is not something a reader wrote, so it does not move the revision...
     assert_eq!(order[0].revision, 1);
 
-    // One missing, one that is not a subtask, one named twice: each leaves the order alone.
+    // One missing, one that is not a subtask, one named twice: each leaves the order alone...
     for ids in [vec![a.id, b.id], vec![a.id, b.id, stranger.id], vec![a.id, a.id, b.id]] {
         app.put(route!(task_subtask_orders::update, &parent)?)
             .acting_as(&user)
+            .from(&route!(tasks::index)?)
             .json(json!({"ids": ids}))
             .await
-            .assert_unprocessable();
+            // The page's checklist is not the server's, which is what a stale record is...
+            .assert_invalid(&["revision"]);
     }
 
     let unchanged = checklist(&parent).await?;
@@ -392,23 +392,29 @@ async fn tasks_b09_grouping_refuses_a_parent_or_a_subtask_by_name(app: Applicati
         .await?;
     let plain = Task::factory().create().await?;
 
-    for ids in [[parent.id, plain.id], [subtask.id, plain.id]] {
+    for (ids, title) in [
+        ([parent.id, plain.id], "Has a checklist"),
+        ([subtask.id, plain.id], "Is a subtask"),
+    ] {
         app.post(route!(task_groups::store)?)
             .acting_as(&user)
+            .from(&route!(tasks::index)?)
             .json(json!({"title": "Board meeting", "ids": ids}))
             .await
-            .assert_unprocessable();
+            .assert_invalid(&["ids"])
+            .assert_session_has("inertia.flash_data.refused", [title]);
     }
 
     assert_eq!(Task::query().count().await?, 3);
     assert_eq!(reloaded(&plain).await?.parent_id, None);
 
-    // Fewer than two is not a group.
+    // Fewer than two is not a group...
     app.post(route!(task_groups::store)?)
         .acting_as(&user)
+        .from(&route!(tasks::index)?)
         .json(json!({"title": "Board meeting", "ids": [plain.id]}))
         .await
-        .assert_unprocessable();
+        .assert_invalid(&["ids"]);
 
     Ok(())
 }

@@ -219,7 +219,9 @@ describe('useGroupAction', () => {
     it('TASKS-B09: a refusal names the tasks that stopped it and keeps the selection', async () => {
         const finish = vi.fn<(clear: boolean) => void>();
 
-        mocks.submit.mockRejectedValueOnce(new SaveError('invalid', { ids: 'Has a checklist' }));
+        mocks.submit.mockRejectedValueOnce(
+            new SaveError('invalid', { ids: 'rule_violation' }, { refused: ['Has a checklist'] }),
+        );
         renderWithMessages(<Harness tasks={[task('a'), task('b')]} finish={finish} />);
 
         fireEvent.change(screen.getByRole('textbox', { name: 'Task title' }), { target: { value: 'Board meeting' } });

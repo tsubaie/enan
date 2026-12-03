@@ -1,4 +1,4 @@
-use app::http::handlers::{home, task_completions, task_reopenings, tasks};
+use app::http::handlers::{home, sessions, task_completions, task_reopenings, tasks};
 use app::models::{Task, TaskCompletionItem, TaskStatus, User};
 use laravel::testing::prelude::*;
 
@@ -14,17 +14,14 @@ async fn a_guest_cannot_complete_or_reopen_a_task(app: Application) -> laravel::
     let done = Task::factory().completed().create().await?;
 
     app.post(route!(task_completions::store, &task)?)
-        .json(json!({"revision": 1, "op": OP}))
         .await
-        .assert_unauthorized();
+        .assert_redirect_to(route!(sessions::create)?);
     app.delete(route!(task_completions::destroy, &task)?)
-        .json(json!({"op": OP}))
         .await
-        .assert_unauthorized();
+        .assert_redirect_to(route!(sessions::create)?);
     app.post(route!(task_reopenings::store, &done)?)
-        .json(json!({"revision": 1}))
         .await
-        .assert_unauthorized();
+        .assert_redirect_to(route!(sessions::create)?);
 
     assert_eq!(reloaded(&task).await?.status, TaskStatus::Inbox);
     assert_eq!(reloaded(&done).await?.status, TaskStatus::Completed);
@@ -109,7 +106,8 @@ async fn tasks_a03_open_subtasks_refuse_the_completion_until_it_is_forced(app: A
         .from(&route!(tasks::index)?)
         .form([("revision", "1"), ("op", OP)])
         .await
-        .assert_redirect_back_with_errors(&["open_subtasks"]);
+        .assert_redirect_back_with_errors(&["subtasks"])
+        .assert_session_has("inertia.flash_data.open_subtasks", 2);
 
     assert_eq!(reloaded(&parent).await?.status, TaskStatus::Inbox);
 
@@ -123,7 +121,7 @@ async fn tasks_a03_open_subtasks_refuse_the_completion_until_it_is_forced(app: A
     for task in [&parent, &waiting, &someday] {
         assert_eq!(reloaded(task).await?.status, TaskStatus::Completed);
     }
-    // The subtask that was already done is not part of the operation.
+    // The subtask that was already done is not part of the operation...
     assert_eq!(reloaded(&finished).await?.revision, 1);
     assert_eq!(TaskCompletionItem::query().count().await?, 3);
 
@@ -147,7 +145,7 @@ async fn tasks_b02b_undo_restores_each_row_to_the_status_it_held(app: Applicatio
         .await
         .assert_redirect_to(route!(tasks::index)?);
 
-    // Twice: a repeated Undo is a replay, not a second write.
+    // Twice: a repeated Undo is a replay, not a second write...
     for _ in 0..2 {
         app.delete(route!(task_completions::destroy, &parent)?)
             .acting_as(&user)
@@ -199,7 +197,7 @@ async fn tasks_b02b_undo_is_refused_once_a_row_has_changed(app: Application) -> 
         .await
         .assert_redirect_back_with_errors(&["revision"]);
 
-    // Nothing was restored: the parent stays completed.
+    // Nothing was restored: the parent stays completed...
     assert_eq!(reloaded(&parent).await?.status, TaskStatus::Completed);
 
     Ok(())

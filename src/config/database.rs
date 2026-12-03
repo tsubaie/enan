@@ -5,7 +5,7 @@ use laravel::config::{self, Env};
 fn database(env: &Env) -> Database {
     let mut database = Database::from_env(env);
 
-    // The framework falls back to a `postgres` connection when DB_CONNECTION is unset.
+    // The framework falls back to a `postgres` connection when DB_CONNECTION is unset...
     database.default = env.get("DB_CONNECTION").unwrap_or_else(|| "sqlite".into());
     database
         .add_connection(

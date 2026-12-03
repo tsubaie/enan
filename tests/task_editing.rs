@@ -1,4 +1,4 @@
-use app::http::handlers::{task_restorations, tasks};
+use app::http::handlers::{sessions, task_restorations, tasks};
 use app::models::{AuditEntry, Task, TaskPriority, TaskStatus, User};
 use laravel::testing::prelude::*;
 use laravel::time::ToSpan;
@@ -24,17 +24,14 @@ async fn a_guest_cannot_change_a_task(app: Application) -> laravel::Result<()> {
     let task = Task::factory().create().await?;
 
     app.patch(route!(tasks::update, &task)?)
-        .json(json!({"revision": 1, "title": "x"}))
         .await
-        .assert_unauthorized();
+        .assert_redirect_to(route!(sessions::create)?);
     app.delete(route!(tasks::destroy, &task)?)
-        .json(json!({"revision": 1, "op": OP}))
         .await
-        .assert_unauthorized();
+        .assert_redirect_to(route!(sessions::create)?);
     app.post(route!(task_restorations::store, &task)?)
-        .json(json!({"revision": 2, "op": OP}))
         .await
-        .assert_unauthorized();
+        .assert_redirect_to(route!(sessions::create)?);
 
     assert_eq!(reloaded(&task).await?.revision, 1);
 
@@ -227,7 +224,7 @@ async fn ep_b36b_undo_restores_by_operation_unless_the_record_changed(app: Appli
         .expect("a trashed task has an operation id")
         .to_string();
 
-    // Another operation's id, and a revision that has moved on, are both refused.
+    // Another operation's id, and a revision that has moved on, are both refused...
     for (revision, operation) in [("1", OP), ("7", op.as_str())] {
         app.post(route!(task_restorations::store, &task)?)
             .acting_as(&user)

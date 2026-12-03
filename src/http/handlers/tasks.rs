@@ -6,7 +6,7 @@ use laravel::validation::invalid;
 use serde::Serialize;
 
 use crate::models::{Task, TaskPolicy, TaskPriority, User};
-use crate::services::tasks::{DeleteTask, EditTask, NewTask, TaskQuery, TaskService, Write};
+use crate::services::tasks::{DeleteTask, EditTask, NewTask, TaskDetail, TaskQuery, TaskService, Write};
 use crate::support::locale::Locale;
 use crate::support::tasks::{TaskSort, TaskView, today};
 
@@ -66,14 +66,28 @@ pub async fn index(
             tasks => inertia::scroll_with(async move || list.list(&query).await),
             counts => inertia::lazy(async move || counts.counts(&counted).await),
             filters => applied,
-            detail => inertia::lazy(async move || match filters.panel {
-                Some(id) => tasks.find(id).await,
-                None => Ok(None),
-            }),
+            detail => inertia::lazy(async move || open_record(&user, &*tasks, filters.panel).await),
             today => today()?,
             messages => Locale::of(&request).messages(&["common", "tasks", "errors"]),
         },
     ))
+}
+
+/// The record `?panel=` names. One that is missing or not the reader's to see is no record at all
+/// (EP-B04), so the page does not say which it was.
+async fn open_record(user: &User, tasks: &dyn TaskService, panel: Option<Uuid>) -> laravel::Result<Option<TaskDetail>> {
+    let Some(id) = panel else {
+        return Ok(None);
+    };
+    let Some(task) = tasks.task(id).await? else {
+        return Ok(None);
+    };
+
+    if !user.can(TaskPolicy::view, &task).await? {
+        return Ok(None);
+    }
+
+    tasks.detail(task).await.map(Some)
 }
 
 pub async fn store(
@@ -87,12 +101,12 @@ pub async fn store(
         invalid!(parent_id => "rule_violation");
     };
 
-    // TASKS-B08: a subtask is added from its parent's record, which stays open.
+    // TASKS-B08: a subtask is added from its parent's record, which stays open...
     if subtask {
         return Ok(Redirect::back());
     }
 
-    // A new task is in the inbox, so the list behind its record shows every open task.
+    // A new task is in the inbox, so the list behind its record shows every open task...
     Ok(redirect!(index).with_query([("view", "all".to_owned()), ("panel", task.id.to_string())]))
 }
 

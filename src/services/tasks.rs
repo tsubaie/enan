@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 use laravel::container::singleton;
-use laravel::db::{self, Builder, Condition};
+use laravel::db::{self, Builder, Condition, IntoExpr};
 use laravel::model::create;
 use laravel::pagination::Paginator;
 use laravel::prelude::Dates;
@@ -44,11 +44,13 @@ pub trait TaskService: Send + Sync {
     /// How many top-level tasks each view holds under the same search and facets (TASKS-B16).
     async fn counts(&self, query: &TaskQuery) -> laravel::Result<TaskCounts>;
 
-    /// TASKS-B18: Today when anything is due, otherwise Next action.
     async fn default_view(&self) -> laravel::Result<TaskView>;
 
-    /// One task by id, whether or not the current list shows it; `None` when it does not exist.
-    async fn find(&self, id: Uuid) -> laravel::Result<Option<TaskDetail>>;
+    /// One task by id, live or in the trash, for a handler to authorize before it is shown.
+    async fn task(&self, id: Uuid) -> laravel::Result<Option<Task>>;
+
+    /// The task as its record shows it, whether or not the current list holds it.
+    async fn detail(&self, task: Task) -> laravel::Result<TaskDetail>;
 
     /// TASKS-B01: a new task goes to the inbox, at the end of its siblings. `None` when the parent
     /// it names cannot take a subtask (TASKS-I01).
@@ -278,7 +280,7 @@ impl Tasks {
     }
 
     /// EP-B36d: the audit log names who did what to which record, and why when they said.
-    async fn record(user: &User, task: &Task, action: &str, reason: Option<String>) -> laravel::Result<Write> {
+    async fn record(user: &User, task: &Task, action: &str, reason: Option<String>) -> laravel::Result<()> {
         create!(AuditEntry {
             actor_id: user.id,
             action: action,
@@ -287,7 +289,7 @@ impl Tasks {
         })
         .await?;
 
-        Ok(Write::Done)
+        Ok(())
     }
 
     /// The tasks one delete operation removed and nothing has restored.
@@ -344,7 +346,7 @@ impl Tasks {
             (Some(TaskSort::UpdatedAt), _) => query.order_by(Task::updated_at.desc()),
             (None, TaskView::Completed) => query.order_by(Task::completed_at.desc()),
             (None, TaskView::Trash) => query.order_by(Task::deleted_at.desc()),
-            // TASKS-B07: bands run in due-date order, so the date alone puts the rows in band order.
+            // TASKS-B07: bands run in due-date order, so the date alone puts the rows in band order...
             (None, _) => query
                 .order_by(undated_last())
                 .order_by(Task::due_date)
@@ -363,9 +365,25 @@ impl Tasks {
             .filter(query.due.map(|day| Task::due_date.eq(day)))
     }
 
-    async fn count(view: TaskView, today: Date, query: &TaskQuery) -> laravel::Result<u64> {
-        Self::narrowed(query).filter(Self::in_view(view, today)).count().await
+    /// TASKS-B16: how many of the narrowed rows a view holds, as a column of one query.
+    fn tally(view: TaskView, today: Date, name: &str) -> db::Selection {
+        Self::in_view(view, today).into_expr().sum().alias(name)
     }
+}
+
+/// One row of sums; a sum over no rows is null.
+#[derive(db::FromRow, Default)]
+struct Tally {
+    all: Option<i64>,
+    today: Option<i64>,
+    overdue: Option<i64>,
+    upcoming: Option<i64>,
+    next: Option<i64>,
+    waiting: Option<i64>,
+    inbox: Option<i64>,
+    someday: Option<i64>,
+    completed: Option<i64>,
+    trash: Option<i64>,
 }
 
 #[async_trait]
@@ -375,30 +393,52 @@ impl TaskService for Tasks {
 
         let rows = Self::narrowed(query).filter(Self::in_view(query.view, today));
 
-        let page = Self::ordered(rows, query.view, query.sort).paginate(PAGE).await?;
-        let parents: Vec<Uuid> = page.items().iter().map(|task| task.id).collect();
-        let mut progress = subtasks::progress(&parents).await?;
+        let page = Self::ordered(rows, query.view, query.sort)
+            .with_count((Task::subtasks, Task::done_subtasks))
+            .paginate(PAGE)
+            .await?;
 
         Ok(page.map(|task| TaskRow {
-            subtasks: progress.remove(&task.id),
+            subtasks: Progress::of(&task),
             ..TaskRow::of(task, today)
         }))
     }
 
     async fn counts(&self, query: &TaskQuery) -> laravel::Result<TaskCounts> {
         let today = today()?;
+        let count = |sum: Option<i64>| u64::try_from(sum.unwrap_or(0)).unwrap_or(0);
+
+        // Every view is a condition over the same narrowed rows, so one pass counts them all...
+        let views = [
+            (TaskView::All, "all"),
+            (TaskView::Today, "today"),
+            (TaskView::Overdue, "overdue"),
+            (TaskView::Upcoming, "upcoming"),
+            (TaskView::Next, "next"),
+            (TaskView::Waiting, "waiting"),
+            (TaskView::Inbox, "inbox"),
+            (TaskView::Someday, "someday"),
+            (TaskView::Completed, "completed"),
+            (TaskView::Trash, "trash"),
+        ];
+        let tally: Option<Tally> = Self::narrowed(query)
+            .select_column(Task::id)
+            .select(views.map(|(view, name)| Self::tally(view, today, name)))
+            .first()
+            .await?;
+        let tally = tally.unwrap_or_default();
 
         Ok(TaskCounts {
-            all: Self::count(TaskView::All, today, query).await?,
-            today: Self::count(TaskView::Today, today, query).await?,
-            overdue: Self::count(TaskView::Overdue, today, query).await?,
-            upcoming: Self::count(TaskView::Upcoming, today, query).await?,
-            next: Self::count(TaskView::Next, today, query).await?,
-            waiting: Self::count(TaskView::Waiting, today, query).await?,
-            inbox: Self::count(TaskView::Inbox, today, query).await?,
-            someday: Self::count(TaskView::Someday, today, query).await?,
-            completed: Self::count(TaskView::Completed, today, query).await?,
-            trash: Self::count(TaskView::Trash, today, query).await?,
+            all: count(tally.all),
+            today: count(tally.today),
+            overdue: count(tally.overdue),
+            upcoming: count(tally.upcoming),
+            next: count(tally.next),
+            waiting: count(tally.waiting),
+            inbox: count(tally.inbox),
+            someday: count(tally.someday),
+            completed: count(tally.completed),
+            trash: count(tally.trash),
         })
     }
 
@@ -411,16 +451,15 @@ impl TaskService for Tasks {
         Ok(if due { TaskView::Today } else { TaskView::Next })
     }
 
-    async fn find(&self, id: Uuid) -> laravel::Result<Option<TaskDetail>> {
+    async fn task(&self, id: Uuid) -> laravel::Result<Option<Task>> {
+        Task::find(id).await
+    }
+
+    async fn detail(&self, task: Task) -> laravel::Result<TaskDetail> {
         let today = today()?;
-
-        let Some(task) = Task::find(id).await? else {
-            return Ok(None);
-        };
-
         let (subtasks, deleted_subtasks) = subtasks::checklist(&task, today).await?;
 
-        Ok(Some(TaskDetail {
+        Ok(TaskDetail {
             subtasks,
             deleted_subtasks,
             created_at: task.created_at,
@@ -428,7 +467,7 @@ impl TaskService for Tasks {
             deleted_at: task.deleted_at,
             deleted_op_id: task.deleted_op_id,
             row: TaskRow::of(task, today),
-        }))
+        })
     }
 
     async fn create(&self, user: &User, input: NewTask) -> laravel::Result<Option<Task>> {
@@ -492,7 +531,9 @@ impl TaskService for Tasks {
                 return Ok(Write::Stale);
             }
 
-            Self::record(user, task, "task.updated", None).await
+            Self::record(user, task, "task.updated", None).await?;
+
+            Ok(Write::Done)
         })
         .await
     }
@@ -513,7 +554,9 @@ impl TaskService for Tasks {
 
             subtasks::trash_under(user, &[task.id], input.op).await?;
 
-            Self::record(user, task, "task.deleted", input.reason).await
+            Self::record(user, task, "task.deleted", input.reason).await?;
+
+            Ok(Write::Done)
         })
         .await
     }
@@ -529,13 +572,13 @@ impl TaskService for Tasks {
                 return Ok(Write::Stale);
             }
 
-            // TASKS-I04: the subtasks that went with it come back with it; one trashed earlier stays.
+            // TASKS-I04: the subtasks that went with it come back with it; one trashed earlier stays...
             let rows = Self::of_operation(input.op)
                 .filter(Task::id.eq(task.id) | Task::parent_id.eq(task.id))
                 .get()
                 .await?;
 
-            // A subtask cannot come back to a parent that is itself in the trash.
+            // A subtask cannot come back to a parent that is itself in the trash...
             if subtasks::restore(user, &rows).await? < rows.len() {
                 return Ok(Write::Refused);
             }
@@ -546,7 +589,7 @@ impl TaskService for Tasks {
     }
 
     async fn delete_many(&self, user: &User, input: DeleteTasks) -> laravel::Result<u64> {
-        // A delete loses nothing a reader wrote and can be undone, so it does not name revisions.
+        // A delete loses nothing a reader wrote and can be undone, so it does not name revisions...
         let delete = Task::query()
             .filter(Task::id.is_in(&input.ids) & Task::live())
             .update()
@@ -571,7 +614,7 @@ impl TaskService for Tasks {
 
     async fn restore_operation(&self, user: &User, op: Uuid) -> laravel::Result<u64> {
         db::transaction(async |_| {
-            // Nothing edits a task in the trash, so what the operation removed is as it left it.
+            // Nothing edits a task in the trash, so what the operation removed is as it left it...
             let rows = Self::of_operation(op).get().await?;
 
             Ok(subtasks::restore(user, &rows).await? as u64)

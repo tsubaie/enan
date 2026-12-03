@@ -50,7 +50,7 @@ Writes are ordinary routes that redirect back: `POST` creates, `PATCH` saves wit
 | EP-B01 | `new=1` wins over `panel`; opening create removes `panel`; opening a record removes `new`. The selection and the open record are cleared when the view, a facet, the sort or the search changes. | 2 |
 | EP-B02 | Opening a record from closed adds a history entry. Switching records replaces it. Closing goes back one entry when the record was opened in this page session, otherwise it replaces the entry without `panel`. Filter changes replace. | 1 |
 | EP-B03 | A deep link to a record that is not in the current view still opens it, and the list shows "not in current view" with "Show in All". | 1 |
-| EP-B04 | A deep link to a deleted or missing record shows a not-found state with Close. The URL keeps `panel` until Close. | 1 |
+| EP-B04 | A deep link to a deleted or missing record, or one the reader's policy does not let them view, shows a not-found state with Close. The URL keeps `panel` until Close. | 1 |
 | EP-B05 | When the reader deletes the open record the panel closes and focus goes to the next row. When it disappears on a refresh, the panel shows the not-found state. | 4 |
 | EP-B30 | Opening a record reloads only `detail`; the list stays mounted with its scroll position. A list reload keeps the rows it has until the new ones arrive. | 1 |
 | EP-B44 | A record may show one field expanded; which one is `focus=<key>` in the URL and ends with the record. | later |
