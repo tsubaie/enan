@@ -1,6 +1,6 @@
 # Feature: Entity pages (shared list + detail framework)
 
-**Status:** in progress. Delivered so far (slice 1): EP-B02, EP-B03 (the notice; "Show in All" arrives with views in slice 2), EP-B04, EP-B17, EP-B20 (card rows), EP-B21 (create form), EP-B26, EP-B30, EP-B38. The **Slice** column says which pull request delivers each requirement; a requirement is done only when its named test exists and passes.
+**Status:** in progress. Delivered so far (slice 1): EP-B02, EP-B03 (the notice; "Show in All" arrives with views in slice 2), EP-B04, EP-B17, EP-B20 (card rows), EP-B21 (create form), EP-B26, EP-B30, EP-B38, EP-B43, and Esc closing the record from anywhere on the page. The **Slice** column says which pull request delivers each requirement; a requirement is done only when its named test exists and passes.
 **Owner:** `resources/js/entity`
 **Source:** ported from the original Enan app's `docs/features/entity-pages.md`. Requirement ids are kept so the two can be compared. Rules in the architecture repository win where they differ: ADR 0085 (pure components, deletion), ADR 0086 (panel state), ADR 0087 (one breakpoint).
 
@@ -24,7 +24,7 @@ One implementation of list + detail behaviour for every module: URL state, the r
 
 - `resources/js/entity/core/`: pure logic and components. They render from their properties and may not import `@inertiajs/*` (lint rule in `vite.config.ts`).
 - `resources/js/entity/adapter/`: the only entity code that talks to Inertia: `EntityPage`, `usePanelState`, `useListState`, `useSaveQueue`, `useNavigationGuard`, `useBreakpoint`.
-- `resources/js/components/`: design-system primitives, also pure.
+- `resources/js/components/`: design-system primitives, also pure. The date picker (`DatePicker`) and the dropdown (`ChoiceSelect`) are ported from the original over Base UI and are the only ones a module may use.
 - A module page (`resources/js/pages/<module>/Index.tsx`) maps its props onto `EntityPage` and supplies renderers.
 
 ## Page contract

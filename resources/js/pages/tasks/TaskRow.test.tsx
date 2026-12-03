@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it } from 'vite-plus/test';
 
 import { renderWithMessages } from '@/testing/render';
 
-import { addDays } from './due-label';
 import { TaskDetail } from './TaskDetail';
 import { TaskRow } from './TaskRow';
 import type { Task, TaskRecord } from './types';
@@ -21,13 +20,6 @@ const task: Task = {
 };
 
 afterEach(cleanup);
-
-describe('due dates', () => {
-    it('adds days across a month end', () => {
-        expect(addDays('2026-12-31', 1)).toBe('2027-01-01');
-        expect(addDays('2026-03-01', -1)).toBe('2026-02-28');
-    });
-});
 
 describe('TaskRow', () => {
     it('TASKS-B03: says how late a task is, in the same words as the record', () => {

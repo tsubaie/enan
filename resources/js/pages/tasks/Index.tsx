@@ -30,7 +30,7 @@ export default function Index({ tasks, detail, today }: Props) {
             name={(task) => task.title}
             row={(task) => <TaskRow task={task} today={today} />}
             record={(task) => <TaskDetail task={task} today={today} />}
-            createForm={(api) => <CreateTask api={api} />}
+            createForm={(api) => <CreateTask api={api} today={today} />}
         />
     );
 }
