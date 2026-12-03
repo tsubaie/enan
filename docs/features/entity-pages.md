@@ -1,6 +1,6 @@
 # Feature: Entity pages (shared list + detail framework)
 
-**Status:** in progress. Delivered so far (slice 1): EP-B02, EP-B03 (the notice; "Show in All" arrives with views in slice 2), EP-B04, EP-B17, EP-B20 (card rows), EP-B21 (create form), EP-B26, EP-B30, EP-B38, EP-B43, and Esc closing the record from anywhere on the page. The **Slice** column says which pull request delivers each requirement; a requirement is done only when its named test exists and passes.
+**Status:** in progress. Delivered so far (slices 1 and 2): EP-B02, EP-B03, EP-B04, EP-B17, EP-B20 (card rows), EP-B21 (create form), EP-B26, EP-B30, EP-B38, EP-B43, and Esc closing the record from anywhere on the page. Slice 2 added EP-B01, EP-B07, EP-B14, EP-B15, EP-B32, EP-B33, EP-B35, EP-B41 and EP-B47: the views rail and its counts, the featured strip and the filter sheet below 1024 px, search, sort, group headings, the two empty states and Show more. EP-B16 (the error panel for a failed list load) moved to slice 3. The **Slice** column says which pull request delivers each requirement; a requirement is done only when its named test exists and passes.
 **Owner:** `resources/js/entity`
 **Source:** ported from the original Enan app's `docs/features/entity-pages.md`. Requirement ids are kept so the two can be compared. Rules in the architecture repository win where they differ: ADR 0085 (pure components, deletion), ADR 0086 (panel state), ADR 0087 (one breakpoint).
 
@@ -119,7 +119,7 @@ Writes are ordinary routes that redirect back: `POST` creates, `PATCH` saves wit
 | EP-B13 | Moving to the next record at the end of the loaded rows loads more first. | 4 |
 | EP-B14 | Grouping renders headings with counts. A sort the reader chooses turns grouping off. | 2 |
 | EP-B15 | Empty states: nothing at all (primary action) versus no matches (Clear filters). The first load shows six placeholder rows; a loading record shows a placeholder title and rows. | 2 |
-| EP-B16 | A failed list load shows an error panel with Retry; a failed record load shows the error inline. | 2 |
+| EP-B16 | A failed list load shows an error panel with Retry; a failed record load shows the error inline. | 3 |
 | EP-B17 | Opening a record moves focus to its heading; closing returns focus to its row; create returns focus to the new row. | 1 |
 | EP-B18 | The list refreshes every 60 seconds while visible. | 6 |
 | EP-B24 | A change the reader caused is acknowledged where it shows: a count that changes swaps in, the bulk bar arrives, the save tick lands. None of it loops, none runs under reduced motion. | 4 |

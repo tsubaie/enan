@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test';
 
-import { panelKey, panelUrl, readPanel } from './url-state';
+import { listUrl, panelKey, panelUrl, readPanel, showAllUrl } from './url-state';
 
 describe('url-state', () => {
     it('EP-B01: new=1 wins over panel', () => {
@@ -18,6 +18,17 @@ describe('url-state', () => {
     it('EP-B02: closing keeps every other part of the address', () => {
         expect(panelUrl('/tasks?view=today&panel=abc', {})).toBe('/tasks?view=today');
         expect(panelUrl('/tasks?panel=abc', {})).toBe('/tasks');
+    });
+
+    it('EP-B01: changing the view, the search or the sort clears the open record', () => {
+        expect(listUrl('/tasks?view=today&panel=abc', { view: 'inbox' })).toBe('/tasks?view=inbox');
+        expect(listUrl('/tasks?view=today&new=1', { q: 'lease' })).toBe('/tasks?view=today&q=lease');
+        expect(listUrl('/tasks?view=all&q=lease&sort=title', { q: '', sort: '' })).toBe('/tasks?view=all');
+    });
+
+    it('EP-B03: Show in All keeps the open record and drops the search', () => {
+        expect(showAllUrl('/tasks?view=today&q=lease&panel=abc')).toBe('/tasks?view=all&panel=abc');
+        expect(showAllUrl('/tasks?panel=abc')).toBe('/tasks?panel=abc&view=all');
     });
 
     it('keys the panel by what it shows', () => {

@@ -19,6 +19,7 @@ const variants = {
 const sizes = {
     default: 'h-9 px-3',
     sm: 'h-7 gap-1 px-2.5 text-[0.8rem] [&_svg:not([class*=size-])]:size-3.5',
+    icon: 'size-9',
     'icon-xs': 'size-6 [&_svg:not([class*=size-])]:size-3',
     'icon-sm': 'size-8',
 };

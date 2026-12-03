@@ -39,13 +39,38 @@ export function EntityDetailSkeleton() {
     );
 }
 
-/** EP-B03: the open record is not among the rows, and the list says so. */
-export function EntityOutside() {
+/** EP-B15: a list that is being fetched shows six placeholder rows. */
+export function EntityListSkeleton() {
     const t = useTranslations('common');
 
     return (
-        <p role="status" className="border-b bg-warning/10 p-3 text-sm">
+        <div role="status" className="animate-pulse pt-1">
+            <span className="sr-only">{t('loading')}</span>
+            <div aria-hidden={true}>
+                {['a', 'b', 'c', 'd', 'e', 'f'].map((row) => (
+                    <div
+                        key={row}
+                        className="mx-3 mb-2 grid min-h-14 content-center gap-2 rounded-2xl border px-3 py-3.5 @lg:mx-0 @lg:me-6"
+                    >
+                        <span className="h-3.5 w-2/5 rounded bg-surface-raised" />
+                        <span className="h-3 w-1/4 rounded bg-surface-raised" />
+                    </div>
+                ))}
+            </div>
+        </div>
+    );
+}
+
+/** EP-B03: the open record is not among the rows, and the list says so and offers the way to it. */
+export function EntityOutside({ showAll }: { showAll: () => void }) {
+    const t = useTranslations('common');
+
+    return (
+        <p role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b bg-warning/10 p-3 text-sm">
             {t('outside')}
+            <Button variant="outline" size="sm" onClick={showAll}>
+                {t('showAll')}
+            </Button>
         </p>
     );
 }

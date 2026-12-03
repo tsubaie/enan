@@ -12,6 +12,8 @@ type Props = {
     close: () => void;
     /** How many rows the list holds, so focus can return to one that has only just arrived. */
     rows: number;
+    /** The views rail, shown beside the list from 1024 px (EP-B07). */
+    rail?: ReactNode;
     toolbar: ReactNode;
     list: ReactNode;
     children: ReactNode;
@@ -20,7 +22,7 @@ type Props = {
 // Ported from Enan's EntitySurface. EP-B26: from 1024 px the record is a slide-over, fixed against
 // the window, so the list keeps the width it had and no row moves when one is opened. It is not
 // modal: nothing behind it is inert. Below 1024 px it is a sheet over the dimmed list (EP-B08).
-export function EntitySurface({ panel, desktop, close, rows, toolbar, list, children }: Props) {
+export function EntitySurface({ panel, desktop, close, rows, rail, toolbar, list, children }: Props) {
     const root = useRef<HTMLElement>(null);
 
     useRowFocus(root, panel, rows);
@@ -29,6 +31,11 @@ export function EntitySurface({ panel, desktop, close, rows, toolbar, list, chil
     return (
         <section ref={root} className={cn('entity-page min-w-0', panel && 'entity-page-open')}>
             <div className="entity-workspace flex min-h-0 flex-1 overflow-hidden min-[32rem]:ps-6 lg:gap-6">
+                {rail && (
+                    <aside className="entity-rail my-4 hidden w-[208px] shrink-0 overflow-y-auto rounded-2xl border bg-bg/50 p-2 lg:block">
+                        {rail}
+                    </aside>
+                )}
                 <div data-entity-list={true} scroll-region="" className="@container min-w-0 flex-1 overflow-y-auto">
                     {toolbar}
                     {list}
