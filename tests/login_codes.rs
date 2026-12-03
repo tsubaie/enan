@@ -1,7 +1,6 @@
 use app::http::handlers::login_codes::code_key;
 use app::mail::LoginCode;
 use app::models::User;
-use laravel::rate_limit::TooManyAttempts;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel::{cache, mail};
@@ -162,8 +161,7 @@ async fn sending_codes_to_one_address_is_throttled(app: Application) -> laravel:
 
     request_code(&app, &user.email)
         .await
-        .assert_status(429)
-        .assert_error::<TooManyAttempts>();
+        .assert_redirect_back_with_errors(&["email"]);
     mail.assert_queued_times::<LoginCode>(3);
 
     app.travel(11.minutes());

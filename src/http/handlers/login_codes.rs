@@ -1,5 +1,6 @@
 use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit};
+use laravel::validation::InvalidInput;
 use laravel::{cache, hash, mail, str};
 
 use crate::mail::LoginCode;
@@ -20,11 +21,17 @@ pub struct RequestLoginCode {
 
 /// Emails a sign-in code. The response is the same whether or not the address has an account.
 pub async fn store(Valid(form): Valid<RequestLoginCode>) -> laravel::Result<Redirect> {
-    rate_limit::attempt(
+    let limited = rate_limit::attempt(
         &format!("login-code-send:{}", form.email),
         Limit::per(3, MINUTES.minutes()),
     )
-    .await??;
+    .await?;
+
+    if limited.is_err() {
+        let mut errors = InvalidInput::new();
+        errors.add("email", "rate_limited");
+        return Err(errors.into());
+    }
 
     if let Some(user) = User::first_where(User::email.eq(&form.email)).await? {
         let code = generate();
@@ -38,7 +45,7 @@ pub async fn store(Valid(form): Valid<RequestLoginCode>) -> laravel::Result<Redi
             .await?;
     }
 
-    Ok(Redirect::back().with("status", "If that address has an account, a code is on its way."))
+    Ok(Redirect::back().with("status", "login-code-sent"))
 }
 
 pub fn code_key(email: &str) -> String {

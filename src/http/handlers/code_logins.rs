@@ -50,6 +50,6 @@ pub async fn store(auth: Auth<User>, Valid(form): Valid<SignInWithCode>) -> lara
 
 fn rejected() -> laravel::Error {
     let mut errors = InvalidInput::new();
-    errors.add("code", "That code is wrong or has expired.");
+    errors.add("code", "code_wrong");
     errors.into()
 }

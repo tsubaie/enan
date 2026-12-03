@@ -16,3 +16,25 @@
 :root {
     --font-arabic: 'Noto Sans Arabic Variable';
 }
+
+/* Ported from Enan's tokens: the sign-in pane, frosted over the wallpaper in dark mode. */
+.auth-glass {
+    background:
+        radial-gradient(130% 28% at 50% 0%, color-mix(in oklch, var(--color-accent) 9%, transparent), transparent 75%),
+        var(--color-bg);
+    box-shadow: var(--shadow-panel);
+}
+
+.dark .auth-glass {
+    background:
+        radial-gradient(130% 28% at 50% 0%, color-mix(in oklch, var(--color-accent) 6%, transparent), transparent 75%),
+        var(--frost-grain), rgb(36 36 42 / 0.26);
+    backdrop-filter: blur(48px) saturate(140%);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+    .dark .auth-glass {
+        background: var(--elevated);
+        backdrop-filter: none;
+    }
+}

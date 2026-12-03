@@ -6,6 +6,7 @@ import type { Language } from '@/components/LanguageToggle';
 export type SharedProps = {
     name: string;
     status: string | null;
+    user: { name: string; email: string } | null;
     locale: Language;
     dir: 'ltr' | 'rtl';
     messages: AbstractIntlMessages;
