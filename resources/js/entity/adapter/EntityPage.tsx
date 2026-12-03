@@ -1,5 +1,5 @@
 import type { InfiniteScrollRef } from '@inertiajs/core';
-import { Head, InfiniteScroll, router } from '@inertiajs/react';
+import { Head, InfiniteScroll, router, usePoll } from '@inertiajs/react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
 
@@ -54,6 +54,10 @@ type Props<T extends Entity, D extends Revised, C, P> = {
     deletedMessage: string;
     name: (record: D | T) => string;
     row: (item: T) => ReactNode;
+    /** A row's own control, such as a completion toggle, outside the button that opens it (EP-B20). */
+    rowAction?: (item: T) => ReactNode;
+    /** How many rows the first page holds, so a refresh knows whether it would drop loaded ones. */
+    pageSize?: number;
     /** EP-B29: declaring columns offers the table layout. */
     columns?: Column<T>[];
     /**
@@ -105,6 +109,7 @@ export function EntityPage<T extends Entity, D extends Revised, C extends Record
     const create = useCreate<C>(props.storeUrl, moves.close);
 
     useStaleList(props.listProp);
+    useRefresh(props.listProp, props.items.length <= (props.pageSize ?? 0));
 
     const scroll = useRef<InfiniteScrollRef>(null);
     const move = useNeighbours(props.items, moves.state.panel, panel.open, scroll);
@@ -233,6 +238,7 @@ export function EntityPage<T extends Entity, D extends Revised, C extends Record
                                         partial={total !== undefined && props.items.length < total}
                                         pending={list.pending}
                                         selection={selection}
+                                        lead={props.rowAction}
                                         name={props.name}
                                         open={panel.open}
                                     />
@@ -241,6 +247,7 @@ export function EntityPage<T extends Entity, D extends Revised, C extends Record
                                         items={props.items}
                                         current={state.panel}
                                         row={props.row}
+                                        lead={props.rowAction}
                                         // EP-B14: an order the reader chose turns the headings off.
                                         group={list.state.sort ? undefined : props.group}
                                         partial={total !== undefined && props.items.length < total}
@@ -339,6 +346,15 @@ function useBulkActions<T extends Entity>(
     ];
 }
 
+// EP-B18: the counts refresh every 60 seconds while the page is visible, and the rows with them
+// while only the first page is loaded: asking for the list again starts it from its first page, which
+// would take away rows the reader asked for with "Show more".
+function useRefresh(listProp: string, firstPageOnly: boolean) {
+    usePoll(60_000, () =>
+        firstPageOnly ? { only: [listProp, 'counts', 'nav'], reset: [listProp] } : { only: ['counts', 'nav'] },
+    );
+}
+
 // Posting a new record: the server redirects to the list with the new record open. The visit
 // replaces the create form's history entry, so closing the record goes back to the list, whose
 // rows are then fetched again.
@@ -409,7 +425,11 @@ function RecordPanel<D extends Revised, P extends object>(props: RecordProps<D, 
                 {api.failed && <ErrorPanel>{t('error')}</ErrorPanel>}
                 {record.deleted_at && <p className="text-sm text-text-muted">{t('inTrash')}</p>}
             </div>
-            {props.render(record, { save: api.save, errors: api.error?.fields ?? {} })}
+            {props.render(record, {
+                save: api.save,
+                errors: api.error?.fields ?? {},
+                close: () => api.leave(props.close),
+            })}
             {/* EP-B37: every record ends the same way; a module renders no delete of its own. */}
             <EntityFooter
                 pending={api.acting}

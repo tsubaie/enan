@@ -5,6 +5,8 @@ export type TaskBand = 'overdue' | 'today' | 'week' | 'later' | 'nodate';
 /** A task as a list row shows it (`TaskRow` in src/services/tasks.rs). */
 export type Task = {
     id: string;
+    /** What a write from the row names (ADR 0095). */
+    revision: number;
     title: string;
     description: string | null;
     status: TaskStatus;
@@ -16,7 +18,6 @@ export type Task = {
 
 /** A task as its record shows it (`TaskDetail` in src/services/tasks.rs). */
 export type TaskRecord = Task & {
-    revision: number;
     created_at: string;
     updated_at: string;
     deleted_at: string | null;

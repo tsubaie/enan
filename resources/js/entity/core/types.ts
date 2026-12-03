@@ -49,6 +49,8 @@ export type RecordApi<P> = {
     save: (patch: P) => void;
     /** The server's error code for a field the last save was refused for. */
     errors: Partial<Record<string, string>>;
+    /** Closes the record once its saves have settled. */
+    close: () => void;
 };
 
 /** EP-B29: one column of a module's table layout. */

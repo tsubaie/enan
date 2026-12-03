@@ -893,6 +893,7 @@
         "deletedToast": "نُقلت المهمة إلى المحذوفات",
         "deletedManyToast": "نُقلت المهام إلى المحذوفات",
         "subtaskDeletedToast": "نُقلت المهمة الفرعية إلى المحذوفات",
+        "undoCompleteFailed": "تعذّر التراجع. تغيّرت المهمة بعد إكمالها.",
         "completedToast": "اكتملت المهمة",
         "subtaskCompletedToast": "اكتملت المهمة الفرعية",
         "completedWithSubtasksToast": "اكتملت المهمة ومعها مهام فرعية عددها {count}"

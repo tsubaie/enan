@@ -10,4 +10,6 @@ export type SharedProps = {
     locale: Language;
     dir: 'ltr' | 'rtl';
     messages: AbstractIntlMessages;
+    /** TASKS-B17: what the sidebar says beside its destinations; absent for a guest. */
+    nav?: { tasks: number } | null;
 };

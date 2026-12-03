@@ -1,0 +1,85 @@
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
+
+import { ToastHost } from '@/components/Toast';
+import { SaveError } from '@/entity/core/save-queue';
+import { renderWithMessages } from '@/testing/render';
+
+import { TaskToggle } from './TaskToggle';
+
+const act_ = vi.hoisted(() => vi.fn<(method: string, url: string, data?: Record<string, unknown>) => Promise<void>>());
+
+vi.mock('@/entity/adapter/useAction', async () => ({
+    SaveError: (await import('@/entity/core/save-queue')).SaveError,
+    useAction: () => act_,
+}));
+
+const task = { id: 'a', title: 'Send the board pack', revision: 4, status: 'inbox' as const };
+
+function mount(props: Partial<Parameters<typeof TaskToggle>[0]> = {}) {
+    return renderWithMessages(
+        <ToastHost label="Notifications" closeLabel="Close">
+            <TaskToggle task={task} {...props} />
+        </ToastHost>,
+    );
+}
+
+const click = async (name: string | RegExp, role = 'button') => {
+    await act(async () => {
+        fireEvent.click(screen.getByRole(role, { name }));
+    });
+};
+
+beforeEach(() => act_.mockReset().mockResolvedValue());
+afterEach(cleanup);
+
+describe('TaskToggle', () => {
+    it('TASKS-B02a: completing posts the revision and an operation id, then offers Undo for that operation', async () => {
+        const onCompleted = vi.fn<() => void>();
+
+        mount({ onCompleted });
+        await click('Complete Send the board pack', 'checkbox');
+
+        const [method, url, data] = act_.mock.calls[0] ?? [];
+
+        expect([method, url]).toEqual(['post', '/tasks/a/completion']);
+        expect(data).toMatchObject({ revision: 4, force: false });
+        expect(onCompleted).toHaveBeenCalledOnce();
+        expect(screen.getByText('Task completed')).toBeTruthy();
+
+        await click('Undo');
+        expect(act_).toHaveBeenLastCalledWith('delete', '/tasks/a/completion', { op: data?.op });
+    });
+
+    it('TASKS-A03: open subtasks are named, and confirming completes them too', async () => {
+        act_.mockRejectedValueOnce(new SaveError('invalid', { open_subtasks: '2' }));
+
+        mount();
+        await click('Complete Send the board pack', 'checkbox');
+
+        expect(screen.getByRole('dialog', { name: 'Complete this task and its subtasks?' })).toBeTruthy();
+        expect(screen.getByText('2 unfinished subtasks remain.')).toBeTruthy();
+
+        await click('Complete all');
+
+        expect(act_.mock.calls[1]?.[2]).toMatchObject({ revision: 4, force: true });
+        expect(screen.getByText('Task completed with 2 subtasks')).toBeTruthy();
+    });
+
+    it('TASKS-B02b: a completed task is reopened, with no toast', async () => {
+        mount({ task: { ...task, status: 'completed' } });
+        await click('Reopen Send the board pack', 'checkbox');
+
+        expect(act_).toHaveBeenCalledExactlyOnceWith('post', '/tasks/a/reopening', { revision: 4 });
+        expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    });
+
+    it('TASKS-B12: a stale completion says the record changed', async () => {
+        act_.mockRejectedValueOnce(new SaveError('conflict', { revision: 'conflict' }));
+
+        mount();
+        await click('Complete Send the board pack', 'checkbox');
+
+        expect(screen.getAllByText('The record changed. Reload before trying again.').length).toBeGreaterThan(0);
+    });
+});

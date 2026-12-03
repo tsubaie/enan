@@ -12,7 +12,7 @@ export function markListStale() {
 
 export function reloadList(listProp: string) {
     stale = false;
-    router.reload({ only: [listProp, 'counts'], reset: [listProp] });
+    router.reload({ only: [listProp, 'counts', 'nav'], reset: [listProp] });
 }
 
 export function useStaleList(listProp: string) {

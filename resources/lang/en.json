@@ -893,6 +893,7 @@
         "deletedToast": "Task moved to trash",
         "deletedManyToast": "Tasks moved to trash",
         "subtaskDeletedToast": "Subtask moved to trash",
+        "undoCompleteFailed": "Could not undo. The task has changed since it was completed.",
         "completedToast": "Task completed",
         "subtaskCompletedToast": "Subtask completed",
         "completedWithSubtasksToast": "Task completed with {count, plural, one {{count, number, integer} subtask} other {{count, number, integer} subtasks}}"
