@@ -9,6 +9,7 @@ This is a full-stack Laravel for Rust application with an Inertia + React + Type
 - `src/http/handlers/` — Request handlers organized by resource.
 - `src/http/middleware/` — Application middleware (including `HandleInertiaRequests`).
 - `src/actions/` — Reusable domain operations (such as sending and redeeming sign-in codes).
+- `src/services/` — One service trait per module, bound in `src/app.rs` and injected into handlers with `Inject` (ADR 0076). A module's business rules live here; handlers authorize, validate, call one service method, and return a page or a redirect.
 - `src/jobs/` — Queued jobs.
 - `src/models/` — Database models and factories.
 - `src/config/` — Application configuration structs.
@@ -16,6 +17,10 @@ This is a full-stack Laravel for Rust application with an Inertia + React + Type
 - `src/console/`, `src/events/` & `src/listeners/` — Console commands, events and listeners, created when the first one is needed.
 - `database/migrations/` — SQL migrations.
 - `resources/js/pages/` — Inertia React page components.
+- `resources/js/components/` — Design-system primitives. Pure: they take data and callbacks as properties and may not import `@inertiajs/*` (ADR 0085, enforced by lint).
+- `resources/js/entity/core/` — The shared list + detail framework's pure logic and components (same import rule).
+- `resources/js/entity/adapter/` — The only entity code that talks to Inertia (`EntityPage`, `usePanelState`, `useBreakpoint`).
+- `docs/features/` — Numbered requirements per feature (`entity-pages.md`, `tasks.md`). Update them in the same pull request as the behaviour, and name each test after the requirement id it proves.
 - `tests/` — Feature and direct component tests (`#[laravel::test]`).
 
 ## Commands
@@ -26,6 +31,7 @@ This is a full-stack Laravel for Rust application with an Inertia + React + Type
 - Format Rust: `cargo fmt`
 - Typecheck frontend: `npm run types:check`
 - Lint/format frontend: `npm run check` / `npm run check:fix`
+- Test frontend: `npm run test` (files named `*.test.ts(x)` beside the code, using `vite-plus/test`)
 - Build frontend assets: `npm run build` (or `npm run build:ssr` for SSR)
 
 ## Conventions

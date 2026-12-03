@@ -8,6 +8,30 @@ export default defineConfig({
     lint: {
         ignorePatterns: ['public/**', 'bootstrap/ssr/**', 'storage/**', 'target/**'],
         options: { denyWarnings: true, typeAware: true, typeCheck: true },
+        // Leaf components render from their properties alone (ADR 0085): only pages, layouts, the
+        // language hooks and entity/adapter may reach Inertia.
+        overrides: [
+            {
+                files: ['resources/js/components/**', 'resources/js/entity/core/**'],
+                rules: {
+                    'no-restricted-imports': [
+                        'error',
+                        {
+                            patterns: [
+                                {
+                                    group: ['@inertiajs/*'],
+                                    message: 'Leaf components take data and callbacks as properties (ADR 0085).',
+                                },
+                            ],
+                        },
+                    ],
+                },
+            },
+        ],
+    },
+    test: {
+        include: ['resources/js/**/*.test.{ts,tsx}'],
+        environment: 'jsdom',
     },
     fmt: {
         printWidth: 120,

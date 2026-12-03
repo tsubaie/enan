@@ -1,0 +1,149 @@
+# Feature: Entity pages (shared list + detail framework)
+
+**Status:** in progress. The **Slice** column says which pull request delivers each requirement; a requirement is done only when its named test exists and passes.
+**Owner:** `resources/js/entity`
+**Source:** ported from the original Enan app's `docs/features/entity-pages.md`. Requirement ids are kept so the two can be compared. Rules in the architecture repository win where they differ: ADR 0085 (pure components, deletion), ADR 0086 (panel state), ADR 0087 (one breakpoint).
+
+## Purpose
+
+One implementation of list + detail behaviour for every module: URL state, the record panel, keyboard, phone layout, selection, saving as you type, and the loading, empty and error states. A module supplies its page props, its routes, and how its rows and records look. The framework is built alongside Tasks, checked against a second module (Notes), then frozen.
+
+## How it differs from the original
+
+| Topic | Original | Here | Why |
+|---|---|---|---|
+| Data | React Query hooks over a JSON API | Inertia page props from one route | ADR 0081, ADR 0086 |
+| Open record in the URL | `?id=<uuid>` | `?panel=<uuid>` | ADR 0086 |
+| URL writes | `history.pushState` | Inertia visits and partial reloads only | Inertia's back and forward handling restores stale pages after a raw history write |
+| Delete | Immediate, with an Undo toast (EP-B36) | Confirm-and-reason dialog, then a 60-second Undo toast | ADR 0085 |
+| Save replay protection | Idempotency key per payload | The revision check alone | A replayed save carries a stale revision and is refused |
+| Phone layout | Full-screen view swap (EP-B08) | Bottom sheet that is pulled down to dismiss | ADR 0087 |
+| Refresh | Refetch on focus and every 60 s | `usePoll` every 60 s while visible | No query client |
+
+## Structure
+
+- `resources/js/entity/core/`: pure logic and components. They render from their properties and may not import `@inertiajs/*` (lint rule in `vite.config.ts`).
+- `resources/js/entity/adapter/`: the only entity code that talks to Inertia: `EntityPage`, `usePanelState`, `useListState`, `useSaveQueue`, `useNavigationGuard`, `useBreakpoint`.
+- `resources/js/components/`: design-system primitives, also pure.
+- A module page (`resources/js/pages/<module>/Index.tsx`) maps its props onto `EntityPage` and supplies renderers.
+
+## Page contract
+
+The module's `index` handler renders one page with these props:
+
+| Prop | Sent | Content |
+|---|---|---|
+| `items` (named per module, e.g. `tasks`) | First load and list reloads | A cursor page wrapped for `<InfiniteScroll>` |
+| `counts` | With the list | One number per view |
+| `filters` | With the list | The resolved view, search phrase, sort, facets, and the default view |
+| `detail` | Only when `?panel=<id>` is present | The open record, or absent when it is missing or not allowed |
+
+Writes are ordinary routes that redirect back: `POST` creates, `PATCH` saves with the record's `revision`, `DELETE` soft-deletes, and a restorations resource restores.
+
+## URL state
+
+`?view=&<facets>&q=&sort=&layout=&panel=<uuid>&new=1&sel=<ids>`
+
+| Id | Requirement | Slice |
+|---|---|---|
+| EP-B01 | `new=1` wins over `panel`; opening create removes `panel`; opening a record removes `new`. `sel` and the open record are cleared when the view, a facet, the sort or the search changes. | 2 |
+| EP-B02 | Opening a record from closed adds a history entry. Switching records replaces it. Closing goes back one entry when the record was opened in this page session, otherwise it replaces the entry without `panel`. Filter changes replace. | 1 |
+| EP-B03 | A deep link to a record that is not in the current view still opens it, and the list shows "not in current view" with "Show in All". | 1 |
+| EP-B04 | A deep link to a deleted or missing record shows a not-found state with Close. The URL keeps `panel` until Close. | 1 |
+| EP-B05 | When the reader deletes the open record the panel closes and focus goes to the next row. When it disappears on a refresh, the panel shows the not-found state. | 3 |
+| EP-B30 | Opening a record reloads only `detail`; the list stays mounted with its scroll position. A list reload keeps the rows it has until the new ones arrive. | 1 |
+| EP-B44 | A record may show one field expanded; which one is `focus=<key>` in the URL and ends with the record. | later |
+
+## Keyboard
+
+| Id | Requirement | Slice |
+|---|---|---|
+| EP-B06 | `↑/↓` or `k/j` move row focus; `Enter` opens; `Esc` closes the record, then clears filters, then clears the selection; `n` opens create; `x` toggles selection; `Shift+↑/↓` extends it; `a` focuses the bulk bar. Shortcuts are off inside fields and dialogs, except `Esc` in a plain field, which leaves the field and closes the record once saves settle. | 4 |
+
+## Layout
+
+| Id | Requirement | Slice |
+|---|---|---|
+| EP-B07 | From 1024 px: a views rail, the list, and the record as a slide-over `clamp(480px, 46%, 880px)` wide. The list keeps its width when a record opens. The page title sits in the shell header. The list bar carries search, sort, layout, selection, Filter and Create. | 1, 2 |
+| EP-B08 | Below 1024 px the record is a bottom sheet over the list (ADR 0087). It closes when pulled down from the top of its content or when the dimmed page above it is tapped. Browser Back closes it. | 1, 4 |
+| EP-B09 | Every direction (slide, column order, arrow keys) follows the document's `dir`. | 4 |
+| EP-B23 | From 1024 px an open record blurs and dims the page behind it. The backdrop only paints, so the list still takes clicks. Reduced transparency dims without blur; reduced motion does not animate. | 4 |
+| EP-B26 | The slide-over is not modal: no focus trap, the list scrolls and takes Tab, `Esc` closes. It is its own scroll container. | 1 |
+| EP-B27 | `rowStyle: 'grid'` lays rows out as tiles with container-query columns; arrows move by row and by tile. | later |
+| EP-B28 | `filters.mode` is one reading the whole list is taken under, shown as a segmented control and never counted as a filter. | later |
+| EP-B29 | Declaring `columns` offers a table layout: a real `<table>` with one row header per record and one focusable control per row. `?layout=table` wins; local storage remembers the last choice per module. | 5 |
+| EP-B31 | A column that names a sort orders by it from its header; pressing it again returns to the default. | 5 |
+| EP-B32 | Below 1024 px the bar is one row: search, Filter, and a round Create. | 2 |
+| EP-B33 | A sort is not a filter: it is not counted on the Filter button and does not make an empty list "no matches". | 2 |
+| EP-B34 | While a record is open the bar keeps clear of the panel and carries only search and Filter. | 5 |
+| EP-B35 | The featured counts strip and the current-view summary appear only where the rail is hidden. | 2 |
+| EP-B38 | The open record's bar has one way out at every width: a close button at the end edge, named "Close". | 1 |
+| EP-B39 | No control in the bar sits past the end of the screen; the bar wraps. | 5 |
+| EP-B40 | Below 1024 px there is no featured strip; the first thing under the bar is a record. | 4 |
+| EP-B41 | The search field names its module ("Search tasks"). The no-matches state offers Clear filters. | 2 |
+| EP-B42 | A facet may be a single calendar day, picked with the date picker. | later |
+| EP-B43 | From 1024 px a press on the page's ground outside the record closes it, as `Esc` does. A press on a control does only what that control does. | 4 |
+
+## Forms and records
+
+| Id | Requirement | Slice |
+|---|---|---|
+| EP-B19 | `Field` owns the ids for one control: label `htmlFor`, `aria-errormessage`, and `aria-invalid` only while an error shows. | done (sign-in) |
+| EP-B20 | A row is one button. Anything interactive on a row sits in the leading slot (checkbox, row action) or the trailing slot, outside that button. `rowStyle: 'card'` gives inset cards with a 56 px minimum target. | 1 |
+| EP-B21 | The framework owns the create form shell and the small dialog a bulk action uses. | 1, 5 |
+| EP-B25 | A record reads as a record before a form: a property shows as a fact and takes its control's chrome on hover or focus. Unset values are muted. Create forms show every control ready. | 3 |
+| EP-B37 | Every record ends with the same footer: the module's metadata at the start, its closing actions and the one delete control at the end. Modules do not render their own delete button. The delete control is hidden for a record already in the trash. | 3 |
+| EP-B45 | Every text field runs in the direction of what is typed in it; an empty field follows the interface. | 4 |
+
+## Saving
+
+| Id | Requirement | Slice |
+|---|---|---|
+| EP-B10 | Saves queue per record: one request in flight, newer edits merge, each request sends the latest known `revision`. States: `idle → saving → saved (2 s) → idle`, or `error` with Retry, or `conflict` with "Reload and reapply". | 3 |
+| EP-B11 | Leaving (close, switch record, change view, follow a link) waits for a pending save. If a save failed, a dialog asks to retry or discard. An invalid autosaved field blocks leaving and says why. | 3 |
+| EP-B12 | A row that leaves or joins a list already on screen fades out or rises in. Skipped when the whole list is replaced, on first load, and under reduced motion. | 4 |
+
+## Deleting (ADR 0085, replaces EP-B36)
+
+| Id | Requirement | Slice |
+|---|---|---|
+| EP-B36a | Delete opens the shared confirm-and-reason dialog. Confirming soft-deletes the record, closes the panel and shows an Undo toast for 60 seconds. The toast names the kind of record, not its title. | 3 |
+| EP-B36b | Undo restores the record and everything the same operation removed. It is refused when the record has changed since the deletion. | 3 |
+| EP-B36c | A delete that fails leaves the panel open with the error above the record. | 3 |
+| EP-B36d | Each delete and restore is written to the audit log with the reason. | 3 |
+
+## Lists
+
+| Id | Requirement | Slice |
+|---|---|---|
+| EP-B13 | Moving to the next record at the end of the loaded rows loads more first. | 4 |
+| EP-B14 | Grouping renders headings with counts. A sort the reader chooses turns grouping off. | 2 |
+| EP-B15 | Empty states: nothing at all (primary action) versus no matches (Clear filters). The first load shows six placeholder rows; a loading record shows a placeholder title and rows. | 2 |
+| EP-B16 | A failed list load shows an error panel with Retry; a failed record load shows the error inline. | 2 |
+| EP-B17 | Opening a record moves focus to its heading; closing returns focus to its row; create returns focus to the new row. | 1 |
+| EP-B18 | The list refreshes every 60 seconds while visible. | 6 |
+| EP-B24 | A change the reader caused is acknowledged where it shows: a count that changes swaps in, the bulk bar arrives, the save tick lands. None of it loops, none runs under reduced motion. | 4 |
+| EP-B46 | A list may let the reader reorder rows with two move buttons per row. | later |
+| EP-B47 | A list with more rows ends in one "Show more" button with a status line ("Showing 20", or "Showing 5 of 24"). Rows never load by scrolling alone. | 2 |
+| EP-B48 | A module may put a quick-capture strip under the toolbar. | later |
+
+## Acceptance criteria
+
+- EP-A01 The Tasks page contains no page-level URL, keyboard, phone or autosave code of its own: `resources/js/pages/tasks` imports no `@inertiajs/react` router and no `matchMedia`.
+- EP-A02 `/tasks?view=overdue&panel=<uuid>` opens the view and the record at desktop and phone widths; Back returns to the list. (en, ar)
+- EP-A03 Keyboard-only: list → open → edit title → saved → close, with visible focus at each step. (en, ar)
+- EP-A04 Two rapid edits produce one or two requests, never out of order; a conflict keeps the draft and offers reapply.
+- EP-A06 In Arabic the panel is on the left, the sheet and arrows mirror.
+
+## Tests
+
+- Rust, per module page: `assert_inertia()` on the list, `reload_only(&["detail"])` for the record, missing `detail` for an unknown id.
+- JS, ported from the original where the logic is pure: `url-state`, `save-queue`, `keyboard`, `pointer-away`, `row-motion`, `neighbors`, `list-window`.
+- One render test per page from the props the Rust test asserted (ADR 0084).
+- Every test name carries the requirement id it proves.
+
+## Audit items
+
+- Nothing under `entity/core` or `components` imports `@inertiajs/*` (lint).
+- `window.matchMedia` and `innerWidth` appear only in `useBreakpoint` (ADR 0087).
+- `entity/` imports nothing from `pages/`.

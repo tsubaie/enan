@@ -1,0 +1,120 @@
+# Feature: Tasks
+
+**Status:** in progress. The **Slice** column says which pull request delivers each requirement; a requirement is done only when its named test exists and passes.
+**Owner:** `src/services/tasks.rs`, `src/models/task.rs`, `resources/js/pages/tasks`
+**Source:** ported from the original Enan app's `docs/features/tasks.md`. Requirement ids are kept. The list and record behaviour is in [entity-pages.md](entity-pages.md).
+
+## Purpose
+
+Capture everything the office must do, keep it in a GTD-style flow, and show what is overdue, due today, and waiting on others.
+
+## Vocabulary
+
+| Field | Values |
+|---|---|
+| status | `inbox` `next_action` `waiting_on` `someday` `completed` |
+| priority | `low` `medium` `high` `urgent` or none. Rank for sorting: urgent 4, high 3, medium 2, low 1, none 0 |
+| band | `overdue` `today` `week` `later` `nodate`, ranked 0 to 4. A completed task has no band |
+| subtask | A task with a parent. One level deep only |
+
+## Data model
+
+Table `tasks`, with framework conventions (UUIDv7 key, `created_at`/`updated_at`, `deleted_at`) plus two recorded departures: `revision` for save conflicts and `deleted_op_id` so one delete operation can be undone as a whole.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid | Primary key, UUIDv7 |
+| `revision` | integer | Starts at 1; every write is `WHERE id AND revision` and adds 1 |
+| `title` | string | Trimmed, 1 to 500 characters |
+| `description` | text, nullable | Up to 50,000 characters |
+| `status` | string | Default `inbox` |
+| `priority` | string, nullable | |
+| `due_date` | date, nullable | A calendar day, no time |
+| `completed_at` | timestamp, nullable | |
+| `parent_id` | uuid, nullable | Self reference; `ON DELETE SET NULL` |
+| `sort_order` | integer | Position among siblings |
+| `search_text` | text | Normalised title and description, written by the service |
+| `created_by`, `updated_by` | uuid, nullable | Users |
+| `deleted_op_id` | uuid, nullable | The delete operation that removed the row |
+
+Later columns, each a nullable foreign key added when its module exists: `owner_id` (People), `committee_id`, `source_note_id`.
+
+Invariants:
+
+| Id | Rule | Enforced by | Slice |
+|---|---|---|---|
+| TASKS-I01 | A subtask cannot have subtasks; a task with children cannot become a subtask. | Trigger and service (422) | 6 |
+| TASKS-I02 | No self-parent. | CHECK | 1 |
+| TASKS-I03 | `completed_at` is set if and only if `status = completed`. | CHECK | 1 |
+| TASKS-I04 | Deleting a parent soft-deletes its live subtasks under the same operation id. Restoring by that id restores exactly those; a subtask deleted earlier stays deleted. | Service | 6 |
+| TASKS-I05 | `sort_order` is unique within a parent among live rows; a reorder rewrites all positions of that parent in one transaction. | Partial unique index and service | 6 |
+
+## Behaviours
+
+| Id | Requirement | Slice |
+|---|---|---|
+| TASKS-B01 | **Create.** Title is required. Defaults: status `inbox`, no priority, no date. A new task is appended to the end of its siblings. | 1 |
+| TASKS-B02 | **Status.** Any change between the four open statuses is a plain save. Saving `status: completed` is refused (422): completing is its own action. | 3 |
+| TASKS-B02a | **Complete.** Completing an already completed task is a conflict. With open subtasks it is refused with their count unless forced; forcing completes them too. One operation records every row it changed and what each held before. | 6 |
+| TASKS-B02b | **Undo completion** restores every row of that operation to its exact earlier status. It is refused if any of those rows changed since. **Reopen** sets `next_action` and is not an undo. | 6 |
+| TASKS-B03 | **Bands** come from one function, `band_of(task, today)`: completed → none; no date → `nodate`; before today → `overdue`; today → `today`; within the next 7 days → `week`; otherwise `later`. `today` is the date in the workspace timezone (`WORKSPACE_TIMEZONE`, default UTC). | 1 |
+| TASKS-B04 | **Views.** `inbox`, `next`, `waiting`, `someday` (by status); `today` (due today or earlier, open); `overdue` (due before today, open); `upcoming` (due in the next 7 days); `completed` (completed in the last 90 days); `trash`; `all` (open). Lists show top-level tasks only; counts exclude subtasks. | 2 |
+| TASKS-B05 | **Facets.** Priority and a single due day now. Owner and committee arrive with their modules. Facets combine with AND. | 2, later |
+| TASKS-B06 | **Search** on title and description through `search_text`, case-folded and with Arabic letter forms normalised. The field is labelled "Search tasks". | 2 |
+| TASKS-B07 | **Sort.** Default: band, then due date (none last), then priority (highest first), then newest, then id. Also: `due_date`, `priority`, `title`, `created_at`, `updated_at`, each ending in id. | 2 |
+| TASKS-B08 | **Subtasks** are created from the record as a checklist with a completion toggle, and can be reordered, made into tasks, and trashed. | 6 |
+| TASKS-B09 | **Group** creates a parent over 2 or more selected top-level tasks in one transaction, keeping their order. A task that has children or a parent is refused by name. | 6 |
+| TASKS-B11 | **Trash.** Delete is a soft delete under one operation id. The trash view lists deleted top-level tasks. Restore is by operation id. | 3 |
+| TASKS-B12 | **Concurrency.** Every save and action carries `revision`. A stale one is refused and the reader is offered "Reload and reapply". | 3 |
+| TASKS-B16 | **Counts** for every view ship with every list response, with the facets and search applied. | 2 |
+| TASKS-B17 | **Sidebar count.** The Tasks entry in the sidebar shows the number of open top-level tasks; hidden at zero. | 6 |
+| TASKS-B18 | **Default view.** A list opened without a view shows `today` when it has rows, otherwise `next`. The response names the view it chose. | 2 |
+| TASKS-B19 | **Clearing the due date.** A set due date shows a × labelled "Clear date" that saves no date and returns focus to the field. | 3 |
+
+Deferred with their modules: owner and assignment (B10), source notes (B16 in the original), links (B14), AI breakdown (B13), notifications, Home summaries.
+
+## Routes
+
+| Verb | Path | Handler | Slice |
+|---|---|---|---|
+| GET | `/tasks` | `tasks::index` (list, counts, filters, and `detail` when `?panel=` is set) | 1 |
+| POST | `/tasks` | `tasks::store` | 1 |
+| PATCH | `/tasks/{task}` | `tasks::update` (with `revision`) | 3 |
+| DELETE | `/tasks/{task}` | `tasks::destroy` (with `revision` and a reason) | 3 |
+| POST | `/tasks/{task}/restoration` | `task_restorations::store` (with the operation id) | 3 |
+| POST, DELETE | `/tasks/{task}/completion` | `task_completions::store`, `destroy` | 6 |
+
+Handlers only authorize, validate, call `TaskService`, and return a page or a redirect (ADR 0076).
+
+## UI
+
+- **Row:** a card. The title (struck through when completed); priority after it for urgent and high only; a one-line excerpt of the description; a facts line with the due wording (danger ink when late, accent when today), the status unless it is next action or completed, and subtask progress. The completion toggle is the row's leading control, outside the opening button.
+- **List:** grouped by band under headings (Overdue in the danger ink, Today in the accent), except in Completed and Trash. Featured counts: Inbox, Today, Overdue, Next action, Waiting.
+- **Record:** the title is the editable heading; then status, priority and due date as label and value rows (EP-B25); then the description; then subtasks; then the shared footer with "Updated" and Move to trash. A task in the trash shows its title and Restore only.
+- **Create:** the same fields, every control ready.
+
+## Acceptance criteria
+
+- TASKS-A01 A task created with only a title appears in Inbox and All, with counts updated. (en, ar)
+- TASKS-A02 A task due today is under Today; after local midnight it is under Overdue within 60 seconds.
+- TASKS-A03 Completing a parent with open subtasks is refused with the count; confirming completes all. (en, ar)
+- TASKS-A04 Deleting a parent moves it and its subtasks to Trash; restoring brings back exactly those.
+- TASKS-A05 Grouping three top-level tasks produces one parent with three ordered subtasks.
+- TASKS-A09 Two people editing the same task: the second save gets a conflict and can reapply.
+
+## Tests
+
+- `tests/tasks.rs` (HTTP): guest is redirected; invalid input names the field; each happy path asserts the response and the database.
+- `tests/task_service.rs`: each view's rows equal its count; band boundaries at 23:59:59 and 00:00:00 in two timezones; the sort tuple with missing dates; Arabic search; revision conflict; delete and restore by operation id.
+- A query-count assertion on the list page.
+- JS: the row, the band headings, the record's fields, the completion toast.
+
+## Audit items
+
+- `band_of` has one definition, used by grouping, counts and the record.
+- View conditions and counts come from one definition.
+- No raw SQL statements outside migrations; `db::raw!` expressions carry bound parameters only.
+
+## Out of scope
+
+Recurring tasks, reminders, attachments, comments, time tracking.
