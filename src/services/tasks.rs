@@ -7,9 +7,10 @@ use laravel::prelude::Dates;
 use laravel::str::Uuid;
 use laravel::time::civil::Date;
 use laravel::time::{Timestamp, ToSpan};
+use laravel::validation::Sometimes;
 use serde::Serialize;
 
-use crate::models::{Task, TaskPolicy, TaskPriority, TaskStatus, User};
+use crate::models::{AuditEntry, Task, TaskPolicy, TaskPriority, TaskStatus, User};
 use crate::support::tasks::{Band, TaskSort, TaskView, band_of, normalize, search_text, today};
 
 /// How many rows one "Show more" adds (EP-B47).
@@ -43,6 +44,25 @@ pub trait TaskService: Send + Sync {
 
     /// TASKS-B01: a new task goes to the inbox, at the end of its siblings.
     async fn create(&self, user: &User, input: NewTask) -> laravel::Result<Task>;
+
+    /// TASKS-B12: saves the fields that were sent, if `input.revision` is still the task's.
+    async fn update(&self, user: &User, task: &Task, input: EditTask) -> laravel::Result<Write>;
+
+    /// TASKS-B11: moves the task to the trash under one operation id.
+    async fn delete(&self, user: &User, task: &Task, input: DeleteTask) -> laravel::Result<Write>;
+
+    /// EP-B36b: brings back what one delete operation removed, unless it changed since.
+    async fn restore(&self, user: &User, task: &Task, input: RestoreTask) -> laravel::Result<Write>;
+}
+
+/// How a write that carries a revision ended (ADR 0095).
+#[derive(Debug, PartialEq, Eq)]
+pub enum Write {
+    Done,
+    /// The record changed after the revision the reader last saw.
+    Stale,
+    /// The change is one this route does not make (TASKS-B02).
+    Refused,
 }
 
 /// One number per view, in the order the rail lists them.
@@ -71,6 +91,42 @@ pub struct NewTask {
     pub due_date: Option<Date>,
 }
 
+/// The fields a save may carry; one that is left out keeps its value.
+#[laravel::input]
+#[validate(authenticated)]
+pub struct EditTask {
+    #[validate(required)]
+    pub revision: i64,
+    #[validate(required, max_length(500))]
+    pub title: Sometimes<String>,
+    #[validate(max_length(50000))]
+    pub description: Sometimes<Option<String>>,
+    pub status: Sometimes<TaskStatus>,
+    pub priority: Sometimes<Option<TaskPriority>>,
+    pub due_date: Sometimes<Option<Date>>,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct DeleteTask {
+    #[validate(required)]
+    pub revision: i64,
+    /// The id the reader's Undo will name. It is theirs to choose: it only ever groups rows.
+    #[validate(required)]
+    pub op: Uuid,
+    #[validate(max_length(1000))]
+    pub reason: Option<String>,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct RestoreTask {
+    #[validate(required)]
+    pub revision: i64,
+    #[validate(required)]
+    pub op: Uuid,
+}
+
 /// A task as a list row shows it.
 #[derive(Debug, Serialize)]
 pub struct TaskRow {
@@ -92,6 +148,8 @@ pub struct TaskDetail {
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
     pub deleted_at: Option<Timestamp>,
+    /// The operation that deleted it, which Restore names.
+    pub deleted_op_id: Option<Uuid>,
 }
 
 impl TaskRow {
@@ -116,6 +174,24 @@ async fn tasks() -> laravel::Result<Tasks> {
 }
 
 impl Tasks {
+    /// ADR 0095: every write names the revision the reader last saw, and misses when it has moved.
+    fn at_revision(task: &Task, revision: i64) -> Builder<Task> {
+        Task::query().filter(Task::id.eq(task.id) & Task::revision.eq(revision))
+    }
+
+    /// EP-B36d: the audit log names who did what to which record, and why when they said.
+    async fn record(user: &User, task: &Task, action: &str, reason: Option<String>) -> laravel::Result<Write> {
+        create!(AuditEntry {
+            actor_id: user.id,
+            action: action,
+            subject_id: task.id,
+            reason: reason,
+        })
+        .await?;
+
+        Ok(Write::Done)
+    }
+
     /// The one definition of what a view holds: its rows and its count both come from here.
     fn in_view(view: TaskView, today: Date) -> Condition {
         let open = Task::live() & Task::status.ne(TaskStatus::Completed);
@@ -233,6 +309,7 @@ impl TaskService for Tasks {
             created_at: task.created_at,
             updated_at: task.updated_at,
             deleted_at: task.deleted_at,
+            deleted_op_id: task.deleted_op_id,
             row: TaskRow::of(task, today),
         }))
     }
@@ -251,6 +328,88 @@ impl TaskService for Tasks {
             created_by: user.id,
             updated_by: user.id,
             ..input
+        })
+        .await
+    }
+
+    async fn update(&self, user: &User, task: &Task, input: EditTask) -> laravel::Result<Write> {
+        if input.status.present() == Some(&TaskStatus::Completed) {
+            return Ok(Write::Refused);
+        }
+
+        let title = input.title.present().unwrap_or(&task.title);
+        let description = match input.description.present() {
+            Some(description) => description.as_deref(),
+            None => task.description.as_deref(),
+        };
+
+        let mut save = Self::at_revision(task, input.revision)
+            .filter(Task::live())
+            .update()
+            .increment(Task::revision, 1)
+            .updated_by(user.id)
+            .search_text(search_text(title, description));
+
+        if let Some(title) = input.title.present() {
+            save = save.title(title.clone());
+        }
+        if let Some(description) = input.description.present() {
+            save = save.description(description.clone());
+        }
+        if let Some(status) = input.status.present() {
+            save = save.status(*status);
+        }
+        if let Some(priority) = input.priority.present() {
+            save = save.priority(*priority);
+        }
+        if let Some(due_date) = input.due_date.present() {
+            save = save.due_date(*due_date);
+        }
+
+        db::transaction(async |_| {
+            if save.await? == 0 {
+                return Ok(Write::Stale);
+            }
+
+            Self::record(user, task, "task.updated", None).await
+        })
+        .await
+    }
+
+    async fn delete(&self, user: &User, task: &Task, input: DeleteTask) -> laravel::Result<Write> {
+        let delete = Self::at_revision(task, input.revision)
+            .filter(Task::live())
+            .update()
+            .increment(Task::revision, 1)
+            .deleted_at(laravel::now())
+            .deleted_op_id(input.op)
+            .updated_by(user.id);
+
+        db::transaction(async |_| {
+            if delete.await? == 0 {
+                return Ok(Write::Stale);
+            }
+
+            Self::record(user, task, "task.deleted", input.reason).await
+        })
+        .await
+    }
+
+    async fn restore(&self, user: &User, task: &Task, input: RestoreTask) -> laravel::Result<Write> {
+        let restore = Self::at_revision(task, input.revision)
+            .filter(Task::deleted_op_id.eq(input.op))
+            .update()
+            .increment(Task::revision, 1)
+            .deleted_at(None::<Timestamp>)
+            .deleted_op_id(None::<Uuid>)
+            .updated_by(user.id);
+
+        db::transaction(async |_| {
+            if restore.await? == 0 {
+                return Ok(Write::Stale);
+            }
+
+            Self::record(user, task, "task.restored", None).await
         })
         .await
     }

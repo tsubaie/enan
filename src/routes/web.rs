@@ -2,7 +2,7 @@ use laravel::auth::{Authenticate, RedirectIfAuthenticated};
 use laravel::http::middleware::{PreventRequestForgery, Throttle};
 use laravel::prelude::*;
 
-use crate::http::handlers::{code_logins, home, locale, login_codes, sessions, tasks};
+use crate::http::handlers::{code_logins, home, locale, login_codes, sessions, task_restorations, tasks};
 
 pub fn routes(route: &mut Router) {
     route.put("/locale", locale::update);
@@ -25,6 +25,9 @@ pub fn routes(route: &mut Router) {
         route.get("/", home::show);
         route.get("/tasks", tasks::index);
         route.post("/tasks", tasks::store);
+        route.patch("/tasks/{task}", tasks::update);
+        route.delete("/tasks/{task}", tasks::destroy);
+        route.post("/tasks/{task}/restoration", task_restorations::store);
         route.delete("/logout", sessions::destroy);
     });
 
