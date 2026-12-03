@@ -30,6 +30,9 @@ pub struct TaskQuery {
     pub view: TaskView,
     pub search: Option<String>,
     pub sort: Option<TaskSort>,
+    /// TASKS-B05: the facets, which combine with the view and the search.
+    pub priority: Option<TaskPriority>,
+    pub due: Option<Date>,
 }
 
 /// The Tasks module's rules (ADR 0076). Handlers call these and nothing else.
@@ -38,8 +41,8 @@ pub trait TaskService: Send + Sync {
     /// One page of a view's top-level tasks, with the total (TASKS-B04, B06, B07).
     async fn list(&self, query: &TaskQuery) -> laravel::Result<Paginator<TaskRow>>;
 
-    /// How many top-level tasks each view holds under the same search (TASKS-B16).
-    async fn counts(&self, search: Option<&str>) -> laravel::Result<TaskCounts>;
+    /// How many top-level tasks each view holds under the same search and facets (TASKS-B16).
+    async fn counts(&self, query: &TaskQuery) -> laravel::Result<TaskCounts>;
 
     /// TASKS-B18: Today when anything is due, otherwise Next action.
     async fn default_view(&self) -> laravel::Result<TaskView>;
@@ -352,12 +355,16 @@ impl Tasks {
         query.order_by(Task::id.desc())
     }
 
-    async fn count(view: TaskView, today: Date, search: Option<&str>) -> laravel::Result<u64> {
+    /// TASKS-B05, B06: what narrows every view alike. Rows and counts both come through here.
+    fn narrowed(query: &TaskQuery) -> Builder<Task> {
         Task::query()
-            .filter(Self::in_view(view, today))
-            .filter(Self::matching(search))
-            .count()
-            .await
+            .filter(Self::matching(query.search.as_deref()))
+            .filter(query.priority.map(|priority| Task::priority.eq(priority)))
+            .filter(query.due.map(|day| Task::due_date.eq(day)))
+    }
+
+    async fn count(view: TaskView, today: Date, query: &TaskQuery) -> laravel::Result<u64> {
+        Self::narrowed(query).filter(Self::in_view(view, today)).count().await
     }
 }
 
@@ -366,9 +373,7 @@ impl TaskService for Tasks {
     async fn list(&self, query: &TaskQuery) -> laravel::Result<Paginator<TaskRow>> {
         let today = today()?;
 
-        let rows = Task::query()
-            .filter(Self::in_view(query.view, today))
-            .filter(Self::matching(query.search.as_deref()));
+        let rows = Self::narrowed(query).filter(Self::in_view(query.view, today));
 
         let page = Self::ordered(rows, query.view, query.sort).paginate(PAGE).await?;
         let parents: Vec<Uuid> = page.items().iter().map(|task| task.id).collect();
@@ -380,20 +385,20 @@ impl TaskService for Tasks {
         }))
     }
 
-    async fn counts(&self, search: Option<&str>) -> laravel::Result<TaskCounts> {
+    async fn counts(&self, query: &TaskQuery) -> laravel::Result<TaskCounts> {
         let today = today()?;
 
         Ok(TaskCounts {
-            all: Self::count(TaskView::All, today, search).await?,
-            today: Self::count(TaskView::Today, today, search).await?,
-            overdue: Self::count(TaskView::Overdue, today, search).await?,
-            upcoming: Self::count(TaskView::Upcoming, today, search).await?,
-            next: Self::count(TaskView::Next, today, search).await?,
-            waiting: Self::count(TaskView::Waiting, today, search).await?,
-            inbox: Self::count(TaskView::Inbox, today, search).await?,
-            someday: Self::count(TaskView::Someday, today, search).await?,
-            completed: Self::count(TaskView::Completed, today, search).await?,
-            trash: Self::count(TaskView::Trash, today, search).await?,
+            all: Self::count(TaskView::All, today, query).await?,
+            today: Self::count(TaskView::Today, today, query).await?,
+            overdue: Self::count(TaskView::Overdue, today, query).await?,
+            upcoming: Self::count(TaskView::Upcoming, today, query).await?,
+            next: Self::count(TaskView::Next, today, query).await?,
+            waiting: Self::count(TaskView::Waiting, today, query).await?,
+            inbox: Self::count(TaskView::Inbox, today, query).await?,
+            someday: Self::count(TaskView::Someday, today, query).await?,
+            completed: Self::count(TaskView::Completed, today, query).await?,
+            trash: Self::count(TaskView::Trash, today, query).await?,
         })
     }
 
@@ -587,7 +592,10 @@ impl TaskService for Tasks {
     }
 
     async fn open_count(&self) -> laravel::Result<u64> {
-        Self::count(TaskView::All, today()?, None).await
+        Task::query()
+            .filter(Self::in_view(TaskView::All, today()?))
+            .count()
+            .await
     }
 
     async fn promote(&self, user: &User, task: &Task, revision: i64) -> laravel::Result<Write> {

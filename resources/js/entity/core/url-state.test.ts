@@ -31,6 +31,18 @@ describe('url-state', () => {
         expect(showAllUrl('/tasks?panel=abc')).toBe('/tasks?panel=abc&view=all');
     });
 
+    it('TASKS-B05: a facet travels under its own key, and an empty one leaves the address', () => {
+        expect(listUrl('/tasks?view=all&panel=abc', { facets: { priority: 'urgent' } })).toBe(
+            '/tasks?view=all&priority=urgent',
+        );
+        expect(listUrl('/tasks?view=all&priority=urgent&due=2026-12-06', { facets: { priority: '' } })).toBe(
+            '/tasks?view=all&due=2026-12-06',
+        );
+        expect(showAllUrl('/tasks?view=today&priority=urgent&panel=abc', ['priority', 'due'])).toBe(
+            '/tasks?view=all&panel=abc',
+        );
+    });
+
     it('keys the panel by what it shows', () => {
         expect(panelKey({ panel: 'abc', creating: false })).toBe('abc');
         expect(panelKey({ panel: null, creating: true })).toBe('new');

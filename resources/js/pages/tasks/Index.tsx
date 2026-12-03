@@ -12,7 +12,7 @@ import { TaskDetail } from './TaskDetail';
 import { TaskRow } from './TaskRow';
 import { TaskToggle } from './TaskToggle';
 import type { NewTask, Task, TaskPatch, TaskRecord } from './types';
-import { useTaskGroup, useTaskSorts, useTaskViews } from './views';
+import { useTaskFacets, useTaskGroup, useTaskSorts, useTaskViews } from './views';
 
 type Props = {
     tasks: { data: Task[]; per_page: number };
@@ -31,6 +31,7 @@ export default function Index({ tasks, counts, filters, detail, today }: Props) 
     const sorts = useTaskSorts();
     const group = useTaskGroup(filters.view);
     const columns = useTaskColumns(today);
+    const facets = useTaskFacets(today);
     const groupTasks = useGroupAction();
 
     return (
@@ -44,6 +45,7 @@ export default function Index({ tasks, counts, filters, detail, today }: Props) 
             counts={counts}
             filters={filters}
             sorts={sorts}
+            facets={facets}
             searchLabel={t('tasks.searchList')}
             group={group}
             storeUrl="/tasks"

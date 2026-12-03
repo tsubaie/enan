@@ -1,4 +1,4 @@
-import type { ListState, PanelState } from './types';
+import type { ListPatch, PanelState } from './types';
 
 // The page's address is the source of truth for what the record panel shows (ADR 0086). These
 // functions only read and rewrite addresses; the adapter is what visits them.
@@ -34,16 +34,16 @@ export function panelKey(state: PanelState): string | null {
 }
 
 /**
- * EP-B01: changing the view, the search or the sort clears the open record. A blank value removes
+ * EP-B01: changing the view, the search, the sort or a facet clears the open record. A blank value removes
  * its key, so the address carries only what the reader chose.
  */
-export function listUrl(url: string, patch: Partial<ListState>): string {
+export function listUrl(url: string, { facets, ...patch }: ListPatch): string {
     const target = new URL(url, base);
 
     target.searchParams.delete('panel');
     target.searchParams.delete('new');
 
-    for (const [key, value] of Object.entries(patch)) {
+    for (const [key, value] of Object.entries({ ...patch, ...facets })) {
         if (value) {
             target.searchParams.set(key, value);
         } else {
@@ -54,12 +54,16 @@ export function listUrl(url: string, patch: Partial<ListState>): string {
     return `${target.pathname}${target.search}`;
 }
 
-/** EP-B03: the same record, in the view that holds every open one and with no search. */
-export function showAllUrl(url: string): string {
+/** EP-B03: the same record, in the view that holds every open one, with no search and no facet. */
+export function showAllUrl(url: string, facets: string[] = []): string {
     const target = new URL(url, base);
 
     target.searchParams.set('view', 'all');
     target.searchParams.delete('q');
+
+    for (const key of facets) {
+        target.searchParams.delete(key);
+    }
 
     return `${target.pathname}${target.search}`;
 }

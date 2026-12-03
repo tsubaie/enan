@@ -12,9 +12,9 @@ import {
 } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 
-import type { Group, SortOption, View } from '@/entity/core/types';
+import type { Facet, Group, SortOption, View } from '@/entity/core/types';
 
-import type { Task, TaskBand } from './types';
+import { priorities, type Task, type TaskBand } from './types';
 
 /** TASKS-B04, in the order the rail lists them. */
 export function useTaskViews(): View[] {
@@ -31,6 +31,25 @@ export function useTaskViews(): View[] {
         { id: 'someday', label: t('someday'), icon: Moon },
         { id: 'completed', label: t('completed'), icon: CheckCircle2, separated: true },
         { id: 'trash', label: t('trash'), icon: Trash2 },
+    ];
+}
+
+/** TASKS-B05: the list narrows by priority and by one due day, on top of the view and the search. */
+export function useTaskFacets(today: string): Facet[] {
+    const t = useTranslations('tasks');
+    const common = useTranslations('common');
+
+    return [
+        {
+            key: 'priority',
+            label: t('priority'),
+            options: [
+                { value: '', label: common('all') },
+                ...priorities.map((priority) => ({ value: priority, label: t(priority) })),
+            ],
+        },
+        // EP-B42: one day, picked the way every other date is picked.
+        { key: 'due', kind: 'date', label: t('dueOn'), today },
     ];
 }
 

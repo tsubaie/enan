@@ -13,12 +13,30 @@ import { EntityDeleteDialog, EntityUnsavedDialog } from '../core/EntityDialogs';
 import { EntityFooter, EntityUpdated } from '../core/EntityFooter';
 import { EntityList } from '../core/EntityList';
 import { EntityPanel } from '../core/EntityPanel';
-import { EntityDetailSkeleton, EntityListSkeleton, EntityNotFound, EntityOutside } from '../core/EntityStates';
+import {
+    EntityDetailSkeleton,
+    EntityListSkeleton,
+    EntityLoadFailed,
+    EntityNotFound,
+    EntityOutside,
+} from '../core/EntityStates';
+import { EntityFacets } from '../core/EntityFacets';
 import { EntitySurface } from '../core/EntitySurface';
 import { EntityTable } from '../core/EntityTable';
 import { EntitySort, EntityToolbar, RailCreate, narrowed } from '../core/EntityToolbar';
 import { EntityViewSummary, EntityViews } from '../core/EntityViews';
-import type { BulkAction, Column, CreateApi, Entity, Group, RecordApi, Revised, SortOption, View } from '../core/types';
+import type {
+    BulkAction,
+    Column,
+    CreateApi,
+    Entity,
+    Facet,
+    Group,
+    RecordApi,
+    Revised,
+    SortOption,
+    View,
+} from '../core/types';
 import { panelKey } from '../core/url-state';
 import { useSelection } from '../core/use-selection';
 import { markListStale, useStaleList } from './stale-list';
@@ -65,6 +83,8 @@ type Props<T extends Entity, D extends Revised, C, P> = {
      * toast says. Left out in a view whose rows are already in the trash.
      */
     bulkRemove?: { url: string; message: string } | undefined;
+    /** TASKS-B05: what else the list can be narrowed by, behind the Filter button. */
+    facets?: Facet[];
     /** The module's own bulk actions. */
     bulkActions?: BulkAction<T>[];
     record: (record: D, api: RecordApi<P>) => ReactNode;
@@ -79,7 +99,12 @@ export function EntityPage<T extends Entity, D extends Revised, C extends Record
     const t = useTranslations('common');
     const desktop = useBreakpoint();
     const moves = usePanelState('detail');
-    const lists = useListState(props.listProp, props.filters);
+    const facets = props.facets ?? [];
+    const lists = useListState(
+        props.listProp,
+        props.filters,
+        facets.map((facet) => facet.key),
+    );
     // EP-B11: every way off the open record goes through its guard, which waits for a pending save.
     const guard = useRef<Leave>(passthrough);
     const guarded =
@@ -177,6 +202,7 @@ export function EntityPage<T extends Entity, D extends Revised, C extends Record
                             clear={list.clear}
                             create={panel.create}
                             openFilters={() => setFiltersOpen(true)}
+                            facets={facets.length > 0}
                             layout={props.columns ? { value: layouts.layout, set: layouts.setLayout } : undefined}
                             selection={
                                 selectable
@@ -284,17 +310,25 @@ export function EntityPage<T extends Entity, D extends Revised, C extends Record
                     />
                 ) : panel.loading ? (
                     <EntityDetailSkeleton />
+                ) : panel.retry ? (
+                    <EntityLoadFailed retry={panel.retry} close={panel.close} />
                 ) : (
                     <EntityNotFound close={panel.close} />
                 )}
             </EntitySurface>
             {/* Below 1024 px the views and the sort are a sheet behind the Filter button (EP-B32). */}
-            <Dialog open={filtersOpen && !desktop} onOpenChange={setFiltersOpen}>
-                <DialogContent sheet={true} closeLabel={t('close')} className="max-h-[85dvh] overflow-y-auto">
+            <Dialog open={filtersOpen && (!desktop || facets.length > 0)} onOpenChange={setFiltersOpen}>
+                <DialogContent sheet={!desktop} closeLabel={t('close')} className="max-h-[85dvh] overflow-y-auto">
                     <DialogTitle>{t('filter')}</DialogTitle>
                     <DialogDescription>{t('filterDescription')}</DialogDescription>
-                    <EntityViews {...views} />
-                    {props.sorts.length > 0 && (
+                    {/* From 1024 px the views are in the rail and the sort is in the bar. */}
+                    {!desktop && <EntityViews {...views} />}
+                    <EntityFacets
+                        facets={facets}
+                        values={list.state.facets}
+                        change={(key, value) => list.change({ facets: { [key]: value } })}
+                    />
+                    {!desktop && props.sorts.length > 0 && (
                         <EntitySort state={list.state} sorts={props.sorts} change={list.change} />
                     )}
                 </DialogContent>

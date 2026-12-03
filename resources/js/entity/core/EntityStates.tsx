@@ -1,6 +1,7 @@
 import { useTranslations } from 'use-intl';
 
 import { Button } from '@/components/Button';
+import { ErrorPanel } from '@/components/ErrorPanel';
 
 /** EP-B04: the address names a record that is deleted, missing or not the reader's to see. */
 export function EntityNotFound({ close }: { close: () => void }) {
@@ -12,6 +13,25 @@ export function EntityNotFound({ close }: { close: () => void }) {
                 {t('notFound')}
             </h2>
             <Button onClick={close}>{t('close')}</Button>
+        </div>
+    );
+}
+
+/** EP-B16: the record did not arrive. The panel says so and offers to ask again. */
+export function EntityLoadFailed({ retry, close }: { retry: () => void; close: () => void }) {
+    const t = useTranslations('common');
+
+    return (
+        <div className="grid justify-items-start gap-4 p-6">
+            <h2 tabIndex={-1} className="sr-only">
+                {t('error')}
+            </h2>
+            <div className="w-full">
+                <ErrorPanel action={{ label: t('retry'), run: retry }}>{t('error')}</ErrorPanel>
+            </div>
+            <Button variant="ghost" onClick={close}>
+                {t('close')}
+            </Button>
         </div>
     );
 }

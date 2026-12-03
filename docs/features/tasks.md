@@ -1,6 +1,6 @@
 # Feature: Tasks
 
-**Status:** in progress. Delivered so far (slices 1 to 6b): TASKS-B01, TASKS-B02 (the status rule), TASKS-B03, TASKS-B04, TASKS-B06, TASKS-B07, TASKS-B11, TASKS-B12, TASKS-B16, TASKS-B18, TASKS-B19, TASKS-I02, TASKS-I03, with slice 6a TASKS-B02a, TASKS-B02b and TASKS-B17, and with slice 6b TASKS-I01, TASKS-I04, TASKS-I05, TASKS-B08 and TASKS-B09. Slice 6 is delivered in two pull requests: 6a is completion, the sidebar count and the refresh; 6b is subtasks and grouping. The facets of TASKS-B05 are not built yet and move to a later slice. The **Slice** column says which pull request delivers each requirement; a requirement is done only when its named test exists and passes.
+**Status:** in progress. Delivered so far (slices 1 to 7): TASKS-B01, TASKS-B02 (the status rule), TASKS-B03, TASKS-B04, TASKS-B06, TASKS-B07, TASKS-B11, TASKS-B12, TASKS-B16, TASKS-B18, TASKS-B19, TASKS-I02, TASKS-I03, with slice 6a TASKS-B02a, TASKS-B02b and TASKS-B17, and with slice 6b TASKS-I01, TASKS-I04, TASKS-I05, TASKS-B08 and TASKS-B09. Slice 6 is delivered in two pull requests: 6a is completion, the sidebar count and the refresh; 6b is subtasks and grouping. Slice 7 added the priority and due-day facets of TASKS-B05. The **Slice** column says which pull request delivers each requirement; a requirement is done only when its named test exists and passes.
 **Owner:** `src/services/tasks.rs`, `src/models/task.rs`, `resources/js/pages/tasks`
 **Source:** ported from the original Enan app's `docs/features/tasks.md`. Requirement ids are kept. The list and record behaviour is in [entity-pages.md](entity-pages.md).
 
@@ -63,7 +63,7 @@ Invariants:
 | TASKS-B02b | **Undo completion** restores every row of that operation to its exact earlier status. It is refused if any of those rows changed since. **Reopen** sets `next_action` and is not an undo. | 6a |
 | TASKS-B03 | **Bands** come from one function, `band_of(task, today)`: completed → none; no date → `nodate`; before today → `overdue`; today → `today`; within the next 7 days → `week`; otherwise `later`. `today` is the date in the workspace timezone (`WORKSPACE_TIMEZONE`, default UTC). | 1 |
 | TASKS-B04 | **Views.** `inbox`, `next`, `waiting`, `someday` (by status); `today` (due today or earlier, open); `overdue` (due before today, open); `upcoming` (due in the next 7 days); `completed` (completed in the last 90 days); `trash`; `all` (open). Lists show top-level tasks only; counts exclude subtasks. | 2 |
-| TASKS-B05 | **Facets.** Priority and a single due day now. Owner and committee arrive with their modules. Facets combine with AND. | later |
+| TASKS-B05 | **Facets.** Priority (`?priority=`) and a single due day (`?due=YYYY-MM-DD`) now. Owner and committee arrive with their modules. Facets combine with AND, with each other and with the view and the search. A value that is not a priority or a day is ignored. | 7 |
 | TASKS-B06 | **Search** on title and description through `search_text`, case-folded and with Arabic letter forms normalised. The field is labelled "Search tasks". | 2 |
 | TASKS-B07 | **Sort.** Default: band, then due date (none last), then priority (highest first), then newest, then id. Also: `due_date`, `priority`, `title`, `created_at`, `updated_at`, each ending in id. | 2 |
 | TASKS-B08 | **Subtasks** are created from the record as a checklist with a completion toggle, and can be renamed in place, reordered, made into tasks, and trashed with Undo. Subtasks trashed on their own are listed under the checklist with Restore. Order is changed with "move earlier" and "move later" buttons instead of the original's drag handle, so it works the same by pointer, keyboard and touch. A list row shows its checklist's progress. | 6b |
@@ -117,7 +117,7 @@ Handlers only authorize, validate, call `TaskService`, and return a page or a re
 ## Tests
 
 - `tests/tasks.rs` (HTTP): guest is redirected; invalid input names the field; each happy path asserts the response and the database.
-- `tests/task_views.rs`: each view's rows equal its count; the 90-day reach of Completed; the default view; the default order with missing dates and each chosen sort; Arabic and case-folded search with its counts; twenty rows a page.
+- `tests/task_views.rs`: each view's rows equal its count; the 90-day reach of Completed; the default view; the default order with missing dates and each chosen sort; Arabic and case-folded search with its counts; twenty rows a page; facets narrow the rows and every count together and leave the sidebar count alone.
 - `tests/task_bands.rs`: band boundaries around midnight in two timezones; search-text folding.
 - `tests/task_editing.rs`: a save writes only the fields it carries; null clears a field; a stale revision is a conflict; completing is refused; delete, the trash and the audit log; restore by operation id and its refusals.
 - `tests/task_deletions.rs`: a bulk delete trashes the chosen tasks under one operation and audits each; Undo restores exactly those and leaves an earlier deletion in the trash.

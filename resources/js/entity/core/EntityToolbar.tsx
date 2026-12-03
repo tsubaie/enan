@@ -7,7 +7,9 @@ import { ChoiceSelect } from '@/components/ChoiceSelect';
 import { cn } from '@/lib/cn';
 
 import { EntitySearch } from './EntitySearch';
-import type { ListState, SortOption } from './types';
+import { useCount } from '@/lib/format';
+
+import type { ListPatch, ListState, SortOption } from './types';
 import type { Layout } from './use-layout';
 
 type Props = {
@@ -16,10 +18,12 @@ type Props = {
     sorts: SortOption[];
     /** A record is open over the end of the list (EP-B34). */
     covered: boolean;
-    change: (patch: Partial<ListState>) => void;
+    change: (patch: ListPatch) => void;
     clear: () => void;
     create: () => void;
     openFilters: () => void;
+    /** The module has facets, so Filter is offered at every width and counts the ones in use. */
+    facets?: boolean;
     /** EP-B29: offered where the module declares columns. */
     layout?: { value: Layout; set: (layout: Layout) => void } | undefined;
     /** Offered where the module has a bulk action for selected rows to take. */
@@ -28,9 +32,14 @@ type Props = {
     children?: ReactNode;
 };
 
+/** How many facets are narrowing the list: what the Filter button reports. */
+export function facetCount(state: ListState): number {
+    return Object.values(state.facets).filter(Boolean).length;
+}
+
 /** EP-B33: a sort reorders the list and never shortens it, so it is not among these. */
 export function narrowed(state: ListState): boolean {
-    return state.q !== '' || state.view !== 'all';
+    return state.q !== '' || state.view !== 'all' || facetCount(state) > 0;
 }
 
 // Ported from Enan's EntityToolbar. From 1024 px the bar carries search, the sort and Clear, and
@@ -39,6 +48,8 @@ export function narrowed(state: ListState): boolean {
 export function EntityToolbar(props: Props) {
     const { state, searchLabel, sorts, covered, change, clear, create, openFilters, layout, selection } = props;
     const t = useTranslations('common');
+    const shown = useCount();
+    const count = facetCount(state);
 
     return (
         // EP-B39: the bar wraps, so no control ever sits past the end of the screen.
@@ -71,12 +82,15 @@ export function EntityToolbar(props: Props) {
                 </Button>
             )}
             <Button
-                variant="outline"
-                className="shrink-0 rounded-full px-2.5 lg:hidden"
-                aria-label={t('filter')}
+                variant={count > 0 ? 'secondary' : 'outline'}
+                // Below 1024 px Filter also holds the views and the sort, so it is always there.
+                className={cn('shrink-0 max-lg:rounded-full max-lg:px-2.5', !props.facets && 'lg:hidden')}
+                aria-label={count > 0 ? t('filtersActive', { count }) : t('filter')}
                 onClick={openFilters}
             >
                 <SlidersHorizontal aria-hidden={true} />
+                <span className="max-lg:hidden">{t('filter')}</span>
+                {count > 0 && <span className="tabular-nums">{shown(count)}</span>}
             </Button>
             {!covered && (
                 <Button

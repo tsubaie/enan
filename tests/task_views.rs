@@ -276,6 +276,85 @@ async fn ep_b47_the_list_arrives_twenty_rows_at_a_time(app: Application) -> lara
 }
 
 #[laravel::test]
+async fn tasks_b05_facets_narrow_the_rows_and_the_counts_together(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let day = laravel::time::today().saturating_add(3.days());
+
+    Task::factory()
+        .titled("Urgent on the day")
+        .priority(TaskPriority::Urgent)
+        .due(day)
+        .create()
+        .await?;
+    Task::factory()
+        .titled("Low on the day")
+        .priority(TaskPriority::Low)
+        .due(day)
+        .create()
+        .await?;
+    Task::factory()
+        .titled("Urgent, undated")
+        .priority(TaskPriority::Urgent)
+        .create()
+        .await?;
+    Task::factory().titled("Neither").create().await?;
+
+    app.get(list("view=all&priority=urgent")?)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("filters.priority", "urgent")
+        .has_count("tasks.data", 2)
+        // TASKS-B16: every view's count answers the same facets.
+        .equals("counts.all", 2)
+        .equals("counts.upcoming", 1)
+        .equals("counts.inbox", 2);
+
+    app.get(list(&format!("view=all&due={day}"))?)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("filters.due", day.to_string())
+        .has_count("tasks.data", 2)
+        .equals("counts.all", 2);
+
+    // Facets combine with AND, and with the search.
+    app.get(list(&format!("view=all&priority=urgent&due={day}&q=urgent"))?)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .has_count("tasks.data", 1)
+        .equals("tasks.data.0.title", "Urgent on the day")
+        .equals("counts.all", 1);
+
+    // TASKS-B17: the sidebar's count is of every open task, whatever the list is narrowed to.
+    app.get(list("view=all&priority=urgent")?)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("nav.tasks", 4);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_unknown_facet_value_is_ignored(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    Task::factory().create().await?;
+
+    app.get(list("view=all&priority=enormous&due=someday")?)
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("filters.priority", None::<String>)
+        .equals("filters.due", None::<String>)
+        .has_count("tasks.data", 1);
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn an_unknown_view_or_sort_falls_back_to_the_default(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
 

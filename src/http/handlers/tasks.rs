@@ -1,10 +1,11 @@
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::str::Uuid;
+use laravel::time::civil::Date;
 use laravel::validation::invalid;
 use serde::Serialize;
 
-use crate::models::{Task, TaskPolicy, User};
+use crate::models::{Task, TaskPolicy, TaskPriority, User};
 use crate::services::tasks::{DeleteTask, EditTask, NewTask, TaskQuery, TaskService, Write};
 use crate::support::locale::Locale;
 use crate::support::tasks::{TaskSort, TaskView, today};
@@ -15,6 +16,9 @@ pub struct TaskFilters {
     #[validate(max_length(200))]
     q: Option<String>,
     sort: Option<TaskSort>,
+    /// TASKS-B05: the facets.
+    priority: Option<TaskPriority>,
+    due: Option<Date>,
     /// The open record (ADR 0086).
     panel: Option<Uuid>,
 }
@@ -25,6 +29,8 @@ struct Applied {
     view: TaskView,
     q: Option<String>,
     sort: Option<TaskSort>,
+    priority: Option<TaskPriority>,
+    due: Option<Date>,
     default_view: TaskView,
 }
 
@@ -41,20 +47,24 @@ pub async fn index(
         view: filters.view.unwrap_or(default_view),
         search: filters.q,
         sort: filters.sort,
+        priority: filters.priority,
+        due: filters.due,
     };
     let applied = Applied {
         view: query.view,
         q: query.search.clone(),
         sort: query.sort,
+        priority: query.priority,
+        due: query.due,
         default_view,
     };
-    let (list, counts, search) = (tasks.clone(), tasks.clone(), query.search.clone());
+    let (list, counts, counted) = (tasks.clone(), tasks.clone(), query.clone());
 
     Ok(inertia::render(
         "tasks/Index",
         props! {
             tasks => inertia::scroll_with(async move || list.list(&query).await),
-            counts => inertia::lazy(async move || counts.counts(search.as_deref()).await),
+            counts => inertia::lazy(async move || counts.counts(&counted).await),
             filters => applied,
             detail => inertia::lazy(async move || match filters.panel {
                 Some(id) => tasks.find(id).await,
