@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } f
 import { ErrorPanel } from '@/components/ErrorPanel';
 import { Field } from '@/components/Field';
 import { Input } from '@/components/Input';
-import { SaveError, submit } from '@/entity/adapter/useAction';
+import { useSubmitForm } from '@/entity/adapter/useSubmitForm';
 import type { BulkAction } from '@/entity/core/types';
 
 import type { Task } from './types';
@@ -31,33 +31,20 @@ function GroupDialog({ tasks, finish }: Props) {
     const common = useTranslations('common');
     const errors = useTranslations('errors');
     const [title, setTitle] = useState('');
-    const [pending, setPending] = useState(false);
     const [missing, setMissing] = useState(false);
+    const form = useSubmitForm<{ title: string; ids: string[] }>('/tasks/groups', { onSuccess: () => finish(true) });
     // The server's refusal: the titles of the tasks that cannot become subtasks.
-    const [refused, setRefused] = useState<string[] | null>(null);
+    const titles = form.detail.refused;
+    const refused = Array.isArray(titles) ? titles.map(String) : [];
 
-    async function group() {
+    function group() {
         const name = title.trim();
 
         setMissing(name === '');
 
-        if (name === '') {
-            return;
-        }
-
-        setPending(true);
-        setRefused(null);
-
-        try {
+        if (name !== '') {
             // The tasks arrive in the order the list shows them, which is the order they keep.
-            await submit('/tasks/groups', { title: name, ids: tasks.map((task) => task.id) });
-            finish(true);
-        } catch (error) {
-            const titles = error instanceof SaveError ? error.detail.refused : null;
-
-            setRefused(Array.isArray(titles) ? titles.map(String) : []);
-        } finally {
-            setPending(false);
+            form.submit({ title: name, ids: tasks.map((task) => task.id) });
         }
     }
 
@@ -70,7 +57,7 @@ function GroupDialog({ tasks, finish }: Props) {
                     className="grid gap-4"
                     onSubmit={(event) => {
                         event.preventDefault();
-                        void group();
+                        group();
                     }}
                 >
                     <Field label={t('title')} error={missing ? common('titleRequired') : undefined}>
@@ -84,7 +71,7 @@ function GroupDialog({ tasks, finish }: Props) {
                             />
                         )}
                     </Field>
-                    {refused !== null && (
+                    {Object.keys(form.errors).length > 0 && (
                         <ErrorPanel>
                             {errors('rule_violation')}
                             {refused.length > 0 && (
@@ -96,7 +83,7 @@ function GroupDialog({ tasks, finish }: Props) {
                         <Button variant="outline" onClick={() => finish(false)}>
                             {common('cancel')}
                         </Button>
-                        <Button type="submit" disabled={pending}>
+                        <Button type="submit" disabled={form.pending}>
                             {common('create')}
                         </Button>
                     </DialogFooter>

@@ -14,13 +14,28 @@ type Write = (method: string, url: string, data?: Record<string, unknown>) => Pr
 
 const mocks = vi.hoisted(() => ({
     act: vi.fn<Write>(),
-    submit: vi.fn<(url: string, data: Record<string, unknown>) => Promise<void>>(),
+    submit: vi.fn<(url: string, data: Record<string, unknown>) => void>(),
+    // What the server answered the form with: nothing, or a refusal.
+    refusal: { errors: {}, detail: {} } as { errors: Record<string, string>; detail: Record<string, unknown> },
 }));
 
 vi.mock('@/entity/adapter/useAction', async () => ({
     SaveError: (await import('@/entity/core/save-queue')).SaveError,
     useAction: () => mocks.act,
-    submit: mocks.submit,
+}));
+
+vi.mock('@/entity/adapter/useSubmitForm', () => ({
+    useSubmitForm: (url: string, options: { onSuccess?: () => void }) => ({
+        ...mocks.refusal,
+        pending: false,
+        submit: (fields: Record<string, unknown>) => {
+            mocks.submit(url, fields);
+
+            if (Object.keys(mocks.refusal.errors).length === 0) {
+                options.onSuccess?.();
+            }
+        },
+    }),
 }));
 
 const line = (id: string, title: string, extra: Partial<Subtask> = {}): Subtask => ({
@@ -60,7 +75,8 @@ const click = async (name: string) => {
 
 beforeEach(() => {
     mocks.act.mockReset().mockResolvedValue();
-    mocks.submit.mockReset().mockResolvedValue();
+    mocks.submit.mockReset();
+    mocks.refusal = { errors: {}, detail: {} };
 });
 afterEach(cleanup);
 
@@ -219,9 +235,7 @@ describe('useGroupAction', () => {
     it('TASKS-B09: a refusal names the tasks that stopped it and keeps the selection', async () => {
         const finish = vi.fn<(clear: boolean) => void>();
 
-        mocks.submit.mockRejectedValueOnce(
-            new SaveError('invalid', { ids: 'rule_violation' }, { refused: ['Has a checklist'] }),
-        );
+        mocks.refusal = { errors: { ids: 'rule_violation' }, detail: { refused: ['Has a checklist'] } };
         renderWithMessages(<Harness tasks={[task('a'), task('b')]} finish={finish} />);
 
         fireEvent.change(screen.getByRole('textbox', { name: 'Task title' }), { target: { value: 'Board meeting' } });

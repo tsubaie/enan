@@ -35,13 +35,18 @@ export type SortOption = { id: string; label: string };
 /** The heading a row is listed under (EP-B14). Rows that share a key share a heading. */
 export type Group = { key: string; heading: string; tone?: 'accent' | 'danger' | undefined };
 
-/** What a module's create form is given: it collects the fields, the framework sends them. */
-export type CreateApi<C> = {
-    submit: (fields: C) => void;
-    cancel: () => void;
+/** A form that is filled in and then sent: the module collects the fields, the framework sends them. */
+export type FormApi<F> = {
+    submit: (fields: F) => void;
     pending: boolean;
+    /** The server's error code per field. */
     errors: Partial<Record<string, string>>;
+    /** What the server sent beside a refusal, such as the records that stopped it. */
+    detail: Record<string, unknown>;
 };
+
+/** What a module's create form is given. */
+export type CreateApi<C> = FormApi<C> & { cancel: () => void };
 
 /** EP-B10: where the open record's save stands. */
 export type SaveState = 'idle' | 'saving' | 'saved' | 'error' | 'conflict';
