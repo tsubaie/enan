@@ -16,13 +16,15 @@ type Props = {
      * of the view, so a panel left open would strand it.
      */
     onCompleted?: (() => void) | undefined;
+    /** A line of a checklist: its receipt says so. */
+    subtask?: boolean;
 };
 
 // Ported from Enan's TaskToggle (TASKS-B02a, B02b). Completing is reversible, so it reports itself
 // with an Undo that puts the task, and every subtask the same operation completed, back to the
 // status each held. Reopening is the reader's own command in the other direction and carries no
 // toast: it is not an undo, and it lands on next action wherever the task came from.
-export function TaskToggle({ task, onCompleted }: Props) {
+export function TaskToggle({ task, onCompleted, subtask = false }: Props) {
     const t = useTranslations('tasks');
     const errors = useTranslations('errors');
     const common = useTranslations('common');
@@ -42,7 +44,10 @@ export function TaskToggle({ task, onCompleted }: Props) {
         // The panel goes first, so the receipt lands on the list.
         onCompleted?.();
         offerUndo({
-            message: force && open ? t('completedWithSubtasksToast', { count: open }) : t('completedToast'),
+            message:
+                force && open
+                    ? t('completedWithSubtasksToast', { count: open })
+                    : t(subtask ? 'subtaskCompletedToast' : 'completedToast'),
             labels: { undo: common('undo'), failed: t('undoCompleteFailed') },
             undo: () => act('delete', `${url}/completion`, { op }),
         });

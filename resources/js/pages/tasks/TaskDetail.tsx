@@ -7,6 +7,7 @@ import { Textarea } from '@/components/Textarea';
 import type { RecordApi } from '@/entity/core/types';
 import { cn } from '@/lib/cn';
 
+import { Subtasks } from './Subtasks';
 import { DueDateField, PrioritySelect, StatusSelect } from './TaskPickers';
 import { TaskToggle } from './TaskToggle';
 import type { TaskPatch, TaskRecord } from './types';
@@ -84,6 +85,7 @@ export function TaskDetail({ task, today, api }: Props) {
                     save={(description) => api.save({ description })}
                 />
             </fieldset>
+            <Subtasks task={task} />
         </div>
     );
 }

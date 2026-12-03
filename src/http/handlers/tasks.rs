@@ -71,9 +71,18 @@ pub async fn store(
     tasks: Inject<dyn TaskService>,
     Valid(input): Valid<NewTask>,
 ) -> laravel::Result<Redirect> {
-    let task = tasks.create(&user, input).await?;
+    let subtask = input.parent_id.is_some();
 
-    // A new task is in the inbox, so the list behind its record shows every open task...
+    let Some(task) = tasks.create(&user, input).await? else {
+        invalid!(parent_id => "rule_violation");
+    };
+
+    // TASKS-B08: a subtask is added from its parent's record, which stays open.
+    if subtask {
+        return Ok(Redirect::back());
+    }
+
+    // A new task is in the inbox, so the list behind its record shows every open task.
     Ok(redirect!(index).with_query([("view", "all".to_owned()), ("panel", task.id.to_string())]))
 }
 

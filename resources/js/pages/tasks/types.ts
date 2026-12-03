@@ -14,10 +14,19 @@ export type Task = {
     /** A calendar day, `YYYY-MM-DD`. */
     due_date: string | null;
     band: TaskBand | null;
+    /** How far its checklist is, when it has one. */
+    subtasks?: { done: number; total: number };
 };
 
+/** One line of a record's checklist (`Subtask` in src/services/tasks/subtasks.rs). */
+export type Subtask = Omit<Task, 'subtasks'> & { deleted_op_id: string | null };
+
 /** A task as its record shows it (`TaskDetail` in src/services/tasks.rs). */
-export type TaskRecord = Task & {
+export type TaskRecord = Omit<Task, 'subtasks'> & {
+    /** Its checklist, in order; for a task in the trash, the subtasks that went with it. */
+    subtasks: Subtask[];
+    /** Subtasks trashed on their own. */
+    deleted_subtasks: Subtask[];
     created_at: string;
     updated_at: string;
     deleted_at: string | null;

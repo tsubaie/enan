@@ -1,3 +1,5 @@
+import { router } from '@inertiajs/react';
+
 import { SaveError } from '../core/save-queue';
 import { markListStale, reloadList } from './stale-list';
 import { write } from './write';
@@ -8,7 +10,7 @@ export { SaveError };
 // record, the counts and the rows are asked for again. It rejects with a `SaveError` carrying the
 // server's field errors, so the module can word a refusal.
 export function useAction(listProp: string) {
-    return async (method: 'post' | 'delete' | 'patch', url: string, data: Record<string, unknown> = {}) => {
+    return async (method: 'post' | 'delete' | 'patch' | 'put', url: string, data: Record<string, unknown> = {}) => {
         await write(method, url, data, ['detail', 'counts']);
         reloadList(listProp);
 
@@ -18,4 +20,24 @@ export function useAction(listProp: string) {
             markListStale();
         }
     };
+}
+
+// A module's own action that makes a record and goes to it, such as grouping tasks under a new
+// parent: an ordinary visit that follows the server's redirect. It rejects as `useAction` does.
+export function submit(url: string, data: Record<string, unknown>): Promise<void> {
+    return new Promise((resolve, reject) => {
+        const fail = () => {
+            reject(new SaveError('failed'));
+
+            return false;
+        };
+
+        router.post(url, data as Record<string, never>, {
+            onSuccess: () => resolve(),
+            onError: (errors) => reject(new SaveError('invalid', errors)),
+            onCancel: fail,
+            onHttpException: fail,
+            onNetworkError: fail,
+        });
+    });
 }
