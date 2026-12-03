@@ -13,6 +13,8 @@ use serde::Serialize;
 use crate::models::{AuditEntry, Task, TaskPolicy, TaskPriority, TaskStatus, User};
 use crate::support::tasks::{Band, TaskSort, TaskView, band_of, normalize, search_text, today};
 
+mod completion;
+
 /// How many rows one "Show more" adds (EP-B47).
 const PAGE: u64 = 20;
 
@@ -60,6 +62,27 @@ pub trait TaskService: Send + Sync {
 
     /// EP-B36b for a bulk delete: brings back every task the operation removed, and says how many.
     async fn restore_operation(&self, user: &User, op: Uuid) -> laravel::Result<u64>;
+
+    /// TASKS-B02a: completes the task, and its open subtasks when `input.force` says so.
+    async fn complete(&self, user: &User, task: &Task, input: CompleteTask) -> laravel::Result<Completion>;
+
+    /// TASKS-B02b: puts every row of one completion back to the status it held, unless one changed since.
+    async fn undo_completion(&self, user: &User, task: &Task, op: Uuid) -> laravel::Result<Write>;
+
+    /// TASKS-B02b: a completed task becomes a next action again.
+    async fn reopen(&self, user: &User, task: &Task, revision: i64) -> laravel::Result<Write>;
+
+    /// TASKS-B17: how many top-level tasks are open.
+    async fn open_count(&self) -> laravel::Result<u64>;
+}
+
+/// How completing a task ended.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Completion {
+    Done,
+    Stale,
+    /// Refused until the reader says the open subtasks go too; this is how many there are.
+    OpenSubtasks(usize),
 }
 
 /// How a write that carries a revision ended (ADR 0095).
@@ -127,6 +150,33 @@ pub struct DeleteTask {
 
 #[laravel::input]
 #[validate(authenticated)]
+pub struct CompleteTask {
+    #[validate(required)]
+    pub revision: i64,
+    /// The id the reader's Undo will name.
+    #[validate(required)]
+    pub op: Uuid,
+    /// Completes the open subtasks with it (TASKS-A03).
+    #[serde(default)]
+    pub force: bool,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct UndoCompletion {
+    #[validate(required)]
+    pub op: Uuid,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct ReopenTask {
+    #[validate(required)]
+    pub revision: i64,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
 pub struct DeleteTasks {
     /// The id the reader's Undo will name.
     #[validate(required)]
@@ -151,6 +201,8 @@ pub struct RestoreTask {
 #[derive(Debug, Serialize)]
 pub struct TaskRow {
     pub id: Uuid,
+    /// What a write from the row names, such as its completion toggle (ADR 0095).
+    pub revision: i64,
     pub title: String,
     pub description: Option<String>,
     pub status: TaskStatus,
@@ -164,7 +216,6 @@ pub struct TaskRow {
 pub struct TaskDetail {
     #[serde(flatten)]
     pub row: TaskRow,
-    pub revision: i64,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
     pub deleted_at: Option<Timestamp>,
@@ -177,6 +228,7 @@ impl TaskRow {
         Self {
             band: band_of(task.status == TaskStatus::Completed, task.due_date, today),
             id: task.id,
+            revision: task.revision,
             title: task.title,
             description: task.description,
             status: task.status,
@@ -330,7 +382,6 @@ impl TaskService for Tasks {
         let today = today()?;
 
         Ok(Task::find(id).await?.map(|task| TaskDetail {
-            revision: task.revision,
             created_at: task.created_at,
             updated_at: task.updated_at,
             deleted_at: task.deleted_at,
@@ -479,5 +530,21 @@ impl TaskService for Tasks {
                 .await
         })
         .await
+    }
+
+    async fn complete(&self, user: &User, task: &Task, input: CompleteTask) -> laravel::Result<Completion> {
+        completion::complete(user, task, input).await
+    }
+
+    async fn undo_completion(&self, user: &User, task: &Task, op: Uuid) -> laravel::Result<Write> {
+        completion::undo(user, task, op).await
+    }
+
+    async fn reopen(&self, user: &User, task: &Task, revision: i64) -> laravel::Result<Write> {
+        completion::reopen(user, task, revision).await
+    }
+
+    async fn open_count(&self) -> laravel::Result<u64> {
+        Self::count(TaskView::All, today()?, None).await
     }
 }

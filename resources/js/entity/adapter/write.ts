@@ -22,7 +22,8 @@ export function write(
         router.visit(url, {
             method,
             data: data as Record<string, never>,
-            only,
+            // The shell's counts ride along, since any write may move them (TASKS-B17).
+            only: [...only, 'nav'],
             async: true,
             replace: true,
             preserveState: true,

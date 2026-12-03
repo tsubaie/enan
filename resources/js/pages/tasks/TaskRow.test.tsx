@@ -1,7 +1,9 @@
 import { cleanup, fireEvent, screen } from '@testing-library/react';
+import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
-import { renderWithMessages } from '@/testing/render';
+import { ToastHost } from '@/components/Toast';
+import { renderWithMessages as renderBare } from '@/testing/render';
 
 import { TaskDetail } from './TaskDetail';
 import { TaskRow } from './TaskRow';
@@ -11,6 +13,7 @@ const today = '2026-12-03';
 
 const task: Task = {
     id: 'a',
+    revision: 1,
     title: 'Send the board pack',
     description: null,
     status: 'inbox',
@@ -18,6 +21,16 @@ const task: Task = {
     due_date: null,
     band: 'nodate',
 };
+
+// The record's completion toggle posts through the adapter and reports through the toast host.
+vi.mock('@/entity/adapter/useAction', () => ({ SaveError: Error, useAction: () => async () => {} }));
+
+const renderWithMessages = (ui: ReactElement) =>
+    renderBare(
+        <ToastHost label="Notifications" closeLabel="Close">
+            {ui}
+        </ToastHost>,
+    );
 
 afterEach(cleanup);
 
@@ -66,7 +79,6 @@ describe('TaskDetail', () => {
         priority: 'high',
         due_date: today,
         band: 'today',
-        revision: 1,
         created_at: '2026-12-01T08:00:00Z',
         updated_at: '2026-12-02T09:30:00Z',
         deleted_at: null,
@@ -74,7 +86,9 @@ describe('TaskDetail', () => {
     };
 
     it('renders the record from the props the server test asserts', () => {
-        renderWithMessages(<TaskDetail task={record} today={today} api={{ save: () => {}, errors: {} }} />);
+        renderWithMessages(
+            <TaskDetail task={record} today={today} api={{ save: () => {}, errors: {}, close: () => {} }} />,
+        );
 
         expect(screen.getByRole('heading', { level: 2 })).toBeTruthy();
         expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Task title' }).value).toBe(
@@ -91,7 +105,7 @@ describe('TaskDetail', () => {
     it('EP-B25: leaving the title saves a trimmed, changed name and nothing else', () => {
         const save = vi.fn<(patch: object) => void>();
 
-        renderWithMessages(<TaskDetail task={record} today={today} api={{ save, errors: {} }} />);
+        renderWithMessages(<TaskDetail task={record} today={today} api={{ save, errors: {}, close: () => {} }} />);
 
         const title = screen.getByRole('textbox', { name: 'Task title' });
 
@@ -107,7 +121,7 @@ describe('TaskDetail', () => {
     it('EP-B11: an empty title says why and is not saved', () => {
         const save = vi.fn<(patch: object) => void>();
 
-        renderWithMessages(<TaskDetail task={record} today={today} api={{ save, errors: {} }} />);
+        renderWithMessages(<TaskDetail task={record} today={today} api={{ save, errors: {}, close: () => {} }} />);
 
         const title = screen.getByRole('textbox', { name: 'Task title' });
 
@@ -124,7 +138,7 @@ describe('TaskDetail', () => {
             <TaskDetail
                 task={{ ...record, deleted_at: '2026-12-02T10:00:00Z', deleted_op_id: 'op' }}
                 today={today}
-                api={{ save: () => {}, errors: {} }}
+                api={{ save: () => {}, errors: {}, close: () => {} }}
             />,
         );
 

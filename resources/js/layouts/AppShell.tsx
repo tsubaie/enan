@@ -4,10 +4,12 @@ import { createContext, use, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { IntlProvider, useTranslations } from 'use-intl';
 
+import { CountCircle } from '@/components/CountCircle';
 import { ToastHost } from '@/components/Toast';
 import { LanguageToggle } from '@/components/LanguageToggle';
 import { Logo } from '@/components/Logo';
 import { cn } from '@/lib/cn';
+import { useCount } from '@/lib/format';
 import { useDocumentLanguage } from '@/lib/useDocumentLanguage';
 import { useLanguageChoice } from '@/lib/useLanguageChoice';
 import type { SharedProps } from '@/types/shared';
@@ -106,24 +108,36 @@ function Sidebar() {
 
 function Destinations({ rail }: { rail: boolean }) {
     const t = useTranslations('common');
-    const { url } = usePage();
+    const { url, props } = usePage<SharedProps>();
+    const count = useCount();
     const path = url.split('?')[0] ?? '/';
+    // TASKS-B17: how much is open, without opening the module. Zero is not worth a chip.
+    const open: Partial<Record<string, number>> = { tasks: props.nav?.tasks ?? 0 };
 
-    return destinations.map(({ href, key, icon: Icon }) => (
-        <Link
-            key={href}
-            href={href}
-            aria-current={path === href ? 'page' : undefined}
-            className="group/nav flex h-11 items-center gap-3.5 rounded-xl px-3 text-sm font-light text-text-muted transition-colors duration-150 hover:bg-[var(--nav-hover)] hover:text-text aria-[current=page]:bg-[var(--nav-selected)] aria-[current=page]:font-normal aria-[current=page]:text-text rtl:text-nav"
-        >
-            <Icon
-                className="size-[19px] shrink-0 group-aria-[current=page]/nav:text-accent"
-                strokeWidth={1.75}
-                aria-hidden={true}
-            />
-            <span className={cn('min-w-0 truncate', rail && 'flex-1')}>{t(key)}</span>
-        </Link>
-    ));
+    return destinations.map(({ href, key, icon: Icon }) => {
+        const waiting = open[key] ?? 0;
+
+        return (
+            <Link
+                key={href}
+                href={href}
+                aria-current={path === href ? 'page' : undefined}
+                className="group/nav flex h-11 items-center gap-3.5 rounded-xl px-3 text-sm font-light text-text-muted transition-colors duration-150 hover:bg-[var(--nav-hover)] hover:text-text aria-[current=page]:bg-[var(--nav-selected)] aria-[current=page]:font-normal aria-[current=page]:text-text rtl:text-nav"
+            >
+                <Icon
+                    className="size-[19px] shrink-0 group-aria-[current=page]/nav:text-accent"
+                    strokeWidth={1.75}
+                    aria-hidden={true}
+                />
+                <span className={cn('min-w-0 truncate', rail && 'flex-1')}>{t(key)}</span>
+                {rail && waiting > 0 && (
+                    <CountCircle key={waiting} current={path === href}>
+                        {count(waiting)}
+                    </CountCircle>
+                )}
+            </Link>
+        );
+    });
 }
 
 function Header({ title }: { title: (slot: HTMLElement | null) => void }) {

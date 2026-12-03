@@ -9,11 +9,12 @@ import { useTaskColumns } from './columns';
 import { CreateTask } from './CreateTask';
 import { TaskDetail } from './TaskDetail';
 import { TaskRow } from './TaskRow';
+import { TaskToggle } from './TaskToggle';
 import type { NewTask, Task, TaskPatch, TaskRecord } from './types';
 import { useTaskGroup, useTaskSorts, useTaskViews } from './views';
 
 type Props = {
-    tasks: { data: Task[] };
+    tasks: { data: Task[]; per_page: number };
     /** How many top-level tasks each view holds under the current search (TASKS-B16). */
     counts: Record<string, number>;
     filters: AppliedFilters;
@@ -48,6 +49,9 @@ export default function Index({ tasks, counts, filters, detail, today }: Props) 
             name={(task) => task.title}
             row={(task) => <TaskRow task={task} today={today} />}
             columns={columns}
+            pageSize={tasks.per_page}
+            // A task in the trash is restored, not completed.
+            rowAction={filters.view === 'trash' ? undefined : (task) => <TaskToggle task={task} />}
             // What is already in the trash has nowhere further to go.
             bulkRemove={
                 filters.view === 'trash' ? undefined : { url: '/tasks/deletions', message: t('tasks.deletedManyToast') }

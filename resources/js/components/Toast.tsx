@@ -108,3 +108,10 @@ export function useUndoToast() {
         });
     };
 }
+
+/** A sentence the reader should not miss, such as an action that was refused. */
+export function useNotice() {
+    const manager = ToastPrimitive.useToastManager();
+
+    return (message: string) => void manager.add({ title: message, priority: 'high' });
+}

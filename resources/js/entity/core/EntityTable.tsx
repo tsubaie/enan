@@ -1,5 +1,5 @@
 import { ArrowDownUp } from 'lucide-react';
-import { Fragment } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { Button } from '@/components/Button';
@@ -24,6 +24,8 @@ type Props<T extends Entity> = {
     partial?: boolean;
     pending?: boolean;
     selection?: Selection | undefined;
+    /** A row's own control, in a cell before the columns (EP-B20). */
+    lead?: ((item: T) => ReactNode) | undefined;
     name: (item: T) => string;
     open: (id: string) => void;
 };
@@ -44,7 +46,9 @@ export function EntityTable<T extends Entity>(props: Props<T>) {
     const sizes = groupSizes(items, props.group);
     const count = useCount();
     const headed = new Set<string>();
-    const span = columns.length + (selection ? 1 : 0);
+    // The selection box takes the leading cell while rows are being selected.
+    const leading = selection !== undefined || props.lead !== undefined;
+    const span = columns.length + (leading ? 1 : 0);
     const lastGroup = items.at(-1) === undefined ? undefined : props.group?.(items.at(-1) as T)?.key;
 
     return (
@@ -52,7 +56,7 @@ export function EntityTable<T extends Entity>(props: Props<T>) {
             <table className="w-full min-w-[44rem] table-fixed border-collapse text-sm">
                 <caption className="sr-only">{props.title}</caption>
                 <colgroup>
-                    {selection && <col className="w-11" />}
+                    {leading && <col className="w-11" />}
                     {columns.map((column) => (
                         <col
                             key={column.key}
@@ -62,7 +66,7 @@ export function EntityTable<T extends Entity>(props: Props<T>) {
                 </colgroup>
                 <thead>
                     <tr className="border-b">
-                        {selection && <th scope="col" className="w-11" />}
+                        {leading && <th scope="col" className="w-11" />}
                         {columns.map((column) => (
                             <ColumnHead key={column.key} column={column} sort={props.sort} change={props.changeSort} />
                         ))}
@@ -153,6 +157,7 @@ function TableRow<T extends Entity>({
     columns,
     current,
     selection,
+    lead,
     name,
     open,
 }: Props<T> & { item: T; leaving: boolean; entering: boolean }) {
@@ -178,6 +183,7 @@ function TableRow<T extends Entity>({
                     />
                 </td>
             )}
+            {!selection && lead && <td className="relative z-10 w-11 ps-3">{lead(item)}</td>}
             {columns.map((column) =>
                 column.primary ? (
                     <th key={column.key} scope="row" className="px-3 py-2 text-start font-normal">
