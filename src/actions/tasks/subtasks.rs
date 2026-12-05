@@ -89,6 +89,7 @@ pub async fn takes_subtasks(parent: Uuid) -> laravel::Result<bool> {
 pub async fn checklist(task: &Task, today: Date) -> laravel::Result<(Vec<Subtask>, Vec<Subtask>)> {
     let children = Task::query()
         .filter(Task::parent_id.eq(task.id))
+        .with(Task::owner)
         .order_by(Task::sort_order)
         .order_by(Task::id)
         .get()

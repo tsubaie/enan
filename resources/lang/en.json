@@ -180,7 +180,20 @@
                 "restored": "Subtask restored from trash",
                 "title_changed": "Subtask renamed",
                 "updated": "Subtask edited"
-            }
+            },
+            "owner_changed": "Assignee changed",
+            "name_changed": "Name edited",
+            "display_name_changed": "Display name edited",
+            "honorific_changed": "Honorific edited",
+            "organization_changed": "Organization edited",
+            "role_title_changed": "Role edited",
+            "kind_changed": "Kind changed",
+            "email_changed": "Email edited",
+            "phone_changed": "Phone edited",
+            "notes_changed": "Notes edited",
+            "assignment_changed": "Task assignment changed",
+            "tags_changed": "Tags changed",
+            "mark_changed": "Initials or colour changed"
         }
     },
     "people": {
@@ -195,12 +208,17 @@
         "phone": "Phone",
         "notes": "Notes",
         "tags": "Tags",
-        "assignment": "Assignment",
+        "assignment": "Task assignment",
         "isAssignable": "Available for task assignment",
+        "assignableValue": "Available",
+        "changeColor": "Change colour",
+        "changeMark": "Change initials and colour",
+        "initials": "Initials",
+        "colorNumber": "Colour {number}",
         "contact": "Contact information",
         "details": "Person details",
         "duplicateTitle": "A person with this name exists",
-        "duplicateDescription": "Check the existing record before creating another person with the same name.",
+        "duplicateDescription": "A person with this name is already in the directory.",
         "createAnyway": "Create another person",
         "deleted": "This person is in trash. Restore to edit.",
         "directoryDescription": "The people connected to your office.",
@@ -208,7 +226,11 @@
         "deletedToast": "Person moved to trash",
         "cardNotes": "{count, plural, one {{count, number, integer} note} other {{count, number, integer} notes}}",
         "linkedLogin": "Linked to a workspace login",
-        "noLogin": "No workspace login uses this address yet"
+        "noLogin": "No workspace login uses this address yet",
+        "newPerson": "New person",
+        "deletedManyToast": "People moved to trash",
+        "notesPlaceholder": "Add notes…",
+        "openTasks": "Open tasks"
     },
     "auth": {
         "setupTitle": "Set up your workspace",
@@ -924,14 +946,15 @@
         "convert": "Make a task",
         "completedHint": "Reopen using the checkbox to edit this completed task.",
         "assignedTasks": "Assigned tasks",
-        "viewAssigned": "View assigned tasks ({count, number, integer})",
+        "viewAssigned": "View all assigned tasks ({count, number, integer})",
         "tomorrow": "Tomorrow",
         "yesterday": "Yesterday",
         "progressShort": "{done, number, integer}/{total, number, integer}",
         "addSubtask": "Add a subtask",
         "descriptionPlaceholder": "Add a description…",
         "subtaskDetails": "Subtask details",
-        "subtaskDetailsDescription": "Owner, due date, order and actions for this subtask.",
+        "subtaskOf": "Subtask of",
+        "subtaskDetailsDescription": "Owner, due date and actions for this subtask.",
         "dragHandle": "Drag to reorder",
         "noteTrashed": "Note in trash",
         "committeeColumn": "Committee",
@@ -941,7 +964,8 @@
         "undoCompleteFailed": "Could not undo. The task has changed since it was completed.",
         "completedToast": "Task completed",
         "subtaskCompletedToast": "Subtask completed",
-        "completedWithSubtasksToast": "Task completed with {count, plural, one {{count, number, integer} subtask} other {{count, number, integer} subtasks}}"
+        "completedWithSubtasksToast": "Task completed with {count, plural, one {{count, number, integer} subtask} other {{count, number, integer} subtasks}}",
+        "ownerInTrash": "{name} (in trash)"
     },
     "notes": {
         "searchList": "Search notes",

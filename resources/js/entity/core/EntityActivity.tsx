@@ -96,7 +96,8 @@ export function EntityActivity({ entries, createdAt }: Props) {
                 <ol className="grid">
                     {rows.map((entry, index) => {
                         const verb = entry.action.split('.').at(-1) ?? '';
-                        const Icon = icons[verb] ?? Circle;
+                        // Any field's own edit (`name_changed`, `tags_changed`) is an edit.
+                        const Icon = icons[verb] ?? (verb.endsWith('_changed') ? Pencil : Circle);
                         const when = new Date(entry.at);
 
                         return (

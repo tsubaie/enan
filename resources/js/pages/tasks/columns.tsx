@@ -1,3 +1,4 @@
+import { Avatar } from '@/components/Avatar';
 import { useTranslations } from 'use-intl';
 
 import type { Column } from '@/entity/core/types';
@@ -35,6 +36,22 @@ export function useTaskColumns(today: string): Column<Task>[] {
             head: t('priority'),
             sort: 'priority',
             cell: (task) => task.priority && t(task.priority),
+        },
+        {
+            key: 'owner',
+            head: t('owner'),
+            cell: (task) =>
+                task.owner && (
+                    <span className="flex min-w-0 items-center gap-2">
+                        <Avatar
+                            name={task.owner.full_name}
+                            hue={task.owner.color_hue}
+                            letters={task.owner.initials}
+                            size="xs"
+                        />
+                        <bdi className="truncate">{task.owner.name}</bdi>
+                    </span>
+                ),
         },
         {
             key: 'due',

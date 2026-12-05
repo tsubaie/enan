@@ -12,6 +12,11 @@ use crate::models::{Comment, CommentLike, User};
 #[laravel::input]
 #[validate(authenticated)]
 pub struct NewComment {
+    /// The kind of record the comment sits on, as the comments table names it: `task`, `person`.
+    #[validate(required, max_length(50))]
+    pub entity_type: String,
+    #[validate(required)]
+    pub entity_id: Uuid,
     #[validate(required, max_length(1000))]
     pub body: String,
 }
@@ -33,10 +38,10 @@ pub struct Posted {
     pub liked: bool,
 }
 
-pub async fn add(user: &User, entity_type: &str, entity_id: Uuid, input: NewComment) -> laravel::Result<()> {
+pub async fn add(user: &User, input: NewComment) -> laravel::Result<()> {
     create!(Comment {
-        entity_type: entity_type,
-        entity_id: entity_id,
+        entity_type: input.entity_type,
+        entity_id: input.entity_id,
         body: input.body,
         created_by: user.id,
     })

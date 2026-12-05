@@ -14,7 +14,8 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-const mount = () => renderWithMessages(<CreateTask today="2026-12-05" api={{ action: '/tasks', cancel: () => {} }} />);
+const mount = () =>
+    renderWithMessages(<CreateTask people={[]} today="2026-12-05" api={{ action: '/tasks', cancel: () => {} }} />);
 
 describe('CreateTask', () => {
     it('TASKS-B01: a task needs only a title, and goes to the inbox with nothing else set', () => {
@@ -28,6 +29,7 @@ describe('CreateTask', () => {
             description: '',
             status: 'inbox',
             priority: '',
+            owner_id: '',
             due_date: '',
         });
     });
@@ -46,7 +48,7 @@ describe('CreateTask', () => {
         mount();
 
         expect(screen.getByRole('heading', { name: 'New task' })).toBeTruthy();
-        expect(document.querySelectorAll('.property-sheet .property')).toHaveLength(3);
+        expect(document.querySelectorAll('.property-sheet .property')).toHaveLength(4);
         expect(document.querySelector('.property-strip')).not.toBeNull();
         expect(screen.getByRole('textbox', { name: 'Description' })).toBeTruthy();
         expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();

@@ -62,3 +62,13 @@ export function CardFacts({ children }: { children: ReactNode }) {
 
 export const cardFact = 'inline-flex min-w-0 items-center gap-1.5';
 export const cardFactIcon = 'size-3.5 shrink-0';
+
+/** A short label at the card's end: what kind of thing this is, or a tag it carries. */
+export function Chip({ children }: { children: ReactNode }) {
+    return (
+        <span className="inline-flex h-6 max-w-32 shrink-0 items-center rounded-full bg-text/8 px-2.5 text-xs text-text-muted">
+            {/* The line is as tall as the chip: cutting it at the text's own height takes the dots under an Arabic ي. */}
+            <bdi className="truncate leading-6">{children}</bdi>
+        </span>
+    );
+}

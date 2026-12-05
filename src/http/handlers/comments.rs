@@ -1,0 +1,31 @@
+use laravel::prelude::*;
+use laravel::str::Uuid;
+
+use crate::actions;
+use crate::actions::comments::NewComment;
+use crate::models::{Person, PersonPolicy, Task, TaskPolicy, User};
+
+pub async fn store(user: Authenticated<User>, Valid(input): Valid<NewComment>) -> laravel::Result<Redirect> {
+    commentable(&user, &input.entity_type, input.entity_id).await?;
+
+    actions::comments::add(&user, input).await?;
+
+    Ok(Redirect::back())
+}
+
+/// The record a comment sits on must exist, be of a kind that takes comments, and let this member comment.
+pub async fn commentable(user: &Authenticated<User>, kind: &str, id: Uuid) -> laravel::Result<()> {
+    match kind {
+        "task" => {
+            let task = Task::find(id).await?.or_abort(404)?;
+
+            user.authorize(TaskPolicy::comment, &task).await
+        }
+        "person" => {
+            let person = Person::find(id).await?.or_abort(404)?;
+
+            user.authorize(PersonPolicy::comment, &person).await
+        }
+        _ => laravel::abort!(404),
+    }
+}
