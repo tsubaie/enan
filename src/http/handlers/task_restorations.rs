@@ -5,7 +5,6 @@ use crate::actions;
 use crate::actions::tasks::RestoreTask;
 use crate::models::{Task, TaskPolicy, User};
 
-/// EP-B36b: Undo, and Restore from the trash.
 pub async fn store(
     user: Authenticated<User>,
     task: Task,

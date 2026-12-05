@@ -100,7 +100,6 @@ async fn ep_b36b_undo_restores_exactly_what_the_operation_removed(app: Applicati
         assert_eq!(task.deleted_op_id, None);
         assert_eq!(task.revision, 3);
     }
-    // A task already in the trash was not this operation's, so Undo leaves it there...
     assert!(reloaded(&earlier).await?.deleted_at.is_some());
     assert_eq!(audited("task.restored").await?, 2);
 

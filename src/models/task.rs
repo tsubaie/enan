@@ -57,7 +57,6 @@ pub struct Task {
     pub updated_at: Timestamp,
     pub deleted_at: Option<Timestamp>,
 
-    /// TASKS-B08: the live checklist, and the part of it that is done.
     #[has_many(foreign_key = "parent_id", filter = Task::deleted_at.is_null())]
     pub subtasks: HasMany<Task>,
     #[has_many(
@@ -84,7 +83,6 @@ impl Task {
 
 pub struct TaskPolicy;
 
-// One workspace: everyone who can sign in works on the same tasks...
 #[policy]
 impl TaskPolicy {
     pub fn view_any(_user: &User) -> bool {
@@ -129,7 +127,6 @@ impl TaskFactory {
         })
     }
 
-    /// Sets the title together with the text search reads.
     pub fn titled(self, title: &'static str) -> Self {
         self.state(move |task, _| task.title(title).search_text(search_text(title, None)))
     }

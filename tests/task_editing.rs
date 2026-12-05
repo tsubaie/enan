@@ -202,7 +202,6 @@ async fn tasks_b11_delete_moves_the_task_to_the_trash(app: Application) -> larav
         .equals("detail.deleted_op_id", OP)
         .has("detail.deleted_at");
 
-    // Deleting again, or with the revision from before, changes nothing...
     for revision in [1, 2] {
         app.delete(route!(tasks::destroy, &task)?)
             .acting_as(&user)
@@ -224,7 +223,6 @@ async fn ep_b36b_undo_restores_by_operation_unless_the_record_changed(app: Appli
         .expect("a trashed task has an operation id")
         .to_string();
 
-    // Another operation's id, and a revision that has moved on, are both refused...
     for (revision, operation) in [("1", OP), ("7", op.as_str())] {
         app.post(route!(task_restorations::store, &task)?)
             .acting_as(&user)

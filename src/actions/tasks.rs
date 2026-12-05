@@ -18,43 +18,33 @@ mod subtasks;
 pub use completion::{complete, reopen, undo as undo_completion};
 pub use subtasks::{GroupTasks, Grouping, OrderSubtasks, Progress, PromoteTask, Subtask, group, promote, reorder};
 
-/// How many rows one "Show more" adds (EP-B47).
 const PAGE: u64 = 20;
 
-/// How far back the Completed view reaches (TASKS-B04).
 const COMPLETED_DAYS: i64 = 90;
 
-/// What the reader asked the list for.
 #[derive(Clone, Debug)]
 pub struct TaskQuery {
     pub view: TaskView,
     pub search: Option<String>,
     pub sort: Option<TaskSort>,
-    /// TASKS-B05: the facets, which combine with the view and the search.
     pub priority: Option<TaskPriority>,
     pub due: Option<Date>,
 }
 
-/// How completing a task ended.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Completion {
     Done,
     Stale,
-    /// Refused until the reader says the open subtasks go too; this is how many there are.
     OpenSubtasks(usize),
 }
 
-/// How a write that carries a revision ended (ADR 0095).
 #[derive(Debug, PartialEq, Eq)]
 pub enum Write {
     Done,
-    /// The record changed after the revision the reader last saw.
     Stale,
-    /// The change is one this route does not make (TASKS-B02).
     Refused,
 }
 
-/// One number per view, in the order the rail lists them.
 #[derive(Debug, Default, PartialEq, Eq, Serialize)]
 pub struct TaskCounts {
     pub all: u64,
@@ -76,17 +66,14 @@ pub struct NewTask {
     pub title: String,
     #[validate(max_length(50000))]
     pub description: Option<String>,
-    /// Left out, it is the inbox. Completing is its own action (TASKS-B02).
     #[serde(default)]
     #[validate(not_one_of("completed"))]
     pub status: TaskStatus,
     pub priority: Option<TaskPriority>,
     pub due_date: Option<Date>,
-    /// TASKS-B08: the task this one is a subtask of.
     pub parent_id: Option<Uuid>,
 }
 
-/// The fields a save may carry; one that is left out keeps its value.
 #[laravel::input]
 #[validate(authenticated)]
 pub struct EditTask {
@@ -106,7 +93,6 @@ pub struct EditTask {
 pub struct DeleteTask {
     #[validate(required)]
     pub revision: i64,
-    /// The id the reader's Undo will name. It is theirs to choose: it only ever groups rows.
     #[validate(required)]
     pub op: Uuid,
     #[validate(max_length(1000))]
@@ -118,10 +104,8 @@ pub struct DeleteTask {
 pub struct CompleteTask {
     #[validate(required)]
     pub revision: i64,
-    /// The id the reader's Undo will name.
     #[validate(required)]
     pub op: Uuid,
-    /// Completes the open subtasks with it (TASKS-A03).
     #[serde(default)]
     pub force: bool,
 }
@@ -143,12 +127,10 @@ pub struct ReopenTask {
 #[laravel::input]
 #[validate(authenticated)]
 pub struct DeleteTasks {
-    /// The id the reader's Undo will name.
     #[validate(required)]
     pub op: Uuid,
     #[validate(max_length(1000))]
     pub reason: Option<String>,
-    /// At most 200: more than a reader selects by hand.
     #[validate(required, min_items(1), max_items(200))]
     pub ids: Vec<Uuid>,
 }
@@ -162,11 +144,9 @@ pub struct RestoreTask {
     pub op: Uuid,
 }
 
-/// A task as a list row shows it.
 #[derive(Debug, Serialize)]
 pub struct TaskRow {
     pub id: Uuid,
-    /// What a write from the row names, such as its completion toggle (ADR 0095).
     pub revision: i64,
     pub title: String,
     pub description: Option<String>,
@@ -174,12 +154,10 @@ pub struct TaskRow {
     pub priority: Option<TaskPriority>,
     pub due_date: Option<Date>,
     pub band: Option<Band>,
-    /// How far its checklist is, when it has one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub subtasks: Option<Progress>,
 }
 
-/// A task as its record shows it.
 #[derive(Debug, Serialize)]
 pub struct TaskDetail {
     #[serde(flatten)]
@@ -187,11 +165,8 @@ pub struct TaskDetail {
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
     pub deleted_at: Option<Timestamp>,
-    /// The operation that deleted it, which Restore names.
     pub deleted_op_id: Option<Uuid>,
-    /// TASKS-B08: its checklist, in order. For a task in the trash, the subtasks that went with it.
     pub subtasks: Vec<Subtask>,
-    /// Subtasks trashed on their own, which the checklist offers to restore.
     pub deleted_subtasks: Vec<Subtask>,
 }
 
@@ -231,7 +206,6 @@ pub async fn counts(query: &TaskQuery) -> laravel::Result<TaskCounts> {
     let today = today()?;
     let count = |sum: Option<i64>| u64::try_from(sum.unwrap_or(0)).unwrap_or(0);
 
-    // Every view is a condition over the same narrowed rows, so one pass counts them all...
     let views = [
         (TaskView::All, "all"),
         (TaskView::Today, "today"),
@@ -395,13 +369,11 @@ pub async fn restore(user: &User, task: &Task, input: RestoreTask) -> laravel::R
             return Ok(Write::Stale);
         }
 
-        // TASKS-I04: the subtasks that went with it come back with it; one trashed earlier stays...
         let rows = of_operation(input.op)
             .filter(Task::id.eq(task.id) | Task::parent_id.eq(task.id))
             .get()
             .await?;
 
-        // A subtask cannot come back to a parent that is itself in the trash...
         if subtasks::restore(user, &rows).await? < rows.len() {
             return Ok(Write::Refused);
         }
@@ -437,7 +409,6 @@ pub async fn delete_many(user: &User, input: DeleteTasks) -> laravel::Result<u64
 
 pub async fn restore_operation(user: &User, op: Uuid) -> laravel::Result<u64> {
     db::transaction(async |_| {
-        // Nothing edits a task in the trash, so what the operation removed is as it left it...
         let rows = of_operation(op).get().await?;
 
         Ok(subtasks::restore(user, &rows).await? as u64)
@@ -449,17 +420,14 @@ pub async fn open_count() -> laravel::Result<u64> {
     Task::query().filter(in_view(TaskView::All, today()?)).count().await
 }
 
-/// ADR 0095: every write names the revision the reader last saw, and misses when it has moved.
 fn at_revision(task: &Task, revision: i64) -> Builder<Task> {
     Task::query().filter(Task::id.eq(task.id) & Task::revision.eq(revision))
 }
 
-/// The tasks one delete operation removed and nothing has restored.
 fn of_operation(op: Uuid) -> Builder<Task> {
     Task::query().filter(Task::trashed() & Task::deleted_op_id.eq(op))
 }
 
-/// The one definition of what a view holds: its rows and its count both come from here.
 fn in_view(view: TaskView, today: Date) -> Condition {
     let open = Task::live() & Task::status.ne(TaskStatus::Completed);
 
@@ -483,7 +451,6 @@ fn in_view(view: TaskView, today: Date) -> Condition {
     rows & Task::top_level()
 }
 
-/// TASKS-B06: the phrase is folded the same way the stored text was.
 fn matching(search: Option<&str>) -> Option<Condition> {
     let phrase = normalize(search?.trim());
 
@@ -508,7 +475,6 @@ fn ordered(query: Builder<Task>, view: TaskView, sort: Option<TaskSort>) -> Buil
         (Some(TaskSort::UpdatedAt), _) => query.order_by(Task::updated_at.desc()),
         (None, TaskView::Completed) => query.order_by(Task::completed_at.desc()),
         (None, TaskView::Trash) => query.order_by(Task::deleted_at.desc()),
-        // TASKS-B07: bands run in due-date order, so the date alone puts the rows in band order...
         (None, _) => query
             .order_by(undated_last())
             .order_by(Task::due_date)
@@ -519,7 +485,6 @@ fn ordered(query: Builder<Task>, view: TaskView, sort: Option<TaskSort>) -> Buil
     query.order_by(Task::id.desc())
 }
 
-/// TASKS-B05, B06: what narrows every view alike. Rows and counts both come through here.
 fn narrowed(query: &TaskQuery) -> Builder<Task> {
     Task::query()
         .filter(matching(query.search.as_deref()))
@@ -527,12 +492,10 @@ fn narrowed(query: &TaskQuery) -> Builder<Task> {
         .filter(query.due.map(|day| Task::due_date.eq(day)))
 }
 
-/// TASKS-B16: how many of the narrowed rows a view holds, as a column of one query.
 fn tally(view: TaskView, today: Date, name: &str) -> db::Selection {
     in_view(view, today).into_expr().sum().alias(name)
 }
 
-/// One row of sums; a sum over no rows is null.
 #[derive(db::FromRow, Default)]
 struct Tally {
     all: Option<i64>,

@@ -5,12 +5,10 @@ use crate::mail::LoginCode;
 use crate::models::User;
 use crate::support::locale::Locale;
 
-// Enan's email codes (Enan ADR 0055): six digits, ten minutes, five attempts, stored hashed...
 pub const MINUTES: i64 = 10;
 pub const MAX_ATTEMPTS: i64 = 5;
 const DIGITS: usize = 6;
 
-/// Emails a new code to the account at `email`, replacing any earlier one. Does nothing without an account.
 pub async fn send(email: &str, locale: Locale) -> laravel::Result<()> {
     let Some(user) = User::first_where(User::email.eq(email)).await? else {
         return Ok(());
@@ -33,7 +31,6 @@ pub async fn send(email: &str, locale: Locale) -> laravel::Result<()> {
     Ok(())
 }
 
-/// Spends one attempt and reports whether `code` is the one emailed to `email`. A code works once.
 pub async fn redeem(email: &str, code: &str) -> laravel::Result<bool> {
     let key = code_key(email);
 

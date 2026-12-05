@@ -4,7 +4,6 @@ use laravel::time::Timestamp;
 
 use crate::models::TaskStatus;
 
-/// One act of completing a task, with the subtasks it took with it (TASKS-B02a).
 #[model]
 pub struct TaskCompletion {
     pub id: Uuid,
@@ -15,7 +14,6 @@ pub struct TaskCompletion {
     pub updated_at: Timestamp,
 }
 
-/// One row a completion changed, and what it held before.
 #[model]
 pub struct TaskCompletionItem {
     pub id: Uuid,

@@ -7,7 +7,6 @@ use crate::support::locale::Locale;
 
 pub struct HandleInertiaRequests;
 
-/// What the sidebar says beside its destinations.
 #[derive(serde::Serialize)]
 struct Nav {
     tasks: u64,

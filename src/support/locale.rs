@@ -7,7 +7,6 @@ use serde_json::{Map, Value};
 static ENGLISH: LazyLock<Value> = LazyLock::new(|| load(include_str!("../../resources/lang/en.json")));
 static ARABIC: LazyLock<Value> = LazyLock::new(|| load(include_str!("../../resources/lang/ar.json")));
 
-/// A language the interface is offered in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
 pub enum Locale {
@@ -19,7 +18,6 @@ pub enum Locale {
 impl Locale {
     pub const COOKIE: &str = "locale";
 
-    /// The reader's choice from the cookie, else the first supported language the browser asks for.
     pub fn of(request: &Request) -> Self {
         request
             .cookie(Self::COOKIE)
@@ -42,7 +40,6 @@ impl Locale {
         }
     }
 
-    /// The catalog sections a page needs, in this language.
     pub fn messages(self, sections: &[&str]) -> Value {
         let catalog = self.catalog();
 
@@ -54,7 +51,6 @@ impl Locale {
         Value::Object(picked)
     }
 
-    /// One message from the catalog, such as `mail.codeSubject`, or nothing when it is missing.
     pub fn message(self, section: &str, key: &str) -> &'static str {
         self.catalog()
             .get(section)
@@ -87,7 +83,6 @@ impl Locale {
     }
 }
 
-/// The catalog sections the sign-in pages read, in the reader's language.
 pub fn sign_in_messages(request: &Request) -> Value {
     Locale::of(request).messages(&["common", "auth", "errors"])
 }
