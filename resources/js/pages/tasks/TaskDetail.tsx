@@ -1,3 +1,5 @@
+import { Link } from '@inertiajs/react';
+import { NotebookPen } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 
 import { Property, PropertySheet } from '@/components/Property';
@@ -66,6 +68,19 @@ export function TaskDetail({ task, today, people, api, me }: Props) {
                     )}
                 </div>
             </div>
+            {/* TASKS-B22: where the task came from, and the way back to it. */}
+            {task.source_note && (
+                <Link
+                    href={`/notes?${task.source_note.deleted ? 'view=trash&' : ''}panel=${task.source_note.id}`}
+                    className="-mt-4 inline-flex max-w-full items-center gap-1.5 justify-self-start rounded-full px-2 py-1 text-xs text-text-muted outline-none hover:bg-text/8 hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50"
+                >
+                    <NotebookPen aria-hidden={true} className="size-3.5 shrink-0" />
+                    <span className="shrink-0">{t('sourceNote')}</span>
+                    <bdi className="truncate">
+                        {task.source_note.deleted ? t('noteTrashed') : task.source_note.title}
+                    </bdi>
+                </Link>
+            )}
             <fieldset disabled={locked} data-autosave={true} className="grid min-w-0 gap-7">
                 <PropertySheet layout="strip">
                     <Property label={t('status')} quiet={true}>

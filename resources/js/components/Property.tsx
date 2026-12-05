@@ -23,8 +23,11 @@ export function Property({ label, children, quiet = false, empty = false }: Prop
         <div
             onClick={(event) => {
                 const control = event.currentTarget.querySelector<HTMLElement>(controls);
+                // A control's popup is drawn elsewhere on the page but still reports here: a choice made in
+                // it is not a press on the property, and answering it would open the popup again.
+                const here = event.currentTarget.contains(event.target as Node);
 
-                if (control && !(event.target as Element).closest(controls)) {
+                if (control && here && !(event.target as Element).closest(controls)) {
                     control.focus();
                     control.click();
                 }

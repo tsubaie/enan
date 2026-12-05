@@ -120,10 +120,10 @@ async fn notes_b07_a_save_writes_only_the_fields_it_carries_and_history_names_th
 }
 
 #[laravel::test]
-async fn notes_i03_tags_keep_their_first_spelling_and_stop_at_ten(app: Application) -> laravel::Result<()> {
+async fn notes_i03_tags_keep_their_first_spelling_and_stop_at_five(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
     let note = Note::factory().titled("Tagged").create().await?;
-    let eleven: Vec<String> = (0..11).map(|index| format!("tag {index}")).collect();
+    let six: Vec<String> = (0..6).map(|index| format!("tag {index}")).collect();
 
     app.patch(route!(notes::update, &note)?)
         .acting_as(&user)
@@ -133,7 +133,7 @@ async fn notes_i03_tags_keep_their_first_spelling_and_stop_at_ten(app: Applicati
     app.patch(route!(notes::update, &note)?)
         .acting_as(&user)
         .from(&route!(notes::index)?)
-        .json(json!({"revision": 2, "tags": eleven}))
+        .json(json!({"revision": 2, "tags": six}))
         .await
         .assert_invalid(&["tags"]);
 
@@ -141,6 +141,25 @@ async fn notes_i03_tags_keep_their_first_spelling_and_stop_at_ten(app: Applicati
 
     assert_eq!(saved.tags.0, ["Board", "finance"]);
     assert_eq!(saved.search_text, "tagged\n\nboard finance");
+
+    // A note saved when ten were allowed can lose tags, one at a time, and cannot gain one.
+    let full = Note::factory()
+        .tagged(&["0", "1", "2", "3", "4", "5", "6"])
+        .create()
+        .await?;
+
+    app.patch(route!(notes::update, &full)?)
+        .acting_as(&user)
+        .json(json!({"revision": 1, "tags": ["0", "1", "2", "3", "4", "5", "6", "7"]}))
+        .await
+        .assert_invalid(&["tags"]);
+    app.patch(route!(notes::update, &full)?)
+        .acting_as(&user)
+        .json(json!({"revision": 1, "tags": ["0", "1", "2", "3", "4", "5"]}))
+        .await
+        .assert_redirect();
+
+    assert_eq!(reloaded(&full).await?.tags.0.len(), 6);
 
     Ok(())
 }
@@ -268,10 +287,7 @@ async fn notes_b12_bulk_archive_and_bulk_tag_change_every_chosen_note_or_none(ap
     let user = User::factory().create().await?;
     let first = Note::factory().tagged(&["Board"]).create().await?;
     let second = Note::factory().archived().create().await?;
-    let full = Note::factory()
-        .tagged(&["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"])
-        .create()
-        .await?;
+    let full = Note::factory().tagged(&["0", "1", "2", "3", "4"]).create().await?;
 
     app.post(route!(note_bulk_tags::store)?)
         .acting_as(&user)

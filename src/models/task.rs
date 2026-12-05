@@ -9,7 +9,7 @@ use laravel::time::civil::Date;
 use laravel::time::{Timestamp, ToSpan};
 use serde::{Deserialize, Serialize};
 
-use crate::models::{Person, User};
+use crate::models::{Note, Person, User};
 use crate::support::tasks::search_text;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
@@ -46,6 +46,8 @@ pub struct Task {
     pub completed_at: Option<Timestamp>,
     pub parent_id: Option<Uuid>,
     pub owner_id: Option<Uuid>,
+    /// NOTES-I05: the one note this task came out of, if any.
+    pub source_note_id: Option<Uuid>,
     #[default]
     pub sort_order: i64,
     #[default]
@@ -60,6 +62,9 @@ pub struct Task {
 
     #[belongs_to(foreign_key = "owner_id")]
     pub owner: BelongsTo<Option<Person>>,
+    // NOTES-I06: a note in the trash is still the note the task came from.
+    #[belongs_to(foreign_key = "source_note_id")]
+    pub source_note: BelongsTo<Option<Note>>,
     #[has_many(foreign_key = "parent_id", filter = Task::deleted_at.is_null())]
     pub subtasks: HasMany<Task>,
     #[has_many(
@@ -81,6 +86,10 @@ impl Task {
 
     pub fn top_level() -> Condition {
         Task::parent_id.is_null()
+    }
+
+    pub fn open() -> Condition {
+        Task::live() & Task::status.ne(TaskStatus::Completed)
     }
 }
 
@@ -154,6 +163,12 @@ impl TaskFactory {
         let owner = owner.id;
 
         self.state(move |task, _| task.owner_id(owner))
+    }
+
+    pub fn from_note(self, note: &Note) -> Self {
+        let note = note.id;
+
+        self.state(move |task, _| task.source_note_id(note))
     }
 
     pub fn completed(self) -> Self {

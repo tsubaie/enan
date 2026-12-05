@@ -25,6 +25,8 @@ export type Task = {
         initials: string | null;
         deleted: boolean;
     } | null;
+    /** TASKS-B22: the note the task came out of. A note in the trash is still named (NOTES-I06). */
+    source_note?: { id: string; title: string; deleted: boolean } | null;
     /** How far its checklist is, when it has one. */
     subtasks?: { done: number; total: number };
 };

@@ -9,7 +9,7 @@ use laravel::validation::Sometimes;
 use serde::Serialize;
 
 use crate::actions::{audit, comments};
-use crate::models::{Person, Task, TaskPolicy, TaskPriority, TaskStatus, User};
+use crate::models::{Note, Person, Task, TaskPolicy, TaskPriority, TaskStatus, User};
 use crate::support::tasks::{Band, TaskSort, TaskView, band_of, normalize, search_text, today};
 
 mod completion;
@@ -77,6 +77,9 @@ pub struct NewTask {
     /// TASKS-B10: only someone who can be given tasks.
     #[validate(exists(Person::id, filter = Person::assignable()))]
     pub owner_id: Option<Uuid>,
+    /// NOTES-I05: the note the task comes out of.
+    #[validate(exists(Note::id, filter = Note::live()))]
+    pub source_note_id: Option<Uuid>,
 }
 
 #[laravel::input]
@@ -162,8 +165,18 @@ pub struct TaskRow {
     pub due_date: Option<Date>,
     pub band: Option<Band>,
     pub owner: Option<Owner>,
+    /// TASKS-B22: the note the task came out of.
+    pub source_note: Option<SourceNote>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub subtasks: Option<Progress>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SourceNote {
+    pub id: Uuid,
+    pub title: String,
+    /// NOTES-I06: a note in the trash still names its tasks.
+    pub deleted: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -206,6 +219,15 @@ impl TaskRow {
                 initials: owner.initials.clone(),
                 deleted: owner.deleted_at.is_some(),
             }),
+            source_note: task
+                .source_note
+                .try_loaded()
+                .and_then(Option::as_ref)
+                .map(|note| SourceNote {
+                    id: note.id,
+                    title: note.title.clone(),
+                    deleted: note.deleted_at.is_some(),
+                }),
             id: task.id,
             revision: task.revision,
             title: task.title,
@@ -224,7 +246,7 @@ pub async fn list(query: &TaskQuery) -> laravel::Result<Paginator<TaskRow>> {
     let rows = narrowed(query).filter(in_view(query.view, today));
 
     let page = ordered(rows, query.view, query.sort)
-        .with(Task::owner)
+        .with((Task::owner, Task::source_note))
         .with_count((Task::subtasks, Task::done_subtasks))
         .paginate(PAGE)
         .await?;
@@ -283,7 +305,7 @@ pub async fn default_view() -> laravel::Result<TaskView> {
 
 pub async fn detail(mut task: Task, viewer: &User, can_comment: bool) -> laravel::Result<TaskDetail> {
     let today = today()?;
-    task.load(Task::owner).await?;
+    task.load((Task::owner, Task::source_note)).await?;
     let (subtasks, deleted_subtasks) = subtasks::checklist(&task, today).await?;
     // The trashed ones too: when a subtask went to the trash is part of the record's history.
     let parts = Task::query()

@@ -25,6 +25,8 @@ export type Person = {
     /** PEOPLE-B02: the live tasks they own that are not completed, and how many of those are late. */
     open_tasks: number;
     late_tasks: number;
+    /** NOTES-B15: the live notes that mention them. */
+    note_count: number;
 };
 
 /** A person as their record shows them (`PersonDetail` in src/actions/people.rs). */
@@ -39,6 +41,8 @@ export type PersonRecord = Person & {
         band: TaskBand | null;
         parent: { id: string; title: string } | null;
     }[];
+    /** NOTES-B15: the latest notes that mention them. */
+    recent_notes: { id: string; title: string; note_date: string }[];
     created_at: string;
     updated_at: string;
     deleted_at: string | null;

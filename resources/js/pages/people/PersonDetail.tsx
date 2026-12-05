@@ -17,6 +17,7 @@ import { useComments } from '@/entity/adapter/useComments';
 import { EntityComments } from '@/entity/core/EntityComments';
 import type { RecordApi } from '@/entity/core/types';
 import { cn } from '@/lib/cn';
+import { useNoteDate } from '@/pages/notes/date-label';
 import { useDueLabel } from '@/pages/tasks/due-label';
 
 import { kinds, type PersonPatch, type PersonRecord } from './types';
@@ -147,6 +148,7 @@ export function PersonDetail({ person, today, tags, api, me }: Props) {
                 </RecordSection>
             </fieldset>
             {person.tasks.length > 0 && <AssignedTasks person={person} today={today} />}
+            {person.recent_notes.length > 0 && <MentioningNotes person={person} today={today} />}
             <EntityComments
                 comments={person.comments}
                 canComment={person.can_comment}
@@ -322,6 +324,46 @@ function AssignedTasks({ person, today }: { person: PersonRecord; today: string 
                 className="ms-11 inline-flex items-center gap-1 justify-self-start rounded-full px-2 py-1 text-xs text-text-muted outline-none hover:bg-text/8 hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50"
             >
                 {t('viewAssigned', { count: person.open_tasks })}
+                <ChevronRight aria-hidden={true} className="size-3.5 rtl:rotate-180" />
+            </Link>
+        </RecordSection>
+    );
+}
+
+// NOTES-B15: the latest notes that mention the person, and the way to all of them.
+function MentioningNotes({ person, today }: { person: PersonRecord; today: string }) {
+    const t = useTranslations('notes');
+    const date = useNoteDate(today);
+
+    return (
+        <RecordSection title={t('personNotes')} ruled={true}>
+            <ul className="record-lines grid min-w-0">
+                {person.recent_notes.map((note) => (
+                    <li key={note.id} className="rounded-lg">
+                        <Link
+                            href={`/notes?panel=${note.id}`}
+                            className="group flex min-h-8 min-w-0 items-center rounded-lg px-2 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:min-h-11"
+                        >
+                            <bdi className="min-w-0 flex-1 truncate py-1">{note.title}</bdi>
+                            <time
+                                dateTime={note.note_date}
+                                className="shrink-0 px-2 text-xs text-text-muted tabular-nums"
+                            >
+                                {date(note.note_date)}
+                            </time>
+                            <ChevronRight
+                                aria-hidden={true}
+                                className="size-4 shrink-0 text-text-muted/60 transition-colors group-hover:text-text group-focus-visible:text-text rtl:rotate-180"
+                            />
+                        </Link>
+                    </li>
+                ))}
+            </ul>
+            <Link
+                href={`/notes?person=${person.id}`}
+                className="inline-flex items-center gap-1 justify-self-start rounded-full px-2 py-1 text-xs text-text-muted outline-none hover:bg-text/8 hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50"
+            >
+                {t('viewNotes', { count: person.note_count })}
                 <ChevronRight aria-hidden={true} className="size-3.5 rtl:rotate-180" />
             </Link>
         </RecordSection>
