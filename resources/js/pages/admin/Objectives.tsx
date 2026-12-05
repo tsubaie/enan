@@ -11,7 +11,7 @@ import { useNotice } from '@/components/Toast';
 import { write } from '@/entity/adapter/write';
 import { AppShell, ShellTitle } from '@/layouts/AppShell';
 
-type Objective = { id: string; revision: number; name: string; description: string | null; kpi_count: number };
+type Objective = { id: string; revision: number; name: string; kpi_count: number };
 
 type Props = { objectives: Objective[] };
 

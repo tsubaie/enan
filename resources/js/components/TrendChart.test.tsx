@@ -31,6 +31,18 @@ describe('TrendChart', () => {
         expect(container.querySelectorAll('polyline')).toHaveLength(1);
     });
 
+    it('KPIS-B05: a negative reading is a bar as long as its size', () => {
+        const { container } = render(
+            <TrendChart
+                series={[{ key: '1', label: 'Q1 2026', value: -40, target: null }]}
+                labels={labels}
+                format={String}
+            />,
+        );
+
+        expect(Number(container.querySelector('svg[viewBox] rect')?.getAttribute('height'))).toBeGreaterThan(0);
+    });
+
     it('leaves the target out when no period has one', () => {
         render(
             <TrendChart

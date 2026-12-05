@@ -358,7 +358,8 @@ impl Facts {
             current_date: current.map(|point| point.date),
             value,
             previous,
-            // KPIS-B04: a period with no figure of its own has no movement to report either.
+            // KPIS-B04: a period with no figure of its own has no movement to report either. Under a
+            // compared period the move stays the latest reading's against last period, as in the original.
             percent_change: percent_change(
                 if at.offset == 0 {
                     value

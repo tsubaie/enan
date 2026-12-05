@@ -146,7 +146,7 @@ async fn kpis_b09_a_reading_is_corrected_in_place_and_removed(app: Application) 
         .assert_redirect();
     app.patch(reading(&kpi, &row))
         .acting_as(&user)
-        .json(json!({"revision": 1, "value": 99}))
+        .json(json!({"revision": 1, "note": "Late"}))
         .await
         .assert_invalid(&["revision"]);
 
