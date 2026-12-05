@@ -39,7 +39,7 @@ export function targetItems(data: Record<string, unknown>, periods: number[]) {
 // Clearing a field and saving removes that period's target.
 export function KpiTargets({ kpi, today, editable, saved }: Props) {
     const t = useTranslations('kpis');
-    const common = useTranslations('common');
+    const errors = useTranslations('errors');
     const labels = useKpiLabels();
     const periods = Array.from({ length: periodsPerYear(kpi.frequency) }, (_, index) => index + 1);
     const [year, setYear] = useState(periodOf(today, kpi.frequency).year);
@@ -122,7 +122,7 @@ export function KpiTargets({ kpi, today, editable, saved }: Props) {
                         {t('targetsHint', { unit: labels.unit(kpi.unit).toLocaleLowerCase() })}
                     </p>
                     <div role="status">
-                        {Object.keys(failed).length > 0 && <ErrorPanel>{common('error')}</ErrorPanel>}
+                        {Object.keys(failed).length > 0 && <ErrorPanel>{errors('validation_failed')}</ErrorPanel>}
                     </div>
                 </>
             )}

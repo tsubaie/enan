@@ -58,6 +58,7 @@ const valueForms = {
 
 export function useKpiLabels() {
     const t = useTranslations('kpis');
+    const common = useTranslations('common');
     const format = useFormatter();
     const decimal = (value: number) => format.number(value, { maximumFractionDigits: 2 });
     // A year is an identifier, not a quantity: no thousands separator.
@@ -109,6 +110,10 @@ export function useKpiLabels() {
                     : kpi.objective_name
                 : t('noObjective'),
         /** How long ago a calendar day was, in words. */
-        ago: (day: string, today: string) => format.relativeTime(atUtc(day), { now: atUtc(today), unit: 'day' }),
+        // The formatter counts today as "in 0 days", so today is named.
+        ago: (day: string, today: string) =>
+            day === today
+                ? common('today').toLocaleLowerCase()
+                : format.relativeTime(atUtc(day), { now: atUtc(today), unit: 'day' }),
     };
 }

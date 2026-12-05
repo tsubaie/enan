@@ -83,6 +83,16 @@ describe('KpiTargets', () => {
         });
     });
 
+    it('KPIS-B08: a refused target says to check the values', () => {
+        server.errors = { 'items.0.value': 'invalid' };
+        renderWithMessages(<KpiTargets kpi={kpi} today="2026-08-10" editable={true} saved={() => {}} />);
+
+        fireEvent.change(screen.getByLabelText('Q1'), { target: { value: 'abc' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Set year' }));
+
+        expect(screen.getByText('Check the entered values.')).toBeTruthy();
+    });
+
     it('KPIS-B08: the arrows step a year, and the fields show that year', () => {
         renderWithMessages(<KpiTargets kpi={kpi} today="2026-08-10" editable={true} saved={() => {}} />);
 
