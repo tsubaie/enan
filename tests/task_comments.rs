@@ -226,3 +226,45 @@ async fn tasks_b21_a_comment_is_liked_or_pinned_only_through_its_own_live_task(
 
     Ok(())
 }
+
+fn two_pins() -> Application {
+    app::testing::configure().with_env("COMMENTS_MAX_PINNED", "2").create()
+}
+
+#[laravel::test(app = two_pins)]
+async fn tasks_b21_a_record_that_holds_two_pins_lets_the_oldest_go_for_a_third(
+    app: Application,
+) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let task = Task::factory().create().await?;
+
+    for body in ["First", "Second", "Third"] {
+        let comment = comment_on(&task, body).await?;
+
+        app.post(route!(task_comment_pins::store, &task, &comment)?)
+            .acting_as(&user)
+            .from(&record(&task)?)
+            .await
+            .assert_redirect_back_without_errors();
+        app.travel(1.minute());
+    }
+
+    let mut pinned: Vec<String> = Comment::query()
+        .filter(Comment::pinned_at.is_not_null())
+        .get()
+        .await?
+        .into_iter()
+        .map(|comment| comment.body)
+        .collect();
+
+    pinned.sort();
+    assert_eq!(pinned, ["Second", "Third"]);
+
+    app.get(record(&task)?)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("detail.max_pinned_comments", 2);
+
+    Ok(())
+}
