@@ -1,9 +1,9 @@
-import { useState } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { Property, PropertySheet } from '@/components/Property';
+import { RecordSection } from '@/components/RecordSection';
+import { RecordTextField } from '@/components/RecordTextField';
 import { RecordTitleField, recordTitle } from '@/components/RecordTitleField';
-import { Textarea } from '@/components/Textarea';
 import type { RecordApi } from '@/entity/core/types';
 import { cn } from '@/lib/cn';
 
@@ -79,45 +79,16 @@ export function TaskDetail({ task, today, api }: Props) {
                         />
                     </Property>
                 </PropertySheet>
-                <Description
-                    value={task.description ?? ''}
-                    label={t('description')}
-                    save={(description) => api.save({ description })}
-                />
+                <RecordSection title={t('description')}>
+                    <RecordTextField
+                        value={task.description ?? ''}
+                        label={t('description')}
+                        placeholder={t('descriptionPlaceholder')}
+                        save={(description) => api.save({ description })}
+                    />
+                </RecordSection>
             </fieldset>
             <Subtasks task={task} />
         </div>
-    );
-}
-
-type DescriptionProps = { value: string; label: string; save: (value: string | null) => void };
-
-// Saves on leave. The draft is re-based whenever the saved text changes, as the title's is.
-function Description({ value, label, save }: DescriptionProps) {
-    const [draft, setDraft] = useState(value);
-    const [seen, setSeen] = useState(value);
-
-    if (seen !== value) {
-        setSeen(value);
-        setDraft(value);
-    }
-
-    return (
-        <Textarea
-            rows={4}
-            maxLength={50000}
-            aria-label={label}
-            placeholder={label}
-            value={draft}
-            className="plaintext leading-relaxed"
-            onChange={(event) => setDraft(event.target.value)}
-            onBlur={(event) => {
-                const next = event.target.value.trim();
-
-                if (next !== value) {
-                    save(next || null);
-                }
-            }}
-        />
     );
 }

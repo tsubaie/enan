@@ -956,6 +956,20 @@ main:has(.home-page)::-webkit-scrollbar {
         opacity: 1;
     }
 }
+@media (prefers-reduced-motion: reduce) {
+    .entity-check[data-checked]::before,
+    .entity-check[data-checked] [data-slot='checkbox-indicator'] {
+        animation: none;
+    }
+}
+/* A checklist line's ring is a size down, so the record's own toggle leads. The 44px box stays. */
+.entity-check-sm[data-slot='checkbox']::before {
+    inset: 14px;
+}
+.entity-check-sm [data-slot='checkbox-indicator'] > svg {
+    width: 11px;
+    height: 11px;
+}
 /* A row leaving the list (completed, trashed, restored) fades, then collapses. */
 .entity-row-leaving {
     display: grid;
@@ -1421,9 +1435,37 @@ main:has(.home-page)::-webkit-scrollbar {
     border-color: var(--color-border);
 }
 /* A date reads as a fact, so at rest it is as wide as the date. The selects keep their column so
-   the values below them stay aligned. */
+   the values below them stay aligned. The date's wrapper shrinks with it, so its × sits beside the
+   date and not across the row. */
 .property-quiet [data-slot='popover-trigger']:not([data-property-action]) {
     width: auto;
+}
+.property-quiet span:has(> [data-slot='popover-trigger']) {
+    justify-self: start;
+    max-width: 100%;
+}
+/* EP-B25: in a record the whole row is the target. It takes a soft wash under the pointer or the
+   keyboard, and where nothing hovers a faint chevron says the value opens a list. */
+.entity-detail .property-sheet .property-quiet:not(:has(:disabled)) {
+    cursor: pointer;
+    transition: background-color 120ms ease;
+}
+.entity-detail .property-sheet .property-quiet:not(:has(:disabled)):is(:hover, :focus-within) {
+    background: var(--nav-hover);
+}
+@media (hover: none) {
+    .entity-detail .property-quiet [data-slot='select-trigger'] > svg:last-child {
+        opacity: 0.5;
+    }
+}
+/* EP-B45: in a record, text sits on the interface's start edge whatever script it is typed in, so
+   an English title in an Arabic record starts under the Arabic one above it. Each field keeps its
+   own direction, so the letters still run the right way. */
+.entity-detail:dir(rtl) :is([data-slot='input'], [data-slot='textarea'], [dir='auto'], bdi) {
+    text-align: right;
+}
+.entity-detail:dir(ltr) :is([data-slot='input'], [data-slot='textarea'], [dir='auto'], bdi) {
+    text-align: left;
 }
 
 /* Values line up on the sheet's start edge whatever script they are typed in: an email or a Latin

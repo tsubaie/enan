@@ -90,6 +90,7 @@ describe('TaskDetail', () => {
         band: 'today',
         created_at: '2026-12-01T08:00:00Z',
         updated_at: '2026-12-02T09:30:00Z',
+        activity: [],
         deleted_at: null,
         deleted_op_id: null,
         subtasks: [],
@@ -107,7 +108,8 @@ describe('TaskDetail', () => {
         );
         expect(screen.getByText('Inbox')).toBeTruthy();
         expect(screen.getByText('High')).toBeTruthy();
-        expect(screen.getByRole('button', { name: 'Due date' }).textContent).toContain('2026');
+        // EP-B25: the accent on a date due today is said in a word as well.
+        expect(screen.getByRole('button', { name: 'Due date' }).textContent).toMatch(/2026.*Today/);
         expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Description' }).value).toBe(
             'Slides and the minutes.',
         );

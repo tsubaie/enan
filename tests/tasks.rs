@@ -1,4 +1,4 @@
-use app::http::handlers::{sessions, tasks};
+use app::http::handlers::{sessions, task_completions, tasks};
 use app::models::{Task, TaskStatus, User};
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -211,6 +211,45 @@ async fn tasks_b01_a_task_without_a_title_is_refused(app: Application) -> larave
         .assert_redirect_back_with_errors(&["title"]);
 
     assert_eq!(Task::query().count().await?, 0);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn ep_b49_a_record_lists_its_activity_newest_first_with_repeats_folded(app: Application) -> laravel::Result<()> {
+    let user = create!(User::factory() { name: "Noura" }).await?;
+    let task = create!(Task::factory() { title: "Renew the lease" }).await?;
+    let untouched = Task::factory().create().await?;
+
+    for (revision, title) in [(1, "Renew the office lease"), (2, "Renew the lease today")] {
+        app.patch(route!(tasks::update, &task)?)
+            .acting_as(&user)
+            .json(json!({"revision": revision, "title": title}))
+            .await
+            .assert_redirect();
+    }
+
+    app.post(route!(task_completions::store, &task)?)
+        .acting_as(&user)
+        .json(json!({"revision": 3, "op": "0195c1f0-0000-7000-8000-000000000049"}))
+        .await
+        .assert_redirect();
+
+    app.get(record(&task.id.to_string())?)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .has_count("detail.activity", 2)
+        .equals("detail.activity.0.action", "task.completed")
+        .equals("detail.activity.0.actor", "Noura")
+        .has("detail.activity.0.at")
+        .equals("detail.activity.1.action", "task.updated");
+
+    app.get(record(&untouched.id.to_string())?)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .has_count("detail.activity", 0);
 
     Ok(())
 }

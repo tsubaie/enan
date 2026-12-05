@@ -132,7 +132,26 @@
         "orderSaved": "Order saved",
         "orderNotSaved": "The order was not saved. The items are back in their saved order.",
         "moveEarlier": "Move {name} one place earlier",
-        "moveLater": "Move {name} one place later"
+        "moveLater": "Move {name} one place later",
+        "moveUp": "Move up",
+        "moveDown": "Move down",
+        "dragToReorder": "Drag to reorder",
+        "actionsFor": "Actions for {name}",
+        "copyLink": "Copy link",
+        "linkCopied": "Link copied",
+        "activity": {
+            "title": "Activity",
+            "created": "Created",
+            "updated": "Edited",
+            "completed": "Completed",
+            "completion_undone": "Completion undone",
+            "reopened": "Reopened",
+            "deleted": "Moved to trash",
+            "restored": "Restored",
+            "promoted": "Made a task",
+            "grouped": "Grouped under a new task",
+            "subtasks_reordered": "Subtasks reordered"
+        }
     },
     "people": {
         "searchList": "Search people",
@@ -880,6 +899,7 @@
         "yesterday": "Yesterday",
         "progressShort": "{done, number, integer}/{total, number, integer}",
         "addSubtask": "Add a subtask",
+        "descriptionPlaceholder": "Add a description…",
         "subtaskDetails": "Subtask details",
         "subtaskDetailsDescription": "Owner, due date, order and actions for this subtask.",
         "dragHandle": "Drag to reorder",

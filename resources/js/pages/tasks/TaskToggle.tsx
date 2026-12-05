@@ -77,7 +77,7 @@ export function TaskToggle({ task, onCompleted, subtask = false }: Props) {
     return (
         <>
             <Checkbox
-                className="entity-check rounded-full"
+                className={subtask ? 'entity-check entity-check-sm rounded-full' : 'entity-check rounded-full'}
                 // The box answers at once and settles when the server does.
                 checked={pending ? !completed : completed}
                 disabled={pending}

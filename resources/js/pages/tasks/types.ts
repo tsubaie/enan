@@ -1,3 +1,5 @@
+import type { Activity } from '@/entity/core/types';
+
 export type TaskStatus = 'inbox' | 'next_action' | 'waiting_on' | 'someday' | 'completed';
 export type TaskPriority = 'low' | 'medium' | 'high' | 'urgent';
 export type TaskBand = 'overdue' | 'today' | 'week' | 'later' | 'nodate';
@@ -31,6 +33,7 @@ export type TaskRecord = Omit<Task, 'subtasks'> & {
     updated_at: string;
     deleted_at: string | null;
     deleted_op_id: string | null;
+    activity: Activity[];
 };
 
 /** What a save may carry (`EditTask` in src/actions/tasks.rs), without the revision. */

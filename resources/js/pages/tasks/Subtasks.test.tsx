@@ -40,6 +40,7 @@ const record: TaskRecord = {
     created_at: '2026-12-01T08:00:00Z',
     updated_at: '2026-12-02T09:30:00Z',
     deleted_at: null,
+    activity: [],
     subtasks: [line('a', 'Book the room'), line('b', 'Send the agenda', { status: 'completed' }), line('c', 'Print')],
     deleted_subtasks: [line('d', 'Order lunch', { revision: 3, deleted_op_id: 'op-d' })],
 };
@@ -54,6 +55,14 @@ const mount = (task: TaskRecord = record) =>
 const click = async (name: string) => {
     await act(async () => {
         fireEvent.click(screen.getByRole('button', { name }));
+    });
+};
+
+// A line's actions sit behind its menu.
+const choose = async (line: string, item: string) => {
+    await click(`Actions for ${line}`);
+    await act(async () => {
+        fireEvent.click(screen.getByRole('menuitem', { name: item }));
     });
 };
 
@@ -100,13 +109,45 @@ describe('Subtasks', () => {
     it('TASKS-I05: moving a line sends the whole order', async () => {
         mount();
 
-        expect(
-            screen.getByRole<HTMLButtonElement>('button', { name: 'Move Book the room one place earlier' }).disabled,
-        ).toBe(true);
+        await click('Actions for Book the room');
+        expect(screen.getByRole('menuitem', { name: 'Move up' }).getAttribute('aria-disabled')).toBe('true');
 
-        await click('Move Book the room one place later');
+        await act(async () => {
+            fireEvent.click(screen.getByRole('menuitem', { name: 'Move down' }));
+        });
 
         expect(mocks.act).toHaveBeenCalledExactlyOnceWith('put', '/tasks/p/subtask-order', { ids: ['b', 'a', 'c'] });
+    });
+
+    it('TASKS-B08: a dragged line rides the pointer, the lines it passes make way, and the order is sent once on release', async () => {
+        const { container } = mount();
+        const rows = [...container.querySelectorAll<HTMLElement>('li.group\\/subtask')];
+        const grip = rows[0]!.querySelector<HTMLElement>('[title="Drag to reorder"]')!;
+
+        rows.forEach((row, index) => {
+            row.getBoundingClientRect = () => ({ top: index * 40, bottom: index * 40 + 40, height: 40 }) as DOMRect;
+        });
+
+        await act(async () => {
+            fireEvent.pointerDown(grip);
+        });
+        await act(async () => {
+            fireEvent.pointerMove(grip, { clientY: 110 });
+        });
+        // Nothing changes place in the page while the pointer is down.
+        expect(rows.map((row) => row.style.transform)).toEqual([
+            'translateY(80px)',
+            'translateY(-40px)',
+            'translateY(-40px)',
+        ]);
+        expect(mocks.act).not.toHaveBeenCalled();
+
+        await act(async () => {
+            fireEvent.pointerUp(grip);
+            await new Promise((resolve) => setTimeout(resolve, 250));
+        });
+
+        expect(mocks.act).toHaveBeenCalledExactlyOnceWith('put', '/tasks/p/subtask-order', { ids: ['b', 'c', 'a'] });
     });
 
     it('TASKS-B08: a renamed line saves its own title at its own revision', async () => {
@@ -128,10 +169,10 @@ describe('Subtasks', () => {
     it('TASKS-B08: Make a task and the trash write that subtask, and the trash offers Undo', async () => {
         mount();
 
-        await click('Make a task: Print');
+        await choose('Print', 'Make a task');
         expect(mocks.act).toHaveBeenLastCalledWith('post', '/tasks/c/promotion', { revision: 2 });
 
-        await click('Move to trash: Print');
+        await choose('Print', 'Move to trash');
 
         const [method, url, data] = mocks.act.mock.calls[1] ?? [];
 
@@ -154,7 +195,7 @@ describe('Subtasks', () => {
         mocks.act.mockRejectedValueOnce(new SaveError('conflict', { revision: 'conflict' }));
 
         mount();
-        await click('Make a task: Print');
+        await choose('Print', 'Make a task');
 
         expect(screen.getAllByText('The record changed. Reload before trying again.').length).toBeGreaterThan(0);
     });
