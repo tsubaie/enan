@@ -1,5 +1,5 @@
 use app::actions::settings;
-use app::http::handlers::{home, kpi_settings, note_settings, sessions, settings as handler, task_settings, tasks};
+use app::http::handlers::{home, note_settings, objectives, sessions, settings as handler, task_settings, tasks};
 use app::models::{AuditEntry, Person, Setting, User};
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
@@ -26,7 +26,7 @@ async fn admin_b07_settings_are_an_administrators(app: Application) -> laravel::
         route!(handler::index)?,
         route!(task_settings::show)?,
         route!(note_settings::show)?,
-        route!(kpi_settings::show)?,
+        route!(objectives::index)?,
     ] {
         app.get(page).acting_as(&member).await.assert_status(403);
     }
@@ -162,7 +162,7 @@ async fn admin_b09_thresholds_keep_their_order(app: Application) -> laravel::Res
 
     assert_eq!(settings::get("kpis.status_thresholds").await?, right);
 
-    app.get(route!(kpi_settings::show)?)
+    app.get(route!(objectives::index)?)
         .acting_as(&admin)
         .await
         .assert_inertia()
@@ -256,6 +256,30 @@ async fn admin_b07_the_workspace_time_zone_decides_what_today_is(app: Applicatio
         .await
         .assert_inertia()
         .equals("today", "2026-12-06");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b09_the_scorecard_reads_the_saved_thresholds(_app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let saved = serde_json::json!({ "higher": { "on": 0.9, "near": 0.7 }, "lower": { "on": 1.1, "near": 1.3 } });
+
+    assert_eq!(
+        app::support::kpis::thresholds().await?,
+        app::support::kpis::Thresholds::default()
+    );
+
+    app::actions::settings::update(&admin, "kpis.status_thresholds", &saved)
+        .await?
+        .map_err(|_| laravel::Error::msg("the thresholds were refused"))?;
+
+    let read = app::support::kpis::thresholds().await?;
+
+    assert_eq!(
+        (read.higher.on, read.higher.near, read.lower.on, read.lower.near),
+        (0.9, 0.7, 1.1, 1.3)
+    );
 
     Ok(())
 }

@@ -5,7 +5,6 @@ use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::{Timestamp, ToSpan};
 
-use crate::config::workspace::Workspace;
 use crate::models::{Kpi, User};
 
 /// KPIS-B06: what the scorecard is organised by, in an order set by hand.
@@ -46,20 +45,7 @@ impl ObjectivePolicy {
 
     /// Objectives are written by an administrator.
     pub fn manage(user: &User) -> bool {
-        Self::is_administrator(user)
-    }
-}
-
-impl ObjectivePolicy {
-    // shortcut: users carry no role yet, so the administrator is the seeded member (ADMIN_EMAIL, or the local default); read the role here once users have one.
-    fn is_administrator(user: &User) -> bool {
-        let config = laravel::config();
-        let workspace = config.section::<Workspace>();
-
-        match workspace.admin_email.as_deref().filter(|email| !email.is_empty()) {
-            Some(email) => user.email.eq_ignore_ascii_case(email),
-            None => config.app.env.is_local() && user.email == "admin@example.local",
-        }
+        user.is_admin()
     }
 }
 

@@ -67,8 +67,8 @@ Status: **done**, **partly** (what is missing), **left out** (why).
 - ADMIN-B08 **partly.** The note types editor stores `notes.types` and `notes.default_type`. Missing: Notes still reads its types from its own enum, its database check and its page's constants, so a type added here is not yet offered on a note.
 - ADMIN-B30 **partly.** The note templates editor stores `notes.templates`. Missing: Notes still offers its two built-in templates.
 - ADMIN-B28 **left out.** Tag management waits for NOTES-B21.
-- ADMIN-B09 **partly.** The thresholds editor stores `kpis.status_thresholds`, validates the order of each direction on the page and on the server, and shows a worked example. Missing: the count of KPIs that would change status, and the KPI status function reading the setting. Both wait for the KPIs module.
-- ADMIN-B48 **done** for the trash and the backups: 0 means never. The daily purge deletes tasks, notes and people that outstayed `retention.trash_days`, skips an item something still links to, and deletes the comments of what it deleted. `retention.meeting_files_days` is left out: there are no meeting files.
+- ADMIN-B09 **partly.** The thresholds editor sits under the objectives on `/admin/objectives`, stores `kpis.status_thresholds`, validates the order of each direction on the page and on the server, and shows a worked example. The scorecard reads the saved thresholds. Missing: the count of KPIs that would change status.
+- ADMIN-B48 **done** for the trash and the backups: 0 means never. The daily purge deletes tasks, notes, people, committees, KPIs (with their readings and targets) and objectives that outstayed `retention.trash_days`, skips an item something still links to, and deletes the comments of what it deleted. `retention.meeting_files_days` is left out: there are no meeting files.
 - ADMIN-B49 **left out.** The framework has no server-timing header.
 - ADMIN-B42 **done.** The eight built-in wallpapers; the choice shows at once and on every page.
 - ADMIN-B47 **left out.** Uploaded wallpapers need image decoding and a file store that is not here.
@@ -142,7 +142,8 @@ All under `/admin` need an administrator; a member gets 403.
 | POST `/admin/users/{user}/password-reset` | `user_password_resets::store` |
 | PUT `/admin/users/{user}/person` | `user_people::update` |
 | GET, PATCH `/admin/settings` | `settings::index`, `update` |
-| GET `/admin/tasks`, `/admin/notes`, `/admin/objectives` | `task_settings::show`, `note_settings::show`, `kpi_settings::show` |
+| GET `/admin/tasks`, `/admin/notes` | `task_settings::show`, `note_settings::show` |
+| GET `/admin/objectives` | `objectives::index` (the objectives, then the thresholds) |
 | GET, PUT `/admin/signin` | `sign_in_methods::show`, `update` |
 | GET, PUT, DELETE `/admin/mail`; POST `/admin/mail/test` | `mail_settings`, `mail_tests::store` |
 | GET `/admin/ai`; PUT, DELETE `/admin/ai/key`; POST `/admin/ai/test` | `ai_settings::show`, `ai_credentials`, `ai_connection_tests::store` |
@@ -183,5 +184,4 @@ Each page is the original's, in `resources/js/pages/admin`: `Overview`, `Setting
 ## Out of scope
 
 - Updates, passkeys, uploaded wallpapers, tag management, AI jobs and learnings, server timing.
-- Purging committees and KPIs from the trash, and wiring the thresholds to the KPI status: both wait for those modules.
 - Notes reading its types and templates from the settings.

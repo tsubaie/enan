@@ -3,6 +3,12 @@ use laravel::http::middleware::{PreventRequestForgery, Throttle};
 use laravel::prelude::*;
 
 use crate::http::handlers::{
+    account, account_emails, account_other_sessions, account_passwords, account_preferences, account_sessions,
+    admin_overview, ai_connection_tests, ai_credentials, ai_settings, audit_entries, backup_downloads, backups,
+    exports, google_sign_ins, job_retries, jobs, mail_settings, mail_tests, note_settings, recovery, settings,
+    sign_in_methods, task_settings, user_password_resets, user_people, users, workspace_setup,
+};
+use crate::http::handlers::{
     code_logins, comment_likes, comment_pins, comments, committee_orders, committee_restorations, committees, home,
     locale, login_codes, note_archives, note_bulk_archives, note_bulk_tags, note_checklist_items, note_deletions,
     note_exports, note_people, note_restorations, note_tasks, notes, people, person_deletions, person_restorations,
@@ -11,12 +17,6 @@ use crate::http::handlers::{
 };
 use crate::http::handlers::{
     kpi_orders, kpi_readings, kpi_restorations, kpi_targets, kpis, objective_orders, objectives,
-};
-use crate::http::handlers::{
-    account, account_emails, account_other_sessions, account_passwords, account_preferences, account_sessions,
-    admin_overview, ai_connection_tests, ai_credentials, ai_settings, audit_entries, backup_downloads, backups,
-    exports, google_sign_ins, job_retries, jobs, kpi_settings, mail_settings, mail_tests, note_settings, recovery,
-    settings, sign_in_methods, task_settings, user_password_resets, user_people, users, workspace_setup,
 };
 use crate::http::middleware::ensure_active;
 
@@ -138,7 +138,6 @@ pub fn routes(route: &mut Router) {
         route.patch("/admin/settings", settings::update);
         route.get("/admin/tasks", task_settings::show);
         route.get("/admin/notes", note_settings::show);
-        route.get("/admin/objectives", kpi_settings::show);
         route.get("/admin/signin", sign_in_methods::show);
         route.put("/admin/signin", sign_in_methods::update);
         route.get("/admin/mail", mail_settings::show);

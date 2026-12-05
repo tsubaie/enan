@@ -38,7 +38,7 @@ Four tables (migrations `2026_12_18_000001` to `2026_12_18_000004`). Every one h
 | KPIS-I01 | One live reading a KPI a date. A second one for the date is refused as `duplicate` on `reading_date` until it is sent with `overwrite`, which replaces the value and the note. |
 | KPIS-I02 | One live target a KPI a year a period. A target naming a period the KPI's cadence does not have is refused (`period_outside_cadence`), and one left behind by a change of cadence is never read. |
 | KPIS-I03 | Deleting a KPI hides its readings and targets under the same operation id; restoring it reveals exactly those, and leaves a reading removed earlier where it was. In the trash the KPI is still read with what its deletion hid. |
-| KPIS-I04 | The thresholds a ratio is banded by come from one function, `support::kpis::thresholds()`. It returns the defaults (higher: on 0.99, near 0.85; lower: on 1.01, near 1.18) until the workspace setting exists. |
+| KPIS-I04 | The thresholds a ratio is banded by come from one function, `support::kpis::thresholds()`, which reads the workspace setting `kpis.status_thresholds` (ADMIN-B09) and falls back to the defaults (higher: on 0.99, near 0.85; lower: on 1.01, near 1.18). |
 
 ## Behaviours
 
@@ -125,13 +125,13 @@ The objectives routes are refused with 403 for a member who is not an administra
 - All readings and targets of the candidates are read for that; see the `shortcut:` note in `actions::kpis::measured` for when to window them.
 - A save is audited by what it changed, one action a field (`kpi.name_changed`, `kpi.direction_changed` and so on); readings and targets as `kpi.reading_added`, `kpi.reading_changed`, `kpi.reading_removed`, `kpi.targets_changed`; all under the KPI's id, so its History shows them.
 - The audit log is written only through `actions::audit::record`, inside the transaction of the change (ADR 0096).
-- Who is an administrator is decided in one place, `ObjectivePolicy::is_administrator`: the member seeded from `ADMIN_EMAIL` (or the local default) until users carry a role.
+- Who may manage objectives is decided in `ObjectivePolicy::manage`: an active administrator (`User::is_admin`).
 
 ## Out of scope
 
 Waiting for the module or the capability each needs:
 
-- **Workspace settings:** editing the thresholds (KPIS-I04, KPIS-B10, KPIS-A06). `support::kpis::thresholds()` is the one place to read the setting from.
+- **Thresholds preview:** the count of KPIs a threshold change would move (KPIS-B10, KPIS-A06). The thresholds themselves are edited on `/admin/objectives`, under the objectives.
 - **Notifications and members tied to people:** the reminder job and its notification (KPIS-B30), and the hint that a reminder reaches the owner.
 - **AI:** the executive brief (KPIS-B32).
 - **Links and comments** on a KPI's record, as in the original's known gaps.

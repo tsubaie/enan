@@ -2,17 +2,8 @@ use app::http::handlers::{kpis, objective_orders, objectives, sessions};
 use app::models::{Kpi, Objective, User};
 use laravel::testing::prelude::*;
 
-fn with_admin() -> Application {
-    app::testing::configure()
-        .with_env("ADMIN_EMAIL", "Owner@Example.com")
-        .create()
-}
-
 async fn admin() -> laravel::Result<User> {
-    User::factory()
-        .state(|user, _| user.email("owner@example.com"))
-        .create()
-        .await
+    User::factory().admin().create().await
 }
 
 async fn reloaded(objective: &Objective) -> laravel::Result<Objective> {
@@ -22,7 +13,7 @@ async fn reloaded(objective: &Objective) -> laravel::Result<Objective> {
         .await
 }
 
-#[laravel::test(app = with_admin)]
+#[laravel::test]
 async fn a_guest_is_sent_to_sign_in(app: Application) -> laravel::Result<()> {
     let objective = Objective::factory().create().await?;
 
@@ -47,7 +38,7 @@ async fn a_guest_is_sent_to_sign_in(app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
-#[laravel::test(app = with_admin)]
+#[laravel::test]
 async fn kpis_b06_a_member_who_is_not_an_administrator_cannot_manage_objectives(
     app: Application,
 ) -> laravel::Result<()> {
@@ -95,7 +86,7 @@ async fn kpis_b06_a_member_who_is_not_an_administrator_cannot_manage_objectives(
     Ok(())
 }
 
-#[laravel::test(app = with_admin)]
+#[laravel::test]
 async fn kpis_b06_an_administrator_lists_adds_and_renames_objectives(app: Application) -> laravel::Result<()> {
     let admin = admin().await?;
     let growth = Objective::factory().named("Growth").placed(0).create().await?;
@@ -156,7 +147,7 @@ async fn kpis_b06_an_administrator_lists_adds_and_renames_objectives(app: Applic
     Ok(())
 }
 
-#[laravel::test(app = with_admin)]
+#[laravel::test]
 async fn kpis_b06_a_deleted_objective_keeps_its_kpis(app: Application) -> laravel::Result<()> {
     let admin = admin().await?;
     let objective = Objective::factory().create().await?;
@@ -186,7 +177,7 @@ async fn kpis_b06_a_deleted_objective_keeps_its_kpis(app: Application) -> larave
     Ok(())
 }
 
-#[laravel::test(app = with_admin)]
+#[laravel::test]
 async fn kpis_b06_objectives_are_put_in_order_by_hand(app: Application) -> laravel::Result<()> {
     let admin = admin().await?;
     let first = Objective::factory().placed(0).create().await?;

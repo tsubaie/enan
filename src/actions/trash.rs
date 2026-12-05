@@ -8,7 +8,7 @@ use crate::models::AuditEntry;
 /// ADMIN-B48: deletes for good what has been in the trash longer than `retention.trash_days`
 /// (0 means never), with the item's own parts, and only while nothing else, live or trashed, still
 /// links to it: such an item waits in the trash until that link is gone. No other row is changed.
-/// shortcut: tasks, people and notes are named here one by one; add each new module's table (committees, KPIs) when it lands.
+/// shortcut: each module's table is named here one by one; add a new module's table when it lands.
 pub async fn purge() -> laravel::Result<u64> {
     let days = settings::whole("retention.trash_days").await?;
 
@@ -19,7 +19,7 @@ pub async fn purge() -> laravel::Result<u64> {
     let before = laravel::now() - i64::try_from(days).unwrap_or(3650).days();
 
     db::transaction(async |_| {
-        let (mut tasks, mut notes, mut people) = (0, 0, 0);
+        let (mut tasks, mut notes, mut people, mut committees, mut kpis) = (0, 0, 0, 0, 0);
 
         // A parent goes only after its subtasks, and a note or person only after the tasks that name it.
         for _ in 0..10 {
@@ -43,14 +43,43 @@ pub async fn purge() -> laravel::Result<u64> {
             .delete()
             .await?;
 
+            // A committee waits for the tasks and notes that name it, an objective for its KPIs.
+            let pass_committees = db::query!(
+                "DELETE FROM committees WHERE deleted_at < {before}
+                 AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.committee_id = committees.id)
+                 AND NOT EXISTS (SELECT 1 FROM notes n WHERE n.committee_id = committees.id)"
+            )
+            .delete()
+            .await?;
+            let pass_kpis = db::query!("DELETE FROM kpis WHERE deleted_at < {before}")
+                .delete()
+                .await?;
+
+            db::query!(
+                "DELETE FROM objectives WHERE deleted_at < {before}
+                 AND NOT EXISTS (SELECT 1 FROM kpis k WHERE k.objective_id = objectives.id)"
+            )
+            .delete()
+            .await?;
+
             tasks += pass_tasks;
+            committees += pass_committees;
+            kpis += pass_kpis;
             notes += pass_notes;
             people += pass_people;
 
-            if pass_tasks + pass_notes + pass_people == 0 {
+            if pass_tasks + pass_notes + pass_people + pass_committees + pass_kpis == 0 {
                 break;
             }
         }
+
+        // A KPI's readings and targets go with it; the ones deleted on their own go by their own date.
+        db::query!("DELETE FROM kpi_readings WHERE deleted_at < {before}")
+            .delete()
+            .await?;
+        db::query!("DELETE FROM kpi_targets WHERE deleted_at < {before}")
+            .delete()
+            .await?;
 
         // The item's own parts: comments on a record that no longer exists.
         db::query!(
@@ -62,17 +91,19 @@ pub async fn purge() -> laravel::Result<u64> {
         .delete()
         .await?;
 
-        if tasks + notes + people > 0 {
+        let purged = tasks + notes + people + committees + kpis;
+
+        if purged > 0 {
             audit::record_change(
                 None,
                 "trash.purged",
                 AuditEntry::WORKSPACE,
-                json!({ "tasks": tasks, "notes": notes, "people": people }),
+                json!({ "tasks": tasks, "notes": notes, "people": people, "committees": committees, "kpis": kpis }),
             )
             .await?;
         }
 
-        Ok(tasks + notes + people)
+        Ok(purged)
     })
     .await
 }

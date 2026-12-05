@@ -60,14 +60,14 @@ impl Compare {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
 pub struct Band {
     pub on: f64,
     pub near: f64,
 }
 
 /// KPIS-I04: when a ratio of reading to target counts as on target, and as near it.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
 pub struct Thresholds {
     pub higher: Band,
     pub lower: Band,
@@ -83,9 +83,11 @@ impl Default for Thresholds {
 }
 
 /// The one place the scorecard reads its thresholds from.
-// shortcut: the workspace setting `kpis.status_thresholds` does not exist yet, so these are the original's defaults; read the setting here once settings are stored.
 pub async fn thresholds() -> laravel::Result<Thresholds> {
-    Ok(Thresholds::default())
+    // The setting is validated when saved (ADMIN-B09); anything unreadable falls back to the defaults.
+    let saved = crate::actions::settings::get("kpis.status_thresholds").await?;
+
+    Ok(serde_json::from_value(saved).unwrap_or_default())
 }
 
 /// One reporting period of a KPI's cadence: 1 to 12 monthly, 1 to 4 quarterly, 1 annually.

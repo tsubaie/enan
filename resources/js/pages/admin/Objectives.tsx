@@ -1,4 +1,4 @@
-import { Form, Head, Link } from '@inertiajs/react';
+import { Form, Head } from '@inertiajs/react';
 import { ChevronDown, ChevronUp, Trash2 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
@@ -9,16 +9,19 @@ import { Field } from '@/components/Field';
 import { Input } from '@/components/Input';
 import { useNotice } from '@/components/Toast';
 import { write } from '@/entity/adapter/write';
-import { AppShell, ShellTitle } from '@/layouts/AppShell';
+import { adminLayout } from '@/layouts/AdminLayout';
+
+import { KpiThresholds } from './KpiThresholds';
+import type { Setting } from './types';
 
 type Objective = { id: string; revision: number; name: string; description: string | null; kpi_count: number };
 
-type Props = { objectives: Objective[] };
+type Props = { objectives: Objective[]; settings: Setting[] };
 
 // Ported from Enan's ObjectivesAdmin (KPIS-B06): what the scorecard is organised by. An objective
 // is added by name, renamed where it is read, moved one place at a time, and deleted; deleting one
 // keeps its KPIs.
-export default function Objectives({ objectives }: Props) {
+export default function Objectives({ objectives, settings }: Props) {
     const t = useTranslations('kpis');
     const common = useTranslations('common');
     const notice = useNotice();
@@ -44,14 +47,7 @@ export default function Objectives({ objectives }: Props) {
     return (
         <>
             <Head title={t('objectives')} />
-            <ShellTitle>{t('objectives')}</ShellTitle>
-            <section className="grid max-w-3xl content-start gap-4 p-4 lg:p-8">
-                <Link
-                    href="/kpis"
-                    className="justify-self-start text-sm text-text-muted underline-offset-4 hover:underline"
-                >
-                    {common('back')}
-                </Link>
+            <section className="mb-8 grid max-w-3xl content-start gap-4">
                 <p className="text-sm font-light text-text-muted">{t('objectivesIntro')}</p>
                 {failed && <ErrorPanel>{common('error')}</ErrorPanel>}
                 <Form
@@ -127,6 +123,7 @@ export default function Objectives({ objectives }: Props) {
                     })}
                 </ul>
             </section>
+            <KpiThresholds settings={settings} />
         </>
     );
 }
@@ -141,4 +138,4 @@ function Move({ label, disabled, run, children }: MoveProps) {
     );
 }
 
-Objectives.layout = (page: ReactNode) => <AppShell>{page}</AppShell>;
+Objectives.layout = adminLayout;

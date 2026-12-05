@@ -55,7 +55,6 @@ pub mod exports;
 pub mod google_sign_ins;
 pub mod job_retries;
 pub mod jobs;
-pub mod kpi_settings;
 pub mod mail_settings;
 pub mod mail_tests;
 pub mod note_settings;

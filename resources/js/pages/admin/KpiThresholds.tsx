@@ -1,11 +1,9 @@
-import { Head } from '@inertiajs/react';
 import { RotateCcw } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useFormatter, useTranslations } from 'use-intl';
 
 import { Button } from '@/components/Button';
 import { RecordSection } from '@/components/RecordSection';
-import { adminLayout } from '@/layouts/AdminLayout';
 
 import { PercentInput, useSaveSetting } from './setting-controls';
 import { inOrder, isBands, type Band, type Direction } from './thresholds';
@@ -28,7 +26,7 @@ const dot: Record<Status, string> = {
 
 // ADMIN-B09, ported from Enan's ThresholdsSection: where each KPI status begins, as a percentage of
 // the target, one card for each direction, with a worked example that follows what is typed.
-export default function Objectives({ settings }: { settings: Setting[] }) {
+export function KpiThresholds({ settings }: { settings: Setting[] }) {
     const t = useTranslations('admin');
     const { save, refusal } = useSaveSetting();
     const setting = settingOf(settings, 'kpis.status_thresholds');
@@ -74,39 +72,34 @@ export default function Objectives({ settings }: { settings: Setting[] }) {
     );
 
     return (
-        <>
-            <Head title={t('objectives')} />
-            <div className="grid gap-2">
-                {refusal}
-                <RecordSection
-                    title={t('settingsKpis')}
-                    aside={
-                        JSON.stringify(setting.value) !== JSON.stringify(setting.default) && (
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                aria-label={t('resetNamed', { name: t('settingsKpis') })}
-                                className="text-text-muted hover:text-text"
-                                onClick={() => save({ key: setting.key, value: setting.default })}
-                            >
-                                <RotateCcw className="size-3.5" aria-hidden={true} />
-                                {t('reset')}
-                            </Button>
-                        )
-                    }
-                >
-                    <p className="px-1 text-sm font-light text-text-muted">{t('settingsKpisHelp')}</p>
-                    <div className="grid gap-3">
-                        {card('higher')}
-                        {card('lower')}
-                    </div>
-                </RecordSection>
-            </div>
-        </>
+        <div className="grid gap-2">
+            {refusal}
+            <RecordSection
+                title={t('settingsKpis')}
+                aside={
+                    JSON.stringify(setting.value) !== JSON.stringify(setting.default) && (
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            aria-label={t('resetNamed', { name: t('settingsKpis') })}
+                            className="text-text-muted hover:text-text"
+                            onClick={() => save({ key: setting.key, value: setting.default })}
+                        >
+                            <RotateCcw className="size-3.5" aria-hidden={true} />
+                            {t('reset')}
+                        </Button>
+                    )
+                }
+            >
+                <p className="px-1 text-sm font-light text-text-muted">{t('settingsKpisHelp')}</p>
+                <div className="grid gap-3">
+                    {card('higher')}
+                    {card('lower')}
+                </div>
+            </RecordSection>
+        </div>
     );
 }
-
-Objectives.layout = adminLayout;
 
 function DirectionCard({
     direction,

@@ -161,6 +161,8 @@ pub const KINDS: &[(&str, &[&str])] = &[
     ("tasks", &["task"]),
     ("notes", &["note"]),
     ("people", &["person"]),
+    ("committees", &["committee"]),
+    ("kpis", &["kpi", "objective"]),
     ("users", &["user"]),
     ("settings", &["setting", "mail_settings"]),
     ("ai", &["ai_credentials"]),

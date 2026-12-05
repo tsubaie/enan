@@ -1,6 +1,6 @@
 use app::actions::{settings, trash};
 use app::jobs::PurgeTrash;
-use app::models::{AuditEntry, Note, Person, Task, User};
+use app::models::{AuditEntry, Committee, Note, Person, Task, User};
 use laravel::testing::prelude::*;
 use serde_json::json;
 
@@ -9,7 +9,9 @@ async fn admin_b48_the_purge_deletes_what_outstayed_the_retention(app: Applicati
     let old_task = Task::factory().trashed().create().await?;
     let old_note = Note::factory().trashed().create().await?;
     let old_person = Person::factory().named("Old").trashed().create().await?;
-    let live = Task::factory().create().await?;
+    let old_committee = Committee::factory().trashed().create().await?;
+    let named = Committee::factory().trashed().create().await?;
+    let live = Task::factory().of_committee(&named).create().await?;
 
     // Thirty days by default: at day 29 nothing goes.
     app.travel(29.days());
@@ -23,6 +25,9 @@ async fn admin_b48_the_purge_deletes_what_outstayed_the_retention(app: Applicati
     assert!(Task::find(old_task.id).await?.is_none());
     assert!(Note::find(old_note.id).await?.is_none());
     assert!(Person::find(old_person.id).await?.is_none());
+    assert!(Committee::find(old_committee.id).await?.is_none());
+    // COMM-I03: a committee a task still names waits in the trash.
+    assert!(Committee::find(named.id).await?.is_some());
     assert!(Task::find(live.id).await?.is_some());
     assert!(Task::find(fresh.id).await?.is_some());
 
@@ -32,7 +37,10 @@ async fn admin_b48_the_purge_deletes_what_outstayed_the_retention(app: Applicati
 
     // ADMIN-B48: made by nobody, with how many rows of each kind went.
     assert_eq!(entry.actor_id, None);
-    assert_eq!(entry.details, Some(json!({ "tasks": 1, "notes": 1, "people": 1 })));
+    assert_eq!(
+        entry.details,
+        Some(json!({ "tasks": 1, "notes": 1, "people": 1, "committees": 1, "kpis": 0 }))
+    );
 
     Ok(())
 }
