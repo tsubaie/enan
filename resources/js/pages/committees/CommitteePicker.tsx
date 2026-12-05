@@ -54,7 +54,8 @@ export function CommitteeChip({ committee }: { committee: CommitteeChoice }) {
         <Link
             href={`/committees?view=${committee.deleted ? 'trash' : 'all'}&panel=${committee.id}`}
             title={label}
-            className="inline-block max-w-40 truncate text-xs text-accent hover:underline"
+            // Above the table row's own open button, which covers the row.
+            className="relative z-10 inline-block max-w-40 truncate text-xs text-accent hover:underline"
         >
             <bdi>{label}</bdi>
         </Link>

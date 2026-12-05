@@ -1,4 +1,4 @@
-use app::http::handlers::{notes, tasks};
+use app::http::handlers::{notes, task_groups, tasks};
 use app::models::{AuditEntry, Committee, Note, Task, User};
 use laravel::testing::prelude::*;
 
@@ -209,6 +209,34 @@ async fn comm_b03_a_note_is_filed_under_a_committee_and_the_notes_list_narrows_t
     .equals("notes.data.0.committee.name", "Audit")
     .equals("detail.committee.name", "Audit")
     .has_count("committees", 1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn tasks_b09_a_group_keeps_the_committee_its_tasks_share(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let audit = Committee::factory().named("Audit").create().await?;
+    let a = Task::factory().of_committee(&audit).create().await?;
+    let b = Task::factory().of_committee(&audit).create().await?;
+    let c = Task::factory().of_committee(&audit).create().await?;
+    let loose = Task::factory().create().await?;
+
+    app.post(route!(task_groups::store)?)
+        .acting_as(&user)
+        .json(json!({"title": "Shared", "ids": [a.id, b.id]}))
+        .await
+        .assert_redirect();
+    app.post(route!(task_groups::store)?)
+        .acting_as(&user)
+        .json(json!({"title": "Mixed", "ids": [c.id, loose.id]}))
+        .await
+        .assert_redirect();
+
+    let parent = |title: &'static str| Task::query().filter(Task::title.eq(title)).first_or_fail();
+
+    assert_eq!(parent("Shared").await?.committee_id, Some(audit.id));
+    assert_eq!(parent("Mixed").await?.committee_id, None);
 
     Ok(())
 }
