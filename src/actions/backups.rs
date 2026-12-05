@@ -1,0 +1,211 @@
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+use laravel::db;
+use laravel::str::{self, Uuid};
+use serde::Serialize;
+use serde_json::json;
+
+use crate::actions::{audit, settings};
+use crate::config::services::Operations;
+use crate::models::{AuditEntry, Backup, BackupFile, User};
+use crate::support::digest::sha256_file;
+
+const MANIFEST: &str = "manifest.json";
+const DATABASE: &str = "db.sqlite";
+
+/// ADMIN-B12: a backup as the page lists it.
+#[derive(Debug, Serialize)]
+pub struct BackupRow {
+    pub id: String,
+    pub created_at: laravel::time::Timestamp,
+    pub bytes: u64,
+}
+
+/// Where backups are kept: `BACKUP_DIR`.
+pub fn dir() -> PathBuf {
+    PathBuf::from(&laravel::config().section::<Operations>().backup_dir)
+}
+
+/// ADMIN-B12: the backups in a folder, newest first. A folder whose manifest does not name it, or
+/// whose files are not the size the manifest says, is not a backup and is never listed.
+pub fn list(dir: &Path) -> Vec<Backup> {
+    let mut backups: Vec<Backup> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| read(dir, entry.file_name().to_str()?))
+        .collect();
+
+    backups.sort_by_key(|backup| std::cmp::Reverse(backup.created_at));
+
+    backups
+}
+
+pub fn rows(dir: &Path) -> Vec<BackupRow> {
+    list(dir)
+        .into_iter()
+        .map(|backup| BackupRow {
+            bytes: backup.files.values().map(|file| file.bytes).sum(),
+            id: backup.id,
+            created_at: backup.created_at,
+        })
+        .collect()
+}
+
+/// The backup in `dir/id`, when its manifest names that folder and the sizes agree.
+pub fn read(dir: &Path, id: &str) -> Option<Backup> {
+    // An id is a UUID, so it can never name a path outside the folder.
+    id.parse::<Uuid>().ok()?;
+
+    let folder = dir.join(id);
+    let backup: Backup = serde_json::from_slice(&fs::read(folder.join(MANIFEST)).ok()?).ok()?;
+    let sizes_agree = backup.files.iter().all(|(name, file)| {
+        name == DATABASE && fs::metadata(folder.join(name)).is_ok_and(|found| found.len() == file.bytes)
+    });
+
+    (backup.id == id && !backup.files.is_empty() && sizes_agree).then_some(backup)
+}
+
+/// ADMIN-B44: as `read`, and every file's checksum is the manifest's: what a download and a restore require.
+pub fn verify(dir: &Path, id: &str) -> Option<Backup> {
+    let backup = read(dir, id)?;
+    let sums_agree = backup
+        .files
+        .iter()
+        .all(|(name, file)| sha256_file(&dir.join(id).join(name)).is_ok_and(|sum| sum == file.sha256));
+
+    sums_agree.then_some(backup)
+}
+
+/// ADMIN-B12: snapshots the database into a new backup, then keeps the newest `retention.backup_count`.
+pub async fn create(dir: &Path) -> laravel::Result<Backup> {
+    let id = str::uuid7().to_string();
+    let staging = dir.join(format!(".staging-{id}"));
+
+    fs::create_dir_all(&staging)?;
+
+    let target = staging.join(DATABASE).to_string_lossy().into_owned();
+    // ADMIN-B33: a consistent copy while the application keeps running.
+    let snapshot = db::query!("VACUUM INTO {target}").statement().await;
+
+    let sealed = snapshot.and_then(|_| Ok(seal(&staging, &id)?));
+
+    // A backup that does not finish leaves nothing behind.
+    let backup = match sealed.and_then(|backup| Ok(fs::rename(&staging, dir.join(&id)).map(|()| backup)?)) {
+        Ok(backup) => backup,
+        Err(error) => {
+            let _ = fs::remove_dir_all(&staging);
+
+            return Err(error);
+        }
+    };
+
+    prune(dir, settings::whole("retention.backup_count").await?);
+
+    Ok(backup)
+}
+
+/// Writes the manifest for the database file in `folder`, naming the backup `id`.
+pub fn seal(folder: &Path, id: &str) -> std::io::Result<Backup> {
+    let file = folder.join(DATABASE);
+    let backup = Backup {
+        id: id.to_owned(),
+        created_at: laravel::now().timestamp(),
+        files: BTreeMap::from([(
+            DATABASE.to_owned(),
+            BackupFile {
+                bytes: fs::metadata(&file)?.len(),
+                sha256: sha256_file(&file)?,
+            },
+        )]),
+    };
+
+    fs::write(folder.join(MANIFEST), serde_json::to_vec_pretty(&backup)?)?;
+
+    Ok(backup)
+}
+
+/// ADMIN-B12: keeps the newest `keep` backups; 0 keeps all (ADMIN-B48). Only folders that read as
+/// backups are counted or deleted.
+pub fn prune(dir: &Path, keep: u64) -> usize {
+    if keep == 0 {
+        return 0;
+    }
+
+    list(dir)
+        .into_iter()
+        .skip(usize::try_from(keep).unwrap_or(usize::MAX))
+        .filter(|backup| fs::remove_dir_all(dir.join(&backup.id)).is_ok())
+        .count()
+}
+
+/// ADMIN-B12: removes a backup's folder for good. `false` when the folder is not a backup.
+pub async fn delete(actor: &User, dir: &Path, id: &str) -> laravel::Result<bool> {
+    if read(dir, id).is_none() {
+        return Ok(false);
+    }
+
+    audit::record_change(
+        Some(actor),
+        "backup.deleted",
+        AuditEntry::WORKSPACE,
+        json!({ "id": id }),
+    )
+    .await?;
+    fs::remove_dir_all(dir.join(id))?;
+
+    Ok(true)
+}
+
+/// ADMIN-B44: the backup's folder as one archive, only when it verifies as a restore would require.
+/// shortcut: built in memory, which suits a workspace-sized SQLite file; stream it when one outgrows memory.
+pub async fn archive(actor: &User, dir: &Path, id: &str) -> laravel::Result<Option<Vec<u8>>> {
+    let Some(backup) = verify(dir, id) else {
+        return Ok(None);
+    };
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default();
+
+    for name in backup.files.keys().map(String::as_str).chain([MANIFEST]) {
+        zip.start_file(name, options).map_err(std::io::Error::other)?;
+        zip.write_all(&fs::read(dir.join(id).join(name))?)?;
+    }
+
+    let bytes = zip.finish().map_err(std::io::Error::other)?.into_inner();
+
+    audit::record_change(
+        Some(actor),
+        "backup.downloaded",
+        AuditEntry::WORKSPACE,
+        json!({ "id": id }),
+    )
+    .await?;
+
+    Ok(Some(bytes))
+}
+
+/// ADMIN-B13: puts a verified backup's database at `target`, written beside it and renamed over
+/// it, so a failure leaves the database that was there. The application must not be running.
+pub fn restore(dir: &Path, id: &str, target: &Path) -> std::io::Result<bool> {
+    if verify(dir, id).is_none() {
+        return Ok(false);
+    }
+
+    let staged = target.with_extension("restoring");
+
+    fs::copy(dir.join(id).join(DATABASE), &staged)?;
+    fs::rename(&staged, target)?;
+
+    // The journal of the database that was replaced must not be replayed over the restored one.
+    for suffix in ["-wal", "-shm"] {
+        let mut journal = target.as_os_str().to_owned();
+
+        journal.push(suffix);
+        let _ = fs::remove_file(journal);
+    }
+
+    Ok(true)
+}

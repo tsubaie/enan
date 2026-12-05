@@ -7,3 +7,16 @@ pub mod notes;
 pub mod objectives;
 pub mod people;
 pub mod tasks;
+
+pub mod account;
+pub mod ai;
+pub mod backups;
+pub mod exports;
+pub mod jobs;
+pub mod mail_settings;
+pub mod recovery;
+pub mod settings;
+pub mod setup;
+pub mod sign_in_methods;
+pub mod trash;
+pub mod users;

@@ -4,7 +4,7 @@ use laravel::model::create;
 use laravel::time::ToSpan;
 
 use crate::config::workspace::Workspace;
-use crate::models::{Task, TaskPriority, User};
+use crate::models::{Role, Task, TaskPriority, User};
 use crate::support::tasks::today;
 
 #[seeder(default, without_events)]
@@ -33,6 +33,7 @@ pub async fn database() -> laravel::Result<()> {
         name: "Admin",
         email: email,
         password: password,
+        role: Role::Admin,
     })
     .await?;
 

@@ -43,6 +43,8 @@ pub struct Person {
     #[default]
     #[serde(skip)]
     pub search_text: String,
+    /// ADMIN-B06: the member this person is, when they have an account; one person a member.
+    pub user_id: Option<Uuid>,
     pub created_by: Option<Uuid>,
     pub updated_by: Option<Uuid>,
     pub deleted_op_id: Option<Uuid>,

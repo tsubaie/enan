@@ -1,6 +1,9 @@
+use laravel::auth::policy;
 use laravel::model::model;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
+
+use crate::models::User;
 
 #[model(table = "audit_log")]
 pub struct AuditEntry {
@@ -9,6 +12,23 @@ pub struct AuditEntry {
     pub action: String,
     pub subject_id: Uuid,
     pub reason: Option<String>,
+    /// ADMIN-B71: what the change wrote, for the entries that record it. Never a secret.
+    pub details: Option<serde_json::Value>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+}
+
+impl AuditEntry {
+    /// The subject of an entry about the workspace itself (a setting, the mail server), which has no record of its own.
+    pub const WORKSPACE: Uuid = Uuid::nil();
+}
+
+/// ADMIN-B16: only an administrator reads the audit log.
+pub struct AuditEntryPolicy;
+
+#[policy]
+impl AuditEntryPolicy {
+    pub fn view_any(user: &User) -> bool {
+        user.is_admin()
+    }
 }

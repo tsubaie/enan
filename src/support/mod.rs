@@ -1,4 +1,5 @@
 pub mod committees;
+pub mod digest;
 pub mod export;
 pub mod kpis;
 pub mod locale;
@@ -6,4 +7,5 @@ pub mod markdown;
 pub mod notes;
 pub mod people;
 pub mod search;
+pub mod settings;
 pub mod tasks;

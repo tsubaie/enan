@@ -1,0 +1,146 @@
+use app::actions::mail_settings;
+use app::http::handlers::{mail_settings as handler, mail_tests, sessions};
+use app::mail::TestMessage;
+use app::models::{AuditEntry, MailSettings, User};
+use laravel::mail;
+use laravel::testing::prelude::*;
+
+const SERVER: [(&str, &str); 5] = [
+    ("host", "SMTP.Example.com"),
+    ("port", "465"),
+    ("username", "mailer"),
+    ("password", "a-mail-password"),
+    ("from_address", "office@example.com"),
+];
+
+#[laravel::test]
+async fn admin_b60_mail_settings_are_an_administrators(app: Application) -> laravel::Result<()> {
+    let member = User::factory().create().await?;
+
+    app.get(route!(handler::show)?)
+        .await
+        .assert_redirect_to(route!(sessions::create)?);
+    app.get(route!(handler::show)?).acting_as(&member).await.assert_status(403);
+    app.put(route!(handler::update)?).from("/")
+        .acting_as(&member)
+        .form(SERVER)
+        .await
+        .assert_status(403);
+    app.delete(route!(handler::destroy)?).from("/")
+        .acting_as(&member)
+        .await
+        .assert_status(403);
+    app.post(route!(mail_tests::store)?).from("/")
+        .acting_as(&member)
+        .await
+        .assert_status(403);
+
+    assert_eq!(MailSettings::query().count().await?, 0);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b60_a_saved_server_is_sealed_and_never_sent_to_the_page(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+
+    app.put(route!(handler::update)?).from("/")
+        .acting_as(&admin)
+        .form(SERVER)
+        .await
+        .assert_redirect_back_without_errors();
+
+    // The column holds ciphertext, not the password.
+    let stored: String = laravel::db::query!("SELECT password FROM mail_settings")
+        .scalar()
+        .await?
+        .expect("a stored password");
+    assert!(!stored.contains("a-mail-password"));
+
+    let server = mail_settings::server().await?.expect("the server");
+    assert_eq!(server.host, "smtp.example.com");
+    assert_eq!(server.password.as_deref(), Some("a-mail-password"));
+
+    app.get(route!(handler::show)?)
+        .acting_as(&admin)
+        .await
+        .assert_ok()
+        .assert_dont_see("a-mail-password")
+        .assert_inertia()
+        .component("admin/Mail")
+        .equals("mail.source", "saved")
+        .equals("mail.port", 465)
+        .equals("mail.has_password", true)
+        .missing("mail.password");
+
+    let entry = AuditEntry::first_where(AuditEntry::action.eq("mail_settings.saved"))
+        .await?
+        .expect("the entry");
+    assert!(!entry.details.unwrap_or_default().to_string().contains("a-mail-password"));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b60_an_empty_password_keeps_the_saved_one_and_removal_clears_all(
+    app: Application,
+) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+
+    app.put(route!(handler::update)?).from("/").acting_as(&admin).form(SERVER).await;
+    app.put(route!(handler::update)?).from("/")
+        .acting_as(&admin)
+        .form([("host", "smtp.example.com"), ("port", "587"), ("from_address", "office@example.com")])
+        .await
+        .assert_redirect_back_without_errors();
+
+    let server = mail_settings::server().await?.expect("the server");
+    assert_eq!((server.port, server.password.as_deref()), (587, Some("a-mail-password")));
+
+    app.delete(route!(handler::destroy)?).from("/")
+        .acting_as(&admin)
+        .await
+        .assert_redirect_back_without_errors();
+    assert_eq!(mail_settings::status().await?.source, "none");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b60_a_host_with_a_scheme_or_a_bad_port_is_refused(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+
+    app.put(route!(handler::update)?).from("/")
+        .acting_as(&admin)
+        .form([("host", "https://smtp.example.com/x"), ("port", "70000"), ("from_address", "nobody")])
+        .await
+        .assert_redirect_back_with_errors(&["host", "port", "from_address"]);
+
+    assert_eq!(MailSettings::query().count().await?, 0);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b61_the_test_message_goes_to_the_administrator_who_asked(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+
+    // With no server nothing is attempted.
+    let mail = mail::fake();
+    app.post(route!(mail_tests::store)?).from("/")
+        .acting_as(&admin)
+        .await
+        .assert_redirect_back_with_errors(&["mail"]);
+    mail.assert_nothing_sent();
+
+    app.put(route!(handler::update)?).from("/").acting_as(&admin).form(SERVER).await;
+    app.post(route!(mail_tests::store)?).from("/")
+        .acting_as(&admin)
+        .header("accept-language", "ar")
+        .await
+        .assert_redirect_back_without_errors();
+
+    mail.assert_sent_where::<TestMessage>(|sent| sent.has_to(&admin.email));
+
+    Ok(())
+}

@@ -1,0 +1,64 @@
+use std::io::Write;
+
+use laravel::model::Model;
+use serde::Serialize;
+use serde_json::json;
+
+use crate::actions::audit;
+use crate::models::{AuditEntry, Comment, Note, Person, Setting, Task, User};
+
+/// ADMIN-B14: everything the workspace holds as one zip: a manifest and one JSON file per table.
+/// Sessions, queued jobs, sign-in tokens and every secret (passwords, the mail password, the AI
+/// key) are left out: the models never serialize them.
+/// shortcut: built in memory and sent at once; make it a queued job with a download when a workspace outgrows that.
+pub async fn build(actor: &User) -> laravel::Result<Vec<u8>> {
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let mut counts = serde_json::Map::new();
+
+    add(&mut zip, &mut counts, "users", User::query().get().await?)?;
+    add(&mut zip, &mut counts, "people", Person::query().get().await?)?;
+    add(&mut zip, &mut counts, "tasks", Task::query().get().await?)?;
+    add(&mut zip, &mut counts, "notes", Note::query().get().await?)?;
+    add(&mut zip, &mut counts, "comments", Comment::query().get().await?)?;
+    add(&mut zip, &mut counts, "audit_log", AuditEntry::query().get().await?)?;
+    add(
+        &mut zip,
+        &mut counts,
+        "settings",
+        Setting::query()
+            .filter(Setting::owner.eq(Setting::WORKSPACE))
+            .get()
+            .await?,
+    )?;
+
+    let manifest = json!({ "created_at": laravel::now(), "tables": counts });
+
+    file(&mut zip, "manifest.json", &manifest)?;
+
+    let bytes = zip.finish().map_err(std::io::Error::other)?.into_inner();
+
+    audit::record_change(Some(actor), "export.downloaded", AuditEntry::WORKSPACE, json!({})).await?;
+
+    Ok(bytes)
+}
+
+type Zip = zip::ZipWriter<std::io::Cursor<Vec<u8>>>;
+
+fn add<M: Model + Serialize>(
+    zip: &mut Zip,
+    counts: &mut serde_json::Map<String, serde_json::Value>,
+    table: &str,
+    rows: Vec<M>,
+) -> laravel::Result<()> {
+    counts.insert(table.to_owned(), json!(rows.len()));
+
+    file(zip, &format!("{table}.json"), &rows)
+}
+
+fn file(zip: &mut Zip, name: &str, content: &impl Serialize) -> laravel::Result<()> {
+    zip.start_file(name, zip::write::SimpleFileOptions::default())
+        .map_err(std::io::Error::other)?;
+    zip.write_all(&serde_json::to_vec_pretty(content)?)?;
+
+    Ok(())
+}

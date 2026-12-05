@@ -13,15 +13,26 @@ name = "app"
 ammonia = "4.2.6"
 comrak = { version = "1.3", default-features = false }
 docx-rs = "0.4"
+lettre = { version = "0.11.25", default-features = false, features = [
+    "smtp-transport",
+    "builder",
+    "hostname",
+    "tokio1-rustls",
+    "ring",
+    "webpki-roots",
+] }
 laravel-rust = { version = "0.2", features = ["database-sqlite"] }
 mimalloc = "0.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.11"
 typst = "0.15"
 typst-as-lib = "0.18"
 typst-layout = "0.15"
 typst-pdf = "0.15"
 unicode-normalization = "=0.1.26"
+zip = { version = "8", default-features = false, features = ["deflate"] }
+tracing = "0.1"
 
 # Line tables keep panic and backtrace locations while making builds faster and binaries smaller.
 [profile.dev]
@@ -30,5 +41,3 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = false
 
-[dev-dependencies]
-zip = { version = "8", default-features = false, features = ["deflate"] }

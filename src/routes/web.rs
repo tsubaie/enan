@@ -12,6 +12,13 @@ use crate::http::handlers::{
 use crate::http::handlers::{
     kpi_orders, kpi_readings, kpi_restorations, kpi_targets, kpis, objective_orders, objectives,
 };
+use crate::http::handlers::{
+    account, account_emails, account_other_sessions, account_passwords, account_preferences, account_sessions,
+    admin_overview, ai_connection_tests, ai_credentials, ai_settings, audit_entries, backup_downloads, backups,
+    exports, google_sign_ins, job_retries, jobs, kpi_settings, mail_settings, mail_tests, note_settings, recovery,
+    settings, sign_in_methods, task_settings, user_password_resets, user_people, users, workspace_setup,
+};
+use crate::http::middleware::ensure_active;
 
 pub fn routes(route: &mut Router) {
     route.put("/locale", locale::update);
@@ -28,9 +35,21 @@ pub fn routes(route: &mut Router) {
         route
             .post("/login/code/sign-in", code_logins::store)
             .middleware(Throttle::per_minute(10).bucket("code-login"));
+
+        // Setup, recovery and Google sign-in: the ways in beside the password and the code.
+        route.get("/setup", workspace_setup::create);
+        route
+            .post("/setup", workspace_setup::store)
+            .middleware(Throttle::per_minute(10).bucket("setup"));
+        route.get("/recovery", recovery::create);
+        route
+            .post("/recovery", recovery::store)
+            .middleware(Throttle::per_minute(10).bucket("recovery"));
+        route.get("/auth/google/redirect", google_sign_ins::create);
+        route.get("/auth/google/callback", google_sign_ins::show);
     });
 
-    route.middleware(Authenticate).group(|route| {
+    route.middleware((Authenticate, ensure_active)).group(|route| {
         route.get("/", home::show);
         route.get("/tasks", tasks::index);
         route.post("/tasks", tasks::store);
@@ -96,6 +115,49 @@ pub fn routes(route: &mut Router) {
         route.post("/comments/{comment}/pin", comment_pins::store);
         route.delete("/comments/{comment}/pin", comment_pins::destroy);
         route.delete("/logout", sessions::destroy);
+    });
+
+    // The member's own account, and Administration: one area in the shell, each page its own
+    // resource, each guarded by its own administrator-only policy.
+    route.middleware((Authenticate, ensure_active)).group(|route| {
+        route.get("/account", account::show);
+        route.patch("/account", account::update);
+        route.put("/account/email", account_emails::update);
+        route.put("/account/password", account_passwords::update);
+        route.put("/account/preferences", account_preferences::update);
+        route.delete("/account/sessions", account_other_sessions::destroy);
+        route.delete("/account/sessions/{session}", account_sessions::destroy);
+
+        route.get("/admin", admin_overview::show);
+        route.get("/admin/users", users::index);
+        route.post("/admin/users", users::store);
+        route.patch("/admin/users/{member}", users::update);
+        route.post("/admin/users/{member}/password-reset", user_password_resets::store);
+        route.put("/admin/users/{member}/person", user_people::update);
+        route.get("/admin/settings", settings::index);
+        route.patch("/admin/settings", settings::update);
+        route.get("/admin/tasks", task_settings::show);
+        route.get("/admin/notes", note_settings::show);
+        route.get("/admin/objectives", kpi_settings::show);
+        route.get("/admin/signin", sign_in_methods::show);
+        route.put("/admin/signin", sign_in_methods::update);
+        route.get("/admin/mail", mail_settings::show);
+        route.put("/admin/mail", mail_settings::update);
+        route.delete("/admin/mail", mail_settings::destroy);
+        route.post("/admin/mail/test", mail_tests::store);
+        route.get("/admin/ai", ai_settings::show);
+        route.put("/admin/ai/key", ai_credentials::update);
+        route.delete("/admin/ai/key", ai_credentials::destroy);
+        route.post("/admin/ai/test", ai_connection_tests::store);
+        route.get("/admin/backups", backups::index);
+        route.post("/admin/backups", backups::store);
+        route.delete("/admin/backups/{backup}", backups::destroy);
+        route.get("/admin/backups/{backup}/download", backup_downloads::show);
+        route.post("/admin/export", exports::store);
+        route.get("/admin/jobs", jobs::index);
+        route.delete("/admin/jobs/{job}", jobs::destroy);
+        route.post("/admin/jobs/{job}/retry", job_retries::store);
+        route.get("/admin/audit", audit_entries::index);
     });
 
     route
