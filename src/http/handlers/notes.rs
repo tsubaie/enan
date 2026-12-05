@@ -66,6 +66,8 @@ pub async fn index(
     };
     let counted = query.clone();
 
+    let narrowed = filters.committee;
+
     Ok(inertia::render(
         "notes/Index",
         props! {
@@ -75,7 +77,7 @@ pub async fn index(
             detail => inertia::lazy(async move || open_record(&user, filters.panel).await),
             tags => inertia::lazy(actions::notes::tags),
             people => inertia::lazy(actions::people::directory),
-            committees => inertia::lazy(async || actions::committees::choices(None).await),
+            committees => inertia::lazy(async move || actions::committees::choices(narrowed).await),
             attachable_tasks => inertia::lazy(actions::notes::tasks::attachable),
             today => today()?,
             messages => Locale::of(&request).messages(&["common", "notes", "committees", "errors"]),

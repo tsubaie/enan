@@ -15,10 +15,13 @@ export function useCommitteeLabel(): (committee: CommitteeChoice) => string {
             : committee.name;
 }
 
+/** COMM-B03: a committee that is archived or in the trash takes no new work. */
+export const takesWork = (committee: CommitteeChoice) => committee.status === 'active' && !committee.deleted;
+
 type Props = {
     value: string;
     onChange: (id: string) => void;
-    /** The active committees, which are the ones new work can be given to. */
+    /** The page's committees; only the ones that take new work are offered. */
     committees: CommitteeChoice[];
     /** The committee the record names now, kept in the list when it can no longer be chosen. */
     current?: CommitteeChoice | null | undefined;
@@ -29,10 +32,11 @@ type Props = {
 export function CommitteeSelect({ value, onChange, committees, current = null, name }: Props) {
     const t = useTranslations('committees');
     const label = useCommitteeLabel();
-    const held = current && !committees.some((committee) => committee.id === current.id);
+    const offered = committees.filter(takesWork);
+    const held = current && !offered.some((committee) => committee.id === current.id);
     const items = [
         { value: '', text: t('none'), label: t('none') },
-        ...[...(held ? [current] : []), ...committees].map((committee) => ({
+        ...[...(held ? [current] : []), ...offered].map((committee) => ({
             value: committee.id,
             text: label(committee),
             label: <bdi className="truncate">{label(committee)}</bdi>,
@@ -60,13 +64,14 @@ export function CommitteeChip({ committee }: { committee: CommitteeChoice }) {
 /** The committee facet Tasks and Notes share. */
 export function useCommitteeFacet(committees: CommitteeChoice[]) {
     const t = useTranslations('committees');
+    const label = useCommitteeLabel();
 
     return {
         key: 'committee',
         label: t('committee'),
         options: [
             { value: '', label: t('all') },
-            ...committees.map((committee) => ({ value: committee.id, label: committee.name })),
+            ...committees.map((committee) => ({ value: committee.id, label: label(committee) })),
         ],
     };
 }

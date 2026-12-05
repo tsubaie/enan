@@ -470,8 +470,8 @@ pub async fn reorder(user: &User, ids: &[Uuid]) -> laravel::Result<bool> {
     .await
 }
 
-/// The committees new work can be given to, by name; `current` keeps an archived or trashed
-/// committee a record already names in the list (COMM-I03).
+/// The committees new work can be given to, by name, and with them the one a list is narrowed to,
+/// which may be archived or in the trash: the pickers leave that one out (COMM-I03).
 pub async fn choices(current: Option<Uuid>) -> laravel::Result<Vec<CommitteeChoice>> {
     let offered = match current {
         Some(current) => Committee::active() | Committee::id.eq(current),
@@ -505,8 +505,15 @@ pub async fn takes_work(sent: Option<&Option<Uuid>>, current: Option<Uuid>) -> l
 /// with the making of each, which the audit log does not hold.
 // shortcut: the newest 50 only, where the original pages by cursor; page when a committee outgrows it.
 async fn linked_activity(committee: &Committee) -> laravel::Result<Vec<LinkedActivity>> {
-    let tasks = Task::query().filter(Task::committee_id.eq(committee.id)).get().await?;
-    let notes = Note::query().filter(Note::committee_id.eq(committee.id)).get().await?;
+    // Only what an entry needs: a note's content can be 50,000 characters.
+    let made_at = |table: &'static str| {
+        db::table(table)
+            .filter(db::col("committee_id").eq(committee.id))
+            .select(["id", "created_at"])
+            .get::<(Uuid, Timestamp)>()
+    };
+    let tasks = made_at("tasks").await?;
+    let notes = made_at("notes").await?;
 
     let made = |id: Uuid, kind: &'static str, at: Timestamp| LinkedActivity {
         id,
@@ -516,15 +523,15 @@ async fn linked_activity(committee: &Committee) -> laravel::Result<Vec<LinkedAct
     };
     let mut all: Vec<LinkedActivity> = [made(committee.id, "committee", committee.created_at)]
         .into_iter()
-        .chain(tasks.iter().map(|task| made(task.id, "task", task.created_at)))
-        .chain(notes.iter().map(|note| made(note.id, "note", note.created_at)))
+        .chain(tasks.iter().map(|(id, at)| made(*id, "task", *at)))
+        .chain(notes.iter().map(|(id, at)| made(*id, "note", *at)))
         .collect();
 
     let subjects: Vec<Uuid> = all.iter().map(|made| made.id).collect();
     let kind_of = |subject: Uuid| {
         if subject == committee.id {
             "committee"
-        } else if tasks.iter().any(|task| task.id == subject) {
+        } else if tasks.iter().any(|(id, _)| *id == subject) {
             "task"
         } else {
             "note"
@@ -566,7 +573,8 @@ fn counted(query: Builder<Committee>, today: Date) -> Builder<Committee> {
             Committee::completed_tasks,
             Committee::overdue_tasks.query(|tasks| tasks.filter(Task::due_date.lt(today))),
             Committee::today_tasks.query(|tasks| tasks.filter(Task::due_date.eq(today))),
-            Committee::notes,
+            // The notes its tab and the Notes list show: an archived one is in neither.
+            Committee::notes.query(|notes| notes.filter(!Note::archived())),
         ))
         .with_max(Committee::notes, Note::note_date)
 }
