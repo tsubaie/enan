@@ -89,6 +89,8 @@ type Props<T extends Entity, D extends Revised, P> = {
     /** The module's own bulk actions. */
     bulkActions?: BulkAction<T>[];
     record: (record: D, api: RecordApi<P>) => ReactNode;
+    /** EP-B50: the module's own entries in the record's menu, such as archiving a note. */
+    recordMenu?: (record: D) => ReactNode;
     /** A record that is read, not edited: edits still waiting when it turns out so are dropped (EP-B10). */
     readOnly?: (record: D) => boolean;
     createForm: (api: CreateApi) => ReactNode;
@@ -307,6 +309,7 @@ export function EntityPage<T extends Entity, D extends Revised, P extends object
                         guard={guard}
                         readOnly={props.readOnly}
                         render={props.record}
+                        menu={props.recordMenu}
                     />
                 ) : panel.loading ? (
                     <EntityDetailSkeleton />
@@ -383,6 +386,7 @@ type RecordProps<D extends Revised, P extends object> = {
     guard: { current: Leave };
     readOnly?: ((record: D) => boolean) | undefined;
     render: (record: D, api: RecordApi<P>) => ReactNode;
+    menu?: ((record: D) => ReactNode) | undefined;
 };
 
 // The open record: its saves, its delete and restore, and what the reader is told about each.
@@ -417,6 +421,7 @@ function RecordPanel<D extends Revised, P extends object>(props: RecordProps<D, 
             close={() => api.leave(props.close)}
             pending={api.acting}
             remove={record.deleted_at ? undefined : () => void api.remove()}
+            menu={record.deleted_at ? undefined : props.menu?.(record)}
         >
             <div className="mb-4 grid gap-3 empty:hidden">
                 {api.state === 'conflict' && (

@@ -96,6 +96,9 @@
         "notes": "الملاحظات",
         "mentionPeople": "الإشارة إلى شخص",
         "clickToWrite": "انقر للكتابة…",
+        "mode": "الوضع",
+        "readMode": "قراءة",
+        "writeMode": "كتابة",
         "expandContent": "توسيع",
         "collapseContent": "إنهاء العرض الموسّع",
         "expandedDescription": "النص في عرض موسّع للقراءة والكتابة. زر Escape يغادر النص أولًا ثم يغلق العرض.",
@@ -107,6 +110,7 @@
         "italic": "مائل",
         "bulletList": "قائمة نقطية",
         "checklist": "قائمة مهام",
+        "divider": "فاصل",
         "mentionCreate": "إضافة \"{name}\"",
         "sort": "ترتيب حسب",
         "committees": "اللجان",
@@ -193,7 +197,12 @@
             "notes_changed": "تعديل الملاحظات",
             "assignment_changed": "تغيير إسناد المهام",
             "tags_changed": "تغيير الوسوم",
-            "mark_changed": "تغيير الأحرف أو اللون"
+            "mark_changed": "تغيير الأحرف أو اللون",
+            "content_changed": "تعديل المحتوى",
+            "type_changed": "تغيير النوع",
+            "date_changed": "تغيير التاريخ",
+            "archived": "أرشفة",
+            "unarchived": "إلغاء الأرشفة"
         }
     },
     "people": {
@@ -1029,6 +1038,9 @@
         "templateOneOnOne": "لقاء فردي",
         "committeeColumn": "اللجنة",
         "deletedToast": "نُقلت الملاحظة إلى المحذوفات",
+        "deletedManyToast": "نُقلت الملاحظات إلى المحذوفات",
+        "contentPlaceholder": "اكتب الملاحظة…",
+        "tagRefused": "في هذه الملاحظات عشرة وسوم، فلم يتغير شيء:",
         "voiceMemos": "المذكرات الصوتية",
         "uploadAudio": "رفع ملف صوتي",
         "recorderLabel": "مسجّل الصوت",

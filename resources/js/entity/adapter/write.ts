@@ -30,6 +30,13 @@ export function write(
             preserveState: true,
             preserveScroll: true,
             showProgress: false,
+            // The answer names the address the write was sent from. The reader may have changed it
+            // since without a request (EP-B44), and theirs is the one that stands.
+            onBeforeUpdate: (page) => {
+                if (new URL(page.url, window.location.origin).pathname === window.location.pathname) {
+                    page.url = `${window.location.pathname}${window.location.search}`;
+                }
+            },
             onSuccess: (page) => resolve(page.props),
             // TASKS-B12: a stale revision comes back as an error on `revision`.
             // Flashed data arrives before the errors it explains.

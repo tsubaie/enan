@@ -18,6 +18,8 @@ export function panelUrl(url: string, next: Partial<PanelState>): string {
 
     target.searchParams.delete('panel');
     target.searchParams.delete('new');
+    // EP-B44: an expanded field belongs to the record and the list it was opened on.
+    target.searchParams.delete('focus');
 
     if (next.creating) {
         target.searchParams.set('new', '1');
@@ -42,6 +44,8 @@ export function listUrl(url: string, { facets, ...patch }: ListPatch): string {
 
     target.searchParams.delete('panel');
     target.searchParams.delete('new');
+    // EP-B44: an expanded field belongs to the record and the list it was opened on.
+    target.searchParams.delete('focus');
 
     for (const [key, value] of Object.entries({ ...patch, ...facets })) {
         if (value) {

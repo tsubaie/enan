@@ -3,7 +3,8 @@ use laravel::http::middleware::{PreventRequestForgery, Throttle};
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    code_logins, comment_likes, comment_pins, comments, home, locale, login_codes, people, person_deletions,
+    code_logins, comment_likes, comment_pins, comments, home, locale, login_codes, note_archives, note_bulk_archives,
+    note_bulk_tags, note_checklist_items, note_deletions, note_restorations, notes, people, person_deletions,
     person_restorations, sessions, task_completions, task_deletions, task_groups, task_promotions, task_reopenings,
     task_restorations, task_subtask_orders, tasks,
 };
@@ -47,6 +48,18 @@ pub fn routes(route: &mut Router) {
         route.patch("/people/{person}", people::update);
         route.delete("/people/{person}", people::destroy);
         route.post("/people/{person}/restoration", person_restorations::store);
+        route.get("/notes", notes::index);
+        route.post("/notes", notes::store);
+        route.post("/notes/deletions", note_deletions::store);
+        route.delete("/notes/deletions/{op}", note_deletions::destroy);
+        route.post("/notes/archives", note_bulk_archives::store);
+        route.post("/notes/tags", note_bulk_tags::store);
+        route.patch("/notes/{note}", notes::update);
+        route.delete("/notes/{note}", notes::destroy);
+        route.post("/notes/{note}/restoration", note_restorations::store);
+        route.post("/notes/{note}/archive", note_archives::store);
+        route.delete("/notes/{note}/archive", note_archives::destroy);
+        route.patch("/notes/{note}/checklist-items/{index}", note_checklist_items::update);
         route.post("/comments", comments::store);
         route.post("/comments/{comment}/like", comment_likes::store);
         route.delete("/comments/{comment}/like", comment_likes::destroy);

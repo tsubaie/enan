@@ -1,0 +1,582 @@
+use laravel::db::{self, Builder, Condition, IntoExpr, Json};
+use laravel::model::create;
+use laravel::pagination::Paginator;
+use laravel::str::Uuid;
+use laravel::time::civil::Date;
+use laravel::time::{Timestamp, ToSpan};
+use laravel::validation::Sometimes;
+use serde::Serialize;
+
+use crate::actions::audit;
+use crate::actions::people::{TagCount, distinct};
+use crate::models::{Note, NotePolicy, NoteType, User};
+use crate::support::markdown;
+use crate::support::notes::{Band, NoteSort, NoteView, band_of, search_text};
+use crate::support::search::normalize;
+use crate::support::tasks::today;
+
+const PAGE: u64 = 20;
+
+/// NOTES-I03.
+pub const TAG_LIMIT: usize = 10;
+
+#[derive(Clone, Debug, Default)]
+pub struct NoteQuery {
+    pub view: NoteView,
+    pub sort: Option<NoteSort>,
+    pub search: Option<String>,
+    pub note_type: Option<NoteType>,
+    pub tag: Option<String>,
+}
+
+#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+pub struct NoteCounts {
+    pub all: u64,
+    pub this_week: u64,
+    pub board_meeting: u64,
+    pub executive_meeting: u64,
+    pub sector_meeting: u64,
+    pub one_on_one: u64,
+    pub personal: u64,
+    pub other: u64,
+    pub archived: u64,
+    pub trash: u64,
+}
+
+#[laravel::input(fills = Note)]
+#[validate(authorize(NotePolicy::create))]
+pub struct NewNote {
+    #[validate(required, max_length(500))]
+    pub title: String,
+    #[validate(max_length(50000))]
+    pub content: Option<String>,
+    pub note_type: Option<NoteType>,
+    /// NOTES-B01: the workspace's today when the form leaves it out.
+    #[fill(skip)]
+    pub note_date: Option<Date>,
+}
+
+#[laravel::input(fills = Note)]
+#[validate(authenticated)]
+pub struct EditNote {
+    #[fill(skip)]
+    #[validate(required)]
+    pub revision: i64,
+    #[validate(required, max_length(500))]
+    pub title: Sometimes<String>,
+    #[validate(max_length(50000))]
+    pub content: Sometimes<Option<String>>,
+    pub note_type: Sometimes<Option<NoteType>>,
+    pub note_date: Sometimes<Date>,
+    #[fill(skip)]
+    #[validate(max_items(10), each(required, max_length(50)))]
+    pub tags: Sometimes<Vec<String>>,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct AtRevision {
+    #[validate(required)]
+    pub revision: i64,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct DeleteNote {
+    #[validate(required)]
+    pub revision: i64,
+    #[validate(required)]
+    pub op: Uuid,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct DeleteNotes {
+    #[validate(required)]
+    pub op: Uuid,
+    #[validate(required, min_items(1), max_items(200))]
+    pub ids: Vec<Uuid>,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct ArchiveNotes {
+    #[validate(required, min_items(1), max_items(200))]
+    pub ids: Vec<Uuid>,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct TagNotes {
+    #[validate(required, min_items(1), max_items(200))]
+    pub ids: Vec<Uuid>,
+    #[validate(required, max_length(50))]
+    pub tag: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct NoteRow {
+    pub id: Uuid,
+    pub revision: i64,
+    pub title: String,
+    pub note_type: Option<NoteType>,
+    pub note_date: Date,
+    pub band: Band,
+    pub tags: Vec<String>,
+    pub archived_at: Option<Timestamp>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct NoteDetail {
+    #[serde(flatten)]
+    pub row: NoteRow,
+    pub content: Option<String>,
+    /// NOTES-B07: the content as HTML that is safe to show.
+    pub content_html: String,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+    pub deleted_at: Option<Timestamp>,
+    pub deleted_op_id: Option<Uuid>,
+    pub activity: Vec<audit::Activity>,
+}
+
+/// What became of a bulk tag: NOTES-B12 changes every chosen note or none.
+pub enum Tagging {
+    Done,
+    /// The titles of the notes that already carry ten tags.
+    Full(Vec<String>),
+}
+
+impl NoteRow {
+    fn of(note: Note, today: Date) -> Self {
+        Self {
+            band: band_of(note.note_date, today),
+            id: note.id,
+            revision: note.revision,
+            title: note.title,
+            note_type: note.note_type,
+            note_date: note.note_date,
+            tags: note.tags.0,
+            archived_at: note.archived_at,
+        }
+    }
+}
+
+pub async fn list(query: &NoteQuery) -> laravel::Result<Paginator<NoteRow>> {
+    let today = today()?;
+    let notes = narrowed(query).filter(in_view(query.view, searching(query), today));
+
+    let notes = match (query.sort, query.view) {
+        (Some(NoteSort::Title), _) => notes.order_by(db::raw!("lower(title)")),
+        (Some(NoteSort::CreatedAt), _) => notes.order_by(Note::created_at.desc()),
+        (None, NoteView::Trash) => notes.order_by(Note::deleted_at.desc()),
+        (None, _) => notes.order_by(Note::note_date.desc()).order_by(Note::created_at.desc()),
+    };
+    let page = notes.order_by(Note::id.desc()).paginate(PAGE).await?;
+
+    Ok(page.map(|note| NoteRow::of(note, today)))
+}
+
+/// NOTES-B02: each view counted under the search and facets the list is under.
+pub async fn counts(query: &NoteQuery) -> laravel::Result<NoteCounts> {
+    let today = today()?;
+    let searching = searching(query);
+    let count = |sum: Option<i64>| u64::try_from(sum.unwrap_or(0)).unwrap_or(0);
+
+    let views = [
+        (NoteView::All, "all"),
+        (NoteView::ThisWeek, "this_week"),
+        (NoteView::BoardMeeting, "board_meeting"),
+        (NoteView::ExecutiveMeeting, "executive_meeting"),
+        (NoteView::SectorMeeting, "sector_meeting"),
+        (NoteView::OneOnOne, "one_on_one"),
+        (NoteView::Personal, "personal"),
+        (NoteView::Other, "other"),
+        (NoteView::Archived, "archived"),
+        (NoteView::Trash, "trash"),
+    ];
+    let tally: Option<Tally> = narrowed(query)
+        .select_column(Note::id)
+        .select(views.map(|(view, name)| in_view(view, searching, today).into_expr().sum().alias(name)))
+        .first()
+        .await?;
+    let tally = tally.unwrap_or_default();
+
+    Ok(NoteCounts {
+        all: count(tally.all),
+        this_week: count(tally.this_week),
+        board_meeting: count(tally.board_meeting),
+        executive_meeting: count(tally.executive_meeting),
+        sector_meeting: count(tally.sector_meeting),
+        one_on_one: count(tally.one_on_one),
+        personal: count(tally.personal),
+        other: count(tally.other),
+        archived: count(tally.archived),
+        trash: count(tally.trash),
+    })
+}
+
+pub async fn detail(note: Note) -> laravel::Result<NoteDetail> {
+    Ok(NoteDetail {
+        content_html: markdown::render(note.content.as_deref().unwrap_or_default()),
+        content: note.content.clone(),
+        created_at: note.created_at,
+        updated_at: note.updated_at,
+        deleted_at: note.deleted_at,
+        deleted_op_id: note.deleted_op_id,
+        activity: audit::history(note.id, note.created_at, "", Vec::new()).await?,
+        row: NoteRow::of(note, today()?),
+    })
+}
+
+pub async fn create(user: &User, input: NewNote) -> laravel::Result<Note> {
+    let note_date = match input.note_date {
+        Some(date) => date,
+        None => today()?,
+    };
+
+    let search_text = search_text(&input.title, input.content.as_deref(), &[]);
+
+    create!(Note {
+        search_text,
+        note_date: note_date,
+        created_by: user.id,
+        updated_by: user.id,
+        ..input
+    })
+    .await
+}
+
+/// Whether the edit was saved: `false` means the note has changed since the reader loaded it.
+pub async fn update(user: &User, note: &Note, input: EditNote) -> laravel::Result<bool> {
+    let tags = input.tags.present().map(|tags| distinct(tags));
+    let content = match input.content.present() {
+        Some(content) => content.as_deref(),
+        None => note.content.as_deref(),
+    };
+
+    let mut save = at_revision(note, input.revision)
+        .filter(Note::live())
+        .update()
+        .fill(&input)
+        .increment(Note::revision, 1)
+        .updated_by(user.id)
+        .search_text(search_text(
+            input.title.present().unwrap_or(&note.title),
+            content,
+            tags.as_deref().unwrap_or(&note.tags.0),
+        ));
+
+    let mut changed = changes(note, &input);
+
+    if let Some(tags) = tags {
+        changed.extend((tags != note.tags.0).then_some("note.tags_changed"));
+        save = save.tags(Json(tags));
+    }
+    // Nothing changed: the note keeps its revision and who last touched it.
+    if changed.is_empty() {
+        return Ok(true);
+    }
+
+    db::transaction(async |_| {
+        if save.await? == 0 {
+            return Ok(false);
+        }
+
+        for action in changed {
+            audit::record(user, action, note.id, None).await?;
+        }
+
+        Ok(true)
+    })
+    .await
+}
+
+fn changes(note: &Note, input: &EditNote) -> Vec<&'static str> {
+    fn differs<T: PartialEq>(sent: &Sometimes<T>, current: &T) -> bool {
+        sent.present().is_some_and(|value| value != current)
+    }
+
+    [
+        (differs(&input.title, &note.title), "note.title_changed"),
+        (differs(&input.content, &note.content), "note.content_changed"),
+        (differs(&input.note_type, &note.note_type), "note.type_changed"),
+        (differs(&input.note_date, &note.note_date), "note.date_changed"),
+    ]
+    .into_iter()
+    .filter_map(|(changed, action)| changed.then_some(action))
+    .collect()
+}
+
+/// NOTES-B25: flips one checklist box of the content. `None` when the content has no such box.
+pub async fn toggle_item(user: &User, note: &Note, index: usize, input: AtRevision) -> laravel::Result<Option<bool>> {
+    let Some(content) = markdown::toggle_task(note.content.as_deref().unwrap_or_default(), index) else {
+        return Ok(None);
+    };
+
+    let save = at_revision(note, input.revision)
+        .filter(Note::live())
+        .update()
+        .increment(Note::revision, 1)
+        .updated_by(user.id)
+        .content(content);
+
+    changed(user, note, "note.content_changed", save).await.map(Some)
+}
+
+/// NOTES-B10.
+pub async fn archive(user: &User, note: &Note, input: AtRevision) -> laravel::Result<bool> {
+    let save = at_revision(note, input.revision)
+        .filter(Note::live() & !Note::archived())
+        .update()
+        .increment(Note::revision, 1)
+        .updated_by(user.id)
+        .archived_at(laravel::now());
+
+    changed(user, note, "note.archived", save).await
+}
+
+pub async fn unarchive(user: &User, note: &Note, input: AtRevision) -> laravel::Result<bool> {
+    let save = at_revision(note, input.revision)
+        .filter(Note::live() & Note::archived())
+        .update()
+        .increment(Note::revision, 1)
+        .updated_by(user.id)
+        .archived_at(None::<Timestamp>);
+
+    changed(user, note, "note.unarchived", save).await
+}
+
+/// NOTES-B11, NOTES-I07: the trash leaves `archived_at` as it was.
+pub async fn delete(user: &User, note: &Note, input: DeleteNote) -> laravel::Result<bool> {
+    let save = at_revision(note, input.revision)
+        .filter(Note::live())
+        .update()
+        .increment(Note::revision, 1)
+        .deleted_at(laravel::now())
+        .deleted_op_id(input.op)
+        .updated_by(user.id);
+
+    changed(user, note, "note.deleted", save).await
+}
+
+pub async fn restore(user: &User, note: &Note, input: DeleteNote) -> laravel::Result<bool> {
+    db::transaction(async |_| {
+        let removed = at_revision(note, input.revision).filter(Note::deleted_op_id.eq(input.op));
+
+        Ok(put_back(user, removed).await? == 1)
+    })
+    .await
+}
+
+pub async fn delete_many(user: &User, input: DeleteNotes) -> laravel::Result<u64> {
+    // A delete loses nothing a reader wrote and can be undone, so it does not name revisions.
+    let delete = Note::query()
+        .filter(Note::id.is_in(&input.ids) & Note::live())
+        .update()
+        .increment(Note::revision, 1)
+        .deleted_at(laravel::now())
+        .deleted_op_id(input.op)
+        .updated_by(user.id);
+
+    db::transaction(async |_| {
+        let deleted = delete.await?;
+
+        // A request that arrives twice has nothing left to delete, and must not audit the first one's rows again.
+        if deleted == 0 {
+            return Ok(0);
+        }
+
+        for note in of_operation(input.op).get().await? {
+            audit::record(user, "note.deleted", note.id, None).await?;
+        }
+
+        Ok(deleted)
+    })
+    .await
+}
+
+pub async fn restore_operation(user: &User, op: Uuid) -> laravel::Result<u64> {
+    db::transaction(async |_| put_back(user, of_operation(op)).await).await
+}
+
+/// NOTES-B12: a note that is already archived is left as it is.
+pub async fn archive_many(user: &User, input: ArchiveNotes) -> laravel::Result<()> {
+    db::transaction(async |_| {
+        let notes = Note::query()
+            .filter(Note::id.is_in(&input.ids) & Note::live() & !Note::archived())
+            .get()
+            .await?;
+
+        for note in notes {
+            Note::query()
+                .filter(Note::id.eq(note.id))
+                .update()
+                .increment(Note::revision, 1)
+                .updated_by(user.id)
+                .archived_at(laravel::now())
+                .await?;
+            audit::record(user, "note.archived", note.id, None).await?;
+        }
+
+        Ok(())
+    })
+    .await
+}
+
+/// NOTES-B12: a note that has the tag is left as it is; one that is full stops the whole request.
+pub async fn tag_many(user: &User, input: TagNotes) -> laravel::Result<Tagging> {
+    let tag = input.tag.trim();
+
+    db::transaction(async |_| {
+        let notes = Note::query()
+            .filter(Note::id.is_in(&input.ids) & Note::live())
+            .get()
+            .await?;
+        let untagged: Vec<Note> = notes
+            .into_iter()
+            .filter(|note| {
+                !note
+                    .tags
+                    .0
+                    .iter()
+                    .any(|other| other.to_lowercase() == tag.to_lowercase())
+            })
+            .collect();
+        let full: Vec<String> = untagged
+            .iter()
+            .filter(|note| note.tags.0.len() >= TAG_LIMIT)
+            .map(|note| note.title.clone())
+            .collect();
+
+        if !full.is_empty() {
+            return Ok(Tagging::Full(full));
+        }
+
+        for note in untagged {
+            let mut tags = note.tags.0;
+            tags.push(tag.to_owned());
+
+            Note::query()
+                .filter(Note::id.eq(note.id))
+                .update()
+                .increment(Note::revision, 1)
+                .updated_by(user.id)
+                .search_text(search_text(&note.title, note.content.as_deref(), &tags))
+                .tags(Json(tags))
+                .await?;
+            audit::record(user, "note.tags_changed", note.id, None).await?;
+        }
+
+        Ok(Tagging::Done)
+    })
+    .await
+}
+
+/// NOTES-B13: the tags in use on notes not in the trash, most used first.
+// The query builder cannot read from `json_each`, so this one statement is SQL; it carries no input.
+pub async fn tags() -> laravel::Result<Vec<TagCount>> {
+    db::query!(
+        "SELECT tag.value AS tag, COUNT(*) AS count
+         FROM notes, json_each(notes.tags) AS tag
+         WHERE notes.deleted_at IS NULL
+         GROUP BY tag.value
+         ORDER BY COUNT(*) DESC, lower(tag.value), tag.value"
+    )
+    .select_as::<TagCount>()
+    .await
+}
+
+/// One fenced write and its audit entry: `false` when the note was not at that revision, or not in that state.
+async fn changed(
+    user: &User,
+    note: &Note,
+    action: &str,
+    save: impl IntoFuture<Output = laravel::Result<u64>>,
+) -> laravel::Result<bool> {
+    db::transaction(async |_| {
+        if save.await? == 0 {
+            return Ok(false);
+        }
+
+        audit::record(user, action, note.id, None).await?;
+
+        Ok(true)
+    })
+    .await
+}
+
+async fn put_back(user: &User, removed: Builder<Note>) -> laravel::Result<u64> {
+    let notes = removed.filter(Note::trashed()).get().await?;
+
+    for note in &notes {
+        Note::query()
+            .filter(Note::id.eq(note.id))
+            .update()
+            .increment(Note::revision, 1)
+            .deleted_at(None::<Timestamp>)
+            .deleted_op_id(None::<Uuid>)
+            .updated_by(user.id)
+            .await?;
+
+        audit::record(user, "note.restored", note.id, None).await?;
+    }
+
+    Ok(notes.len() as u64)
+}
+
+fn at_revision(note: &Note, revision: i64) -> Builder<Note> {
+    Note::query().filter(Note::id.eq(note.id) & Note::revision.eq(revision))
+}
+
+fn of_operation(op: Uuid) -> Builder<Note> {
+    Note::query().filter(Note::trashed() & Note::deleted_op_id.eq(op))
+}
+
+fn searching(query: &NoteQuery) -> bool {
+    query.search.as_deref().is_some_and(|search| !search.trim().is_empty())
+}
+
+/// NOTES-B02: an archived note shows outside Archived and Trash only to a search.
+fn in_view(view: NoteView, searching: bool, today: Date) -> Condition {
+    let shown = if searching {
+        Note::live()
+    } else {
+        Note::live() & !Note::archived()
+    };
+
+    match view {
+        NoteView::All => shown,
+        NoteView::ThisWeek => shown & Note::note_date.between(today.saturating_sub(6.days()), today),
+        NoteView::Archived => Note::live() & Note::archived(),
+        NoteView::Trash => Note::trashed(),
+        typed => shown & Note::note_type.eq(typed.note_type()),
+    }
+}
+
+fn narrowed(query: &NoteQuery) -> Builder<Note> {
+    let phrase = query.search.as_deref().map(|search| normalize(search.trim()));
+
+    Note::query()
+        .filter(
+            phrase
+                .filter(|phrase| !phrase.is_empty())
+                .map(|phrase| Note::search_text.contains(phrase)),
+        )
+        .filter(query.note_type.map(|note_type| Note::note_type.eq(note_type)))
+        .filter(query.tag.as_deref().map(|tag| Note::tags.json_contains(tag)))
+}
+
+#[derive(db::FromRow, Default)]
+struct Tally {
+    all: Option<i64>,
+    this_week: Option<i64>,
+    board_meeting: Option<i64>,
+    executive_meeting: Option<i64>,
+    sector_meeting: Option<i64>,
+    one_on_one: Option<i64>,
+    personal: Option<i64>,
+    other: Option<i64>,
+    archived: Option<i64>,
+    trash: Option<i64>,
+}

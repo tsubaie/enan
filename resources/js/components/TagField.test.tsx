@@ -126,6 +126,14 @@ describe('TagField', () => {
         expect(screen.getByRole('status').textContent).toBe('5 of 5 tags');
     });
 
+    it('NOTES-I03: a record with its own limit takes tags up to it', () => {
+        const five = Array.from({ length: 5 }, (_, index) => `tag ${index}`);
+
+        renderWithMessages(<TagField tags={five} suggestions={[]} limit={10} save={vi.fn()} />);
+
+        expect(screen.getByRole('combobox')).toBeTruthy();
+    });
+
     it('PEOPLE-B10: the fifth tag moves the keyboard to its remove button', () => {
         const { input } = mount(['a', 'b', 'c', 'd']);
 

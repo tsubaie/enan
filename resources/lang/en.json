@@ -96,6 +96,9 @@
         "notes": "Notes",
         "mentionPeople": "Mention someone",
         "clickToWrite": "Click to write…",
+        "mode": "Mode",
+        "readMode": "Read",
+        "writeMode": "Write",
         "expandContent": "Expand",
         "collapseContent": "Exit expanded view",
         "expandedDescription": "The text in an expanded view for reading and writing. Escape leaves the text first, then closes the view.",
@@ -107,6 +110,7 @@
         "italic": "Italic",
         "bulletList": "Bullet list",
         "checklist": "Checklist",
+        "divider": "Divider",
         "mentionCreate": "Add “{name}”",
         "sort": "Sort by",
         "committees": "Committees",
@@ -193,7 +197,12 @@
             "notes_changed": "Notes edited",
             "assignment_changed": "Task assignment changed",
             "tags_changed": "Tags changed",
-            "mark_changed": "Initials or colour changed"
+            "mark_changed": "Initials or colour changed",
+            "content_changed": "Content edited",
+            "type_changed": "Type changed",
+            "date_changed": "Date changed",
+            "archived": "Archived",
+            "unarchived": "Unarchived"
         }
     },
     "people": {
@@ -1029,6 +1038,9 @@
         "templateOneOnOne": "One-on-one",
         "committeeColumn": "Committee",
         "deletedToast": "Note moved to trash",
+        "deletedManyToast": "Notes moved to trash",
+        "contentPlaceholder": "Write the note…",
+        "tagRefused": "These notes already have ten tags, so nothing was changed:",
         "voiceMemos": "Voice memos",
         "uploadAudio": "Upload audio",
         "recorderLabel": "Voice recorder",
