@@ -19,7 +19,6 @@ pub async fn create(request: Request) -> Page {
     inertia::render("auth/LoginCode", props! { messages => sign_in_messages(&request) })
 }
 
-/// Emails a sign-in code. The response is the same whether or not the address has an account.
 pub async fn store(form: ValidRequest<RequestLoginCode>) -> laravel::Result<Redirect> {
     let limited = rate_limit::attempt(
         &format!("login-code-send:{}", form.email),

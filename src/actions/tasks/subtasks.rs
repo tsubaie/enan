@@ -12,7 +12,6 @@ use crate::actions::audit;
 use crate::models::{Task, User};
 use crate::support::tasks::search_text;
 
-/// How far a checklist is (TASKS-B08).
 #[derive(Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Progress {
     pub done: u64,
@@ -20,7 +19,6 @@ pub struct Progress {
 }
 
 impl Progress {
-    /// From the counts a list query loaded with the task; a task without subtasks has none.
     pub fn of(task: &Task) -> Option<Self> {
         let total = task.subtasks.count();
 
@@ -31,12 +29,10 @@ impl Progress {
     }
 }
 
-/// One line of a record's checklist.
 #[derive(Debug, Serialize)]
 pub struct Subtask {
     #[serde(flatten)]
     pub row: TaskRow,
-    /// The operation that trashed it, which its Restore names.
     pub deleted_op_id: Option<Uuid>,
 }
 
@@ -59,22 +55,16 @@ pub struct OrderSubtasks {
 pub struct GroupTasks {
     #[validate(required, max_length(500))]
     pub title: String,
-    /// TASKS-B09: two or more, in the order they become subtasks.
     #[validate(required, min_items(2), max_items(200))]
     pub ids: Vec<Uuid>,
 }
 
-/// How grouping ended.
 #[derive(Debug)]
 pub enum Grouping {
-    /// The id of the new parent.
     Done(Uuid),
-    /// The titles of the chosen tasks that cannot become subtasks (TASKS-I01); empty when one of
-    /// them no longer exists.
     Refused(Vec<String>),
 }
 
-/// The position after the last live sibling.
 pub async fn next_order(parent: Option<Uuid>) -> laravel::Result<i64> {
     let siblings = match parent {
         Some(parent) => Task::parent_id.eq(parent),
@@ -89,7 +79,6 @@ pub async fn next_order(parent: Option<Uuid>) -> laravel::Result<i64> {
     Ok(last.map_or(0, |order| order + 1))
 }
 
-/// TASKS-I01: only a live top-level task takes subtasks.
 pub async fn takes_subtasks(parent: Uuid) -> laravel::Result<bool> {
     Task::query()
         .filter(Task::id.eq(parent) & Task::live() & Task::top_level())
@@ -97,7 +86,6 @@ pub async fn takes_subtasks(parent: Uuid) -> laravel::Result<bool> {
         .await
 }
 
-/// The record's checklist, and the subtasks trashed on their own.
 pub async fn checklist(task: &Task, today: Date) -> laravel::Result<(Vec<Subtask>, Vec<Subtask>)> {
     let children = Task::query()
         .filter(Task::parent_id.eq(task.id))
@@ -109,7 +97,6 @@ pub async fn checklist(task: &Task, today: Date) -> laravel::Result<(Vec<Subtask
     let (mut shown, mut trashed) = (Vec::new(), Vec::new());
 
     for child in children {
-        // A task in the trash shows what its Restore brings back; a live one shows what is live...
         let with_parent = match task.deleted_op_id {
             Some(op) => child.deleted_op_id == Some(op),
             None => child.deleted_at.is_none(),
@@ -129,7 +116,6 @@ pub async fn checklist(task: &Task, today: Date) -> laravel::Result<(Vec<Subtask
     Ok((shown, trashed))
 }
 
-/// TASKS-I04: the live subtasks of trashed tasks go with them, under the same operation.
 pub async fn trash_under(user: &User, parents: &[Uuid], op: Uuid) -> laravel::Result<()> {
     let subtasks = Task::query()
         .filter(Task::parent_id.is_in(parents) & Task::live())
@@ -152,8 +138,6 @@ pub async fn trash_under(user: &User, parents: &[Uuid], op: Uuid) -> laravel::Re
     Ok(())
 }
 
-/// Brings trashed rows back and says how many came. A subtask whose parent stays in the trash is
-/// left there; one that returns without its parent goes to the end of the checklist (TASKS-I05).
 pub async fn restore(user: &User, rows: &[Task]) -> laravel::Result<usize> {
     let together: HashSet<Uuid> = rows.iter().map(|row| row.id).collect();
     let mut restored = 0;
@@ -212,7 +196,6 @@ pub async fn reorder(user: &User, parent: &Task, ids: &[Uuid]) -> laravel::Resul
     let live: HashSet<Uuid> = subtasks().get().await?.iter().map(|task| task.id).collect();
     let named: HashSet<Uuid> = ids.iter().copied().collect();
 
-    // A checklist that gained or lost a line since the reader saw it is not the one they ordered...
     if named != live || named.len() != ids.len() {
         return Ok(Write::Stale);
     }
@@ -246,7 +229,6 @@ pub async fn group(user: &User, input: GroupTasks) -> laravel::Result<Grouping> 
         .filter_map(|subtask| subtask.parent_id)
         .collect();
 
-    // TASKS-I01: a task that has subtasks, or is one, cannot go under a parent...
     let refused: Vec<String> = chosen
         .iter()
         .filter(|task| task.deleted_at.is_some() || task.parent_id.is_some() || parents.contains(&task.id))

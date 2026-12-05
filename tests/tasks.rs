@@ -4,12 +4,10 @@ use laravel::model::create;
 use laravel::testing::prelude::*;
 use laravel::time::ToSpan;
 
-/// Every open task, whatever view the list would pick by default.
 fn all() -> laravel::Result<String> {
     Ok(format!("{}?view=all", route!(tasks::index)?))
 }
 
-/// The list with one record open (ADR 0086).
 fn record(id: &str) -> laravel::Result<String> {
     Ok(format!("{}&panel={id}", all()?))
 }
@@ -64,7 +62,6 @@ async fn tasks_b03_a_row_carries_its_band(app: Application) -> laravel::Result<(
     }
     Task::factory().due(today).completed().create().await?;
 
-    // TASKS-B07: without a chosen sort the open tasks are in band order, undated last...
     app.get(all()?)
         .acting_as(&user)
         .await
@@ -151,7 +148,6 @@ async fn tasks_b01_a_task_needs_only_a_title(app: Application) -> laravel::Resul
         .first_or_fail()
         .await?;
 
-    // The new record opens, and the list behind it has the new row...
     app.get(record(&task.id.to_string())?)
         .acting_as(&user)
         .await
@@ -184,7 +180,6 @@ async fn tasks_b01_a_new_task_takes_an_open_status(app: Application) -> laravel:
     let task = Task::query().first_or_fail().await?;
     assert_eq!(task.status, TaskStatus::WaitingOn);
 
-    // Completing is its own action (TASKS-B02), so a task is not created completed.
     app.post(route!(tasks::store)?)
         .acting_as(&user)
         .from(&route!(tasks::index)?)

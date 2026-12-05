@@ -24,7 +24,6 @@ pub async fn create(request: Request) -> Page {
     inertia::render("auth/Login", props! { messages => sign_in_messages(&request) })
 }
 
-/// Signs in with email and password. Only failed attempts count toward the limit.
 pub async fn store(auth: Auth<User>, login: ValidRequest<Login>) -> laravel::Result<Redirect> {
     let limit = Limit::per_minute(5);
     let key = format!("login:{}|{}", login.email, login.request().ip());

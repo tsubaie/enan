@@ -121,7 +121,6 @@ async fn tasks_a03_open_subtasks_refuse_the_completion_until_it_is_forced(app: A
     for task in [&parent, &waiting, &someday] {
         assert_eq!(reloaded(task).await?.status, TaskStatus::Completed);
     }
-    // The subtask that was already done is not part of the operation...
     assert_eq!(reloaded(&finished).await?.revision, 1);
     assert_eq!(TaskCompletionItem::query().count().await?, 3);
 
@@ -145,7 +144,6 @@ async fn tasks_b02b_undo_restores_each_row_to_the_status_it_held(app: Applicatio
         .await
         .assert_redirect_to(route!(tasks::index)?);
 
-    // Twice: a repeated Undo is a replay, not a second write...
     for _ in 0..2 {
         app.delete(route!(task_completions::destroy, &parent)?)
             .acting_as(&user)
@@ -197,7 +195,6 @@ async fn tasks_b02b_undo_is_refused_once_a_row_has_changed(app: Application) -> 
         .await
         .assert_redirect_back_with_errors(&["revision"]);
 
-    // Nothing was restored: the parent stays completed...
     assert_eq!(reloaded(&parent).await?.status, TaskStatus::Completed);
 
     Ok(())

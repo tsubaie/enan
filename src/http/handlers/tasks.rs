@@ -17,14 +17,11 @@ pub struct TaskFilters {
     #[validate(max_length(200))]
     q: Option<String>,
     sort: Option<TaskSort>,
-    /// TASKS-B05: the facets.
     priority: Option<TaskPriority>,
     due: Option<Date>,
-    /// The open record (ADR 0086).
     panel: Option<Uuid>,
 }
 
-/// What the list was resolved to, so the page can show it.
 #[derive(Serialize)]
 struct Applied {
     view: TaskView,
@@ -73,8 +70,6 @@ pub async fn index(
     ))
 }
 
-/// The record `?panel=` names. One that is missing or not the reader's to see is no record at all
-/// (EP-B04), so the page does not say which it was.
 async fn open_record(user: &User, panel: Option<Uuid>) -> laravel::Result<Option<TaskDetail>> {
     let Some(id) = panel else {
         return Ok(None);
@@ -97,12 +92,10 @@ pub async fn store(user: Authenticated<User>, Valid(input): Valid<NewTask>) -> l
         invalid!(parent_id => "rule_violation");
     };
 
-    // TASKS-B08: a subtask is added from its parent's record, which stays open...
     if subtask {
         return Ok(Redirect::back());
     }
 
-    // A new task is in the inbox, so the list behind its record shows every open task...
     Ok(redirect!(index).with_query([("view", "all".to_owned()), ("panel", task.id.to_string())]))
 }
 
@@ -122,8 +115,6 @@ pub async fn destroy(
     answer(actions::tasks::delete(&user, &task, input).await?)
 }
 
-/// The page asks for its props again after a write, so every outcome goes back to it. The error
-/// codes are keys of the `errors` messages; the page words them.
 pub fn answer(write: Write) -> laravel::Result<Redirect> {
     match write {
         Write::Done => Ok(Redirect::back()),

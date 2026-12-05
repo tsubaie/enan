@@ -23,9 +23,7 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
             table.index(["deleted_at", "parent_id", "status"]);
             table.index(["due_date"]);
 
-            // TASKS-I02: a task is never its own parent...
             table.check("tasks_parent_check", col("parent_id").is_null() | col("parent_id").ne(col("id")));
-            // TASKS-I03: completed_at is set exactly when the status is completed...
             table.check(
                 "tasks_completed_check",
                 (col("status").eq("completed") & col("completed_at").is_not_null())

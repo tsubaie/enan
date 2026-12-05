@@ -5,7 +5,6 @@ use crate::actions;
 use crate::actions::tasks::OrderSubtasks;
 use crate::models::{Task, TaskPolicy, User};
 
-/// TASKS-I05: the whole checklist's order, saved as one write.
 pub async fn update(
     user: Authenticated<User>,
     task: Task,

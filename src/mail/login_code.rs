@@ -3,7 +3,6 @@ use laravel::view::{data, view};
 
 use crate::support::locale::Locale;
 
-/// The sign-in code email, written in the language the reader asked for it in.
 pub struct LoginCode {
     pub code: String,
     pub minutes: i64,

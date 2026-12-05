@@ -5,7 +5,6 @@ use crate::actions;
 use crate::actions::tasks::PromoteTask;
 use crate::models::{Task, TaskPolicy, User};
 
-/// TASKS-B08: "Make a task" on a subtask.
 pub async fn store(
     user: Authenticated<User>,
     task: Task,

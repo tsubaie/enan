@@ -3,7 +3,6 @@ use laravel::queue::{Queueable, job};
 use crate::actions::login_codes;
 use crate::support::locale::Locale;
 
-/// Sends a sign-in code off the request, so the response takes as long whether or not the address has an account.
 #[derive(Queueable)]
 pub struct SendLoginCode {
     pub email: String,

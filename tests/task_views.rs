@@ -20,7 +20,6 @@ fn list(query: &str) -> laravel::Result<String> {
     Ok(format!("{}?{query}", route!(tasks::index)?))
 }
 
-/// One task of every kind a view tells apart, plus a subtask that no view lists.
 async fn office() -> laravel::Result<()> {
     let today = laravel::time::today();
     let parent = Task::factory().create().await?;
@@ -144,7 +143,6 @@ async fn tasks_b06_search_folds_case_and_arabic_letter_forms(app: Application) -
             .equals("filters.q", phrase)
             .has_count("tasks.data", 1)
             .equals("tasks.data.0.title", title)
-            // TASKS-B16: the counts answer the same search...
             .equals("counts.all", 1)
             .equals("counts.inbox", 1)
             .equals("counts.next", 0);
@@ -305,7 +303,6 @@ async fn tasks_b05_facets_narrow_the_rows_and_the_counts_together(app: Applicati
         .assert_inertia()
         .equals("filters.priority", "urgent")
         .has_count("tasks.data", 2)
-        // TASKS-B16: every view's count answers the same facets...
         .equals("counts.all", 2)
         .equals("counts.upcoming", 1)
         .equals("counts.inbox", 2);
@@ -318,7 +315,6 @@ async fn tasks_b05_facets_narrow_the_rows_and_the_counts_together(app: Applicati
         .has_count("tasks.data", 2)
         .equals("counts.all", 2);
 
-    // Facets combine with AND, and with the search...
     app.get(list(&format!("view=all&priority=urgent&due={day}&q=urgent"))?)
         .acting_as(&user)
         .await
@@ -327,7 +323,6 @@ async fn tasks_b05_facets_narrow_the_rows_and_the_counts_together(app: Applicati
         .equals("tasks.data.0.title", "Urgent on the day")
         .equals("counts.all", 1);
 
-    // TASKS-B17: the sidebar's count is of every open task, whatever the list is narrowed to...
     app.get(list("view=all&priority=urgent")?)
         .acting_as(&user)
         .await

@@ -12,7 +12,6 @@ async fn reloaded(task: &Task) -> laravel::Result<Task> {
     Task::query().filter(Task::id.eq(task.id)).first_or_fail().await
 }
 
-/// The live subtasks of `parent`, in checklist order.
 async fn checklist(parent: &Task) -> laravel::Result<Vec<Task>> {
     Task::query()
         .filter(Task::parent_id.eq(parent.id) & Task::live())
@@ -71,7 +70,6 @@ async fn tasks_b08_a_subtask_joins_the_end_of_its_parents_checklist(app: Applica
         .equals("detail.subtasks.1.title", "Send the agenda")
         .equals("tasks.data.0.subtasks.total", 2)
         .equals("tasks.data.0.subtasks.done", 0)
-        // TASKS-B04: the list and its counts hold top-level tasks only...
         .has_count("tasks.data", 1)
         .equals("counts.all", 1);
 
@@ -105,7 +103,6 @@ async fn tasks_i01_the_database_refuses_a_second_level(_app: Application) -> lar
     let subtask = Task::factory().subtask_of(&parent).create().await?;
     let other = Task::factory().create().await?;
 
-    // Under a subtask...
     assert!(
         create!(Task {
             title: "Too deep",
@@ -114,7 +111,6 @@ async fn tasks_i01_the_database_refuses_a_second_level(_app: Application) -> lar
         .await
         .is_err()
     );
-    // A task with subtasks becoming a subtask...
     assert!(
         Task::query()
             .filter(Task::id.eq(parent.id))
@@ -155,7 +151,6 @@ async fn tasks_i04_deleting_a_parent_takes_its_live_subtasks_and_restore_brings_
         Some(OP.to_owned())
     );
 
-    // The trashed record shows what Restore will bring back...
     app.get(format!("{}?view=trash&panel={}", route!(tasks::index)?, parent.id))
         .acting_as(&user)
         .await
@@ -219,7 +214,6 @@ async fn tasks_i05_a_subtask_restored_alone_goes_to_the_end_and_never_under_a_tr
         .await
         .assert_redirect_to(route!(tasks::index)?);
 
-    // Its position is taken while it is in the trash...
     let taker = create!(Task {
         title: "Took its place",
         parent_id: parent.id,
@@ -247,7 +241,6 @@ async fn tasks_i05_a_subtask_restored_alone_goes_to_the_end_and_never_under_a_tr
         [taker.id, subtask.id]
     );
 
-    // Trashed again on its own, then its parent goes: Restore of the subtask alone is refused...
     let other_op = "0195c1f0-0000-7000-8000-000000000005";
 
     app.delete(route!(tasks::destroy, &subtask)?)
@@ -293,7 +286,6 @@ async fn tasks_b08_making_a_subtask_a_task_puts_it_in_the_list(app: Application)
     assert_eq!(promoted.parent_id, None);
     assert_eq!(promoted.revision, 2);
 
-    // A stale revision, and a task that is not a subtask, are conflicts...
     for (task, revision) in [(&subtask, 1), (&parent, 1)] {
         app.post(route!(task_promotions::store, task)?)
             .acting_as(&user)
@@ -326,17 +318,14 @@ async fn tasks_i05_a_reorder_rewrites_every_position_or_none(app: Application) -
 
     assert_eq!(order.iter().map(|task| task.id).collect::<Vec<_>>(), [c.id, a.id, b.id]);
     assert_eq!(order.iter().map(|task| task.sort_order).collect::<Vec<_>>(), [0, 1, 2]);
-    // A position is not something a reader wrote, so it does not move the revision...
     assert_eq!(order[0].revision, 1);
 
-    // One missing, one that is not a subtask, one named twice: each leaves the order alone...
     for ids in [vec![a.id, b.id], vec![a.id, b.id, stranger.id], vec![a.id, a.id, b.id]] {
         app.put(route!(task_subtask_orders::update, &parent)?)
             .acting_as(&user)
             .from(&route!(tasks::index)?)
             .json(json!({"ids": ids}))
             .await
-            // The page's checklist is not the server's, which is what a stale record is...
             .assert_invalid(&["revision"]);
     }
 
@@ -408,7 +397,6 @@ async fn tasks_b09_grouping_refuses_a_parent_or_a_subtask_by_name(app: Applicati
     assert_eq!(Task::query().count().await?, 3);
     assert_eq!(reloaded(&plain).await?.parent_id, None);
 
-    // Fewer than two is not a group...
     app.post(route!(task_groups::store)?)
         .acting_as(&user)
         .from(&route!(tasks::index)?)

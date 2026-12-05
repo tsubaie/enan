@@ -16,7 +16,6 @@ pub struct SignInWithCode {
     code: String,
 }
 
-/// Signs in with an emailed code. A code works once, and five attempts use it up.
 pub async fn store(auth: Auth<User>, Valid(form): Valid<SignInWithCode>) -> laravel::Result<Redirect> {
     if !login_codes::redeem(&form.email, &form.code).await? {
         invalid!(code => "code_wrong");
