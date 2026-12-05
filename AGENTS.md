@@ -55,6 +55,7 @@ Load the relevant skill under `.agents/skills/` when working on these areas:
 - `queues-and-workflows` — Queued jobs, durable workflows, events, listeners, and scheduled tasks.
 - `testing-laravel-rust-apps` — Writing feature tests, database/factory/seeder setup, faking subsystems, and testing jobs and scheduled code directly.
 - `inertia-frontend` — Building Inertia v3 + React + TypeScript pages, forms, shared props, and Vite Plus assets.
+- `upgrading-laravel-rust` — Upgrading `laravel-rust` to a new release: bump the version, read the bundled upgrade guide, apply each change, and verify.
 
 ## Project Standards
 
