@@ -1,7 +1,9 @@
+import { Link, router } from '@inertiajs/react';
 import { Archive, ArchiveRestore, Download } from 'lucide-react';
 import { useRef } from 'react';
 import { useTranslations, useLocale } from 'use-intl';
 
+import { Avatar } from '@/components/Avatar';
 import { Button } from '@/components/Button';
 import { DatePicker } from '@/components/DatePicker';
 import { MarkdownField } from '@/components/markdown/MarkdownField';
@@ -17,15 +19,20 @@ import { useFocus } from '@/entity/adapter/useFocus';
 import type { RecordApi } from '@/entity/core/types';
 import { cn } from '@/lib/cn';
 
+import { NoteTasks } from './NoteTasks';
 import { TemplateSelect, TypeSelect } from './pickers';
 import { templateBody } from './templates';
-import { NOTE_TAG_LIMIT, type NotePatch, type NoteRecord } from './types';
+import { type NotePatch, type NotePerson, type NoteRecord } from './types';
 
 type Props = {
     note: NoteRecord;
     today: string;
     /** NOTES-B13: the tags already in use on notes. */
     tags: string[];
+    /** NOTES-B08: everyone the content can mention. */
+    people: NotePerson[];
+    /** TASKS-B22: the tasks the note can take. */
+    attachable: { id: string; title: string }[];
     api: RecordApi<NotePatch>;
 };
 
@@ -63,11 +70,13 @@ function useNoteAction() {
 // Ported from Enan's NoteDetail: the title as the editable heading; type and date as one strip of
 // facts; the tags; then the content in its window (NoteWindow), which is where a note is read and
 // written, in the record or maximized (NOTES-B28).
-export function NoteDetail({ note, today, tags, api }: Props) {
+export function NoteDetail({ note, today, tags, people, attachable, api }: Props) {
     const t = useTranslations('notes');
     const common = useTranslations('common');
     const locale = useLocale();
     const act = useNoteAction();
+    const write = useAction('notes');
+    const notice = useNotice();
     const [maximized, setMaximized] = useFocus('content');
     const deleted = note.deleted_at !== null;
 
@@ -107,12 +116,7 @@ export function NoteDetail({ note, today, tags, api }: Props) {
                 </PropertySheet>
                 <RecordSection title={t('tags')}>
                     <div className="px-2">
-                        <TagField
-                            tags={note.tags}
-                            suggestions={tags}
-                            limit={NOTE_TAG_LIMIT}
-                            save={(next) => api.save({ tags: next })}
-                        />
+                        <TagField tags={note.tags} suggestions={tags} save={(next) => api.save({ tags: next })} />
                     </div>
                 </RecordSection>
                 <RecordSection
@@ -141,6 +145,18 @@ export function NoteDetail({ note, today, tags, api }: Props) {
                                 placeholder={t('contentPlaceholder')}
                                 readOnly={deleted}
                                 toolbar={expanded}
+                                mentions={{
+                                    people,
+                                    add: (full_name) =>
+                                        write('post', `/notes/${note.id}/people`, { full_name })
+                                            // The next @ offers the person just added.
+                                            .then(() => router.reload({ only: ['people'] }))
+                                            .catch((error: unknown) => {
+                                                notice(common('error'));
+
+                                                throw error;
+                                            }),
+                                }}
                                 toolbarEnd={
                                     <Menu>
                                         <MenuTrigger
@@ -177,6 +193,30 @@ export function NoteDetail({ note, today, tags, api }: Props) {
                     </NoteWindow>
                 </RecordSection>
             </fieldset>
+            {note.participants.length > 0 && (
+                <RecordSection title={t('participants')} ruled={true}>
+                    {/* NOTES-B08: there is no editor here; the people are the ones the content mentions. */}
+                    <ul className="flex min-w-0 flex-wrap gap-1.5 px-2">
+                        {note.participants.map((person) => (
+                            <li key={person.id} className="min-w-0">
+                                <Link
+                                    href={`/people?panel=${person.id}`}
+                                    className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border/60 py-0.5 ps-0.5 pe-2.5 text-xs outline-none hover:bg-text/8 focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:min-h-9"
+                                >
+                                    <Avatar
+                                        name={person.full_name}
+                                        hue={person.color_hue}
+                                        letters={person.initials}
+                                        size="xs"
+                                    />
+                                    <bdi className="truncate">{person.full_name}</bdi>
+                                </Link>
+                            </li>
+                        ))}
+                    </ul>
+                </RecordSection>
+            )}
+            <NoteTasks note={note} attachable={attachable} />
         </div>
     );
 }

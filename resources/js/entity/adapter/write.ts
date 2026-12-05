@@ -20,6 +20,15 @@ export function write(
             return false;
         };
 
+        // The write landed, but the page it came back to is a newer version of the app, which a visit
+        // beside others is not allowed to load. No callback below is told, so without this the save
+        // would wait for ever: the page is loaded again, with what was just saved.
+        const stopListening = router.on('location', (event) => {
+            if (event.detail.versionChange) {
+                window.location.reload();
+            }
+        });
+
         router.visit(url, {
             method,
             data: data as Record<string, never>,
@@ -47,6 +56,7 @@ export function write(
             onCancel: fail,
             onHttpException: fail,
             onNetworkError: fail,
+            onFinish: stopListening,
         });
     });
 }

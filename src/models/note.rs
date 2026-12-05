@@ -1,13 +1,13 @@
 use laravel::auth::policy;
 use laravel::db::{Condition, Json};
-use laravel::model::{Faker, IntoCreate, create, factory, model};
+use laravel::model::{BelongsToMany, Faker, HasMany, IntoCreate, create, factory, model};
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::civil::Date;
 use laravel::time::{Timestamp, ToSpan};
 use serde::{Deserialize, Serialize};
 
-use crate::models::User;
+use crate::models::{Person, Task, TaskStatus, User};
 use crate::support::notes::search_text;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
@@ -43,6 +43,21 @@ pub struct Note {
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
     pub deleted_at: Option<Timestamp>,
+
+    // NOTES-B08: everyone the content mentions, in the trash or not. A save replaces this set.
+    #[belongs_to_many]
+    pub people: BelongsToMany<Person>,
+    /// NOTES-I04: the mentioned people a reader is shown, which leaves out the ones in the trash.
+    #[belongs_to_many(filter = Person::deleted_at.is_null())]
+    pub participants: BelongsToMany<Person>,
+    /// NOTES-B09: the live tasks that came out of this note.
+    #[has_many(foreign_key = "source_note_id", filter = Task::deleted_at.is_null())]
+    pub tasks: HasMany<Task>,
+    #[has_many(
+        foreign_key = "source_note_id",
+        filter = Task::deleted_at.is_null() & Task::status.ne(TaskStatus::Completed)
+    )]
+    pub open_tasks: HasMany<Task>,
 }
 
 impl Note {

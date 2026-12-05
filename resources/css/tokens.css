@@ -690,6 +690,91 @@ main:has(.home-page)::-webkit-scrollbar {
     overflow-wrap: anywhere;
     line-height: 1.7;
 }
+/* NOTES-B08: a mention is a pill, reading and writing: a small figure and the name, and (writing) the
+   × that takes it out. The text itself stays `@Name`. */
+mark {
+    --pill: color-mix(in oklch, var(--color-accent) 16%, transparent);
+    --pill-rim: color-mix(in oklch, var(--color-accent) 34%, transparent);
+    --figure: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2'/%3E%3Ccircle cx='12' cy='7' r='4'/%3E%3C/svg%3E");
+    border-radius: 999px;
+    background: var(--pill);
+    color: inherit;
+}
+/* Writing, the pill is drawn in the copy of the text behind the field, so it may take no room of
+   its own, and the figure sits exactly over the `@`. */
+mark.mention-typed {
+    /* Room inside the pill that the line never sees: the margin gives back what the padding takes. */
+    /* Kept narrower than a space, so the pill stands clear of the words either side of it. */
+    margin-inline: -0.18em -0.22em;
+    box-shadow: 0 0 0 1px var(--pill-rim);
+    padding: 0.15em 0.22em;
+    padding-inline-start: 0.18em;
+}
+mark.mention-typed > span:first-child {
+    position: relative;
+    color: transparent;
+}
+mark.mention-typed > span:first-child::before {
+    position: absolute;
+    inset: 0;
+    /* Smaller than the `@` it covers, so it stands clear of the name. */
+    background: var(--color-accent);
+    content: '';
+    mask: var(--figure) center / 0.72em no-repeat;
+}
+.markdown mark {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3em;
+    margin-inline: 0.15em;
+    box-shadow: inset 0 0 0 1px var(--pill-rim);
+    padding: 0 0.5em;
+    font-size: 0.94em;
+    line-height: 1.6;
+    white-space: nowrap;
+    vertical-align: baseline;
+}
+.markdown mark > i {
+    flex: none;
+    width: 0.9em;
+    height: 0.9em;
+    background: var(--color-accent);
+    mask: var(--figure) center / contain no-repeat;
+}
+/* The × closes the pill, on the side the line ends: it sits in the room the field keeps after a
+   mention (`ROOM`), and it alone is pressed through to (the copy is otherwise behind the field). */
+mark.mention-typed > span + span {
+    position: relative;
+}
+mark.mention-typed button {
+    position: absolute;
+    z-index: 1;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    width: 1em;
+    height: 1em;
+    margin: auto;
+    border-radius: 999px;
+    color: var(--color-text-muted);
+    cursor: pointer;
+    pointer-events: auto;
+    transition:
+        background-color 120ms ease,
+        color 120ms ease;
+}
+mark.mention-typed button::before {
+    width: 0.6em;
+    height: 0.6em;
+    background: currentColor;
+    content: '';
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round'%3E%3Cpath d='M18 6 6 18M6 6l12 12'/%3E%3C/svg%3E")
+        center / contain no-repeat;
+}
+mark.mention-typed button:hover {
+    background: var(--pill-rim);
+    color: var(--color-text);
+}
 .markdown > * + * {
     margin-block-start: 0.75em;
 }

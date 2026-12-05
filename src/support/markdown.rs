@@ -1,18 +1,83 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
-use comrak::nodes::NodeValue;
-use comrak::{Arena, Options, markdown_to_html, parse_document};
+use comrak::nodes::{Ast, AstNode, Node, NodeValue};
+use comrak::{Arena, Options, format_html, parse_document};
 
 /// NOTES-B07: a note's Markdown as HTML that is safe to put in a page. Blocks follow the direction of
 /// their own text and carry their place in the source, so a click on one can open the editor there.
-pub fn render(markdown: &str) -> String {
+pub fn render(markdown: &str, mentioned: &[&str]) -> String {
     let mut options = options();
     // Places counted in letters, not bytes: the page turns them into a caret position.
     options.parse.sourcepos_chars = true;
     options.render.sourcepos = true;
 
-    SAFE.clean(&markdown_to_html(markdown, &options)).to_string()
+    let arena = Arena::new();
+    let root = parse_document(&arena, markdown, &options);
+    let texts: Vec<_> = root
+        .descendants()
+        .filter(|node| matches!(node.data().value, NodeValue::Text(_)))
+        .collect();
+
+    for text in texts {
+        mark_mentions(&arena, text, mentioned);
+    }
+
+    let mut html = String::new();
+    // Writing into a string cannot fail.
+    let _ = format_html(root, &options, &mut html);
+
+    SAFE.clean(&html).to_string()
+}
+
+/// NOTES-B08: the longest of these names that `rest`, the text after an `@`, opens with as a whole name.
+pub fn named<'a>(rest: &str, names: &[&'a str]) -> Option<&'a str> {
+    names
+        .iter()
+        .copied()
+        .filter(|name| {
+            !name.is_empty()
+                && rest
+                    .strip_prefix(name)
+                    .is_some_and(|after| !after.starts_with(char::is_alphanumeric))
+        })
+        .max_by_key(|name| name.len())
+}
+
+/// NOTES-B08: a mention reads as a pill. Only the page is told so, as `<mark>`: the note's own text,
+/// and so its search index and its downloads, keep the plain `@Name`.
+fn mark_mentions<'a>(arena: &'a Arena<'a>, node: Node<'a>, names: &[&str]) {
+    let NodeValue::Text(text) = node.data().value.clone() else {
+        return;
+    };
+    let piece = |value: &str| -> Node<'a> { arena.alloc(AstNode::from(NodeValue::Text(value.to_owned().into()))) };
+    let place = node.data().sourcepos.start;
+    let mut from = 0;
+
+    for (at, _) in text.match_indices('@') {
+        let Some(name) = (at >= from).then(|| named(&text[at + 1..], names)).flatten() else {
+            continue;
+        };
+        let end = at + 1 + name.len();
+        // The pill says where its name is written, so the page can take that name out again.
+        let column = place.column + text[..at].chars().count();
+        let last = column + text[at..end].chars().count() - 1;
+        let mark = arena.alloc(AstNode::from(Ast::new_with_sourcepos(
+            NodeValue::Highlight,
+            (place.line, column, place.line, last).into(),
+        )));
+
+        if at > from {
+            node.insert_before(piece(&text[from..at]));
+        }
+        mark.append(piece(&text[at..end]));
+        node.insert_before(mark);
+        from = end;
+    }
+
+    if from > 0 {
+        node.data_mut().value = NodeValue::Text(text[from..].to_owned().into());
+    }
 }
 
 /// NOTES-B25: the Markdown with its `index`th checklist box flipped, counted as the page counts them.
@@ -66,6 +131,25 @@ pub fn plain_text(markdown: &str) -> String {
     text
 }
 
+/// NOTES-B08: the words a reader reads, a line a block, without code: where a mention can be.
+pub fn prose(markdown: &str) -> String {
+    let arena = Arena::new();
+    let mut text = String::new();
+
+    for node in parse_document(&arena, markdown, &options()).descendants() {
+        let value = &node.data().value;
+
+        if (value.block() || matches!(value, NodeValue::SoftBreak | NodeValue::LineBreak)) && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        if let NodeValue::Text(words) = value {
+            text.push_str(words);
+        }
+    }
+
+    text
+}
+
 pub(super) fn options() -> Options<'static> {
     let mut options = Options::default();
     options.extension.table = true;
@@ -86,7 +170,7 @@ static SAFE: LazyLock<ammonia::Builder<'static>> = LazyLock::new(|| {
     let mut safe = ammonia::Builder::new();
 
     safe.rm_tags(["img"])
-        .add_tags(["input"])
+        .add_tags(["input", "mark"])
         .tag_attributes(HashMap::from([
             ("a", HashSet::from(["href"])),
             ("input", HashSet::from(["checked", "disabled"])),
@@ -99,6 +183,9 @@ static SAFE: LazyLock<ammonia::Builder<'static>> = LazyLock::new(|| {
         .link_rel(Some("noopener noreferrer"))
         .set_tag_attribute_value("a", "target", "_blank")
         .set_tag_attribute_value("input", "type", "checkbox");
+
+    // A pill keeps its name's direction to itself, so a Latin name does not turn an Arabic line around.
+    safe.set_tag_attribute_value("mark", "dir", "auto");
 
     for block in BLOCKS {
         safe.set_tag_attribute_value(block, "dir", "auto");

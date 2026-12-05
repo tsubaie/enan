@@ -94,6 +94,7 @@
         "pickDate": "Choose a date",
         "saveFailed": "Not saved",
         "notes": "Notes",
+        "mentionRemove": "Remove {name}",
         "mentionPeople": "Mention someone",
         "clickToWrite": "Click to write…",
         "mode": "Mode",
@@ -185,6 +186,8 @@
                 "title_changed": "Subtask renamed",
                 "updated": "Subtask edited"
             },
+            "note_linked": "Linked to a note",
+            "note_unlinked": "Unlinked from its note",
             "owner_changed": "Assignee changed",
             "name_changed": "Name edited",
             "display_name_changed": "Display name edited",
@@ -904,6 +907,7 @@
         "expired": "This page expired. Reload it and try again."
     },
     "tasks": {
+        "sourceNote": "From note",
         "searchList": "Search tasks",
         "title": "Task title",
         "description": "Description",
@@ -977,6 +981,7 @@
         "ownerInTrash": "{name} (in trash)"
     },
     "notes": {
+        "nothingToAttach": "No open tasks to attach",
         "export": "Export",
         "searchList": "Search notes",
         "title": "Note title",
@@ -1041,7 +1046,7 @@
         "deletedToast": "Note moved to trash",
         "deletedManyToast": "Notes moved to trash",
         "contentPlaceholder": "Write the note…",
-        "tagRefused": "These notes already have ten tags, so nothing was changed:",
+        "tagRefused": "These notes already have five tags, so nothing was changed:",
         "voiceMemos": "Voice memos",
         "uploadAudio": "Upload audio",
         "recorderLabel": "Voice recorder",
