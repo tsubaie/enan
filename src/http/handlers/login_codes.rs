@@ -7,6 +7,8 @@ use crate::actions::login_codes::MINUTES;
 use crate::jobs::SendLoginCode;
 use crate::support::locale::{Locale, sign_in_messages};
 
+const DAILY: u32 = 10;
+
 #[laravel::input]
 #[validate(anyone)]
 pub struct RequestLoginCode {
@@ -26,7 +28,13 @@ pub async fn store(form: ValidRequest<RequestLoginCode>) -> laravel::Result<Redi
     )
     .await?;
 
-    if limited.is_err() {
+    // Each code allows five guesses, so the codes sent in a day bound the guesses made in a day.
+    // A request the first limit refused sends no code, so it is not counted against the day.
+    if limited.is_err()
+        || rate_limit::attempt(&format!("login-code-day:{}", form.email), Limit::per_day(DAILY))
+            .await?
+            .is_err()
+    {
         invalid!(email => "rate_limited");
     }
 

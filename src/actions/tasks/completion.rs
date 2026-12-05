@@ -11,9 +11,18 @@ fn open_subtasks(task: &Task) -> Builder<Task> {
     Task::query().filter(Task::parent_id.eq(task.id) & Task::live() & Task::status.ne(TaskStatus::Completed))
 }
 
-async fn complete_row(user: &User, task: &Task, revision: i64) -> laravel::Result<bool> {
-    let completed = at_revision(task, revision)
-        .filter(Task::live() & Task::status.ne(TaskStatus::Completed))
+async fn complete_row(user: &User, task: &Task, revision: i64, alone: bool) -> laravel::Result<bool> {
+    let mut row = at_revision(task, revision).filter(Task::live() & Task::status.ne(TaskStatus::Completed));
+
+    if alone {
+        // TASKS-A03 in the write itself, so a subtask added a moment ago still refuses it.
+        row = row.filter(db::raw!(
+            "not exists (select 1 from tasks subtask where subtask.parent_id = tasks.id \
+             and subtask.deleted_at is null and subtask.status <> 'completed')"
+        ));
+    }
+
+    let completed = row
         .update()
         .increment(Task::revision, 1)
         .status(TaskStatus::Completed)
@@ -25,16 +34,18 @@ async fn complete_row(user: &User, task: &Task, revision: i64) -> laravel::Resul
 }
 
 pub async fn complete(user: &User, task: &Task, input: CompleteTask) -> laravel::Result<Completion> {
-    let subtasks = open_subtasks(task).get().await?;
-
-    if !subtasks.is_empty() && !input.force {
-        return Ok(Completion::OpenSubtasks(subtasks.len()));
-    }
-
     db::transaction(async |_| {
-        if !complete_row(user, task, input.revision).await? {
-            return Ok(Completion::Stale);
+        if !complete_row(user, task, input.revision, !input.force).await? {
+            let open = open_subtasks(task).count().await?;
+
+            return Ok(match usize::try_from(open) {
+                Ok(open) if open > 0 && !input.force => Completion::OpenSubtasks(open),
+                _ => Completion::Stale,
+            });
         }
+
+        // Read after the parent's write, which holds the database: these rows no longer move.
+        let subtasks = open_subtasks(task).get().await?;
 
         create!(TaskCompletion {
             id: input.op,
@@ -46,7 +57,7 @@ pub async fn complete(user: &User, task: &Task, input: CompleteTask) -> laravel:
         let mut changed = vec![(task, input.revision)];
 
         for subtask in &subtasks {
-            if complete_row(user, subtask, subtask.revision).await? {
+            if complete_row(user, subtask, subtask.revision, false).await? {
                 changed.push((subtask, subtask.revision));
             }
         }

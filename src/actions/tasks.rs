@@ -60,6 +60,7 @@ pub struct TaskCounts {
 }
 
 #[laravel::input(fills = Task)]
+#[derive(Clone)]
 #[validate(authorize(TaskPolicy::create))]
 pub struct NewTask {
     #[validate(required, max_length(500))]
@@ -252,10 +253,6 @@ pub async fn default_view() -> laravel::Result<TaskView> {
     Ok(if due { TaskView::Today } else { TaskView::Next })
 }
 
-pub async fn find(id: Uuid) -> laravel::Result<Option<Task>> {
-    Task::find(id).await
-}
-
 pub async fn detail(task: Task, viewer: &User, can_comment: bool) -> laravel::Result<TaskDetail> {
     let today = today()?;
     let (subtasks, deleted_subtasks) = subtasks::checklist(&task, today).await?;
@@ -296,16 +293,24 @@ pub async fn create(user: &User, input: NewTask) -> laravel::Result<Option<Task>
     }
 
     let search_text = search_text(&input.title, input.description.as_deref());
-    let sort_order = subtasks::next_order(input.parent_id).await?;
+    let insert = async |input: NewTask| {
+        let sort_order = subtasks::next_order(input.parent_id).await?;
 
-    let task = create!(Task {
-        sort_order,
-        search_text,
-        created_by: user.id,
-        updated_by: user.id,
-        ..input
-    })
-    .await?;
+        create!(Task {
+            sort_order,
+            search_text: search_text.clone(),
+            created_by: user.id,
+            updated_by: user.id,
+            ..input
+        })
+        .await
+    };
+
+    // TASKS-I05: two members adding to one checklist at once pick the same position, so the one refused asks again.
+    let task = match insert(input.clone()).await {
+        Err(error) if db::is_unique_violation(&error) => insert(input).await,
+        task => task,
+    }?;
 
     Ok(Some(task))
 }
@@ -322,7 +327,7 @@ pub async fn update(user: &User, task: &Task, input: EditTask) -> laravel::Resul
     };
 
     let mut save = at_revision(task, input.revision)
-        .filter(Task::live())
+        .filter(Task::live() & Task::status.ne(TaskStatus::Completed))
         .update()
         .increment(Task::revision, 1)
         .updated_by(user.id)

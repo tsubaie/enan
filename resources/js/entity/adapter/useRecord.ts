@@ -1,20 +1,22 @@
 import { router } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 
-import { useUndoToast } from '@/components/Toast';
+import { useNotice, useUndoToast } from '@/components/Toast';
 
 import { SaveError, createSaveQueue } from '../core/save-queue';
 import type { Revised, SaveState } from '../core/types';
 import { markListStale, reloadList } from './stale-list';
 import { write } from './write';
 
-type Options = {
+type Options<D> = {
     /** The page prop that holds the list, whose row is kept in step with the record. */
     listProp: string;
     /** Where the record is saved and deleted; its restore is at `/restoration` under it. */
     url: string;
     close: () => void;
-    toast: { message: string; undo: string; failed: string };
+    /** A record the module shows as read, not edited, such as a completed task. */
+    readOnly?: ((record: D) => boolean) | undefined;
+    toast: { message: string; undo: string; failed: string; dropped: string };
 };
 
 /** A step away from the record: it runs once nothing is left unsaved (EP-B11). */
@@ -22,9 +24,10 @@ export type Leave = (action: () => void) => void;
 
 // Everything the open record does to the server: queued saves, delete with Undo, and restore.
 // Each write carries the newest revision the queue knows (ADR 0095).
-export function useRecord<D extends Revised, P extends object>(record: D, options: Options) {
+export function useRecord<D extends Revised, P extends object>(record: D, options: Options<D>) {
     const { listProp, url, close } = options;
     const undoToast = useUndoToast();
+    const notice = useNotice();
     const [state, setState] = useState<SaveState>('idle');
     const [error, setError] = useState<SaveError | null>(null);
     const [acting, setActing] = useState(false);
@@ -142,6 +145,16 @@ export function useRecord<D extends Revised, P extends object>(record: D, option
                             onError: () => reject(new SaveError('failed')),
                         }),
                     ),
+                // The conflict said the draft was kept, so dropping it is said too.
+                (latest) => {
+                    const locked = options.readOnly?.(latest) ?? false;
+
+                    if (locked) {
+                        notice(options.toast.dropped);
+                    }
+
+                    return locked;
+                },
             ),
         resolveBlocked: (how: 'retry' | 'discard' | 'cancel') => {
             const action = blocked;

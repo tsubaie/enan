@@ -183,6 +183,37 @@ async fn sending_codes_to_one_address_is_throttled(app: Application) -> laravel:
 }
 
 #[laravel::test]
+async fn one_address_gets_ten_codes_a_day(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let mail = mail::fake();
+
+    for _ in 0..3 {
+        request_code(&app, &user.email).await?.assert_redirect();
+    }
+
+    // Refused by the ten-minute limit: these send nothing and take nothing from the day.
+    for _ in 0..4 {
+        request_code(&app, &user.email)
+            .await?
+            .assert_redirect_back_with_errors(&["email"]);
+    }
+
+    for _ in 0..7 {
+        app.travel(11.minutes());
+        request_code(&app, &user.email).await?.assert_redirect();
+    }
+
+    app.travel(11.minutes());
+
+    request_code(&app, &user.email)
+        .await?
+        .assert_redirect_back_with_errors(&["email"]);
+    mail.assert_queued_times::<LoginCode>(10);
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn guessing_from_one_address_is_throttled(app: Application) -> laravel::Result<()> {
     for _ in 0..10 {
         sign_in(&app, "someone@example.com", "000000").await?;

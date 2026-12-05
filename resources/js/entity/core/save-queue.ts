@@ -86,13 +86,22 @@ class SaveQueue<T extends Revised, P extends object> {
         }
     };
 
-    /** Sends what failed again. After a conflict it first takes the record as it now stands. */
-    retry = async (reload?: () => Promise<T | undefined>) => {
+    /**
+     * Sends what failed again. After a conflict it first takes the record as it now stands; edits
+     * to a record that has become read-only are dropped, since no retry could save them.
+     */
+    retry = async (reload?: () => Promise<T | undefined>, readOnly?: (latest: T) => boolean) => {
         if (this.conflict && reload) {
             try {
                 const latest = await reload();
 
                 if (!latest) {
+                    return;
+                }
+
+                if (readOnly?.(latest)) {
+                    this.discard();
+
                     return;
                 }
 

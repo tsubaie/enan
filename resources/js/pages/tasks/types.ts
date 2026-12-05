@@ -20,6 +20,10 @@ export type Task = {
     subtasks?: { done: number; total: number };
 };
 
+/** A task in the trash or already completed is read, not edited. */
+export const isReadOnly = (task: Pick<TaskRecord, 'status' | 'deleted_at'>) =>
+    task.deleted_at !== null || task.status === 'completed';
+
 /** One line of a record's checklist (`Subtask` in src/actions/tasks/subtasks.rs). */
 export type Subtask = Omit<Task, 'subtasks'> & { deleted_op_id: string | null };
 
