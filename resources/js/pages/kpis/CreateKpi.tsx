@@ -26,6 +26,7 @@ type Props = { api: CreateApi; people: Assignee[]; objectives: ObjectiveOption[]
 export function CreateKpi({ api, people, objectives }: Props) {
     const t = useTranslations('kpis');
     const errors = useTranslations('errors');
+    const common = useTranslations('common');
     const [direction, setDirection] = useState<Direction>('higher');
     const [unit, setUnit] = useState<Unit>('count');
     const [frequency, setFrequency] = useState<Frequency>('quarterly');
@@ -108,6 +109,7 @@ export function CreateKpi({ api, people, objectives }: Props) {
                             rows={2}
                             maxLength={50000}
                             aria-label={t('notes')}
+                            placeholder={common('addValue')}
                             className={cn(recordField, 'min-h-9 resize-none px-2 leading-relaxed')}
                         />
                     </RecordSection>

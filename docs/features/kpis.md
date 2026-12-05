@@ -99,7 +99,7 @@ The objectives routes are refused with 403 for a member who is not an administra
 - **Readings and targets are stored as exact decimals** with four places, where the original stores floating-point numbers.
 - **Clearing a target** is part of the same write as the rest of the year, not a request of its own.
 - **Deleting an objective asks nothing** and has no Undo, as in the original; there is no screen to restore one from.
-- **Creating a KPI writes no audit entry**, as with every other record here; History starts from `created_at`.
+- **Creating a KPI writes no audit entry**, as with every other record here; History starts from `created_at`. An objective has no History, so adding one is audited (`objective.created`), as renaming, ordering and deleting it are.
 - **The comparison period counts as a filter** on the Filter button and is reset by Clear.
 - No JSON API: the page receives its data as Inertia props.
 

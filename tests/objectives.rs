@@ -1,5 +1,5 @@
 use app::http::handlers::{kpis, objective_orders, objectives, sessions};
-use app::models::{Kpi, Objective, User};
+use app::models::{AuditEntry, Kpi, Objective, User};
 use laravel::testing::prelude::*;
 
 fn with_admin() -> Application {
@@ -125,6 +125,13 @@ async fn kpis_b06_an_administrator_lists_adds_and_renames_objectives(app: Applic
         .equals("objectives.0.kpi_count", 1)
         .equals("objectives.1.name", "Quality")
         .equals("objectives.1.kpi_count", 0);
+    assert_eq!(
+        AuditEntry::query()
+            .filter(AuditEntry::action.eq("objective.created"))
+            .count()
+            .await?,
+        1
+    );
 
     app.patch(route!(objectives::update, &growth)?)
         .acting_as(&admin)

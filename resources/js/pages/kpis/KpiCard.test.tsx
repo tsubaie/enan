@@ -74,6 +74,12 @@ describe('KpiCard', () => {
         expect(screen.getByText('No target')).toBeTruthy();
         // No proportion to draw: the arc stays an empty track.
         expect(container.querySelector('.meter-arc')).toBeNull();
+
+        // A reading taken today is not "in 0 days".
+        cleanup();
+        renderWithMessages(<KpiCard kpi={stale} today={stale.meta.current_date ?? ''} />);
+
+        expect(screen.getByText('Last reading 90 SAR · today')).toBeTruthy();
     });
 
     it('KPIS-B27: a tile changes places only with its neighbour under the same objective', () => {

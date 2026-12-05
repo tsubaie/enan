@@ -87,13 +87,17 @@ pub async fn create(user: &User, input: NewObjective) -> laravel::Result<Objecti
             .max(Objective::sort_order)
             .await?;
 
-        create!(Objective {
+        let objective = create!(Objective {
             sort_order: last.map_or(0, |order| order + 1),
             created_by: user.id,
             updated_by: user.id,
             ..input
         })
-        .await
+        .await?;
+
+        audit::record(user, "objective.created", objective.id, None).await?;
+
+        Ok(objective)
     })
     .await
 }
