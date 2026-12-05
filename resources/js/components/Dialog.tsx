@@ -18,7 +18,11 @@ export function DialogContent({
     sheet = false,
     closeLabel,
     ...props
-}: DialogPrimitive.Popup.Props & { sheet?: boolean; closeLabel: string }) {
+}: DialogPrimitive.Popup.Props & {
+    sheet?: boolean;
+    /** Names the close button; `null` when what is inside has its own way out. */
+    closeLabel: string | null;
+}) {
     return (
         <DialogPrimitive.Portal data-slot="dialog-portal">
             <DialogPrimitive.Backdrop
@@ -38,19 +42,21 @@ export function DialogContent({
                 {...props}
             >
                 {children}
-                <DialogPrimitive.Close
-                    data-slot="dialog-close"
-                    aria-label={closeLabel}
-                    render={
-                        <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            className="absolute end-3 top-3 rounded-full text-text-muted pointer-coarse:size-11"
-                        />
-                    }
-                >
-                    <X aria-hidden={true} />
-                </DialogPrimitive.Close>
+                {closeLabel !== null && (
+                    <DialogPrimitive.Close
+                        data-slot="dialog-close"
+                        aria-label={closeLabel}
+                        render={
+                            <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                className="absolute end-3 top-3 rounded-full text-text-muted pointer-coarse:size-11"
+                            />
+                        }
+                    >
+                        <X aria-hidden={true} />
+                    </DialogPrimitive.Close>
+                )}
             </DialogPrimitive.Popup>
         </DialogPrimitive.Portal>
     );

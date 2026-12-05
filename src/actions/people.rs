@@ -535,7 +535,7 @@ async fn put_back(user: &User, removed: Builder<Person>) -> laravel::Result<u64>
 }
 
 /// The first spelling of each tag, compared without case.
-fn distinct(tags: &[String]) -> Vec<String> {
+pub fn distinct(tags: &[String]) -> Vec<String> {
     let mut kept: Vec<String> = Vec::new();
 
     for tag in tags.iter().map(|tag| tag.trim()).filter(|tag| !tag.is_empty()) {

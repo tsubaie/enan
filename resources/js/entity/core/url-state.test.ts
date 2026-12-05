@@ -18,6 +18,9 @@ describe('url-state', () => {
     it('EP-B02: closing keeps every other part of the address', () => {
         expect(panelUrl('/tasks?view=today&panel=abc', {})).toBe('/tasks?view=today');
         expect(panelUrl('/tasks?panel=abc', {})).toBe('/tasks');
+        // EP-B44: an expanded field does not follow the reader to another record or another list.
+        expect(panelUrl('/notes?panel=abc&focus=content', { panel: 'def' })).toBe('/notes?panel=def');
+        expect(listUrl('/notes?panel=abc&focus=content', { view: 'archived' })).toBe('/notes?view=archived');
     });
 
     it('EP-B01: changing the view, the search or the sort clears the open record', () => {

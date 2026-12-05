@@ -1,0 +1,109 @@
+use laravel::inertia::{self, Page, props};
+use laravel::prelude::*;
+use laravel::str::Uuid;
+use serde::Serialize;
+
+use super::people::saved;
+use crate::actions;
+use crate::actions::notes::{DeleteNote, EditNote, NewNote, NoteDetail, NoteQuery};
+use crate::models::{Note, NotePolicy, NoteType, User};
+use crate::support::locale::Locale;
+use crate::support::notes::{NoteSort, NoteView};
+use crate::support::tasks::today;
+
+#[laravel::query]
+pub struct NoteFilters {
+    view: Option<NoteView>,
+    sort: Option<NoteSort>,
+    #[validate(max_length(200))]
+    q: Option<String>,
+    note_type: Option<NoteType>,
+    #[validate(max_length(50))]
+    tag: Option<String>,
+    panel: Option<Uuid>,
+}
+
+#[derive(Serialize)]
+struct Applied {
+    view: NoteView,
+    sort: Option<NoteSort>,
+    q: Option<String>,
+    note_type: Option<NoteType>,
+    tag: Option<String>,
+    default_view: NoteView,
+}
+
+pub async fn index(
+    user: Authenticated<User>,
+    Query(filters): Query<NoteFilters>,
+    request: Request,
+) -> laravel::Result<Page> {
+    user.authorize(NotePolicy::view_any, ()).await?;
+
+    let query = NoteQuery {
+        view: filters.view.unwrap_or_default(),
+        sort: filters.sort,
+        search: filters.q,
+        note_type: filters.note_type,
+        tag: filters.tag,
+    };
+    let applied = Applied {
+        view: query.view,
+        sort: query.sort,
+        q: query.search.clone(),
+        note_type: query.note_type,
+        tag: query.tag.clone(),
+        default_view: NoteView::default(),
+    };
+    let counted = query.clone();
+
+    Ok(inertia::render(
+        "notes/Index",
+        props! {
+            notes => inertia::scroll_with(async move || actions::notes::list(&query).await),
+            counts => inertia::lazy(async move || actions::notes::counts(&counted).await),
+            filters => applied,
+            detail => inertia::lazy(async move || open_record(&user, filters.panel).await),
+            tags => inertia::lazy(actions::notes::tags),
+            today => today()?,
+            messages => Locale::of(&request).messages(&["common", "notes", "errors"]),
+        },
+    ))
+}
+
+async fn open_record(user: &User, panel: Option<Uuid>) -> laravel::Result<Option<NoteDetail>> {
+    let Some(id) = panel else {
+        return Ok(None);
+    };
+    let Some(note) = Note::find(id).await? else {
+        return Ok(None);
+    };
+
+    if !user.can(NotePolicy::view, &note).await? {
+        return Ok(None);
+    }
+
+    actions::notes::detail(note).await.map(Some)
+}
+
+pub async fn store(user: Authenticated<User>, Valid(input): Valid<NewNote>) -> laravel::Result<Redirect> {
+    let note = actions::notes::create(&user, input).await?;
+
+    Ok(redirect!(index).with_query([("panel", note.id.to_string())]))
+}
+
+pub async fn update(user: Authenticated<User>, note: Note, Valid(input): Valid<EditNote>) -> laravel::Result<Redirect> {
+    user.authorize(NotePolicy::update, &note).await?;
+
+    saved(actions::notes::update(&user, &note, input).await?)
+}
+
+pub async fn destroy(
+    user: Authenticated<User>,
+    note: Note,
+    Valid(input): Valid<DeleteNote>,
+) -> laravel::Result<Redirect> {
+    user.authorize(NotePolicy::delete, &note).await?;
+
+    saved(actions::notes::delete(&user, &note, input).await?)
+}

@@ -17,6 +17,8 @@ type Props = {
     save: (tags: string[]) => void;
     /** The tags already in use where this record lives; the field offers the ones not on the record. */
     suggestions: string[];
+    /** How many tags the record may carry: five, or a module's own limit (NOTES-I03). */
+    limit?: number;
 };
 
 type Row = { tag: string; create?: boolean };
@@ -27,7 +29,7 @@ const same = (one: string, other: string) => one.toLowerCase() === other.toLower
 // input. Typing filters the tags in use in a list under the input; a tag picked from the list is
 // added at once, and a new name is added with Enter, a comma, or the list's own "Add" row. At
 // five the input gives its place to a mark saying the record is full: there is nothing more to add.
-export function TagField({ tags: saved, save: write, suggestions }: Props) {
+export function TagField({ tags: saved, save: write, suggestions, limit = TAG_LIMIT }: Props) {
     const t = useTranslations('common');
     // What the reader has made of the tags so far. A second tag added before the first one's save has
     // come back must build on the first, not on the record as it was; it is re-based when the record changes.
@@ -51,7 +53,7 @@ export function TagField({ tags: saved, save: write, suggestions }: Props) {
     const refocus = useRef(false);
 
     const save = (next: string[]) => {
-        refocus.current = next.length >= TAG_LIMIT && (chips.current?.contains(document.activeElement) ?? false);
+        refocus.current = next.length >= limit && (chips.current?.contains(document.activeElement) ?? false);
         setTags(next);
         setSent(next);
         write(next);
@@ -63,7 +65,7 @@ export function TagField({ tags: saved, save: write, suggestions }: Props) {
             [...(chips.current?.querySelectorAll('button') ?? [])].at(-1)?.focus();
         }
     }, [tags]);
-    const picker = useTagPicker(tags, save, suggestions);
+    const picker = useTagPicker(tags, save, suggestions, limit);
 
     return (
         <div ref={chips} className="flex min-w-0 flex-wrap items-center gap-1.5 py-1">
@@ -83,12 +85,12 @@ export function TagField({ tags: saved, save: write, suggestions }: Props) {
                     </button>
                 </span>
             ))}
-            {tags.length >= TAG_LIMIT ? (
+            {tags.length >= limit ? (
                 <span
                     role="status"
                     className="inline-flex h-7 items-center rounded-full bg-accent/12 px-2.5 text-xs font-medium text-accent"
                 >
-                    {t('tagOverflow', { count: tags.length, limit: TAG_LIMIT })}
+                    {t('tagOverflow', { count: tags.length, limit })}
                 </span>
             ) : (
                 <div className="relative">
@@ -181,7 +183,7 @@ function TagList({ picker, label, addLabel }: { picker: Picker; label: string; a
     );
 }
 
-function useTagPicker(tags: string[], save: (tags: string[]) => void, suggestions: string[]) {
+function useTagPicker(tags: string[], save: (tags: string[]) => void, suggestions: string[], limit: number) {
     const listId = useId();
     const input = useRef<HTMLInputElement>(null);
     const [draft, setDraft] = useState('');
@@ -215,7 +217,7 @@ function useTagPicker(tags: string[], save: (tags: string[]) => void, suggestion
         if (!tag) {
             return;
         }
-        if (tags.length >= TAG_LIMIT) {
+        if (tags.length >= limit) {
             return;
         }
 

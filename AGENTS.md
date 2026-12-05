@@ -21,7 +21,7 @@ This is a full-stack Laravel for Rust application with an Inertia + React + Type
 - `resources/js/components/` — Design-system primitives. Pure: they take data and callbacks as properties and may not import `@inertiajs/*` (ADR 0085, enforced by lint).
 - `resources/js/entity/core/` — The shared list + detail framework's pure logic and components (same import rule).
 - `resources/js/entity/adapter/` — The only entity code that talks to Inertia (`EntityPage`, `usePanelState`, `useBreakpoint`). A form that is filled in and then sent (a create form, an action's dialog, sign-in) is Inertia's `<Form>` with named fields: `EntityCreateForm` here, or `<Form>` directly in a page. A record edited in place saves through the save queue. Component tests replace `<Form>` with the stand-in in `resources/js/testing/inertia.tsx`.
-- `docs/features/` — Numbered requirements per feature (`entity-pages.md`, `tasks.md`, `people.md`). Update them in the same pull request as the behaviour, and name each test after the requirement id it proves.
+- `docs/features/` — Numbered requirements per feature (`entity-pages.md`, `tasks.md`, `people.md`, `notes.md`). Update them in the same pull request as the behaviour, and name each test after the requirement id it proves.
 - `tests/` — Feature and direct component tests (`#[laravel::test]`).
 
 ## Commands

@@ -123,5 +123,5 @@ Waiting for the module or the capability each needs:
 - **Links:** the Context section.
 - **Workspace settings:** the principal and its protection (PEOPLE-I04).
 - **Global search:** the people provider.
-- **A markdown field:** notes are plain text until Tasks' description is markdown too.
+- **A markdown field:** a person's notes stay plain text. The Markdown field now exists (`components/markdown`, NOTES-B07) and is used by a note's content only.
 - A search box in the owner picker once more than ten people are assignable.
