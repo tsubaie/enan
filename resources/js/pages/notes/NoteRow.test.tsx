@@ -17,6 +17,8 @@ const note: Note = {
     band: 'week',
     tags: ['board'],
     archived_at: null,
+    open_tasks: 0,
+    done_tasks: 0,
 };
 
 const row = (changes: Partial<Note>) =>
@@ -28,6 +30,7 @@ describe('NoteRow', () => {
 
         expect(screen.getByText('Board prep')).toBeTruthy();
         expect(screen.getByText('Board meeting')).toBeTruthy();
+        expect(screen.getByText('board')).toBeTruthy();
         expect(screen.getByText('Yesterday')).toBeTruthy();
         expect(screen.queryByText('Archived')).toBeNull();
     });
@@ -37,6 +40,15 @@ describe('NoteRow', () => {
 
         expect(screen.getByText('Archived')).toBeTruthy();
         expect(screen.getByText('Nov 1, 2026')).toBeTruthy();
+    });
+
+    it('NOTES-B09: a note with tasks says how many of them are done', () => {
+        row({ open_tasks: 2, done_tasks: 1, tags: ['a', 'b', 'c'] });
+
+        expect(screen.getByText('2 open, 1 done')).toBeTruthy();
+        // The card has room for two tags; the rest are in the record.
+        expect(screen.getByText('b')).toBeTruthy();
+        expect(screen.queryByText('c')).toBeNull();
     });
 
     it('the rest of the past week is a weekday, and the days either side of today are words', () => {

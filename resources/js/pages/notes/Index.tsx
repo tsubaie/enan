@@ -10,7 +10,7 @@ import { useNoteColumns } from './columns';
 import { CreateNote } from './CreateNote';
 import { NoteArchiveItem, NoteDetail } from './NoteDetail';
 import { NoteRow } from './NoteRow';
-import type { Note, NotePatch, NoteRecord } from './types';
+import type { Note, NotePatch, NotePerson, NoteRecord } from './types';
 import { useNoteFacets, useNoteGroup, useNoteSorts, useNoteViews } from './views';
 
 type Props = {
@@ -22,16 +22,20 @@ type Props = {
     detail: NoteRecord | null;
     /** NOTES-B13: the tags in use on notes not in the trash, most used first. */
     tags: { tag: string; count: number }[];
+    /** NOTES-B08: everyone a note can mention. */
+    people: NotePerson[];
+    /** TASKS-B22: the tasks a note can take. */
+    attachable_tasks: { id: string; title: string }[];
     /** Today in the workspace's timezone, `YYYY-MM-DD`. */
     today: string;
 };
 
-export default function Index({ notes, counts, filters, detail, tags, today }: Props) {
+export default function Index({ notes, counts, filters, detail, tags, people, attachable_tasks, today }: Props) {
     const t = useTranslations();
     const names = tags.map((row) => row.tag);
     const views = useNoteViews();
     const sorts = useNoteSorts();
-    const facets = useNoteFacets(names);
+    const facets = useNoteFacets(names, people);
     const group = useNoteGroup(filters.view);
     const columns = useNoteColumns(today);
     const bulkActions = useNoteBulkActions();
@@ -61,7 +65,16 @@ export default function Index({ notes, counts, filters, detail, tags, today }: P
             bulkRemove={trash ? undefined : { url: '/notes/deletions', message: t('notes.deletedManyToast') }}
             bulkActions={trash ? [] : bulkActions}
             readOnly={(note) => note.deleted_at !== null}
-            record={(note, api) => <NoteDetail note={note} today={today} tags={names} api={api} />}
+            record={(note, api) => (
+                <NoteDetail
+                    note={note}
+                    today={today}
+                    tags={names}
+                    people={people}
+                    attachable={attachable_tasks}
+                    api={api}
+                />
+            )}
             recordMenu={(note) => <NoteArchiveItem note={note} />}
             createForm={(api) => <CreateNote api={api} today={today} />}
         />

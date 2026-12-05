@@ -1,12 +1,12 @@
 use laravel::auth::policy;
 use laravel::db::{Condition, Json};
-use laravel::model::{Faker, HasMany, IntoCreate, create, factory, model};
+use laravel::model::{BelongsToMany, Faker, HasMany, IntoCreate, create, factory, model};
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::{Timestamp, ToSpan};
 use serde::{Deserialize, Serialize};
 
-use crate::models::{Task, TaskStatus, User};
+use crate::models::{Note, Task, TaskStatus, User};
 use crate::support::people::search_text;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
@@ -62,6 +62,10 @@ pub struct Person {
         filter = Task::deleted_at.is_null() & Task::status.ne(TaskStatus::Completed)
     )]
     pub late_tasks: HasMany<Task>,
+    /// NOTES-B15: the notes whose content mentions this person, as the notes list shows them: not in
+    /// the trash and not archived.
+    #[belongs_to_many(filter = Note::deleted_at.is_null() & Note::archived_at.is_null())]
+    pub mentioned_in: BelongsToMany<Note>,
 }
 
 impl Person {

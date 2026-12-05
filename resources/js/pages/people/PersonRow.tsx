@@ -1,4 +1,4 @@
-import { Clock, ListTodo } from 'lucide-react';
+import { Clock, ListTodo, NotebookPen } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 
 import { Avatar } from '@/components/Avatar';
@@ -13,6 +13,7 @@ import type { Person } from './types';
 // details live in the record and the table.
 export function PersonRow({ person }: { person: Person }) {
     const t = useTranslations('common');
+    const people = useTranslations('people');
 
     return (
         <span className="flex min-w-0 flex-1 items-center gap-3">
@@ -29,6 +30,12 @@ export function PersonRow({ person }: { person: Person }) {
                         <span className={cn(cardFact, 'font-medium text-danger tabular-nums')}>
                             <Clock className={cardFactIcon} aria-hidden={true} />
                             {t('lateTasksCount', { count: person.late_tasks })}
+                        </span>
+                    )}
+                    {person.note_count > 0 && (
+                        <span className={cn(cardFact, 'tabular-nums')}>
+                            <NotebookPen className={cardFactIcon} aria-hidden={true} />
+                            {people('cardNotes', { count: person.note_count })}
                         </span>
                     )}
                 </CardFacts>

@@ -8,7 +8,7 @@ use laravel::validation::Sometimes;
 use serde::Serialize;
 
 use crate::actions::{audit, comments};
-use crate::models::{Person, PersonKind, PersonPolicy, Task, TaskStatus, User};
+use crate::models::{Note, Person, PersonKind, PersonPolicy, Task, TaskStatus, User};
 use crate::support::people::{PersonView, search_text};
 use crate::support::search::normalize;
 use crate::support::tasks::{Band, band_of, today};
@@ -16,6 +16,7 @@ use crate::support::tasks::{Band, band_of, today};
 const PAGE: u64 = 20;
 
 const ASSIGNED_SHOWN: u64 = 5;
+const NOTES_SHOWN: u64 = 5;
 
 #[derive(Clone, Debug, Default)]
 pub struct PersonQuery {
@@ -121,6 +122,16 @@ pub struct PersonRow {
     /// PEOPLE-B02: the live tasks this person owns that are not completed, and how many of those are late.
     pub open_tasks: u64,
     pub late_tasks: u64,
+    /// The live notes that mention this person (NOTES-B15).
+    pub note_count: u64,
+}
+
+/// NOTES-B15: a note as the record of someone it mentions lists it.
+#[derive(Debug, Serialize)]
+pub struct MentioningNote {
+    pub id: Uuid,
+    pub title: String,
+    pub note_date: Date,
 }
 
 #[derive(Debug, Serialize)]
@@ -128,6 +139,8 @@ pub struct PersonDetail {
     #[serde(flatten)]
     pub row: PersonRow,
     pub notes: Option<String>,
+    /// NOTES-B15: the latest notes that mention this person.
+    pub recent_notes: Vec<MentioningNote>,
     pub tasks: Vec<AssignedTask>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
@@ -172,8 +185,20 @@ pub struct TagCount {
     pub count: i64,
 }
 
+impl From<Person> for Assignee {
+    fn from(person: Person) -> Self {
+        Self {
+            name: person.name().to_owned(),
+            id: person.id,
+            color_hue: person.color_hue,
+            initials: person.initials,
+            full_name: person.full_name,
+        }
+    }
+}
+
 impl PersonRow {
-    fn of(person: Person, open_tasks: u64, late_tasks: u64) -> Self {
+    fn of(person: Person, open_tasks: u64, late_tasks: u64, note_count: u64) -> Self {
         Self {
             id: person.id,
             revision: person.revision,
@@ -191,6 +216,7 @@ impl PersonRow {
             initials: person.initials,
             open_tasks,
             late_tasks,
+            note_count,
         }
     }
 }
@@ -205,14 +231,19 @@ pub async fn list(query: &PersonQuery) -> laravel::Result<Paginator<PersonRow>> 
         .with_count((
             Person::open_tasks,
             Person::late_tasks.query(|tasks| tasks.filter(Task::due_date.lt(today))),
+            Person::mentioned_in,
         ))
         .paginate(PAGE)
         .await?;
 
     Ok(page.map(|person| {
-        let (open, late) = (person.open_tasks.count(), person.late_tasks.count());
+        let (open, late, notes) = (
+            person.open_tasks.count(),
+            person.late_tasks.count(),
+            person.mentioned_in.count(),
+        );
 
-        PersonRow::of(person, open, late)
+        PersonRow::of(person, open, late, notes)
     }))
 }
 
@@ -274,8 +305,26 @@ pub async fn detail(person: Person, viewer: &User, can_comment: bool) -> laravel
         })
         .collect();
 
+    let mentioning = person.mentioned_in().query();
+    let note_count = mentioning.clone().count().await?;
+    let recent_notes = mentioning
+        .order_by(Note::note_date.desc())
+        .order_by(Note::created_at.desc())
+        .order_by(Note::id.desc())
+        .limit(NOTES_SHOWN)
+        .get()
+        .await?
+        .into_iter()
+        .map(|note| MentioningNote {
+            id: note.id,
+            title: note.title,
+            note_date: note.note_date,
+        })
+        .collect();
+
     Ok(PersonDetail {
         tasks,
+        recent_notes,
         activity: audit::history(person.id, person.created_at, "", Vec::new()).await?,
         comments: comments::list("person", person.id, viewer).await?,
         can_comment,
@@ -285,7 +334,7 @@ pub async fn detail(person: Person, viewer: &User, can_comment: bool) -> laravel
         updated_at: person.updated_at,
         deleted_at: person.deleted_at,
         deleted_op_id: person.deleted_op_id,
-        row: PersonRow::of(person, open, late),
+        row: PersonRow::of(person, open, late, note_count),
     })
 }
 
@@ -495,16 +544,19 @@ pub async fn assignable() -> laravel::Result<Vec<Assignee>> {
         .get()
         .await?;
 
-    Ok(people
-        .into_iter()
-        .map(|person| Assignee {
-            name: person.name().to_owned(),
-            id: person.id,
-            color_hue: person.color_hue,
-            initials: person.initials,
-            full_name: person.full_name,
-        })
-        .collect())
+    Ok(people.into_iter().map(Assignee::from).collect())
+}
+
+/// NOTES-B08: everyone a note can mention.
+pub async fn directory() -> laravel::Result<Vec<Assignee>> {
+    let people = Person::query()
+        .filter(Person::live())
+        .order_by(db::raw!("lower(full_name)"))
+        .order_by(Person::id)
+        .get()
+        .await?;
+
+    Ok(people.into_iter().map(Assignee::from).collect())
 }
 
 async fn has_namesake(name: &str) -> laravel::Result<bool> {

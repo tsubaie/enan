@@ -94,6 +94,7 @@
         "pickDate": "اختر تاريخًا",
         "saveFailed": "لم يُحفظ",
         "notes": "الملاحظات",
+        "mentionRemove": "إزالة {name}",
         "mentionPeople": "الإشارة إلى شخص",
         "clickToWrite": "انقر للكتابة…",
         "mode": "الوضع",
@@ -185,6 +186,8 @@
                 "title_changed": "تعديل عنوان مهمة فرعية",
                 "updated": "تعديل مهمة فرعية"
             },
+            "note_linked": "رُبطت بملاحظة",
+            "note_unlinked": "فُكّ ربطها بالملاحظة",
             "owner_changed": "تغيير المسؤول",
             "name_changed": "تعديل الاسم",
             "display_name_changed": "تعديل اسم العرض",
@@ -904,6 +907,7 @@
         "expired": "انتهت صلاحية الصفحة. أعد تحميلها وحاول مجددًا."
     },
     "tasks": {
+        "sourceNote": "من ملاحظة",
         "searchList": "ابحث في المهام",
         "title": "عنوان المهمة",
         "description": "الوصف",
@@ -977,6 +981,7 @@
         "ownerInTrash": "{name} (في المحذوفات)"
     },
     "notes": {
+        "nothingToAttach": "لا توجد مهام مفتوحة لربطها",
         "export": "تصدير",
         "searchList": "ابحث في الملاحظات",
         "title": "عنوان الملاحظة",
@@ -1041,7 +1046,7 @@
         "deletedToast": "نُقلت الملاحظة إلى المحذوفات",
         "deletedManyToast": "نُقلت الملاحظات إلى المحذوفات",
         "contentPlaceholder": "اكتب الملاحظة…",
-        "tagRefused": "في هذه الملاحظات عشرة وسوم، فلم يتغير شيء:",
+        "tagRefused": "في هذه الملاحظات خمسة وسوم، فلم يتغير شيء:",
         "voiceMemos": "المذكرات الصوتية",
         "uploadAudio": "رفع ملف صوتي",
         "recorderLabel": "مسجّل الصوت",

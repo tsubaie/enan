@@ -1,5 +1,5 @@
 use laravel::db::{self, Builder, Condition, IntoExpr, Json};
-use laravel::model::create;
+use laravel::model::{Relation, create};
 use laravel::pagination::Paginator;
 use laravel::str::Uuid;
 use laravel::task;
@@ -9,18 +9,20 @@ use laravel::validation::Sometimes;
 use serde::Serialize;
 
 use crate::actions::audit;
-use crate::actions::people::{TagCount, distinct};
-use crate::models::{Note, NotePolicy, NoteType, User};
+use crate::actions::people::{Assignee, TagCount, distinct};
+use crate::models::{Note, NotePolicy, NoteType, Person, User};
 use crate::support::export::{Document, Format};
 use crate::support::markdown;
-use crate::support::notes::{Band, NoteSort, NoteView, band_of, search_text};
+use crate::support::notes::{Band, NoteSort, NoteView, band_of, mentioned, search_text};
 use crate::support::search::normalize;
 use crate::support::tasks::today;
+
+pub mod tasks;
 
 const PAGE: u64 = 20;
 
 /// NOTES-I03.
-pub const TAG_LIMIT: usize = 10;
+pub const TAG_LIMIT: usize = 5;
 
 #[derive(Clone, Debug, Default)]
 pub struct NoteQuery {
@@ -29,6 +31,8 @@ pub struct NoteQuery {
     pub search: Option<String>,
     pub note_type: Option<NoteType>,
     pub tag: Option<String>,
+    /// NOTES-B03: only the notes this person takes part in.
+    pub person: Option<Uuid>,
 }
 
 #[derive(Debug, Default, PartialEq, Eq, Serialize)]
@@ -71,6 +75,8 @@ pub struct EditNote {
     pub note_type: Sometimes<Option<NoteType>>,
     pub note_date: Sometimes<Date>,
     #[fill(skip)]
+    // The limit is checked against the note (`over_tagged`): one saved with more, when ten were
+    // allowed, must still be able to lose them.
     #[validate(max_items(10), each(required, max_length(50)))]
     pub tags: Sometimes<Vec<String>>,
 }
@@ -126,6 +132,9 @@ pub struct NoteRow {
     pub band: Band,
     pub tags: Vec<String>,
     pub archived_at: Option<Timestamp>,
+    /// NOTES-B09: the tasks that came out of the note, when the list counted them.
+    pub open_tasks: u64,
+    pub done_tasks: u64,
 }
 
 #[derive(Debug, Serialize)]
@@ -135,6 +144,10 @@ pub struct NoteDetail {
     pub content: Option<String>,
     /// NOTES-B07: the content as HTML that is safe to show.
     pub content_html: String,
+    /// NOTES-B08: the people the content mentions.
+    pub participants: Vec<Assignee>,
+    /// NOTES-B09.
+    pub tasks: Vec<tasks::NoteTask>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
     pub deleted_at: Option<Timestamp>,
@@ -145,7 +158,7 @@ pub struct NoteDetail {
 /// What became of a bulk tag: NOTES-B12 changes every chosen note or none.
 pub enum Tagging {
     Done,
-    /// The titles of the notes that already carry ten tags.
+    /// The titles of the notes that already carry every tag they can.
     Full(Vec<String>),
 }
 
@@ -153,6 +166,8 @@ impl NoteRow {
     fn of(note: Note, today: Date) -> Self {
         Self {
             band: band_of(note.note_date, today),
+            open_tasks: note.open_tasks.count(),
+            done_tasks: note.tasks.count().saturating_sub(note.open_tasks.count()),
             id: note.id,
             revision: note.revision,
             title: note.title,
@@ -174,7 +189,11 @@ pub async fn list(query: &NoteQuery) -> laravel::Result<Paginator<NoteRow>> {
         (None, NoteView::Trash) => notes.order_by(Note::deleted_at.desc()),
         (None, _) => notes.order_by(Note::note_date.desc()).order_by(Note::created_at.desc()),
     };
-    let page = notes.order_by(Note::id.desc()).paginate(PAGE).await?;
+    let page = notes
+        .order_by(Note::id.desc())
+        .with_count((Note::tasks, Note::open_tasks))
+        .paginate(PAGE)
+        .await?;
 
     Ok(page.map(|note| NoteRow::of(note, today)))
 }
@@ -218,9 +237,23 @@ pub async fn counts(query: &NoteQuery) -> laravel::Result<NoteCounts> {
     })
 }
 
-pub async fn detail(note: Note) -> laravel::Result<NoteDetail> {
+pub async fn detail(mut note: Note) -> laravel::Result<NoteDetail> {
+    note.load_count((Note::tasks, Note::open_tasks)).await?;
+
+    let participants = note
+        .participants()
+        .query()
+        .order_by(db::raw!("lower(full_name)"))
+        .order_by(Person::id)
+        .get()
+        .await?;
+
+    let names: Vec<&str> = participants.iter().map(|person| person.full_name.as_str()).collect();
+
     Ok(NoteDetail {
-        content_html: markdown::render(note.content.as_deref().unwrap_or_default()),
+        content_html: markdown::render(note.content.as_deref().unwrap_or_default(), &names),
+        participants: participants.into_iter().map(Assignee::from).collect(),
+        tasks: tasks::list(&note).await?,
         content: note.content.clone(),
         created_at: note.created_at,
         updated_at: note.updated_at,
@@ -274,14 +307,44 @@ pub async fn create(user: &User, input: NewNote) -> laravel::Result<Note> {
 
     let search_text = search_text(&input.title, input.content.as_deref(), &[]);
 
-    create!(Note {
-        search_text,
-        note_date: note_date,
-        created_by: user.id,
-        updated_by: user.id,
-        ..input
+    db::transaction(async |_| {
+        let note = create!(Note {
+            search_text,
+            note_date: note_date,
+            created_by: user.id,
+            updated_by: user.id,
+            ..input
+        })
+        .await?;
+
+        mention(&note, note.content.as_deref()).await?;
+
+        Ok(note)
     })
     .await
+}
+
+/// NOTES-B08: the note's participants become the people its content mentions, no more and no fewer.
+async fn mention(note: &Note, content: Option<&str>) -> laravel::Result<()> {
+    let content = content.unwrap_or_default();
+    // Someone in the trash stays a participant while the content names them (NOTES-I04).
+    let people = match content.contains('@') {
+        true => Person::query().get().await?,
+        false => Vec::new(),
+    };
+
+    note.people().sync(mentioned(content, &people)).await?;
+
+    Ok(())
+}
+
+/// NOTES-I03: whether the edit would leave the note with more tags than a note may have. A note that
+/// already has more may keep or lose them, never gain one.
+pub fn over_tagged(note: &Note, input: &EditNote) -> bool {
+    input
+        .tags
+        .present()
+        .is_some_and(|tags| tags.len() > TAG_LIMIT && tags.len() > note.tags.0.len())
 }
 
 /// Whether the edit was saved: `false` means the note has changed since the reader loaded it.
@@ -305,6 +368,7 @@ pub async fn update(user: &User, note: &Note, input: EditNote) -> laravel::Resul
         ));
 
     let mut changed = changes(note, &input);
+    let rewritten = changed.contains(&"note.content_changed");
 
     if let Some(tags) = tags {
         changed.extend((tags != note.tags.0).then_some("note.tags_changed"));
@@ -322,6 +386,9 @@ pub async fn update(user: &User, note: &Note, input: EditNote) -> laravel::Resul
 
         for action in changed {
             audit::record(user, action, note.id, None).await?;
+        }
+        if rewritten {
+            mention(note, content).await?;
         }
 
         Ok(true)
@@ -602,6 +669,11 @@ fn narrowed(query: &NoteQuery) -> Builder<Note> {
         )
         .filter(query.note_type.map(|note_type| Note::note_type.eq(note_type)))
         .filter(query.tag.as_deref().map(|tag| Note::tags.json_contains(tag)))
+        .filter(
+            query
+                .person
+                .map(|person| Note::participants.exists_where(Person::id.eq(person))),
+        )
 }
 
 #[derive(db::FromRow, Default)]

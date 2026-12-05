@@ -50,8 +50,8 @@ export function useNoteSorts(): SortOption[] {
     ];
 }
 
-/** NOTES-B03: the list narrows by one type and by one tag, out of the ones in use. */
-export function useNoteFacets(tags: string[]): Facet[] {
+/** NOTES-B03: the list narrows by one type, by one tag out of the ones in use, and by one person taking part. */
+export function useNoteFacets(tags: string[], people: { id: string; full_name: string }[]): Facet[] {
     const t = useTranslations('notes');
     const common = useTranslations('common');
     const all = { value: '', label: common('all') };
@@ -63,6 +63,11 @@ export function useNoteFacets(tags: string[]): Facet[] {
             options: [all, ...noteTypes.map((type) => ({ value: type, label: t(type) }))],
         },
         { key: 'tag', label: t('tags'), options: [all, ...tags.map((tag) => ({ value: tag, label: tag }))] },
+        {
+            key: 'person',
+            label: t('participants'),
+            options: [all, ...people.map((person) => ({ value: person.id, label: person.full_name }))],
+        },
     ];
 }
 

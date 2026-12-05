@@ -14,7 +14,9 @@ afterEach(() => {
 const html =
     '<ul data-sourcepos="1:1-2:10"><li data-sourcepos="1:1-1:9"><input type="checkbox" disabled=""> one</li><li data-sourcepos="2:1-2:10"><input type="checkbox" checked="" disabled=""> <a href="https://enan.test">two</a></li></ul>';
 
-const mount = (value = '- [ ] one\n- [x] two', props: { readOnly?: boolean; toolbar?: boolean } = {}) => {
+type Extra = Partial<Pick<Parameters<typeof MarkdownField>[0], 'readOnly' | 'toolbar' | 'mentions'>>;
+
+const mount = (value = '- [ ] one\n- [x] two', props: Extra = {}) => {
     const save = vi.fn<(value: string | null) => void>();
     const toggle = vi.fn<(index: number) => void>();
 
@@ -173,7 +175,8 @@ describe('MarkdownField', () => {
 
     it('NOTES-B28: the formatting row is there in the expanded view, and works only while writing', () => {
         mount('', { toolbar: true });
-        expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Bold' }).disabled).toBe(true);
+        // Reading, the row keeps the switch and drops the tools.
+        expect(screen.queryByRole('button', { name: 'Bold' })).toBeNull();
 
         fireEvent.focus(box());
         fireEvent.change(box(), { target: { value: 'budget' } });
@@ -203,5 +206,99 @@ describe('MarkdownField', () => {
         expect(screen.queryByRole('textbox')).toBeNull();
         expect(screen.queryByRole('button', { name: 'Click to write…' })).toBeNull();
         expect(toggle).not.toHaveBeenCalled();
+    });
+
+    it('NOTES-B08: typing @ offers the people, and Enter writes the one the keys are on', () => {
+        const person = (full_name: string) => ({ id: full_name, full_name, color_hue: null, initials: null });
+        const add = vi.fn<(name: string) => Promise<unknown>>();
+
+        mount('', { mentions: { people: [person('Ali'), person('Ali Hassan'), person('Sara')], add } });
+        fireEvent.focus(box());
+        fireEvent.change(box(), { target: { value: 'Met @ali' } });
+
+        expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+            'AAli',
+            'AHAli Hassan',
+            'Add “ali”',
+        ]);
+
+        fireEvent.keyDown(box(), { key: 'ArrowDown' });
+        fireEvent.keyDown(box(), { key: 'Enter' });
+
+        expect(box().value).toBe('Met @Ali Hassan\u2001 ');
+        // The list stays closed for the name just picked.
+        expect(screen.queryByRole('listbox')).toBeNull();
+        expect(add).not.toHaveBeenCalled();
+    });
+
+    it('NOTES-B08: Esc closes the list and stays in the text, and a name that is nobody’s is added first', async () => {
+        const add = vi.fn<(name: string) => Promise<unknown>>().mockResolvedValue(null);
+
+        mount('', { mentions: { people: [], add } });
+        fireEvent.focus(box());
+        fireEvent.change(box(), { target: { value: '@Noura' } });
+        fireEvent.keyDown(box(), { key: 'Escape' });
+
+        expect(screen.queryByRole('listbox')).toBeNull();
+        expect(document.activeElement).toBe(box());
+
+        fireEvent.change(box(), { target: { value: '@Noura and @Badr' } });
+        // Nobody is added by a key that was only meant for the text.
+        fireEvent.keyDown(box(), { key: 'Enter' });
+
+        expect(add).not.toHaveBeenCalled();
+
+        fireEvent.keyDown(box(), { key: 'ArrowDown' });
+        await act(async () => {
+            fireEvent.keyDown(box(), { key: 'Tab' });
+        });
+
+        expect(add).toHaveBeenCalledExactlyOnceWith('Badr');
+        expect(box().value).toBe('@Noura and @Badr\u2001 ');
+    });
+
+    it('NOTES-B08: a mention is a pill behind the text, and one Backspace after it takes the whole name', () => {
+        const person = { id: 'a', full_name: 'Ali Hassan', color_hue: null, initials: null };
+
+        mount('', { mentions: { people: [person], add: vi.fn<(name: string) => Promise<unknown>>() } });
+        fireEvent.focus(box());
+        fireEvent.change(box(), { target: { value: 'Met @Ali Hassan' } });
+
+        expect(document.querySelector('mark')?.textContent).toBe('@Ali Hassan');
+
+        // A caret put inside the mention takes the whole of it.
+        box().setSelectionRange(8, 8);
+        fireEvent.select(box());
+
+        expect([box().selectionStart, box().selectionEnd]).toEqual([4, 15]);
+
+        // Text after a finished mention is not a name being typed.
+        fireEvent.change(box(), { target: { value: 'Met @Ali Hassan and' } });
+
+        expect(screen.queryByRole('listbox')).toBeNull();
+
+        fireEvent.change(box(), { target: { value: 'Met @Ali Hassan' } });
+        box().setSelectionRange(15, 15);
+        fireEvent.keyDown(box(), { key: 'Backspace' });
+
+        expect(box().value).toBe('Met ');
+    });
+
+    it('NOTES-B08: writing, the × on a pill takes the name out; reading, a pill has no ×', () => {
+        const person = { id: 'a', full_name: 'Ali', color_hue: null, initials: null };
+        const { save } = mount('Met @Ali today', {
+            mentions: { people: [person], add: vi.fn<(name: string) => Promise<unknown>>() },
+        });
+
+        expect(screen.queryByRole('button', { name: 'Remove Ali' })).toBeNull();
+
+        fireEvent.click(screen.getByRole('button', { name: /Click to write/u }));
+        fireEvent.pointerDown(document.querySelector('mark button')!);
+
+        expect(box().value).toBe('Met today');
+
+        fireEvent.blur(box());
+
+        expect(save).toHaveBeenCalledExactlyOnceWith('Met today');
     });
 });
