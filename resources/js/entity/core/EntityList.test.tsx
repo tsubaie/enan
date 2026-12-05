@@ -111,4 +111,31 @@ describe('EntityList', () => {
 
         expect(clear).toHaveBeenCalledOnce();
     });
+
+    it('EP-B27: tiles sit in a grid under a heading that spans it, with a corner control outside the opener', () => {
+        const { container } = renderWithMessages(
+            <EntityList
+                items={[...items, { id: 'c', title: 'Third' }]}
+                current={null}
+                tiles={true}
+                row={(item) => item.title}
+                group={(item) => ({ key: item.id === 'c' ? 'two' : 'one', heading: item.id === 'c' ? 'Two' : 'One' })}
+                corner={(item) => <button type="button" aria-label={`Move ${item.title}`} />}
+                open={() => {}}
+                create={() => {}}
+            />,
+        );
+
+        expect(container.querySelector('ul')?.className).toContain('entity-grid');
+        expect(screen.getByRole('heading', { name: /One/ }).closest('li')?.className).toContain('col-span-full');
+        expect(container.querySelectorAll('.entity-tile')).toHaveLength(3);
+        // EP-B46: pressing a move button never opens the record.
+        expect(
+            screen.getByRole('button', { name: 'First' }).contains(screen.getByRole('button', { name: 'Move First' })),
+        ).toBe(false);
+        // A tile alone under its heading spans the row.
+        expect(screen.getByRole('button', { name: 'Third' }).closest('li')?.getAttribute('data-group-tail')).toBe(
+            'alone',
+        );
+    });
 });

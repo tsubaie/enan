@@ -1,5 +1,6 @@
 pub mod committees;
 pub mod export;
+pub mod kpis;
 pub mod locale;
 pub mod markdown;
 pub mod notes;

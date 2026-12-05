@@ -1,0 +1,102 @@
+import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
+
+import { posted, server } from '@/testing/inertia';
+import { renderWithMessages } from '@/testing/render';
+
+import { CreateKpi } from './CreateKpi';
+import { KpiTargets } from './KpiTargets';
+import type { KpiRecord } from './types';
+
+vi.mock('@inertiajs/react', () => import('@/testing/inertia'));
+
+beforeEach(() => {
+    posted.mockReset();
+    server.errors = {};
+});
+afterEach(cleanup);
+
+const kpi = {
+    id: 'a',
+    name: 'Revenue',
+    unit: 'percent',
+    direction: 'higher',
+    frequency: 'quarterly',
+    deleted_at: null,
+    targets: [
+        { id: 't1', year: 2026, period: 1, target_value: 40 },
+        { id: 't2', year: 2026, period: 2, target_value: 50 },
+        { id: 't3', year: 2025, period: 4, target_value: 30 },
+    ],
+} as unknown as KpiRecord;
+
+describe('CreateKpi', () => {
+    it('KPIS-B08: a KPI is made from a name, with the defaults a new measure starts from', () => {
+        renderWithMessages(<CreateKpi api={{ action: '/kpis', cancel: () => {} }} people={[]} objectives={[]} />);
+
+        fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Revenue' } });
+        fireEvent.click(screen.getByRole('radio', { name: 'Lower is better' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+
+        expect(posted).toHaveBeenCalledExactlyOnceWith('/kpis', {
+            name: 'Revenue',
+            direction: 'lower',
+            unit: 'count',
+            frequency: 'quarterly',
+            category: '',
+            owner_id: '',
+            reminders_enabled: 'true',
+            objective_id: '',
+            notes: '',
+        });
+    });
+
+    it('KPIS-B30: an unticked reminder box is left out of what is sent', () => {
+        renderWithMessages(<CreateKpi api={{ action: '/kpis', cancel: () => {} }} people={[]} objectives={[]} />);
+
+        fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Revenue' } });
+        fireEvent.click(screen.getByRole('checkbox', { name: 'Remind the owner when a period has no reading' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+
+        expect(posted.mock.calls[0]?.[1]).not.toHaveProperty('reminders_enabled');
+    });
+});
+
+describe('KpiTargets', () => {
+    it('KPIS-B08: a year is saved in one write, and a cleared period takes its target back', () => {
+        renderWithMessages(<KpiTargets kpi={kpi} today="2026-08-10" editable={true} saved={() => {}} />);
+
+        expect((screen.getByLabelText('Q1') as HTMLInputElement).value).toBe('40');
+
+        fireEvent.change(screen.getByLabelText('Q2'), { target: { value: '' } });
+        fireEvent.change(screen.getByLabelText('Q3'), { target: { value: '62.5' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Set year' }));
+
+        expect(posted).toHaveBeenCalledExactlyOnceWith('/kpis/a/targets', {
+            items: [
+                { year: 2026, period: 1, target_value: 40 },
+                { year: 2026, period: 2, target_value: null },
+                { year: 2026, period: 3, target_value: 62.5 },
+                { year: 2026, period: 4, target_value: null },
+            ],
+        });
+    });
+
+    it('KPIS-B08: the arrows step a year, and the fields show that year', () => {
+        renderWithMessages(<KpiTargets kpi={kpi} today="2026-08-10" editable={true} saved={() => {}} />);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Previous year' }));
+
+        expect(screen.getByText('2025')).toBeTruthy();
+        expect((screen.getByLabelText('Q4') as HTMLInputElement).value).toBe('30');
+        expect((screen.getByLabelText('Q1') as HTMLInputElement).value).toBe('');
+    });
+
+    it('KPIS-B08: a KPI in the trash shows its targets as a table', () => {
+        renderWithMessages(<KpiTargets kpi={kpi} today="2026-08-10" editable={false} saved={() => {}} />);
+
+        expect(screen.getByRole('table', { name: 'Quarterly targets for Revenue' })).toBeTruthy();
+        expect(screen.getByText('50%')).toBeTruthy();
+        expect(screen.queryByRole('button', { name: 'Set year' })).toBeNull();
+    });
+});

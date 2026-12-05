@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { Button } from '@/components/Button';
@@ -16,6 +16,10 @@ type Props<T extends Entity> = {
     row: (item: T) => ReactNode;
     /** A row's leading control, outside the button that opens it (EP-B20). */
     lead?: (item: T) => ReactNode;
+    /** EP-B27: the rows are tiles in a grid, each as tall as its neighbours. */
+    tiles?: boolean | undefined;
+    /** EP-B46: a row's own controls in its end corner, outside the button that opens it. */
+    corner?: ((item: T) => ReactNode) | undefined;
     /** While rows are being selected, a checkbox takes the leading slot. */
     selection?: Selection | undefined;
     /** What a row's checkbox is named after. */
@@ -38,11 +42,16 @@ type Props<T extends Entity> = {
 // the whole card changes as one surface.
 const card =
     'entity-card entity-glass mx-3 mb-2 overflow-hidden rounded-2xl border bg-bg/50 hover:border-accent/40 hover:bg-surface-raised/60 @lg:mx-0 @lg:me-6';
+// EP-B27: a tile is the same glass as a card, taller, with its body filling it.
+const tile =
+    'entity-card entity-glass entity-tile h-full items-stretch overflow-hidden rounded-[20px] border border-border/60 bg-surface-raised/30 hover:border-accent/40';
+const tileOpener =
+    'entity-card-open h-auto min-h-11 min-w-0 flex-1 items-stretch justify-start rounded-xl p-4 text-start whitespace-normal hover:bg-transparent active:bg-transparent aria-expanded:bg-transparent dark:hover:bg-transparent';
 const opener =
     'entity-card-open h-auto min-h-14 min-w-0 flex-1 justify-start rounded-none px-3 py-3.5 text-start whitespace-normal hover:bg-transparent active:bg-transparent aria-expanded:bg-transparent dark:hover:bg-transparent';
 
 export function EntityList<T extends Entity>(props: Props<T>) {
-    const { items, current, row, lead, open, selection } = props;
+    const { items, current, row, lead, open, selection, tiles, corner } = props;
     const t = useTranslations('common');
     const rows = useRowMotion(items, props.pending ?? false);
 
@@ -54,7 +63,13 @@ export function EntityList<T extends Entity>(props: Props<T>) {
     const headed = new Set<string>();
 
     return (
-        <ul className="min-w-0 pt-1">
+        <ul
+            className={
+                tiles
+                    ? 'entity-grid grid min-w-0 items-stretch gap-3 p-3 @lg:ps-0 @lg:pe-6 @2xl:grid-cols-2 @5xl:grid-cols-3'
+                    : 'min-w-0 pt-1'
+            }
+        >
             {rows.map(({ item, leaving, entering }) => {
                 const group = leaving ? null : (props.group?.(item) ?? null);
                 const heads = group !== null && !headed.has(group.key);
@@ -65,12 +80,52 @@ export function EntityList<T extends Entity>(props: Props<T>) {
                     headed.add(group.key);
                 }
 
+                const heading = heads && group && (
+                    <GroupHeading group={group} size={props.partial && last ? null : sizes.get(group.key)} />
+                );
+
+                if (tiles) {
+                    return (
+                        <Fragment key={item.id}>
+                            {/* EP-B14: in a grid the heading spans every track, beside the tiles it heads. */}
+                            {heading && <li className="col-span-full min-w-0">{heading}</li>}
+                            <li
+                                className={cn('min-w-0', rowMotionClass({ leaving, entering }))}
+                                inert={leaving}
+                                data-group-tail={group ? groupTail(items, props.group, item) : undefined}
+                            >
+                                <div
+                                    className={cn('entity-row group/row relative flex min-w-0 transition-colors', tile)}
+                                    data-current={current === item.id ? '' : undefined}
+                                >
+                                    {selection && (
+                                        <Checkbox
+                                            className="entity-check absolute start-1 top-1 z-10 shrink-0"
+                                            aria-label={t('selectItem', { name: props.name?.(item) ?? '' })}
+                                            checked={selection.selected.includes(item.id)}
+                                            onCheckedChange={(checked) => selection.toggle(item.id, checked)}
+                                        />
+                                    )}
+                                    <Button
+                                        variant="ghost"
+                                        data-row-id={leaving ? undefined : item.id}
+                                        aria-current={current === item.id ? 'true' : undefined}
+                                        className={tileOpener}
+                                        onClick={() => open(item.id)}
+                                    >
+                                        {row(item)}
+                                    </Button>
+                                    {!selection && corner?.(item)}
+                                </div>
+                            </li>
+                        </Fragment>
+                    );
+                }
+
                 return (
                     // EP-B12: a row that has left stays for its exit, out of reach of pointer and keyboard.
                     <li key={item.id} className={cn('min-w-0', rowMotionClass({ leaving, entering }))} inert={leaving}>
-                        {heads && group && (
-                            <GroupHeading group={group} size={props.partial && last ? null : sizes.get(group.key)} />
-                        )}
+                        {heading}
                         <div
                             className={cn(
                                 'entity-row group/row relative flex min-w-0 items-center transition-colors',
@@ -103,6 +158,19 @@ export function EntityList<T extends Entity>(props: Props<T>) {
             })}
         </ul>
     );
+}
+
+// EP-B27: a tile alone on its row spans it: a group of one, and the last tile of an odd group
+// where the grid has two columns (`data-group-tail` in tokens.css).
+function groupTail<T extends Entity>(items: T[], group: Props<T>['group'], item: T): 'alone' | 'odd' | undefined {
+    const key = group?.(item)?.key;
+    const members = items.filter((other) => group?.(other)?.key === key);
+
+    if (members.length === 1) {
+        return 'alone';
+    }
+
+    return members.length % 2 === 1 && members.at(-1) === item ? 'odd' : undefined;
 }
 
 export function groupSizes<T extends Entity>(items: T[], group: Props<T>['group']): Map<string, number> {

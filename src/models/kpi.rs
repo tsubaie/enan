@@ -1,0 +1,233 @@
+use laravel::auth::policy;
+use laravel::db::Condition;
+use laravel::model::{BelongsTo, Faker, IntoCreate, create, factory, model};
+use laravel::numeric::Decimal;
+use laravel::prelude::*;
+use laravel::str::Uuid;
+use laravel::time::civil::Date;
+use laravel::time::{Timestamp, ToSpan};
+use serde::{Deserialize, Serialize};
+
+use crate::models::{Objective, Person, User};
+use crate::support::kpis::search_text;
+
+/// Which way is better.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum Direction {
+    #[default]
+    Higher,
+    Lower,
+}
+
+/// The cadence a KPI is reported on. It decides what a period is everywhere.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum Frequency {
+    Monthly,
+    #[default]
+    Quarterly,
+    Annual,
+}
+
+impl Frequency {
+    pub fn periods_per_year(self) -> i32 {
+        match self {
+            Self::Monthly => 12,
+            Self::Quarterly => 4,
+            Self::Annual => 1,
+        }
+    }
+}
+
+/// A closed list, so a value always carries a symbol a reader recognises.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum Unit {
+    #[default]
+    Count,
+    Percent,
+    Sar,
+    Usd,
+    Points,
+}
+
+#[model(table = "kpis")]
+pub struct Kpi {
+    pub id: Uuid,
+    #[default]
+    pub revision: i64,
+    pub name: String,
+    #[default]
+    pub unit: Unit,
+    #[default]
+    pub direction: Direction,
+    #[default]
+    pub frequency: Frequency,
+    pub category: Option<String>,
+    pub objective_id: Option<Uuid>,
+    pub owner_id: Option<Uuid>,
+    pub notes: Option<String>,
+    #[default]
+    pub sort_order: i64,
+    /// KPIS-B30: whether the owner is reminded of a period that has no reading yet.
+    #[default]
+    pub reminders_enabled: bool,
+    #[default]
+    #[serde(skip)]
+    pub search_text: String,
+    pub created_by: Option<Uuid>,
+    pub updated_by: Option<Uuid>,
+    pub deleted_op_id: Option<Uuid>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+    pub deleted_at: Option<Timestamp>,
+
+    // KPIS-B06: an objective in the trash is still the one the KPI names.
+    #[belongs_to(foreign_key = "objective_id")]
+    pub objective: BelongsTo<Option<Objective>>,
+    #[belongs_to(foreign_key = "owner_id")]
+    pub owner: BelongsTo<Option<Person>>,
+}
+
+impl Kpi {
+    pub fn live() -> Condition {
+        Kpi::deleted_at.is_null()
+    }
+
+    pub fn trashed() -> Condition {
+        Kpi::deleted_at.is_not_null()
+    }
+}
+
+/// KPIS-I01: a dated value; one live reading a KPI a date.
+#[model(table = "kpi_readings")]
+pub struct KpiReading {
+    pub id: Uuid,
+    #[default]
+    pub revision: i64,
+    pub kpi_id: Uuid,
+    pub reading_date: Date,
+    pub value: Decimal,
+    pub note: Option<String>,
+    pub created_by: Option<Uuid>,
+    pub updated_by: Option<Uuid>,
+    pub deleted_op_id: Option<Uuid>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+    pub deleted_at: Option<Timestamp>,
+}
+
+impl KpiReading {
+    pub fn live() -> Condition {
+        KpiReading::deleted_at.is_null()
+    }
+}
+
+/// KPIS-I02: the value a KPI is measured against in one period of one year.
+#[model(table = "kpi_targets")]
+pub struct KpiTarget {
+    pub id: Uuid,
+    pub kpi_id: Uuid,
+    pub year: i32,
+    pub period: i32,
+    pub target_value: Decimal,
+    pub created_by: Option<Uuid>,
+    pub deleted_op_id: Option<Uuid>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+    pub deleted_at: Option<Timestamp>,
+}
+
+impl KpiTarget {
+    pub fn live() -> Condition {
+        KpiTarget::deleted_at.is_null()
+    }
+}
+
+pub struct KpiPolicy;
+
+#[policy]
+impl KpiPolicy {
+    pub fn view_any(_user: &User) -> bool {
+        true
+    }
+
+    pub fn view(_user: &User, _kpi: &Kpi) -> bool {
+        true
+    }
+
+    pub fn create(_user: &User) -> bool {
+        true
+    }
+
+    /// Its definition, its readings and its targets. A KPI in the trash is read, not written.
+    pub fn update(_user: &User, kpi: &Kpi) -> bool {
+        kpi.deleted_at.is_none()
+    }
+
+    pub fn delete(_user: &User, _kpi: &Kpi) -> bool {
+        true
+    }
+
+    pub fn restore(_user: &User, _kpi: &Kpi) -> bool {
+        true
+    }
+
+    pub fn reorder(_user: &User) -> bool {
+        true
+    }
+}
+
+#[factory(Kpi)]
+pub struct KpiFactory;
+
+impl KpiFactory {
+    fn definition(fake: &mut Faker) -> impl IntoCreate<Kpi> {
+        let name = fake.sentence();
+
+        create!(Kpi {
+            search_text: search_text(&name, None, None),
+            name: name,
+        })
+    }
+
+    pub fn named(self, name: &'static str) -> Self {
+        self.state(move |kpi, _| kpi.name(name).search_text(search_text(name, None, None)))
+    }
+
+    pub fn direction(self, direction: Direction) -> Self {
+        self.state(move |kpi, _| kpi.direction(direction))
+    }
+
+    pub fn frequency(self, frequency: Frequency) -> Self {
+        self.state(move |kpi, _| kpi.frequency(frequency))
+    }
+
+    pub fn serving(self, objective: &Objective) -> Self {
+        let objective = objective.id;
+
+        self.state(move |kpi, _| kpi.objective_id(objective))
+    }
+
+    pub fn owned_by(self, owner: &Person) -> Self {
+        let owner = owner.id;
+
+        self.state(move |kpi, _| kpi.owner_id(owner))
+    }
+
+    pub fn filed(self, category: &'static str) -> Self {
+        self.state(move |kpi, _| kpi.category(category))
+    }
+
+    pub fn placed(self, order: i64) -> Self {
+        self.state(move |kpi, _| kpi.sort_order(order))
+    }
+
+    pub fn trashed(self) -> Self {
+        self.state(|kpi, _| {
+            kpi.deleted_at(laravel::now().minus(1.minutes()))
+                .deleted_op_id(laravel::str::uuid7())
+        })
+    }
+}
