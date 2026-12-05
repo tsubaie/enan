@@ -5,6 +5,7 @@ import { posted, server } from '@/testing/inertia';
 import { renderWithMessages } from '@/testing/render';
 
 import { CreateKpi } from './CreateKpi';
+import { KpiReadings } from './KpiReadings';
 import { KpiTargets } from './KpiTargets';
 import type { KpiRecord } from './types';
 
@@ -98,5 +99,23 @@ describe('KpiTargets', () => {
         expect(screen.getByRole('table', { name: 'Quarterly targets for Revenue' })).toBeTruthy();
         expect(screen.getByText('50%')).toBeTruthy();
         expect(screen.queryByRole('button', { name: 'Set year' })).toBeNull();
+    });
+});
+
+describe('KpiReadings', () => {
+    it('KPIS-I01: a date that has a reading is overwritten only when the reader asks for it', () => {
+        renderWithMessages(<KpiReadings kpi={{ ...kpi, readings: [] }} today="2026-08-10" editable={true} />);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Add a reading' }));
+        fireEvent.change(screen.getByLabelText('Reading'), { target: { value: '12' } });
+        server.errors = { reading_date: 'duplicate' };
+        fireEvent.click(screen.getByRole('button', { name: 'Add reading' }));
+
+        expect(posted.mock.calls[0]?.[1]).not.toHaveProperty('overwrite');
+
+        server.errors = {};
+        fireEvent.click(screen.getByRole('button', { name: 'Overwrite it' }));
+
+        expect(posted.mock.calls[1]?.[1]).toMatchObject({ value: '12', overwrite: 'true' });
     });
 });
