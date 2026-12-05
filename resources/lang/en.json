@@ -205,7 +205,11 @@
             "type_changed": "Type changed",
             "date_changed": "Date changed",
             "archived": "Archived",
-            "unarchived": "Unarchived"
+            "unarchived": "Unarchived",
+            "ownership_changed": "Ownership edited",
+            "scope_changed": "Scope changed",
+            "committee_changed": "Committee changed",
+            "reordered": "Reordered"
         }
     },
     "people": {
@@ -1239,7 +1243,10 @@
         "actionUpdate": "Updated",
         "lastNote": "Last note: {date}",
         "lastNoteColumn": "Last note",
-        "deletedToast": "Committee moved to trash"
+        "deletedToast": "Committee moved to trash",
+        "viewTasks": "View all open tasks ({count, number, integer})",
+        "viewNotes": "View all notes ({count, number, integer})",
+        "descriptionPlaceholder": "Add a description…"
     },
     "kpis": {
         "searchList": "Search KPIs",

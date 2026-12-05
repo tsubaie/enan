@@ -1,0 +1,618 @@
+use std::collections::HashSet;
+
+use laravel::db::{self, Builder, Condition, IntoExpr};
+use laravel::model::{Relation, create};
+use laravel::pagination::Paginator;
+use laravel::str::Uuid;
+use laravel::time::Timestamp;
+use laravel::time::civil::Date;
+use laravel::validation::Sometimes;
+use serde::Serialize;
+
+use crate::actions::{audit, notes, tasks};
+use crate::models::{
+    AuditEntry, Committee, CommitteePolicy, CommitteeScope, CommitteeStatus, Note, Task, TaskStatus, User,
+};
+use crate::support::committees::{CommitteeSort, CommitteeView, search_text};
+use crate::support::search::normalize;
+use crate::support::tasks::today;
+
+const PAGE: u64 = 50;
+
+const ACTIVITY: usize = 50;
+
+#[derive(Clone, Debug, Default)]
+pub struct CommitteeQuery {
+    pub view: CommitteeView,
+    pub search: Option<String>,
+    pub scope: Option<CommitteeScope>,
+    pub sort: Option<CommitteeSort>,
+}
+
+#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+pub struct CommitteeCounts {
+    pub all: u64,
+    pub active: u64,
+    pub archived: u64,
+    pub trash: u64,
+    pub overdue: u64,
+    pub today: u64,
+    pub open: u64,
+    pub completed: u64,
+}
+
+#[laravel::input(fills = Committee)]
+#[validate(authorize(CommitteePolicy::create))]
+pub struct NewCommittee {
+    #[validate(required, max_length(500))]
+    pub name: String,
+    #[validate(max_length(50000))]
+    pub description: Option<String>,
+    #[validate(max_length(500))]
+    pub ownership: Option<String>,
+    #[serde(default)]
+    pub scope: CommitteeScope,
+    #[serde(default)]
+    pub status: CommitteeStatus,
+}
+
+#[laravel::input(fills = Committee)]
+#[validate(authenticated)]
+pub struct EditCommittee {
+    #[fill(skip)]
+    #[validate(required)]
+    pub revision: i64,
+    #[validate(required, max_length(500))]
+    pub name: Sometimes<String>,
+    #[validate(max_length(50000))]
+    pub description: Sometimes<Option<String>>,
+    #[validate(max_length(500))]
+    pub ownership: Sometimes<Option<String>>,
+    pub scope: Sometimes<CommitteeScope>,
+    pub status: Sometimes<CommitteeStatus>,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct DeleteCommittee {
+    #[validate(required)]
+    pub revision: i64,
+    #[validate(required)]
+    pub op: Uuid,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct OrderCommittees {
+    #[validate(required, min_items(1), max_items(200))]
+    pub ids: Vec<Uuid>,
+}
+
+/// What became of a write that names a committee.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Write {
+    Done,
+    /// The record has changed since the reader loaded it.
+    Stale,
+    /// COMM-I01: another live committee has the name.
+    NameTaken,
+}
+
+/// COMM-B02: the four task figures a card carries.
+#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Stats {
+    pub open: u64,
+    pub completed: u64,
+    pub overdue: u64,
+    pub today: u64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CommitteeRow {
+    pub id: Uuid,
+    pub revision: i64,
+    pub name: String,
+    pub ownership: Option<String>,
+    pub scope: CommitteeScope,
+    pub status: CommitteeStatus,
+    pub stats: Stats,
+    pub last_note_date: Option<Date>,
+    pub deleted_at: Option<Timestamp>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CommitteeDetail {
+    #[serde(flatten)]
+    pub row: CommitteeRow,
+    pub description: Option<String>,
+    /// COMM-B03: the committee's open tasks and its notes, as their own lists show them.
+    pub tasks: Vec<tasks::TaskRow>,
+    pub notes: Vec<notes::NoteRow>,
+    pub note_count: u64,
+    /// COMM-B03: what was done to the committee and to the work it holds, newest first.
+    pub linked_activity: Vec<LinkedActivity>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+    pub deleted_op_id: Option<Uuid>,
+    pub activity: Vec<audit::Activity>,
+}
+
+/// One line of the Activity tab: which kind of record, and the audit log's `kind.verb`.
+#[derive(Debug, Serialize)]
+pub struct LinkedActivity {
+    pub id: Uuid,
+    pub kind: &'static str,
+    pub action: String,
+    pub at: Timestamp,
+}
+
+/// A committee as a task or a note names it, and as their pickers offer it.
+#[derive(Clone, Debug, Serialize)]
+pub struct CommitteeChoice {
+    pub id: Uuid,
+    pub name: String,
+    pub status: CommitteeStatus,
+    /// COMM-I03: a committee in the trash is still the committee of its work.
+    pub deleted: bool,
+}
+
+impl From<&Committee> for CommitteeChoice {
+    fn from(committee: &Committee) -> Self {
+        Self {
+            id: committee.id,
+            name: committee.name.clone(),
+            status: committee.status,
+            deleted: committee.deleted_at.is_some(),
+        }
+    }
+}
+
+impl CommitteeRow {
+    fn of(committee: Committee) -> Self {
+        Self {
+            stats: Stats {
+                open: committee.open_tasks.count(),
+                completed: committee.completed_tasks.count(),
+                overdue: committee.overdue_tasks.count(),
+                today: committee.today_tasks.count(),
+            },
+            last_note_date: committee.notes.max(Note::note_date),
+            id: committee.id,
+            revision: committee.revision,
+            name: committee.name,
+            ownership: committee.ownership,
+            scope: committee.scope,
+            status: committee.status,
+            deleted_at: committee.deleted_at,
+        }
+    }
+}
+
+pub async fn list(query: &CommitteeQuery) -> laravel::Result<Paginator<CommitteeRow>> {
+    let today = today()?;
+    // COMM-B02: internal committees first in every order, so the two groups never interleave.
+    let rows = narrowed(query)
+        .filter(in_view(query.view, today))
+        .in_order_of(Committee::scope, [CommitteeScope::Internal, CommitteeScope::External]);
+
+    let rows = match query.sort {
+        Some(CommitteeSort::Status) => {
+            rows.in_order_of(Committee::status, [CommitteeStatus::Active, CommitteeStatus::Archived])
+        }
+        Some(CommitteeSort::OpenTasks) => rows.order_by(Committee::open_tasks.count().desc()),
+        Some(CommitteeSort::Manual) => rows.order_by(Committee::sort_order),
+        Some(CommitteeSort::Name) | None => rows,
+    };
+
+    let page = counted(rows.order_by(db::raw!("lower(name)")).order_by(Committee::id), today)
+        .paginate(PAGE)
+        .await?;
+
+    Ok(page.map(CommitteeRow::of))
+}
+
+pub async fn counts(query: &CommitteeQuery) -> laravel::Result<CommitteeCounts> {
+    let today = today()?;
+    let count = |sum: Option<i64>| u64::try_from(sum.unwrap_or(0)).unwrap_or(0);
+
+    let views = [
+        (CommitteeView::All, "all"),
+        (CommitteeView::Active, "active"),
+        (CommitteeView::Archived, "archived"),
+        (CommitteeView::Trash, "trash"),
+        (CommitteeView::Overdue, "overdue"),
+        (CommitteeView::Today, "today"),
+        (CommitteeView::Open, "open"),
+        (CommitteeView::Completed, "completed"),
+    ];
+    let tally: Option<Tally> = narrowed(query)
+        .select_column(Committee::id)
+        .select(views.map(|(view, name)| in_view(view, today).into_expr().sum().alias(name)))
+        .first()
+        .await?;
+    let tally = tally.unwrap_or_default();
+
+    Ok(CommitteeCounts {
+        all: count(tally.all),
+        active: count(tally.active),
+        archived: count(tally.archived),
+        trash: count(tally.trash),
+        overdue: count(tally.overdue),
+        today: count(tally.today),
+        open: count(tally.open),
+        completed: count(tally.completed),
+    })
+}
+
+pub async fn detail(committee: Committee) -> laravel::Result<CommitteeDetail> {
+    // COMM-B05: the card's figures and the record's are one query's.
+    let counted = counted(Committee::query().filter(Committee::id.eq(committee.id)), today()?)
+        .first_or_fail()
+        .await?;
+    let note_count = counted.notes.count();
+
+    Ok(CommitteeDetail {
+        tasks: tasks::of_committee(committee.id).await?,
+        notes: notes::of_committee(committee.id).await?,
+        note_count,
+        linked_activity: linked_activity(&committee).await?,
+        activity: audit::history(committee.id, committee.created_at, "", Vec::new()).await?,
+        description: committee.description,
+        created_at: committee.created_at,
+        updated_at: committee.updated_at,
+        deleted_op_id: committee.deleted_op_id,
+        row: CommitteeRow::of(counted),
+    })
+}
+
+/// `None` when another live committee has the name (COMM-I01).
+pub async fn create(user: &User, input: NewCommittee) -> laravel::Result<Option<Committee>> {
+    let search_text = search_text(&input.name, input.description.as_deref(), input.ownership.as_deref());
+    let archived = input.status == CommitteeStatus::Archived;
+
+    // Read and written in one transaction, so two creates of one name cannot both miss the other.
+    let created = db::transaction(async |_| {
+        if is_taken(&input.name, None).await? {
+            return Ok(None);
+        }
+
+        let last: Option<i64> = Committee::query().max(Committee::sort_order).await?;
+        let sort_order = last.map_or(0, |last| last + 1);
+        let committee = create!(Committee {
+            sort_order,
+            search_text,
+            created_by: user.id,
+            updated_by: user.id,
+            ..input
+        })
+        .await?;
+
+        if archived {
+            audit::record(user, "committee.archived", committee.id, None).await?;
+        }
+
+        Ok(Some(committee))
+    })
+    .await;
+
+    // `committees_name_unique` is the backstop for a name that arrived between the check and the write.
+    match created {
+        Err(error) if db::is_unique_violation(&error) => Ok(None),
+        created => created,
+    }
+}
+
+pub async fn update(user: &User, committee: &Committee, input: EditCommittee) -> laravel::Result<Write> {
+    let kept = |sent: &Sometimes<Option<String>>, current: &Option<String>| match sent.present() {
+        Some(value) => value.clone(),
+        None => current.clone(),
+    };
+    let name = input.name.present().unwrap_or(&committee.name);
+    let description = kept(&input.description, &committee.description);
+    let ownership = kept(&input.ownership, &committee.ownership);
+
+    let changed = changes(committee, &input);
+
+    // Nothing changed: the record keeps its revision and who last touched it.
+    if changed.is_empty() {
+        return Ok(Write::Done);
+    }
+
+    let save = at_revision(committee, input.revision)
+        .filter(Committee::live())
+        .update()
+        .fill(&input)
+        .increment(Committee::revision, 1)
+        .updated_by(user.id)
+        .search_text(search_text(name, description.as_deref(), ownership.as_deref()));
+
+    let saved = db::transaction(async |_| {
+        if is_taken(name, Some(committee.id)).await? {
+            return Ok(Write::NameTaken);
+        }
+        if save.await? == 0 {
+            return Ok(Write::Stale);
+        }
+
+        for action in changed {
+            audit::record(user, action, committee.id, None).await?;
+        }
+
+        Ok(Write::Done)
+    })
+    .await;
+
+    match saved {
+        Err(error) if db::is_unique_violation(&error) => Ok(Write::NameTaken),
+        saved => saved,
+    }
+}
+
+/// What a save changes, one audit action a field. COMM-I02: archiving writes to the committee alone.
+fn changes(committee: &Committee, input: &EditCommittee) -> Vec<&'static str> {
+    fn differs<T: PartialEq>(sent: &Sometimes<T>, current: &T) -> bool {
+        sent.present().is_some_and(|value| value != current)
+    }
+
+    let status = match input.status.present() {
+        Some(CommitteeStatus::Archived) => "committee.archived",
+        _ => "committee.unarchived",
+    };
+
+    [
+        (differs(&input.name, &committee.name), "committee.name_changed"),
+        (
+            differs(&input.description, &committee.description),
+            "committee.description_changed",
+        ),
+        (
+            differs(&input.ownership, &committee.ownership),
+            "committee.ownership_changed",
+        ),
+        (differs(&input.scope, &committee.scope), "committee.scope_changed"),
+        (differs(&input.status, &committee.status), status),
+    ]
+    .into_iter()
+    .filter_map(|(changed, action)| changed.then_some(action))
+    .collect()
+}
+
+pub async fn delete(user: &User, committee: &Committee, input: DeleteCommittee) -> laravel::Result<bool> {
+    // COMM-I03: the tasks and notes of the committee keep naming it, so a restore puts everything back.
+    let delete = at_revision(committee, input.revision)
+        .filter(Committee::live())
+        .update()
+        .increment(Committee::revision, 1)
+        .deleted_at(laravel::now())
+        .deleted_op_id(input.op)
+        .updated_by(user.id);
+
+    db::transaction(async |_| {
+        if delete.await? == 0 {
+            return Ok(false);
+        }
+
+        audit::record(user, "committee.deleted", committee.id, None).await?;
+
+        Ok(true)
+    })
+    .await
+}
+
+pub async fn restore(user: &User, committee: &Committee, input: DeleteCommittee) -> laravel::Result<Write> {
+    let restore = at_revision(committee, input.revision)
+        .filter(Committee::trashed() & Committee::deleted_op_id.eq(input.op))
+        .update()
+        .increment(Committee::revision, 1)
+        .deleted_at(None::<Timestamp>)
+        .deleted_op_id(None::<Uuid>)
+        .updated_by(user.id);
+
+    let restored = db::transaction(async |_| {
+        // COMM-I01: a name taken while the committee was in the trash keeps it there.
+        if is_taken(&committee.name, Some(committee.id)).await? {
+            return Ok(Write::NameTaken);
+        }
+        if restore.await? == 0 {
+            return Ok(Write::Stale);
+        }
+
+        audit::record(user, "committee.restored", committee.id, None).await?;
+
+        Ok(Write::Done)
+    })
+    .await;
+
+    match restored {
+        Err(error) if db::is_unique_violation(&error) => Ok(Write::NameTaken),
+        restored => restored,
+    }
+}
+
+/// COMM-B04: the committees named take the places they held, in the new order, so the ones the
+/// request leaves out (archived, filtered out) never move. `false` when one of them is not a live committee.
+pub async fn reorder(user: &User, ids: &[Uuid]) -> laravel::Result<bool> {
+    let distinct: HashSet<Uuid> = ids.iter().copied().collect();
+
+    if distinct.len() != ids.len() {
+        return Ok(false);
+    }
+
+    db::transaction(async |_| {
+        let named = Committee::query()
+            .filter(Committee::id.is_in(ids) & Committee::live())
+            .order_by(Committee::sort_order)
+            .order_by(Committee::id)
+            .get()
+            .await?;
+
+        if named.len() != ids.len() {
+            return Ok(false);
+        }
+
+        for (id, place) in ids.iter().zip(&named) {
+            if *id == place.id {
+                continue;
+            }
+
+            Committee::query()
+                .filter(Committee::id.eq(*id))
+                .update()
+                .increment(Committee::revision, 1)
+                .sort_order(place.sort_order)
+                .updated_by(user.id)
+                .await?;
+            audit::record(user, "committee.reordered", *id, None).await?;
+        }
+
+        Ok(true)
+    })
+    .await
+}
+
+/// The committees new work can be given to, by name; `current` keeps an archived or trashed
+/// committee a record already names in the list (COMM-I03).
+pub async fn choices(current: Option<Uuid>) -> laravel::Result<Vec<CommitteeChoice>> {
+    let offered = match current {
+        Some(current) => Committee::active() | Committee::id.eq(current),
+        None => Committee::active(),
+    };
+    let committees = Committee::query()
+        .filter(offered)
+        .order_by(db::raw!("lower(name)"))
+        .order_by(Committee::id)
+        .get()
+        .await?;
+
+    Ok(committees.iter().map(CommitteeChoice::from).collect())
+}
+
+/// COMM-B03: whether a record may be saved with this committee. One that is archived or in the
+/// trash takes no new work, and the work it already holds keeps it.
+pub async fn takes_work(sent: Option<&Option<Uuid>>, current: Option<Uuid>) -> laravel::Result<bool> {
+    match sent {
+        Some(Some(committee)) if Some(*committee) != current => {
+            Committee::query()
+                .filter(Committee::id.eq(*committee) & Committee::active())
+                .exists()
+                .await
+        }
+        _ => Ok(true),
+    }
+}
+
+/// COMM-B03: the audit entries about the committee and about the tasks and notes that name it,
+/// with the making of each, which the audit log does not hold.
+// shortcut: the newest 50 only, where the original pages by cursor; page when a committee outgrows it.
+async fn linked_activity(committee: &Committee) -> laravel::Result<Vec<LinkedActivity>> {
+    let tasks = Task::query().filter(Task::committee_id.eq(committee.id)).get().await?;
+    let notes = Note::query().filter(Note::committee_id.eq(committee.id)).get().await?;
+
+    let made = |id: Uuid, kind: &'static str, at: Timestamp| LinkedActivity {
+        id,
+        kind,
+        action: format!("{kind}.created"),
+        at,
+    };
+    let mut all: Vec<LinkedActivity> = [made(committee.id, "committee", committee.created_at)]
+        .into_iter()
+        .chain(tasks.iter().map(|task| made(task.id, "task", task.created_at)))
+        .chain(notes.iter().map(|note| made(note.id, "note", note.created_at)))
+        .collect();
+
+    let subjects: Vec<Uuid> = all.iter().map(|made| made.id).collect();
+    let kind_of = |subject: Uuid| {
+        if subject == committee.id {
+            "committee"
+        } else if tasks.iter().any(|task| task.id == subject) {
+            "task"
+        } else {
+            "note"
+        }
+    };
+    let entries = AuditEntry::query()
+        .filter(AuditEntry::subject_id.is_in(&subjects))
+        .order_by(AuditEntry::id.desc())
+        .limit(ACTIVITY as u64)
+        .get()
+        .await?;
+
+    all.extend(entries.into_iter().map(|entry| LinkedActivity {
+        id: entry.id,
+        kind: kind_of(entry.subject_id),
+        action: entry.action,
+        at: entry.created_at,
+    }));
+    all.sort_by_key(|entry| std::cmp::Reverse((entry.at, entry.id)));
+    all.truncate(ACTIVITY);
+
+    Ok(all)
+}
+
+async fn is_taken(name: &str, except: Option<Uuid>) -> laravel::Result<bool> {
+    let name = name.trim().to_lowercase();
+
+    Committee::query()
+        .filter(Committee::live() & db::raw!("lower(name) = {name}"))
+        .filter(except.map(|id| Committee::id.ne(id)))
+        .exists()
+        .await
+}
+
+fn counted(query: Builder<Committee>, today: Date) -> Builder<Committee> {
+    query
+        .with_count((
+            Committee::open_tasks,
+            Committee::completed_tasks,
+            Committee::overdue_tasks.query(|tasks| tasks.filter(Task::due_date.lt(today))),
+            Committee::today_tasks.query(|tasks| tasks.filter(Task::due_date.eq(today))),
+            Committee::notes,
+        ))
+        .with_max(Committee::notes, Note::note_date)
+}
+
+fn at_revision(committee: &Committee, revision: i64) -> Builder<Committee> {
+    Committee::query().filter(Committee::id.eq(committee.id) & Committee::revision.eq(revision))
+}
+
+fn in_view(view: CommitteeView, today: Date) -> Condition {
+    let open = Task::open() & Task::top_level();
+    let holding = |tasks: Condition| {
+        Committee::live() & Committee::id.is_in(Task::query().select_column(Task::committee_id).filter(tasks))
+    };
+
+    match view {
+        CommitteeView::All => Committee::live(),
+        CommitteeView::Active => Committee::active(),
+        CommitteeView::Archived => Committee::live() & Committee::status.eq(CommitteeStatus::Archived),
+        CommitteeView::Trash => Committee::trashed(),
+        CommitteeView::Open => holding(open),
+        CommitteeView::Overdue => holding(open & Task::due_date.lt(today)),
+        CommitteeView::Today => holding(open & Task::due_date.eq(today)),
+        CommitteeView::Completed => holding(Task::live() & Task::top_level() & Task::status.eq(TaskStatus::Completed)),
+    }
+}
+
+fn narrowed(query: &CommitteeQuery) -> Builder<Committee> {
+    let phrase = query.search.as_deref().map(|search| normalize(search.trim()));
+
+    Committee::query()
+        .filter(
+            phrase
+                .filter(|phrase| !phrase.is_empty())
+                .map(|phrase| Committee::search_text.contains(phrase)),
+        )
+        .filter(query.scope.map(|scope| Committee::scope.eq(scope)))
+}
+
+#[derive(db::FromRow, Default)]
+struct Tally {
+    all: Option<i64>,
+    active: Option<i64>,
+    archived: Option<i64>,
+    trash: Option<i64>,
+    overdue: Option<i64>,
+    today: Option<i64>,
+    open: Option<i64>,
+    completed: Option<i64>,
+}

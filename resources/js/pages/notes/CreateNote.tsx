@@ -9,6 +9,9 @@ import { EntityCreateForm } from '@/entity/adapter/EntityCreateForm';
 import type { CreateApi } from '@/entity/core/types';
 import { cn } from '@/lib/cn';
 
+import { CommitteeSelect } from '@/pages/committees/CommitteePicker';
+import type { CommitteeChoice } from '@/pages/committees/types';
+
 import { TemplateSelect, TypeSelect } from './pickers';
 import { templateBody } from './templates';
 import type { NoteType } from './types';
@@ -16,8 +19,17 @@ import type { NoteType } from './types';
 // NOTES-B01: a note is made from a title. Its type, its date (today unless changed) and a template
 // to start the content from (NOTES-B27) are worth deciding at once; the rest is written in the
 // record, which opens as soon as the note exists.
-export function CreateNote({ api, today }: { api: CreateApi; today: string }) {
+type Props = {
+    api: CreateApi;
+    today: string;
+    committees: CommitteeChoice[];
+    /** The committee the note starts in, when it is started from one. */
+    committee?: string;
+};
+
+export function CreateNote({ api, today, committees, committee: initial = '' }: Props) {
     const t = useTranslations('notes');
+    const [committee, setCommittee] = useState(committees.some((item) => item.id === initial) ? initial : '');
     const errors = useTranslations('errors');
     const locale = useLocale();
     const [type, setType] = useState<NoteType | ''>('');
@@ -55,6 +67,14 @@ export function CreateNote({ api, today }: { api: CreateApi; today: string }) {
                                 today={today}
                                 label={t('date')}
                                 name="note_date"
+                            />
+                        </Property>
+                        <Property label={t('committeeColumn')} quiet={true} empty={!committee}>
+                            <CommitteeSelect
+                                name="committee_id"
+                                value={committee}
+                                committees={committees}
+                                onChange={setCommittee}
                             />
                         </Property>
                         <Property label={t('template')} quiet={true} empty={!template}>

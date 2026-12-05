@@ -1,5 +1,8 @@
+import { AlarmClock, CalendarClock, ListChecks, ListTodo } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { useTranslations } from 'use-intl';
 
+import { useCount } from '@/lib/format';
 import { cn } from '@/lib/cn';
 
 // Ported from Enan's Card: the pieces every list card is built from, so a task, a note and a person
@@ -69,6 +72,65 @@ export function Chip({ children }: { children: ReactNode }) {
         <span className="inline-flex h-6 max-w-32 shrink-0 items-center rounded-full bg-text/8 px-2.5 text-xs text-text-muted">
             {/* The line is as tall as the chip: cutting it at the text's own height takes the dots under an Arabic ي. */}
             <bdi className="truncate leading-6">{children}</bdi>
+        </span>
+    );
+}
+
+// What someone is carrying, in the same words on every card that has tasks: the open tasks ("No
+// open tasks" when none), the late ones in the danger ink, and the ones due today in the accent.
+// Each is a word as well as a colour.
+export function CardWorkload({ open, late, today = 0 }: { open: number; late: number; today?: number }) {
+    const t = useTranslations('common');
+
+    return (
+        <>
+            <span className={cn(cardFact, 'tabular-nums')}>
+                <ListTodo className={cardFactIcon} aria-hidden={true} />
+                {t('openTasksCount', { count: open })}
+            </span>
+            {late > 0 && (
+                <span className={cn(cardFact, 'font-medium text-danger tabular-nums')}>
+                    <AlarmClock className={cardFactIcon} aria-hidden={true} />
+                    {t('lateTasksCount', { count: late })}
+                </span>
+            )}
+            {today > 0 && (
+                <span className={cn(cardFact, 'font-medium text-accent tabular-nums')}>
+                    <CalendarClock className={cardFactIcon} aria-hidden={true} />
+                    {t('dueTodayCount', { count: today })}
+                </span>
+            )}
+        </>
+    );
+}
+
+// How much of the work is done: a short bar and "done/total", green once all of it is. `label`
+// says it in words for the hover and for assistive technology.
+export function CardProgress({ done, total, label }: { done: number; total: number; label: string }) {
+    const count = useCount();
+
+    if (total === 0) {
+        return null;
+    }
+
+    return (
+        <span
+            title={label}
+            className={cn(
+                'inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full bg-text/8 px-2.5 text-xs text-text-muted tabular-nums',
+                done === total && 'text-success',
+            )}
+        >
+            <ListChecks className="size-3.5" aria-hidden={true} />
+            <progress
+                className={cn('h-1 w-8', done === total ? 'text-success' : 'text-accent')}
+                value={done}
+                max={total}
+                aria-label={label}
+            />
+            <span aria-hidden={true}>
+                {count(done)}/{count(total)}
+            </span>
         </span>
     );
 }

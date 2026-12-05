@@ -20,6 +20,7 @@ pub struct TaskFilters {
     priority: Option<TaskPriority>,
     due: Option<Date>,
     owner: Option<Uuid>,
+    committee: Option<Uuid>,
     panel: Option<Uuid>,
 }
 
@@ -31,6 +32,7 @@ struct Applied {
     priority: Option<TaskPriority>,
     due: Option<Date>,
     owner: Option<Uuid>,
+    committee: Option<Uuid>,
     default_view: TaskView,
 }
 
@@ -49,6 +51,7 @@ pub async fn index(
         priority: filters.priority,
         due: filters.due,
         owner: filters.owner,
+        committee: filters.committee,
     };
     let applied = Applied {
         view: query.view,
@@ -57,6 +60,7 @@ pub async fn index(
         priority: query.priority,
         due: query.due,
         owner: query.owner,
+        committee: query.committee,
         default_view,
     };
     let counted = query.clone();
@@ -70,7 +74,8 @@ pub async fn index(
             detail => inertia::lazy(async move || open_record(&user, filters.panel).await),
             today => today()?,
             assignees => inertia::lazy(actions::people::assignable),
-            messages => Locale::of(&request).messages(&["common", "tasks", "errors"]),
+            committees => inertia::lazy(async || actions::committees::choices(None).await),
+            messages => Locale::of(&request).messages(&["common", "tasks", "committees", "errors"]),
         },
     ))
 }
@@ -108,6 +113,10 @@ pub async fn store(user: Authenticated<User>, Valid(input): Valid<NewTask>) -> l
 
 pub async fn update(user: Authenticated<User>, task: Task, Valid(input): Valid<EditTask>) -> laravel::Result<Redirect> {
     user.authorize(TaskPolicy::update, &task).await?;
+
+    if !actions::committees::takes_work(input.committee_id.present(), task.committee_id).await? {
+        invalid!(committee_id => "archived");
+    }
 
     answer(actions::tasks::update(&user, &task, input).await?)
 }

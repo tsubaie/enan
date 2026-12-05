@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useState, type AnchorHTMLAttributes, type FormEvent, type ReactNode } from 'react';
 import { vi } from 'vite-plus/test';
 
 type Data = Record<string, unknown>;
@@ -63,4 +63,9 @@ export function Form({
             {typeof children === 'function' ? children({ errors, processing: false }) : children}
         </form>
     );
+}
+
+/** Stands in for Inertia's `<Link>`: a plain link, so a test reads where it goes. */
+export function Link(props: AnchorHTMLAttributes<HTMLAnchorElement>) {
+    return <a {...props} />;
 }

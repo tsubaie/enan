@@ -1,0 +1,72 @@
+import { Link } from '@inertiajs/react';
+import { useTranslations } from 'use-intl';
+
+import { ChoiceSelect } from '@/components/ChoiceSelect';
+
+import type { CommitteeChoice } from './types';
+
+/** COMM-I03: a committee that is archived or in the trash says so wherever its work names it. */
+export function useCommitteeLabel(): (committee: CommitteeChoice) => string {
+    const t = useTranslations('committees');
+
+    return (committee) =>
+        committee.deleted || committee.status === 'archived'
+            ? `${committee.name} (${t(committee.deleted ? 'trash' : 'archived')})`
+            : committee.name;
+}
+
+type Props = {
+    value: string;
+    onChange: (id: string) => void;
+    /** The active committees, which are the ones new work can be given to. */
+    committees: CommitteeChoice[];
+    /** The committee the record names now, kept in the list when it can no longer be chosen. */
+    current?: CommitteeChoice | null | undefined;
+    name?: string | undefined;
+};
+
+// Ported from Enan's CommitteePicker: no committee, then the active ones by name.
+export function CommitteeSelect({ value, onChange, committees, current = null, name }: Props) {
+    const t = useTranslations('committees');
+    const label = useCommitteeLabel();
+    const held = current && !committees.some((committee) => committee.id === current.id);
+    const items = [
+        { value: '', text: t('none'), label: t('none') },
+        ...[...(held ? [current] : []), ...committees].map((committee) => ({
+            value: committee.id,
+            text: label(committee),
+            label: <bdi className="truncate">{label(committee)}</bdi>,
+        })),
+    ];
+
+    return <ChoiceSelect items={items} value={value} label={t('committee')} name={name} onChange={onChange} />;
+}
+
+// Ported from Enan's CommitteeChip: the committee's name, which opens it.
+export function CommitteeChip({ committee }: { committee: CommitteeChoice }) {
+    const label = useCommitteeLabel()(committee);
+
+    return (
+        <Link
+            href={`/committees?view=${committee.deleted ? 'trash' : 'all'}&panel=${committee.id}`}
+            title={label}
+            className="inline-block max-w-40 truncate text-xs text-accent hover:underline"
+        >
+            <bdi>{label}</bdi>
+        </Link>
+    );
+}
+
+/** The committee facet Tasks and Notes share. */
+export function useCommitteeFacet(committees: CommitteeChoice[]) {
+    const t = useTranslations('committees');
+
+    return {
+        key: 'committee',
+        label: t('committee'),
+        options: [
+            { value: '', label: t('all') },
+            ...committees.map((committee) => ({ value: committee.id, label: committee.name })),
+        ],
+    };
+}

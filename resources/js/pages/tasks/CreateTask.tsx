@@ -11,19 +11,33 @@ import { EntityCreateForm } from '@/entity/adapter/EntityCreateForm';
 import type { CreateApi } from '@/entity/core/types';
 import { cn } from '@/lib/cn';
 
+import { CommitteeSelect } from '@/pages/committees/CommitteePicker';
+import type { CommitteeChoice } from '@/pages/committees/types';
+
 import { DueDateField, OwnerSelect, PrioritySelect, StatusSelect } from './TaskPickers';
 import type { Assignee, NewTask, TaskPriority, TaskStatus } from './types';
 
 // TASKS-B01: a task needs only a title; the rest can be set now or on the record. The form is the
 // record before it exists: the same title, facts strip and description, in the same places. Each
 // field is named for `NewTask`, and a picker carries its value in a hidden input.
-export function CreateTask({ api, today, people }: { api: CreateApi; today: string; people: Assignee[] }) {
+type Props = {
+    api: CreateApi;
+    today: string;
+    people: Assignee[];
+    committees: CommitteeChoice[];
+    /** The committee the task starts in, when it is started from one. */
+    committee?: string;
+};
+
+export function CreateTask({ api, today, people, committees, committee: initial = '' }: Props) {
     const t = useTranslations('tasks');
     const errors = useTranslations('errors');
     const [status, setStatus] = useState<TaskStatus>('inbox');
     const [priority, setPriority] = useState<TaskPriority | ''>('');
     const [dueDate, setDueDate] = useState<string | null>(null);
     const [owner, setOwner] = useState('');
+    // A committee that takes no new work is not offered, so it is not kept either.
+    const [committee, setCommittee] = useState(committees.some((item) => item.id === initial) ? initial : '');
 
     return (
         <EntityCreateForm title={t('newTask')} action={api.action} cancel={api.cancel}>
@@ -49,9 +63,11 @@ export function CreateTask({ api, today, people }: { api: CreateApi; today: stri
                             )}
                         </div>
                         {/* A picker only offers values the server takes, so a refusal here has no field to sit under. */}
-                        {(error('status') ?? error('priority') ?? error('due_date') ?? error('owner_id')) && (
-                            <ErrorPanel>{errors('validation_failed')}</ErrorPanel>
-                        )}
+                        {(error('status') ??
+                            error('priority') ??
+                            error('due_date') ??
+                            error('owner_id') ??
+                            error('committee_id')) && <ErrorPanel>{errors('validation_failed')}</ErrorPanel>}
                         <PropertySheet layout="strip">
                             <Property label={t('status')} quiet={true}>
                                 <StatusSelect name="status" value={status} onChange={setStatus} />
@@ -64,6 +80,14 @@ export function CreateTask({ api, today, people }: { api: CreateApi; today: stri
                             </Property>
                             <Property label={t('dueDate')} quiet={true} empty={!dueDate}>
                                 <DueDateField name="due_date" value={dueDate} onChange={setDueDate} today={today} />
+                            </Property>
+                            <Property label={t('committeeColumn')} quiet={true} empty={!committee}>
+                                <CommitteeSelect
+                                    name="committee_id"
+                                    value={committee}
+                                    committees={committees}
+                                    onChange={setCommittee}
+                                />
                             </Property>
                         </PropertySheet>
                         <RecordSection title={t('description')}>

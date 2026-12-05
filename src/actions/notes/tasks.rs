@@ -87,6 +87,7 @@ pub async fn add(user: &User, note: &Note, input: NewNoteTask) -> laravel::Resul
             due_date: None,
             parent_id: None,
             owner_id: None,
+            committee_id: None,
             source_note_id: Some(note.id),
         },
     )

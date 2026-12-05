@@ -1,9 +1,10 @@
 import { Avatar } from '@/components/Avatar';
-import { CalendarDays, ListChecks, NotebookPen } from 'lucide-react';
+import { CalendarDays, Landmark, ListChecks, NotebookPen } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 
 import { CardBody, CardExcerpt, CardFacts, CardTitle, cardFact, cardFactIcon } from '@/entity/core/Card';
 import { cn } from '@/lib/cn';
+import { useCommitteeLabel } from '@/pages/committees/CommitteePicker';
 
 import { useDueLabel } from './due-label';
 import type { Task } from './types';
@@ -14,6 +15,7 @@ export function TaskRow({ task, today }: { task: Task; today: string }) {
     const t = useTranslations('tasks');
     const excerpt = task.description?.replace(/\s+/gu, ' ').trim();
     const due = useDueLabel(today)(task);
+    const committee = useCommitteeLabel();
     const status = task.status !== 'next_action' && task.status !== 'completed';
 
     return (
@@ -51,6 +53,12 @@ export function TaskRow({ task, today }: { task: Task; today: string }) {
                         <bdi className="truncate">
                             {task.owner.deleted ? t('ownerInTrash', { name: task.owner.name }) : task.owner.name}
                         </bdi>
+                    </span>
+                )}
+                {task.committee && (
+                    <span className={cn(cardFact, 'text-accent')} title={committee(task.committee)}>
+                        <Landmark className={cardFactIcon} aria-hidden={true} />
+                        <bdi className="truncate">{committee(task.committee)}</bdi>
                     </span>
                 )}
                 {task.source_note && (

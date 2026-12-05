@@ -1,4 +1,5 @@
 import type { Activity, Comment } from '@/entity/core/types';
+import type { CommitteeChoice } from '@/pages/committees/types';
 
 export type TaskStatus = 'inbox' | 'next_action' | 'waiting_on' | 'someday' | 'completed';
 export type TaskPriority = 'low' | 'medium' | 'high' | 'urgent';
@@ -25,6 +26,8 @@ export type Task = {
         initials: string | null;
         deleted: boolean;
     } | null;
+    /** The committee it belongs to. One that is archived or in the trash is still named (COMM-I03). */
+    committee?: CommitteeChoice | null;
     /** TASKS-B22: the note the task came out of. A note in the trash is still named (NOTES-I06). */
     source_note?: { id: string; title: string; deleted: boolean } | null;
     /** How far its checklist is, when it has one. */
@@ -60,6 +63,7 @@ export type TaskRecord = Omit<Task, 'subtasks'> & {
 /** What a save may carry (`EditTask` in src/actions/tasks.rs), without the revision. */
 export type TaskPatch = Partial<Pick<Task, 'title' | 'description' | 'status' | 'priority' | 'due_date'>> & {
     owner_id?: string | null;
+    committee_id?: string | null;
 };
 
 /** Someone a task can be given to (`Assignee` in src/actions/people.rs). */
@@ -83,6 +87,7 @@ export type NewTask = {
     priority: TaskPriority | null;
     due_date: string | null;
     owner_id: string | null;
+    committee_id: string | null;
 };
 
 export const priorities: TaskPriority[] = ['low', 'medium', 'high', 'urgent'];

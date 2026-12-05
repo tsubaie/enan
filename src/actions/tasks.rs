@@ -8,8 +8,9 @@ use laravel::time::{Timestamp, ToSpan};
 use laravel::validation::Sometimes;
 use serde::Serialize;
 
+use crate::actions::committees::CommitteeChoice;
 use crate::actions::{audit, comments};
-use crate::models::{Note, Person, Task, TaskPolicy, TaskPriority, TaskStatus, User};
+use crate::models::{Committee, Note, Person, Task, TaskPolicy, TaskPriority, TaskStatus, User};
 use crate::support::tasks::{Band, TaskSort, TaskView, band_of, normalize, search_text, today};
 
 mod completion;
@@ -30,6 +31,7 @@ pub struct TaskQuery {
     pub priority: Option<TaskPriority>,
     pub due: Option<Date>,
     pub owner: Option<Uuid>,
+    pub committee: Option<Uuid>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -77,6 +79,9 @@ pub struct NewTask {
     /// TASKS-B10: only someone who can be given tasks.
     #[validate(exists(Person::id, filter = Person::assignable()))]
     pub owner_id: Option<Uuid>,
+    /// COMM-B03: only a committee that is active takes new work.
+    #[validate(exists(Committee::id, filter = Committee::active()))]
+    pub committee_id: Option<Uuid>,
     /// NOTES-I05: the note the task comes out of.
     #[validate(exists(Note::id, filter = Note::live()))]
     pub source_note_id: Option<Uuid>,
@@ -96,6 +101,8 @@ pub struct EditTask {
     pub due_date: Sometimes<Option<Date>>,
     #[validate(exists(Person::id, filter = Person::assignable()))]
     pub owner_id: Sometimes<Option<Uuid>>,
+    #[validate(exists(Committee::id))]
+    pub committee_id: Sometimes<Option<Uuid>>,
 }
 
 #[laravel::input]
@@ -165,6 +172,7 @@ pub struct TaskRow {
     pub due_date: Option<Date>,
     pub band: Option<Band>,
     pub owner: Option<Owner>,
+    pub committee: Option<CommitteeChoice>,
     /// TASKS-B22: the note the task came out of.
     pub source_note: Option<SourceNote>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -219,6 +227,11 @@ impl TaskRow {
                 initials: owner.initials.clone(),
                 deleted: owner.deleted_at.is_some(),
             }),
+            committee: task
+                .committee
+                .try_loaded()
+                .and_then(Option::as_ref)
+                .map(CommitteeChoice::from),
             source_note: task
                 .source_note
                 .try_loaded()
@@ -246,7 +259,7 @@ pub async fn list(query: &TaskQuery) -> laravel::Result<Paginator<TaskRow>> {
     let rows = narrowed(query).filter(in_view(query.view, today));
 
     let page = ordered(rows, query.view, query.sort)
-        .with((Task::owner, Task::source_note))
+        .with((Task::owner, Task::committee, Task::source_note))
         .with_count((Task::subtasks, Task::done_subtasks))
         .paginate(PAGE)
         .await?;
@@ -255,6 +268,27 @@ pub async fn list(query: &TaskQuery) -> laravel::Result<Paginator<TaskRow>> {
         subtasks: Progress::of(&task),
         ..TaskRow::of(task, today)
     }))
+}
+
+/// COMM-B03: the first open tasks of a committee, as the tasks list orders and shows them.
+pub async fn of_committee(committee: Uuid) -> laravel::Result<Vec<TaskRow>> {
+    let today = today()?;
+    let rows = Task::query().filter(Task::committee_id.eq(committee) & in_view(TaskView::All, today));
+
+    let tasks = ordered(rows, TaskView::All, None)
+        .with((Task::owner, Task::source_note))
+        .with_count((Task::subtasks, Task::done_subtasks))
+        .limit(PAGE)
+        .get()
+        .await?;
+
+    Ok(tasks
+        .into_iter()
+        .map(|task| TaskRow {
+            subtasks: Progress::of(&task),
+            ..TaskRow::of(task, today)
+        })
+        .collect())
 }
 
 pub async fn counts(query: &TaskQuery) -> laravel::Result<TaskCounts> {
@@ -305,7 +339,7 @@ pub async fn default_view() -> laravel::Result<TaskView> {
 
 pub async fn detail(mut task: Task, viewer: &User, can_comment: bool) -> laravel::Result<TaskDetail> {
     let today = today()?;
-    task.load((Task::owner, Task::source_note)).await?;
+    task.load((Task::owner, Task::committee, Task::source_note)).await?;
     let (subtasks, deleted_subtasks) = subtasks::checklist(&task, today).await?;
     // The trashed ones too: when a subtask went to the trash is part of the record's history.
     let parts = Task::query()
@@ -409,6 +443,10 @@ pub async fn update(user: &User, task: &Task, input: EditTask) -> laravel::Resul
     if let Some(owner_id) = input.owner_id.present() {
         save = save.owner_id(*owner_id);
         changed.extend((*owner_id != task.owner_id).then_some("task.owner_changed"));
+    }
+    if let Some(committee_id) = input.committee_id.present() {
+        save = save.committee_id(*committee_id);
+        changed.extend((*committee_id != task.committee_id).then_some("task.committee_changed"));
     }
     if changed.is_empty() {
         changed.push("task.updated");
@@ -589,6 +627,7 @@ fn narrowed(query: &TaskQuery) -> Builder<Task> {
         .filter(query.priority.map(|priority| Task::priority.eq(priority)))
         .filter(query.due.map(|day| Task::due_date.eq(day)))
         .filter(query.owner.map(of_owner))
+        .filter(query.committee.map(|committee| Task::committee_id.eq(committee)))
 }
 
 /// TASKS-B05: what a person has: the tasks given to them, and the tasks holding an open subtask of theirs.

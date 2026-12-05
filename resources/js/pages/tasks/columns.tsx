@@ -3,6 +3,7 @@ import { useTranslations } from 'use-intl';
 
 import type { Column } from '@/entity/core/types';
 import { cn } from '@/lib/cn';
+import { CommitteeChip } from '@/pages/committees/CommitteePicker';
 
 import { useDueLabel } from './due-label';
 import type { Task } from './types';
@@ -52,6 +53,11 @@ export function useTaskColumns(today: string): Column<Task>[] {
                         <bdi className="truncate">{task.owner.name}</bdi>
                     </span>
                 ),
+        },
+        {
+            key: 'committee',
+            head: t('committeeColumn'),
+            cell: (task) => task.committee && <CommitteeChip committee={task.committee} />,
         },
         {
             key: 'due',

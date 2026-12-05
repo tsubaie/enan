@@ -20,6 +20,9 @@ import type { RecordApi } from '@/entity/core/types';
 import { cn } from '@/lib/cn';
 
 import { NoteTasks } from './NoteTasks';
+import { CommitteeSelect } from '@/pages/committees/CommitteePicker';
+import type { CommitteeChoice } from '@/pages/committees/types';
+
 import { TemplateSelect, TypeSelect } from './pickers';
 import { templateBody } from './templates';
 import { type NotePatch, type NotePerson, type NoteRecord } from './types';
@@ -31,6 +34,7 @@ type Props = {
     tags: string[];
     /** NOTES-B08: everyone the content can mention. */
     people: NotePerson[];
+    committees: CommitteeChoice[];
     /** TASKS-B22: the tasks the note can take. */
     attachable: { id: string; title: string }[];
     api: RecordApi<NotePatch>;
@@ -70,7 +74,7 @@ function useNoteAction() {
 // Ported from Enan's NoteDetail: the title as the editable heading; type and date as one strip of
 // facts; the tags; then the content in its window (NoteWindow), which is where a note is read and
 // written, in the record or maximized (NOTES-B28).
-export function NoteDetail({ note, today, tags, people, attachable, api }: Props) {
+export function NoteDetail({ note, today, tags, people, committees, attachable, api }: Props) {
     const t = useTranslations('notes');
     const common = useTranslations('common');
     const locale = useLocale();
@@ -111,6 +115,14 @@ export function NoteDetail({ note, today, tags, people, attachable, api }: Props
                             onChange={(note_date) => note_date && api.save({ note_date })}
                             today={today}
                             label={t('date')}
+                        />
+                    </Property>
+                    <Property label={t('committeeColumn')} quiet={true} empty={!note.committee}>
+                        <CommitteeSelect
+                            value={note.committee?.id ?? ''}
+                            current={note.committee}
+                            committees={committees}
+                            onChange={(committee) => api.save({ committee_id: committee || null })}
                         />
                     </Property>
                 </PropertySheet>

@@ -105,6 +105,7 @@ describe('TaskDetail', () => {
         renderWithMessages(
             <TaskDetail
                 people={[]}
+                committees={[]}
                 task={record}
                 today={today}
                 api={{ save: () => {}, errors: {}, close: () => {}, settled: (run) => run() }}
@@ -130,6 +131,7 @@ describe('TaskDetail', () => {
         renderWithMessages(
             <TaskDetail
                 people={[]}
+                committees={[]}
                 task={record}
                 today={today}
                 api={{ save, errors: {}, close: () => {}, settled: (run) => run() }}
@@ -153,6 +155,7 @@ describe('TaskDetail', () => {
         renderWithMessages(
             <TaskDetail
                 people={[]}
+                committees={[]}
                 task={record}
                 today={today}
                 api={{ save, errors: {}, close: () => {}, settled: (run) => run() }}
@@ -173,6 +176,7 @@ describe('TaskDetail', () => {
         renderWithMessages(
             <TaskDetail
                 people={[]}
+                committees={[]}
                 task={{ ...record, deleted_at: '2026-12-02T10:00:00Z', deleted_op_id: 'op' }}
                 today={today}
                 api={{ save: () => {}, errors: {}, close: () => {}, settled: (run) => run() }}
