@@ -37,7 +37,7 @@ pub struct NewUser {
     pub name: String,
     // An address another account holds, in any case, is refused on its field.
     #[transform(lowercase)]
-    #[validate(required, email, max_length(320), unique(User::email))]
+    #[validate(required, email, max_length(320), unique(User::email).message("email_taken"))]
     pub email: String,
     #[serde(default)]
     pub role: Role,

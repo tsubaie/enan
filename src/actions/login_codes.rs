@@ -1,6 +1,7 @@
 use laravel::prelude::*;
 use laravel::{cache, hash, mail, str};
 
+use crate::actions::settings;
 use crate::mail::LoginCode;
 use crate::models::User;
 use crate::support::locale::Locale;
@@ -25,6 +26,7 @@ pub async fn send(email: &str, locale: Locale) -> laravel::Result<()> {
             code,
             minutes: MINUTES,
             locale,
+            workspace: settings::text("workspace.name").await?,
         })
         .await?;
 

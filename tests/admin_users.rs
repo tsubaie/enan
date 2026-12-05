@@ -184,7 +184,9 @@ async fn admin_b03_an_invalid_or_taken_email_is_refused(app: Application) -> lar
         .acting_as(&admin)
         .form([("name", "Twin"), ("email", admin.email.to_uppercase().as_str())])
         .await
-        .assert_redirect_back_with_errors(&["email"]);
+        .assert_redirect_back_with_errors(&["email"])
+        // The dialog tells a taken address from a malformed one by this word.
+        .assert_invalid_messages(&[("email", "email_taken")]);
 
     assert_eq!(User::query().count().await?, 1);
 

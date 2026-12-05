@@ -259,6 +259,25 @@ async fn every_address_gets_the_same_work_queued(app: Application) -> laravel::R
 }
 
 #[laravel::test]
+async fn admin_b07_the_code_email_names_the_workspace_as_administration_saved_it(
+    app: Application,
+) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let mail = mail::fake();
+
+    app::actions::settings::write(None, "workspace.name", &json!("Board office")).await?;
+    app.post(route!(login_codes::store)?)
+        .from(&route!(login_codes::create)?)
+        .form([("email", user.email.as_str())])
+        .await
+        .assert_redirect_back_without_errors();
+
+    mail.assert_queued_where::<LoginCode>(|queued| queued.subject().contains("Board office"));
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn the_code_email_is_in_the_readers_language(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
     let mail = mail::fake();

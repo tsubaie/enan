@@ -144,7 +144,12 @@ export function NewMember() {
                     <Field label={t('name')} error={failed.name && errors('validation_failed')}>
                         {(control) => <Input name="name" required {...control} />}
                     </Field>
-                    <Field label={a('email')} error={failed.email && a('emailInvalid')}>
+                    <Field
+                        label={a('email')}
+                        error={
+                            failed.email && (failed.email === 'email_taken' ? errors('email_taken') : a('emailInvalid'))
+                        }
+                    >
                         {(control) => <Input name="email" type="email" required {...control} />}
                     </Field>
                     <Field label={t('role')}>
