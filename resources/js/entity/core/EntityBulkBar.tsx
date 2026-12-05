@@ -64,7 +64,7 @@ export function EntityBulkBar<T extends Entity>({ items, actions, clear }: Props
                         <DialogTitle>{active.confirm.title}</DialogTitle>
                         <DialogDescription>{active.confirm.description}</DialogDescription>
                         <DialogFooter>
-                            <Button variant="outline" onClick={() => finish(false)}>
+                            <Button variant="ghost" onClick={() => finish(false)}>
                                 {t('cancel')}
                             </Button>
                             <Button onClick={() => run(active)}>{t('confirm')}</Button>

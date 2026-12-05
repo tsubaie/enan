@@ -401,7 +401,13 @@ function RecordPanel<D extends Revised, P extends object>(props: RecordProps<D, 
     });
 
     return (
-        <EntityPanel name={props.name} saving={api.state} close={() => api.leave(props.close)}>
+        <EntityPanel
+            name={props.name}
+            saving={api.state}
+            close={() => api.leave(props.close)}
+            pending={api.acting}
+            remove={record.deleted_at ? undefined : () => void api.remove()}
+        >
             <div className="mb-4 grid gap-3 empty:hidden">
                 {api.state === 'conflict' && (
                     <ErrorPanel action={{ label: t('reapply'), run: api.retry }}>{t('conflictReapply')}</ErrorPanel>
@@ -417,18 +423,10 @@ function RecordPanel<D extends Revised, P extends object>(props: RecordProps<D, 
                 errors: api.error?.fields ?? {},
                 close: () => api.leave(props.close),
             })}
-            {record.activity && (
-                <div className="mt-6">
-                    <EntityActivity entries={record.activity} createdAt={record.created_at} />
-                </div>
-            )}
             {/* EP-B37: every record ends the same way; a module renders no delete of its own. */}
-            <EntityFooter
-                pending={api.acting}
-                remove={record.deleted_at ? undefined : () => void api.remove()}
-                restore={record.deleted_at ? () => void api.restore() : undefined}
-            >
+            <EntityFooter pending={api.acting} restore={record.deleted_at ? () => void api.restore() : undefined}>
                 <EntityUpdated at={record.updated_at} />
+                {record.activity && <EntityActivity entries={record.activity} createdAt={record.created_at} />}
             </EntityFooter>
             <EntityUnsavedDialog
                 open={api.blocked !== null}

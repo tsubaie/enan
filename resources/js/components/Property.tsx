@@ -40,10 +40,25 @@ export function Property({ label, children, quiet = false, empty = false }: Prop
     );
 }
 
-/** ADR 0030: a record's properties sit together on one inset sheet with quiet dividers. */
-export function PropertySheet({ children }: { children: ReactNode }) {
+type SheetProps = {
+    children: ReactNode;
+    /**
+     * `rows` lists label then value, one property a line. `strip` sets a record's few defining
+     * facts side by side, label over value, so where it stands is read in one glance.
+     */
+    layout?: 'rows' | 'strip';
+};
+
+/** ADR 0030: a record's properties sit together on one inset sheet. */
+export function PropertySheet({ children, layout = 'rows' }: SheetProps) {
     return (
-        <div className="property-sheet grid divide-y divide-border/70 overflow-hidden rounded-xl border bg-bg/50 py-0.5">
+        <div
+            className={cn(
+                'property-sheet grid overflow-hidden',
+                layout === 'rows' && 'divide-y divide-border/70 rounded-xl border bg-bg/50 py-0.5',
+                layout === 'strip' && 'property-strip rounded-2xl',
+            )}
+        >
             {children}
         </div>
     );

@@ -1,11 +1,11 @@
-import { Link2, X } from 'lucide-react';
+import { Ellipsis, Link2, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { Button } from '@/components/Button';
+import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/Menu';
 import { SaveStatus } from '@/components/SaveStatus';
 import { useNotice } from '@/components/Toast';
-import { cn } from '@/lib/cn';
 
 import type { SaveState } from './types';
 
@@ -15,12 +15,16 @@ type Props = {
     close: () => void;
     /** EP-B10: where the record's save stands, shown beside the way out. */
     saving?: SaveState;
+    /** EP-B37: moves a live record to the trash, from the bar's menu. */
+    remove?: (() => void) | undefined;
+    pending?: boolean;
     children: ReactNode;
 };
 
 // Ported from Enan's EntityPanel: the bar with the save state and the one way out (EP-B38), then
-// the record. EP-B50: the bar also copies the record's link.
-export function EntityPanel({ name, close, saving = 'idle', children }: Props) {
+// the record. EP-B50: beside it sits one menu for what is done to the record as a whole: copy its link, move it
+// to the trash.
+export function EntityPanel({ name, close, saving = 'idle', remove, pending = false, children }: Props) {
     const t = useTranslations('common');
     const notice = useNotice();
     // The address already names the open record (EP-B01), so the link is the address.
@@ -38,12 +42,7 @@ export function EntityPanel({ name, close, saving = 'idle', children }: Props) {
 
     return (
         <>
-            <div
-                className={cn(
-                    'panel-bar sticky top-0 z-20 flex min-h-12 items-center gap-1 px-3 py-2 max-lg:pt-4',
-                    scrolled && 'panel-bar-scrolled',
-                )}
-            >
+            <div className="panel-bar relative z-20 flex min-h-12 items-center gap-1 px-3 py-2 max-lg:pt-4">
                 <span
                     aria-hidden={true}
                     className="absolute inset-x-0 top-1.5 mx-auto h-1 w-9 rounded-full bg-text-muted/40 lg:hidden"
@@ -52,16 +51,32 @@ export function EntityPanel({ name, close, saving = 'idle', children }: Props) {
                     {scrolled && <bdi className="min-w-0 truncate text-sm font-medium text-text">{name}</bdi>}
                 </div>
                 {saving !== 'idle' && <SaveStatus state={saving} />}
-                <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    className="rounded-full"
-                    aria-label={t('copyLink')}
-                    title={t('copyLink')}
-                    onClick={copyLink}
-                >
-                    <Link2 className="size-4" />
-                </Button>
+                <Menu>
+                    <MenuTrigger
+                        render={
+                            <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                className="rounded-full max-lg:size-9"
+                                aria-label={t('moreActions')}
+                            />
+                        }
+                    >
+                        <Ellipsis className="size-4" />
+                    </MenuTrigger>
+                    <MenuContent>
+                        <MenuItem onClick={copyLink}>
+                            <Link2 aria-hidden={true} />
+                            {t('copyLink')}
+                        </MenuItem>
+                        {remove && (
+                            <MenuItem tone="danger" disabled={pending} onClick={remove}>
+                                <Trash2 aria-hidden={true} />
+                                {t('delete')}
+                            </MenuItem>
+                        )}
+                    </MenuContent>
+                </Menu>
                 <Button
                     variant="ghost"
                     size="icon-sm"
@@ -72,12 +87,19 @@ export function EntityPanel({ name, close, saving = 'idle', children }: Props) {
                     <X className="size-4" />
                 </Button>
             </div>
+            {/* The record scrolls under the bar, not behind it: its top edge dissolves into the glass,
+                so the bar needs no backing of its own. */}
             <div
-                ref={root}
-                tabIndex={-1}
-                className="flex flex-[1_0_auto] flex-col p-4 outline-none lg:px-8 lg:pt-7 lg:pb-5"
+                data-panel-scroll={true}
+                className="panel-scroll flex min-h-0 flex-1 shrink! flex-col overflow-x-hidden overflow-y-auto overscroll-contain"
             >
-                {children}
+                <div
+                    ref={root}
+                    tabIndex={-1}
+                    className="flex flex-[1_0_auto] flex-col p-4 outline-none lg:px-8 lg:pt-7 lg:pb-5"
+                >
+                    {children}
+                </div>
             </div>
         </>
     );
@@ -101,7 +123,10 @@ function useHeadingGone(root: RefObject<HTMLElement | null>) {
             return;
         }
 
+        // Measured against the record's own scroller, so the panel sliding in does not count as
+        // the heading leaving.
         const observer = new IntersectionObserver(([entry]) => setGone(entry ? !entry.isIntersecting : false), {
+            root: heading.closest('[data-panel-scroll]'),
             threshold: 1,
         });
 

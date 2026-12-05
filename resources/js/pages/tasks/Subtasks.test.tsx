@@ -79,14 +79,32 @@ describe('Subtasks', () => {
         mount();
 
         expect(screen.getByRole('heading', { level: 3 }).textContent).toBe('Subtasks1/3');
-        expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
-            '',
-            'Send the agenda',
-            '',
-            'Order lunchRestore',
+        // The open lines lead; the completed one follows them.
+        expect(screen.getAllByRole('checkbox').map((box) => box.getAttribute('aria-label'))).toEqual([
+            'Complete Book the room',
+            'Complete Print',
+            'Reopen Send the agenda',
         ]);
-        expect(screen.getByRole('checkbox', { name: 'Complete Book the room' })).toBeTruthy();
-        expect(screen.getByRole('checkbox', { name: 'Reopen Send the agenda' })).toBeTruthy();
+        expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+    });
+
+    it('TASKS-B08: of several completed lines the first shows, and one "Show more" button opens the rest', () => {
+        const done = (id: string) => line(id, `Done ${id}`, { status: 'completed' });
+
+        mount({ ...record, subtasks: [line('a', 'Book the room'), done('x'), done('y'), done('z')] });
+
+        const reopen = () => screen.getAllByRole('checkbox', { name: /^Reopen/ });
+        const more = screen.getByRole('button', { name: 'Show more' });
+
+        // The next line is part of the button, as a picture of itself: it is not a second control.
+        expect(reopen()).toHaveLength(1);
+        expect(more.textContent).toBe('Done yShow more');
+
+        fireEvent.click(more);
+
+        expect(reopen()).toHaveLength(3);
+        expect(more.textContent).toBe('Show less');
+        expect(mocks.act).not.toHaveBeenCalled();
     });
 
     it('TASKS-B08: Enter adds a line under the record and keeps the field', async () => {
@@ -106,7 +124,7 @@ describe('Subtasks', () => {
         expect(field.value).toBe('');
     });
 
-    it('TASKS-I05: moving a line sends the whole order', async () => {
+    it('TASKS-I05: moving a line sends the whole order, and a completed line keeps its place', async () => {
         mount();
 
         await click('Actions for Book the room');
@@ -116,12 +134,15 @@ describe('Subtasks', () => {
             fireEvent.click(screen.getByRole('menuitem', { name: 'Move down' }));
         });
 
-        expect(mocks.act).toHaveBeenCalledExactlyOnceWith('put', '/tasks/p/subtask-order', { ids: ['b', 'a', 'c'] });
+        expect(mocks.act).toHaveBeenCalledExactlyOnceWith('put', '/tasks/p/subtask-order', { ids: ['c', 'b', 'a'] });
     });
 
     it('TASKS-B08: a dragged line rides the pointer, the lines it passes make way, and the order is sent once on release', async () => {
         const { container } = mount();
-        const rows = [...container.querySelectorAll<HTMLElement>('li.group\\/subtask')];
+        // Only open lines carry a grip; the completed one under them is not dragged.
+        const rows = [...container.querySelectorAll<HTMLElement>('li.group\\/subtask')].filter((row) =>
+            row.querySelector('[title="Drag to reorder"]'),
+        );
         const grip = rows[0]!.querySelector<HTMLElement>('[title="Drag to reorder"]')!;
 
         rows.forEach((row, index) => {
@@ -132,14 +153,10 @@ describe('Subtasks', () => {
             fireEvent.pointerDown(grip);
         });
         await act(async () => {
-            fireEvent.pointerMove(grip, { clientY: 110 });
+            fireEvent.pointerMove(grip, { clientY: 60 });
         });
         // Nothing changes place in the page while the pointer is down.
-        expect(rows.map((row) => row.style.transform)).toEqual([
-            'translateY(80px)',
-            'translateY(-40px)',
-            'translateY(-40px)',
-        ]);
+        expect(rows.map((row) => row.style.transform)).toEqual(['translateY(40px)', 'translateY(-40px)']);
         expect(mocks.act).not.toHaveBeenCalled();
 
         await act(async () => {
@@ -147,7 +164,7 @@ describe('Subtasks', () => {
             await new Promise((resolve) => setTimeout(resolve, 250));
         });
 
-        expect(mocks.act).toHaveBeenCalledExactlyOnceWith('put', '/tasks/p/subtask-order', { ids: ['b', 'c', 'a'] });
+        expect(mocks.act).toHaveBeenCalledExactlyOnceWith('put', '/tasks/p/subtask-order', { ids: ['c', 'b', 'a'] });
     });
 
     it('TASKS-B08: a renamed line saves its own title at its own revision', async () => {

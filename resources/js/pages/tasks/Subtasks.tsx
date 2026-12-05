@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, CornerLeftUp, Ellipsis, GripVertical, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, CornerLeftUp, Ellipsis, GripVertical, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslations } from 'use-intl';
 
@@ -17,7 +17,8 @@ import type { Subtask, TaskRecord } from './types';
 // TASKS-B08: the record's checklist. Each line is a task of its own, so its toggle, its title, its
 // place, "Make a task" and the trash each write that one subtask, and the record is asked for
 // again. A line is dragged to a new place by its grip; the menu's "Move up" and "Move down" do the
-// same by keyboard or one press, so dragging is never the only way.
+// same by keyboard or one press, so dragging is never the only way. Open lines are all shown;
+// of the completed ones the first shows, and the rest open on a press.
 export function Subtasks({ task }: { task: TaskRecord }) {
     const t = useTranslations('tasks');
     const common = useTranslations('common');
@@ -26,8 +27,12 @@ export function Subtasks({ task }: { task: TaskRecord }) {
     const offerUndo = useUndoToast();
     const notice = useNotice();
     const [pending, setPending] = useState(false);
+    const [showDone, setShowDone] = useState(false);
     const subtasks = task.subtasks;
-    const done = subtasks.filter((subtask) => subtask.status === 'completed').length;
+    const open = subtasks.filter((subtask) => subtask.status !== 'completed');
+    const completed = subtasks.filter((subtask) => subtask.status === 'completed');
+    // One or two completed lines are simply shown; more than that fold behind "Show more".
+    const folds = completed.length > 2;
     const readOnly = task.deleted_at !== null;
 
     // One write at a time: each names a revision or an order the one before it may have moved.
@@ -43,16 +48,25 @@ export function Subtasks({ task }: { task: TaskRecord }) {
         }
     }
 
-    const move = (index: number, by: -1 | 1) =>
-        run(async () => {
-            const ids = subtasks.map((subtask) => subtask.id);
-            const [moved] = ids.splice(index, 1);
+    // The whole order with the open lines in a new sequence: a completed line keeps its slot.
+    const saveOrder = (ids: string[]) => {
+        const next = [...ids];
 
-            if (moved) {
-                ids.splice(index + by, 0, moved);
-                await act('put', `/tasks/${task.id}/subtask-order`, { ids });
-            }
-        });
+        return run(() =>
+            act('put', `/tasks/${task.id}/subtask-order`, {
+                ids: subtasks.map((subtask) =>
+                    subtask.status === 'completed' ? subtask.id : (next.shift() ?? subtask.id),
+                ),
+            }),
+        );
+    };
+
+    const move = (index: number, by: -1 | 1) => {
+        const ids = open.map((subtask) => subtask.id);
+        const [moved] = ids.splice(index, 1);
+
+        return moved ? saveOrder([...ids.slice(0, index + by), moved, ...ids.slice(index + by)]) : undefined;
+    };
 
     const trash = (subtask: Subtask) =>
         run(async () => {
@@ -67,144 +81,171 @@ export function Subtasks({ task }: { task: TaskRecord }) {
         });
 
     const drag = useDragOrder(
-        subtasks.map((subtask) => subtask.id),
-        (ids) => run(() => act('put', `/tasks/${task.id}/subtask-order`, { ids })),
+        open.map((subtask) => subtask.id),
+        saveOrder,
     );
-    // The lines in the order shown: the saved order, or the one being dragged into.
-    const lines = drag.order.flatMap((id) => subtasks.find((subtask) => subtask.id === id) ?? []);
+    // The open lines in the order shown: the saved order, or the one being dragged into.
+    const lines = drag.order.flatMap((id) => open.find((subtask) => subtask.id === id) ?? []);
 
     if (readOnly && subtasks.length === 0) {
         return null;
     }
 
+    // `place` is the line's place among the open lines; a completed line has none and is not moved.
+    const line = (subtask: Subtask, place: number | null) => (
+        <li
+            key={subtask.id}
+            ref={place === null ? undefined : drag.row(subtask.id)}
+            style={place === null ? undefined : drag.style(subtask.id)}
+            className={cn(
+                'group/subtask flex min-h-8 min-w-0 items-center rounded-lg',
+                drag.dragging === subtask.id && 'relative z-10 bg-surface-raised shadow-lg ring-1 ring-border',
+            )}
+        >
+            {!readOnly && <TaskToggle task={subtask} subtask={true} />}
+            <SubtaskTitle
+                subtask={subtask}
+                readOnly={readOnly}
+                save={(title) => run(() => act('patch', `/tasks/${subtask.id}`, { revision: subtask.revision, title }))}
+            />
+            {!readOnly && (
+                // At rest the line is its text. The controls arrive with the pointer or the
+                // keyboard, and stay where nothing hovers.
+                <span className="flex shrink-0 items-center opacity-0 transition-opacity group-focus-within/subtask:opacity-100 group-hover/subtask:opacity-100 has-[[data-popup-open]]:opacity-100 pointer-coarse:opacity-100">
+                    {place !== null && open.length > 1 && (
+                        // Dragging is the pointer's shortcut; the menu moves a line by keyboard or one press.
+                        <span
+                            aria-hidden={true}
+                            title={common('dragToReorder')}
+                            className="flex size-8 cursor-grab touch-none items-center justify-center rounded-full text-text-muted hover:bg-muted active:cursor-grabbing"
+                            {...drag.grip(subtask.id)}
+                        >
+                            <GripVertical className="size-4" />
+                        </span>
+                    )}
+                    <Menu>
+                        <MenuTrigger
+                            render={
+                                <Button
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    className="rounded-full text-text-muted pointer-coarse:size-10"
+                                    aria-label={common('actionsFor', { name: subtask.title })}
+                                />
+                            }
+                        >
+                            <Ellipsis className="size-4" />
+                        </MenuTrigger>
+                        <MenuContent>
+                            {place !== null && (
+                                <>
+                                    <MenuItem disabled={pending || place === 0} onClick={() => void move(place, -1)}>
+                                        <ArrowUp aria-hidden={true} />
+                                        {common('moveUp')}
+                                    </MenuItem>
+                                    <MenuItem
+                                        disabled={pending || place === open.length - 1}
+                                        onClick={() => void move(place, 1)}
+                                    >
+                                        <ArrowDown aria-hidden={true} />
+                                        {common('moveDown')}
+                                    </MenuItem>
+                                </>
+                            )}
+                            <MenuItem
+                                disabled={pending}
+                                onClick={() =>
+                                    void run(() =>
+                                        act('post', `/tasks/${subtask.id}/promotion`, { revision: subtask.revision }),
+                                    )
+                                }
+                            >
+                                <CornerLeftUp className="rtl:-scale-x-100" aria-hidden={true} />
+                                {t('convert')}
+                            </MenuItem>
+                            <MenuItem tone="danger" disabled={pending} onClick={() => void trash(subtask)}>
+                                <Trash2 aria-hidden={true} />
+                                {common('delete')}
+                            </MenuItem>
+                        </MenuContent>
+                    </Menu>
+                </span>
+            )}
+        </li>
+    );
+
     return (
         <RecordSection
+            ruled={true}
             title={t('subtasks')}
             aside={
                 subtasks.length > 0 && (
                     <span
                         className="flex items-center gap-2 font-normal tabular-nums"
-                        title={t('progress', { done, total: subtasks.length })}
+                        title={t('progress', { done: completed.length, total: subtasks.length })}
                     >
                         <progress
                             aria-hidden={true}
                             className="h-1 w-14 text-accent"
-                            value={done}
+                            value={completed.length}
                             max={subtasks.length}
                         />
-                        {t('progressShort', { done, total: subtasks.length })}
+                        {t('progressShort', { done: completed.length, total: subtasks.length })}
                     </span>
                 )
             }
         >
             {lines.length > 0 && (
-                <ul className="grid min-w-0">
-                    {lines.map((subtask) => {
-                        const index = subtasks.indexOf(subtask);
-
-                        return (
-                            <li
-                                key={subtask.id}
-                                ref={drag.row(subtask.id)}
-                                style={drag.style(subtask.id)}
-                                className={cn(
-                                    'group/subtask flex min-h-9 min-w-0 items-center rounded-lg',
-                                    drag.dragging === subtask.id &&
-                                        'relative z-10 bg-surface-raised shadow-lg ring-1 ring-border',
-                                )}
-                            >
-                                {!readOnly && <TaskToggle task={subtask} subtask={true} />}
-                                <SubtaskTitle
-                                    subtask={subtask}
-                                    readOnly={readOnly}
-                                    save={(title) =>
-                                        run(() =>
-                                            act('patch', `/tasks/${subtask.id}`, {
-                                                revision: subtask.revision,
-                                                title,
-                                            }),
-                                        )
-                                    }
-                                />
-                                {!readOnly && (
-                                    // At rest the line is its text. The controls arrive with the pointer or
-                                    // the keyboard, and stay where nothing hovers.
-                                    <span className="flex shrink-0 items-center opacity-0 transition-opacity group-focus-within/subtask:opacity-100 group-hover/subtask:opacity-100 has-[[data-popup-open]]:opacity-100 pointer-coarse:opacity-100">
-                                        {subtasks.length > 1 && (
-                                            // Dragging is the pointer's shortcut; the menu moves a line by keyboard or one press.
-                                            <span
-                                                aria-hidden={true}
-                                                title={common('dragToReorder')}
-                                                className="flex size-8 cursor-grab touch-none items-center justify-center rounded-full text-text-muted hover:bg-muted active:cursor-grabbing"
-                                                {...drag.grip(subtask.id)}
-                                            >
-                                                <GripVertical className="size-4" />
-                                            </span>
-                                        )}
-                                        <Menu>
-                                            <MenuTrigger
-                                                render={
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="icon-sm"
-                                                        className="rounded-full text-text-muted pointer-coarse:size-10"
-                                                        aria-label={common('actionsFor', { name: subtask.title })}
-                                                    />
-                                                }
-                                            >
-                                                <Ellipsis className="size-4" />
-                                            </MenuTrigger>
-                                            <MenuContent>
-                                                <MenuItem
-                                                    disabled={pending || index === 0}
-                                                    onClick={() => void move(index, -1)}
-                                                >
-                                                    <ArrowUp aria-hidden={true} />
-                                                    {common('moveUp')}
-                                                </MenuItem>
-                                                <MenuItem
-                                                    disabled={pending || index === subtasks.length - 1}
-                                                    onClick={() => void move(index, 1)}
-                                                >
-                                                    <ArrowDown aria-hidden={true} />
-                                                    {common('moveDown')}
-                                                </MenuItem>
-                                                <MenuItem
-                                                    disabled={pending}
-                                                    onClick={() =>
-                                                        void run(() =>
-                                                            act('post', `/tasks/${subtask.id}/promotion`, {
-                                                                revision: subtask.revision,
-                                                            }),
-                                                        )
-                                                    }
-                                                >
-                                                    <CornerLeftUp className="rtl:-scale-x-100" aria-hidden={true} />
-                                                    {t('convert')}
-                                                </MenuItem>
-                                                <MenuItem
-                                                    tone="danger"
-                                                    disabled={pending}
-                                                    onClick={() => void trash(subtask)}
-                                                >
-                                                    <Trash2 aria-hidden={true} />
-                                                    {common('delete')}
-                                                </MenuItem>
-                                            </MenuContent>
-                                        </Menu>
-                                    </span>
-                                )}
-                            </li>
-                        );
-                    })}
+                <ul className="record-lines grid min-w-0">
+                    {lines.map((subtask) => line(subtask, open.indexOf(subtask)))}
                 </ul>
             )}
             {!readOnly && (
                 <AddSubtask
                     label={t('subtaskTitle')}
-                    placeholder={t('addSubtask')}
+                    // A list shows what the empty line is for; before the first one, it says so.
+                    placeholder={subtasks.length === 0 ? t('addSubtask') : undefined}
                     add={(title) => run(() => act('post', '/tasks', { title, parent_id: task.id }))}
                 />
+            )}
+            {/* What is left is the work. Of what is done the first line shows; the next is only a
+                picture of itself, dissolving into the panel under the words "Show more", and the two
+                are one button: a press anywhere on it opens the rest. */}
+            {completed.length > 0 && (
+                <>
+                    <ul className="record-lines grid min-w-0">
+                        {(showDone || !folds ? completed : completed.slice(0, 1)).map((subtask) => line(subtask, null))}
+                    </ul>
+                    {folds && (
+                        <button
+                            type="button"
+                            aria-expanded={showDone}
+                            className="group/more grid min-w-0 rounded-lg text-start outline-none hover:bg-text/5 focus-visible:ring-3 focus-visible:ring-ring/50"
+                            onClick={() => setShowDone(!showDone)}
+                        >
+                            {!showDone && (
+                                <span aria-hidden={true} className="record-more-peek flex min-h-8 min-w-0 items-center">
+                                    <span className="flex w-11 shrink-0 justify-center">
+                                        <span className="flex size-4 items-center justify-center rounded-full bg-accent text-background">
+                                            <Check className="size-[11px]" strokeWidth={3} />
+                                        </span>
+                                    </span>
+                                    <bdi className="min-w-0 flex-1 truncate px-2 text-sm text-text-muted line-through">
+                                        {completed[1]?.title}
+                                    </bdi>
+                                </span>
+                            )}
+                            <span
+                                className={cn(
+                                    'justify-self-center px-3 text-xs text-text-muted group-hover/more:text-text',
+                                    showDone ? 'py-2' : '-mt-2.5 pb-1.5',
+                                )}
+                            >
+                                {showDone ? common('less') : common('more')}
+                            </span>
+                        </button>
+                    )}
+                </>
             )}
             {task.deleted_subtasks.length > 0 && (
                 <ul className="grid min-w-0 text-text-muted">
@@ -258,7 +299,7 @@ function SubtaskTitle({ subtask, readOnly, save }: TitleProps) {
             defaultValue={subtask.title}
             maxLength={500}
             aria-label={`${t('subtaskTitle')}: ${subtask.title}`}
-            className="plaintext h-8 min-w-0 flex-1 border-transparent px-2 hover:border-input dark:bg-transparent"
+            className="plaintext h-8 min-w-0 flex-1 border-transparent bg-transparent px-2 dark:bg-transparent"
             onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()}
             onBlur={(event) => {
                 const next = event.target.value.trim();
@@ -273,17 +314,19 @@ function SubtaskTitle({ subtask, readOnly, save }: TitleProps) {
     );
 }
 
-type AddProps = { label: string; placeholder: string; add: (title: string) => Promise<void> };
+type AddProps = { label: string; placeholder: string | undefined; add: (title: string) => Promise<void> };
 
 // Enter adds the line and keeps the field, so a checklist is typed one line after another. It is
 // a write on the open record like the lines above it, not a form that is filled in and then sent.
 function AddSubtask({ label, placeholder, add }: AddProps) {
     const [title, setTitle] = useState('');
 
+    // The checklist's next line, already there: an empty ring and a place to type. Enter adds it
+    // and keeps the caret, so several are typed in a row.
     return (
-        <div className="flex min-h-9 min-w-0 items-center text-text-muted">
+        <div className="record-line-new flex min-h-8 min-w-0 items-center rounded-lg">
             <span aria-hidden={true} className="flex w-11 shrink-0 justify-center">
-                <Plus className="size-4" />
+                <span className="size-4 rounded-full border border-dashed border-text-muted" />
             </span>
             <Input
                 value={title}
@@ -291,7 +334,7 @@ function AddSubtask({ label, placeholder, add }: AddProps) {
                 enterKeyHint="enter"
                 aria-label={label}
                 placeholder={placeholder}
-                className="plaintext h-8 min-w-0 flex-1 border-transparent bg-transparent px-2 hover:border-input dark:bg-transparent"
+                className="plaintext h-8 min-w-0 flex-1 border-transparent bg-transparent px-2 dark:bg-transparent"
                 onChange={(event) => setTitle(event.target.value)}
                 onKeyDown={(event) => {
                     const next = title.trim();

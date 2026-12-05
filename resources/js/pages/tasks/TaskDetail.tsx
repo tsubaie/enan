@@ -25,9 +25,9 @@ export function TaskDetail({ task, today, api }: Props) {
     const locked = deleted || completed;
 
     return (
-        <div className="grid min-w-0 gap-6">
+        <div className="grid min-w-0 gap-7">
             {completed && !deleted && <p className="-mb-3 px-2 text-xs text-text-muted">{t('completedHint')}</p>}
-            <div className="flex min-w-0 items-start gap-3">
+            <div className="record-hero flex min-w-0 items-start gap-3">
                 {/* Beside the fields, not among them: a completed task's toggle is the way back to editing it. */}
                 {!deleted && (
                     <div className="flex h-9 shrink-0 items-center ps-2">
@@ -57,8 +57,8 @@ export function TaskDetail({ task, today, api }: Props) {
                     )}
                 </div>
             </div>
-            <fieldset disabled={locked} data-autosave={true} className="grid min-w-0 gap-6">
-                <PropertySheet>
+            <fieldset disabled={locked} data-autosave={true} className="grid min-w-0 gap-7">
+                <PropertySheet layout="strip">
                     <Property label={t('status')} quiet={true}>
                         <StatusSelect
                             value={task.status}
@@ -79,7 +79,7 @@ export function TaskDetail({ task, today, api }: Props) {
                         />
                     </Property>
                 </PropertySheet>
-                <RecordSection title={t('description')}>
+                <RecordSection title={t('description')} ruled={true}>
                     <RecordTextField
                         value={task.description ?? ''}
                         label={t('description')}

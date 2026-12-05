@@ -57,7 +57,10 @@ function follow(sheet: HTMLElement, dismiss: () => void) {
         const delta = touch.clientY - start.y;
 
         // Only a downward pull from the top of the content moves the sheet; anything else scrolls.
-        if (pulled === 0 && (delta <= 0 || sheet.scrollTop > 0)) {
+        // A record scrolls in its own box under the bar; a create form scrolls the sheet itself.
+        const scroller = (event.target as Element).closest('[data-panel-scroll]') ?? sheet;
+
+        if (pulled === 0 && (delta <= 0 || scroller.scrollTop > 0)) {
             start = null;
 
             return;

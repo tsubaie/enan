@@ -256,11 +256,24 @@ pub async fn find(id: Uuid) -> laravel::Result<Option<Task>> {
 pub async fn detail(task: Task) -> laravel::Result<TaskDetail> {
     let today = today()?;
     let (subtasks, deleted_subtasks) = subtasks::checklist(&task, today).await?;
+    // The trashed ones too: when a subtask went to the trash is part of the record's history.
+    let parts = Task::query()
+        .filter(Task::parent_id.eq(task.id))
+        .get()
+        .await?
+        .into_iter()
+        .map(|subtask| audit::Part {
+            id: subtask.id,
+            name: subtask.title,
+            added_at: subtask.created_at,
+            added_by: subtask.created_by,
+        })
+        .collect();
 
     Ok(TaskDetail {
         subtasks,
         deleted_subtasks,
-        activity: audit::history(task.id).await?,
+        activity: audit::history(task.id, task.created_at, "subtask", parts).await?,
         created_at: task.created_at,
         updated_at: task.updated_at,
         deleted_at: task.deleted_at,
@@ -309,20 +322,30 @@ pub async fn update(user: &User, task: &Task, input: EditTask) -> laravel::Resul
         .updated_by(user.id)
         .search_text(search_text(title, description));
 
+    let mut changed = Vec::new();
+
     if let Some(title) = input.title.present() {
         save = save.title(title.clone());
+        changed.extend((*title != task.title).then_some("task.title_changed"));
     }
     if let Some(description) = input.description.present() {
         save = save.description(description.clone());
+        changed.extend((*description != task.description).then_some("task.description_changed"));
     }
     if let Some(status) = input.status.present() {
         save = save.status(*status);
+        changed.extend((*status != task.status).then_some("task.status_changed"));
     }
     if let Some(priority) = input.priority.present() {
         save = save.priority(*priority);
+        changed.extend((*priority != task.priority).then_some("task.priority_changed"));
     }
     if let Some(due_date) = input.due_date.present() {
         save = save.due_date(*due_date);
+        changed.extend((*due_date != task.due_date).then_some("task.due_date_changed"));
+    }
+    if changed.is_empty() {
+        changed.push("task.updated");
     }
 
     db::transaction(async |_| {
@@ -330,7 +353,9 @@ pub async fn update(user: &User, task: &Task, input: EditTask) -> laravel::Resul
             return Ok(Write::Stale);
         }
 
-        audit::record(user, "task.updated", task.id, None).await?;
+        for action in changed {
+            audit::record(user, action, task.id, None).await?;
+        }
 
         Ok(Write::Done)
     })

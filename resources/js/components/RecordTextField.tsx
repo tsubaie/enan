@@ -1,5 +1,8 @@
 import { useState } from 'react';
 
+import { cn } from '@/lib/cn';
+
+import { recordField } from './RecordTitleField';
 import { Textarea } from './Textarea';
 
 type Props = {
@@ -30,7 +33,7 @@ export function RecordTextField({ value, label, placeholder, save }: Props) {
             aria-label={label}
             placeholder={placeholder}
             value={draft}
-            className="plaintext min-h-9 resize-none border-transparent bg-transparent px-2 leading-relaxed hover:border-border dark:bg-transparent"
+            className={cn(recordField, 'min-h-9 resize-none px-2 leading-relaxed')}
             onChange={(event) => setDraft(event.target.value)}
             onBlur={(event) => {
                 const next = event.target.value.trim();

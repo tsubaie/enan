@@ -44,6 +44,7 @@
         "outside": "This record is outside the current view.",
         "showAll": "Show in All",
         "more": "Show more",
+        "less": "Show less",
         "showing": "Showing {shown, number, integer} of {total, number, integer}",
         "showingCount": "Showing {shown, number, integer}",
         "navKpisShort": "KPIs",
@@ -137,20 +138,36 @@
         "moveDown": "Move down",
         "dragToReorder": "Drag to reorder",
         "actionsFor": "Actions for {name}",
+        "moreActions": "More actions",
         "copyLink": "Copy link",
         "linkCopied": "Link copied",
         "activity": {
-            "title": "Activity",
+            "title": "History",
             "created": "Created",
+            "title_changed": "Title edited",
+            "description_changed": "Description edited",
+            "status_changed": "Status changed",
+            "priority_changed": "Priority changed",
+            "due_date_changed": "Due date changed",
             "updated": "Edited",
             "completed": "Completed",
             "completion_undone": "Completion undone",
             "reopened": "Reopened",
             "deleted": "Moved to trash",
-            "restored": "Restored",
+            "restored": "Restored from trash",
             "promoted": "Made a task",
             "grouped": "Grouped under a new task",
-            "subtasks_reordered": "Subtasks reordered"
+            "subtasks_reordered": "Subtasks reordered",
+            "subtask": {
+                "added": "Subtask added",
+                "completed": "Subtask completed",
+                "completion_undone": "Subtask completion undone",
+                "reopened": "Subtask reopened",
+                "deleted": "Subtask moved to trash",
+                "restored": "Subtask restored from trash",
+                "title_changed": "Subtask renamed",
+                "updated": "Subtask edited"
+            }
         }
     },
     "people": {

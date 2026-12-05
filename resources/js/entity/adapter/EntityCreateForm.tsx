@@ -37,21 +37,25 @@ export function EntityCreateForm({ title, action, cancel, children }: Props) {
             <Form
                 action={action}
                 method="post"
-                className="grid gap-5 p-5"
+                className="grid gap-6 p-4 lg:px-8 lg:pt-7 lg:pb-5"
                 options={{ replace: true, preserveScroll: true }}
                 onSuccess={markListStale}
             >
                 {({ errors, processing }) => (
                     <>
-                        <h2 ref={heading} tabIndex={-1} className="text-xl font-semibold outline-none">
+                        <h2
+                            ref={heading}
+                            tabIndex={-1}
+                            className="px-2 text-xs font-medium text-text-muted outline-none"
+                        >
                             {title}
                         </h2>
                         {children(errors)}
-                        <div className="flex gap-2">
+                        <div className="flex gap-2 px-2">
                             <Button type="submit" disabled={processing}>
                                 {t('create')}
                             </Button>
-                            <Button variant="outline" onClick={cancel}>
+                            <Button variant="ghost" onClick={cancel}>
                                 {t('cancel')}
                             </Button>
                         </div>

@@ -15,7 +15,7 @@ export function EntityUnsavedDialog({ open, cancel, retry, discard }: UnsavedPro
                 <DialogTitle>{t('saveFailed')}</DialogTitle>
                 <DialogDescription>{t('unsaved')}</DialogDescription>
                 <DialogFooter>
-                    <Button variant="outline" onClick={discard}>
+                    <Button variant="ghost" onClick={discard}>
                         {t('discard')}
                     </Button>
                     <Button onClick={retry}>{t('retry')}</Button>
