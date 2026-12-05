@@ -2,7 +2,6 @@ import { useEffect, useRef, type ReactNode } from 'react';
 
 import { cn } from '@/lib/cn';
 
-import { pressedAway } from './pointer-away';
 import { useEntityKeyboard, type KeyboardOptions } from './use-entity-keyboard';
 import { useSheetDismiss } from './use-sheet-dismiss';
 
@@ -28,8 +27,8 @@ type Props = {
 };
 
 // Ported from Enan's EntitySurface. EP-B26: from 1024 px the record is a slide-over, fixed against
-// the window, so the list keeps the width it had and no row moves when one is opened. It is not
-// modal: nothing behind it is inert. Below 1024 px it is a sheet over the dimmed list (EP-B08).
+// the window, so the list keeps the width it had and no row moves when one is opened. At every
+// width the page behind it takes no press: the backdrop does, and closes the record (EP-B43).
 export function EntitySurface({ panel, desktop, close, rows, rail, toolbar, list, children, ...keys }: Props) {
     const root = useRef<HTMLElement>(null);
 
@@ -37,7 +36,6 @@ export function EntitySurface({ panel, desktop, close, rows, rail, toolbar, list
 
     useRowFocus(root, panel, rows);
     useEntityKeyboard(root, { panel: panel !== null, close, ...keys });
-    usePressAway(root, { open: panel !== null, desktop, close });
     useSheetDismiss(sheet, { key: panel, phone: !desktop, close });
 
     return (
@@ -52,19 +50,16 @@ export function EntitySurface({ panel, desktop, close, rows, rail, toolbar, list
                     {toolbar}
                     {list}
                 </div>
-                {panel &&
-                    (desktop ? (
-                        <div aria-hidden={true} className="entity-backdrop pointer-events-none fixed inset-0 z-[29]" />
-                    ) : (
-                        // The sheet's own close button is the named way out; this is the tap target around it.
-                        <button
-                            type="button"
-                            tabIndex={-1}
-                            aria-hidden={true}
-                            className="entity-backdrop fixed inset-0 z-[39] cursor-default"
-                            onClick={close}
-                        />
-                    ))}
+                {panel && (
+                    // The record's own close button is the named way out; this is the target around it.
+                    <button
+                        type="button"
+                        tabIndex={-1}
+                        aria-hidden={true}
+                        className="entity-backdrop fixed inset-0 z-[39] cursor-default lg:z-[29]"
+                        onClick={close}
+                    />
+                )}
                 {panel && (
                     <aside
                         ref={sheet}
@@ -77,35 +72,6 @@ export function EntitySurface({ panel, desktop, close, rows, rail, toolbar, list
             </div>
         </section>
     );
-}
-
-// EP-B43: from 1024 px a press on the page's ground outside the record closes it, as Esc does.
-// Below that the dimmed page above the sheet is the tap target.
-function usePressAway(
-    root: { current: HTMLElement | null },
-    options: { open: boolean; desktop: boolean; close: () => void },
-) {
-    const latest = useRef(options);
-
-    useEffect(() => {
-        latest.current = options;
-    });
-
-    useEffect(() => {
-        if (!options.open) {
-            return;
-        }
-
-        const press = (event: PointerEvent) => {
-            if (latest.current.desktop && event.button === 0 && pressedAway(root.current, event.target)) {
-                latest.current.close();
-            }
-        };
-
-        document.addEventListener('pointerdown', press, true);
-
-        return () => document.removeEventListener('pointerdown', press, true);
-    }, [root, options.open]);
 }
 
 // EP-B17: when the panel closes, focus returns to the row it was opened from. Going back in
