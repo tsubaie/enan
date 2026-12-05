@@ -30,13 +30,11 @@ const kpi: Kpi = {
         current: 90,
         current_date: '2026-08-01',
         value: 90,
-        previous: 75,
         percent_change: 0.2,
         effective_target: 100,
         effective_target_period: { year: 2026, period: 3 },
         status: 'near_target',
         achievement: 0.9,
-        sparkline: [],
     },
 };
 

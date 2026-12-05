@@ -484,3 +484,67 @@ async fn kpis_b27_moved_kpis_take_the_places_they_held(app: Application) -> lara
 
     Ok(())
 }
+
+#[laravel::test]
+async fn kpis_b07_attention_orders_inside_each_objective_and_change_puts_the_largest_first(
+    app: Application,
+) -> laravel::Result<()> {
+    in_august(&app)?;
+    let user = User::factory().create().await?;
+    let growth = Objective::factory().named("Growth").placed(0).create().await?;
+    let quality = Objective::factory().named("Quality").placed(1).create().await?;
+    let on = Kpi::factory().named("On").serving(&growth).create().await?;
+    let off = Kpi::factory().named("Off").serving(&growth).create().await?;
+    Kpi::factory().named("Empty").serving(&quality).create().await?;
+
+    read(&on, date(2026, 5, 20), "50").await?;
+    read(&on, date(2026, 8, 1), "100").await?;
+    aim(&on, 2026, 3, "100").await?;
+    read(&off, date(2026, 8, 1), "10").await?;
+    aim(&off, 2026, 3, "100").await?;
+
+    // The worst first under its own objective; an empty measure of the next objective stays under it.
+    app.get(list("sort=attention")?)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("kpis.data.0.name", "Off")
+        .equals("kpis.data.1.name", "On")
+        .equals("kpis.data.2.name", "Empty");
+    // Only "On" has a period before to move from; a measure with no change is listed after it.
+    app.get(list("sort=change")?)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("kpis.data.0.name", "On")
+        .equals("kpis.data.0.meta.percent_change", 1.0);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn kpis_b26_attention_ranks_by_todays_reading_under_a_compared_period(app: Application) -> laravel::Result<()> {
+    in_august(&app)?;
+    let user = User::factory().create().await?;
+    let recovered = Kpi::factory().named("A recovered").create().await?;
+    let slipped = Kpi::factory().named("B slipped").create().await?;
+
+    for kpi in [&recovered, &slipped] {
+        aim(kpi, 2026, 2, "100").await?;
+        aim(kpi, 2026, 3, "100").await?;
+    }
+    read(&recovered, date(2026, 5, 20), "10").await?;
+    read(&recovered, date(2026, 8, 1), "100").await?;
+    read(&slipped, date(2026, 5, 20), "100").await?;
+    read(&slipped, date(2026, 8, 1), "10").await?;
+
+    app.get(list("period=previous&sort=attention")?)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("kpis.data.0.name", "B slipped")
+        .equals("kpis.data.0.meta.status", "on_target")
+        .equals("kpis.data.1.name", "A recovered");
+
+    Ok(())
+}

@@ -31,7 +31,6 @@ pub struct Committee {
     #[default]
     pub revision: i64,
     pub name: String,
-    /// Markdown, as it was written.
     pub description: Option<String>,
     pub ownership: Option<String>,
     #[default]

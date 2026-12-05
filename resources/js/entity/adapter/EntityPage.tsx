@@ -68,6 +68,8 @@ type Props<T extends Entity, D extends Revised, P> = {
     searchLabel: string;
     /** The heading a row is listed under while the list is in the module's own order (EP-B14). */
     group?: (item: T) => Group | null;
+    /** EP-B14: the sorts that order rows inside their groups, so the headings stay. */
+    groupedSorts?: string[];
     /** Where a new record is posted; a record is saved and deleted at its id under it. */
     storeUrl: string;
     /** EP-B36a: what the Undo toast says. It names the kind of record, not its title. */
@@ -162,6 +164,8 @@ export function EntityPage<T extends Entity, D extends Revised, P extends object
     const { state } = panel;
     const detail = props.detail && props.detail.id === state.panel ? props.detail : null;
     const total = props.counts[list.state.view];
+    // EP-B14: an order the reader chose turns the headings off, unless it orders rows inside their groups.
+    const grouped = !list.state.sort || (props.groupedSorts ?? []).includes(list.state.sort);
 
     const views = {
         views: props.views,
@@ -284,7 +288,7 @@ export function EntityPage<T extends Entity, D extends Revised, P extends object
                                         current={state.panel}
                                         sort={list.state.sort}
                                         changeSort={(sort) => list.change({ sort })}
-                                        group={list.state.sort ? undefined : props.group}
+                                        group={grouped ? props.group : undefined}
                                         partial={total !== undefined && props.items.length < total}
                                         pending={list.pending}
                                         selection={selection}
@@ -300,8 +304,7 @@ export function EntityPage<T extends Entity, D extends Revised, P extends object
                                         lead={props.rowAction}
                                         tiles={props.tiles}
                                         corner={props.rowCorner}
-                                        // EP-B14: an order the reader chose turns the headings off.
-                                        group={list.state.sort ? undefined : props.group}
+                                        group={grouped ? props.group : undefined}
                                         partial={total !== undefined && props.items.length < total}
                                         narrowed={narrowed(list.state)}
                                         pending={list.pending}

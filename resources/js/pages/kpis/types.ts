@@ -18,13 +18,11 @@ export type KpiMeta = {
     current_date: string | null;
     /** KPIS-B31: the period's own figure; null when nothing is dated inside it. */
     value: number | null;
-    previous: number | null;
     percent_change: number | null;
     effective_target: number | null;
     effective_target_period: Period | null;
     status: KpiStatus;
     achievement: number | null;
-    sparkline: { date: string; value: number }[];
 };
 
 /** A KPI as a tile and a table row show it (`KpiRow` in src/actions/kpis.rs). */

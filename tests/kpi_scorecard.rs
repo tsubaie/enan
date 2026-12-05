@@ -171,7 +171,6 @@ fn kpis_b04_change_is_measured_against_the_previous_period_not_the_previous_read
     assert_eq!(meta.value, Some(60.0));
     assert_eq!(meta.previous, Some(50.0));
     assert_eq!(meta.percent_change, Some(0.2));
-    assert_eq!(meta.sparkline.len(), 4);
     assert_eq!(percent_change(Some(5.0), Some(0.0)), None);
     assert_eq!(percent_change(Some(-5.0), Some(-10.0)), Some(0.5));
 }

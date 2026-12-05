@@ -242,11 +242,18 @@ pub async fn group(user: &User, input: GroupTasks) -> laravel::Result<Grouping> 
         return Ok(Grouping::Refused(refused));
     }
 
+    // As in the original: the parent keeps the committee its tasks share, so the work stays counted there.
+    let committee_id = chosen
+        .first()
+        .and_then(|first| first.committee_id)
+        .filter(|shared| chosen.iter().all(|task| task.committee_id == Some(*shared)));
+
     db::transaction(async |_| {
         let parent = create!(Task {
             sort_order: next_order(None).await?,
             search_text: search_text(&input.title, None),
             title: input.title,
+            committee_id,
             created_by: user.id,
             updated_by: user.id,
         })

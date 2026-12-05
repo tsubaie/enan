@@ -503,7 +503,7 @@ pub async fn takes_work(sent: Option<&Option<Uuid>>, current: Option<Uuid>) -> l
 
 /// COMM-B03: the audit entries about the committee and about the tasks and notes that name it,
 /// with the making of each, which the audit log does not hold.
-// shortcut: the newest 50 only, where the original pages by cursor; page when a committee outgrows it.
+// shortcut: the newest 50 only, where the original pages by cursor, and every task and note id is bound to the query (SQLite takes about 32,000); page when a committee outgrows either.
 async fn linked_activity(committee: &Committee) -> laravel::Result<Vec<LinkedActivity>> {
     // Only what an entry needs: a note's content can be 50,000 characters.
     let made_at = |table: &'static str| {
@@ -557,7 +557,8 @@ async fn linked_activity(committee: &Committee) -> laravel::Result<Vec<LinkedAct
 }
 
 async fn is_taken(name: &str, except: Option<Uuid>) -> laravel::Result<bool> {
-    let name = name.trim().to_lowercase();
+    // The letters a to z only, as the database's lower() and the unique index fold them.
+    let name = name.trim().to_ascii_lowercase();
 
     Committee::query()
         .filter(Committee::live() & db::raw!("lower(name) = {name}"))

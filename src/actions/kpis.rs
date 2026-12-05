@@ -617,6 +617,8 @@ pub async fn set_targets(user: &User, kpi: &Kpi, input: SetTargets) -> laravel::
     }
 
     db::transaction(async |_| {
+        let mut changed = false;
+
         for item in input.items {
             let held = || {
                 KpiTarget::query().filter(
@@ -629,30 +631,42 @@ pub async fn set_targets(user: &User, kpi: &Kpi, input: SetTargets) -> laravel::
 
             match item.target_value {
                 None => {
-                    held()
+                    changed |= held()
                         .update()
                         .deleted_at(laravel::now())
                         .deleted_op_id(laravel::str::uuid7())
-                        .await?;
+                        .await?
+                        > 0;
                 }
                 Some(value) => {
                     let value = value.round(4);
 
-                    if held().update().target_value(value.clone()).await? == 0 {
-                        create!(KpiTarget {
-                            kpi_id: kpi.id,
-                            year: item.year,
-                            period: item.period,
-                            target_value: value,
-                            created_by: user.id,
-                        })
-                        .await?;
+                    match held().first().await? {
+                        Some(target) if target.target_value == value => {}
+                        Some(_) => {
+                            held().update().target_value(value).await?;
+                            changed = true;
+                        }
+                        None => {
+                            create!(KpiTarget {
+                                kpi_id: kpi.id,
+                                year: item.year,
+                                period: item.period,
+                                target_value: value,
+                                created_by: user.id,
+                            })
+                            .await?;
+                            changed = true;
+                        }
                     }
                 }
             }
         }
 
-        audit::record(user, "kpi.targets_changed", kpi.id, None).await?;
+        // History names a change, not a press of the button.
+        if changed {
+            audit::record(user, "kpi.targets_changed", kpi.id, None).await?;
+        }
 
         Ok(TargetsWrite::Done)
     })
@@ -842,8 +856,7 @@ fn in_order(sort: Option<KpiSort>, left: &Ranked, right: &Ranked) -> Ordering {
             (None, None) => Ordering::Equal,
         }
         .then_with(named),
-        // A chosen sort drops the objective headings (EP-B14), so the worst is first in the whole list.
-        Some(KpiSort::Attention) => left.rank.cmp(&right.rank).then_with(named),
+        Some(KpiSort::Attention) => filed().then(left.rank.cmp(&right.rank)).then_with(named),
         None => filed().then(a.sort_order.cmp(&b.sort_order)).then_with(named),
     }
 }
