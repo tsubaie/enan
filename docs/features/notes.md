@@ -1,7 +1,7 @@
 # Feature: Notes
 
-**Status:** in progress. Delivered in the first pull request: NOTES-I01, NOTES-I02 (the six fixed types), NOTES-I03, NOTES-I07, NOTES-B01, NOTES-B02, NOTES-B03 (type and tag), NOTES-B04 (title, content and tags), NOTES-B05, NOTES-B06, NOTES-B07 (without participants and tasks), NOTES-B10, NOTES-B11 (no purge), NOTES-B12, NOTES-B13, NOTES-B23, NOTES-B24, NOTES-B25, NOTES-B27 (the built-in templates), NOTES-B28, with EP-B44. The links to People and Tasks follow in a second pull request.
-**Owner:** `src/actions/notes.rs`, `src/models/note.rs`, `src/support/markdown.rs`, `resources/js/pages/notes`, `resources/js/components/markdown`, `resources/js/components/NoteWindow.tsx`
+**Status:** in progress. Delivered in the first pull request: NOTES-I01, NOTES-I02 (the six fixed types), NOTES-I03, NOTES-I07, NOTES-B01, NOTES-B02, NOTES-B03 (type and tag), NOTES-B04 (title, content and tags), NOTES-B05, NOTES-B06, NOTES-B07 (without participants and tasks), NOTES-B10, NOTES-B11 (no purge), NOTES-B12, NOTES-B13, NOTES-B23, NOTES-B24, NOTES-B25, NOTES-B27 (the built-in templates), NOTES-B28, with EP-B44. Added after it: NOTES-B29 (download as PDF or Word). The links to People and Tasks follow in a second pull request.
+**Owner:** `src/actions/notes.rs`, `src/models/note.rs`, `src/support/markdown.rs`, `src/support/export.rs` (and its page, `export.typ`), `resources/js/pages/notes`, `resources/js/components/markdown`, `resources/js/components/NoteWindow.tsx`
 **Source:** ported from the original Enan app's `docs/features/notes.md`. Requirement ids are kept. The list and record behaviour is in [entity-pages.md](entity-pages.md).
 
 ## Purpose
@@ -67,6 +67,7 @@ Index `(note_date, created_at, id)`.
 | NOTES-B25 | **Checklist boxes.** Each `- [ ]` item is a real checkbox named after its item. Ticking it flips exactly that mark in the Markdown (`PATCH /notes/{note}/checklist-items/{index}`, counted from the top as the page shows them; a `- [ ]` inside a code block is not one) without opening the text. A click anywhere else on the content opens the Markdown with the caret at the clicked text; a link stays a link; the keyboard reaches the text through a button beside it. |
 | NOTES-B27 | **Templates.** Meeting (Attendees, Agenda, Discussion, Decisions, Actions, Open questions) and One-on-one (Objective, Talking points as a checklist, Their updates, Feedback, Agreed actions, Next time), in English and Arabic. The create form offers them, and so does a note whose content is empty. |
 | NOTES-B28 | **The window.** The content is read and written in a window inside the record: a frame with a slim bar and a desktop window's three lights at its left. Only a light that does something is lit: green maximizes the window in the record; maximized, red and yellow both bring it back. A press anywhere in the window opens the text for writing. In the record the window keeps a fixed height, scrolls inside with a visible bar, as it does maximized, and fades its last lines only while there is more below. Maximized, the same window fills most of the screen as a dialog headed by the note's title (EP-B44, `focus=content`), with the formatting in a row under the bar that stays put while the text scrolls, its tools off until the text is being written: Title, Subtitle, Bold, Italic, Bullet list, Checklist (which shows its shortcut), Divider. A divider goes on a line of its own after the caret's line, under a blank one, and the caret after it. With nothing selected a list tool marks the caret's line, an empty one too, and leaves the caret after it. While the text is being written the window's ground is a step lighter. The row ends with a Read / Write switch that says which of the two the reader is in and moves between them. The keyboard rests on the window when it opens and closes, not on a light. Esc leaves the text, the next closes the window, the one after closes the record. |
+| NOTES-B29 | **Download.** The formatting row of the maximized window ends with **Export**, a menu of the two files a note downloads as: **PDF** and **Microsoft Word**. A note in the trash has no such row, so it is restored first. The file is named after the note's title and holds the title, the note's date and the content as it is read: headings, bold, italic, struck text, links (http, https and mail only), lists, checklists with their boxes, quotes, code, dividers and tables. A note whose title, or else its text, starts in Arabic is written right-to-left throughout, tables included; any other note left-to-right. A download waits for a save in flight, so the file holds what is on screen. The file is made in the request, off the request threads, and is not kept. The note's own text is never run as Typst markup. |
 
 ## Routes
 
@@ -79,6 +80,7 @@ Index `(note_date, created_at, id)`.
 | POST | `/notes/{note}/restoration` | `note_restorations::store` |
 | POST, DELETE | `/notes/{note}/archive` | `note_archives::store`, `destroy` |
 | PATCH | `/notes/{note}/checklist-items/{index}` | `note_checklist_items::update` |
+| GET | `/notes/{note}/exports/{format}` (`pdf`, `docx`) | `note_exports::show` |
 | POST | `/notes/deletions` | `note_deletions::store` |
 | DELETE | `/notes/deletions/{op}` | `note_deletions::destroy` |
 | POST | `/notes/archives` | `note_bulk_archives::store` |
@@ -93,6 +95,7 @@ Index `(note_date, created_at, id)`.
 ## Differences from the original
 
 - Markdown is rendered on the server by `comrak` and made safe by `ammonia`; the original rendered it in the browser.
+- NOTES-B29 is new here; the original has no download. The PDF is set by Typst (`typst-as-lib`) in IBM Plex Sans Arabic, carried in `resources/fonts` under the SIL Open Font License; the Word file is written by `docx-rs` in Arial. The font has no italic or fixed-width face, so in the PDF italic text and code are set upright in it. Direction is decided once for the whole file, not block by block as on the page.
 - A checklist box is ticked by a request of its own, so the count of boxes is the server's.
 - The window and its three lights are new here; the original showed the content bare and expanded it from a button on the label row.
 - Bulk actions name the notes and not their revisions: neither loses anything a reader wrote.
@@ -102,6 +105,7 @@ Index `(note_date, created_at, id)`.
 ## Tests
 
 - `tests/notes.rs`, `tests/note_views.rs`, `tests/note_editing.rs`: each endpoint as a guest, with invalid input, and working, with the database state.
+- `tests/note_exports.rs`: a guest, an unknown kind of file, both downloads with their names, hostile text in the PDF, and direction in the Word file.
 - `tests/markdown.rs`: what the renderer lets through and drops, a box flipped wherever it sits, the search text.
 - `components/markdown/*.test.ts(x)`, `components/NoteWindow.test.tsx`, `pages/notes/*.test.tsx`.
 

@@ -107,7 +107,7 @@ describe('TaskDetail', () => {
                 people={[]}
                 task={record}
                 today={today}
-                api={{ save: () => {}, errors: {}, close: () => {} }}
+                api={{ save: () => {}, errors: {}, close: () => {}, settled: (run) => run() }}
             />,
         );
 
@@ -128,7 +128,12 @@ describe('TaskDetail', () => {
         const save = vi.fn<(patch: object) => void>();
 
         renderWithMessages(
-            <TaskDetail people={[]} task={record} today={today} api={{ save, errors: {}, close: () => {} }} />,
+            <TaskDetail
+                people={[]}
+                task={record}
+                today={today}
+                api={{ save, errors: {}, close: () => {}, settled: (run) => run() }}
+            />,
         );
 
         const title = screen.getByRole('textbox', { name: 'Task title' });
@@ -146,7 +151,12 @@ describe('TaskDetail', () => {
         const save = vi.fn<(patch: object) => void>();
 
         renderWithMessages(
-            <TaskDetail people={[]} task={record} today={today} api={{ save, errors: {}, close: () => {} }} />,
+            <TaskDetail
+                people={[]}
+                task={record}
+                today={today}
+                api={{ save, errors: {}, close: () => {}, settled: (run) => run() }}
+            />,
         );
 
         const title = screen.getByRole('textbox', { name: 'Task title' });
@@ -165,7 +175,7 @@ describe('TaskDetail', () => {
                 people={[]}
                 task={{ ...record, deleted_at: '2026-12-02T10:00:00Z', deleted_op_id: 'op' }}
                 today={today}
-                api={{ save: () => {}, errors: {}, close: () => {} }}
+                api={{ save: () => {}, errors: {}, close: () => {}, settled: (run) => run() }}
             />,
         );
 

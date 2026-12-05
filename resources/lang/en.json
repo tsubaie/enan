@@ -977,6 +977,7 @@
         "ownerInTrash": "{name} (in trash)"
     },
     "notes": {
+        "export": "Export",
         "searchList": "Search notes",
         "title": "Note title",
         "content": "Content",

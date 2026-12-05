@@ -437,6 +437,7 @@ function RecordPanel<D extends Revised, P extends object>(props: RecordProps<D, 
                 save: api.save,
                 errors: api.error?.fields ?? {},
                 close: () => api.leave(props.close),
+                settled: api.leave,
             })}
             {/* EP-B37: every record ends the same way; a module renders no delete of its own. */}
             <EntityFooter pending={api.acting} restore={record.deleted_at ? () => void api.restore() : undefined}>

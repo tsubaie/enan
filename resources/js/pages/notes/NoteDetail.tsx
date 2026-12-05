@@ -1,10 +1,11 @@
-import { Archive, ArchiveRestore } from 'lucide-react';
+import { Archive, ArchiveRestore, Download } from 'lucide-react';
 import { useRef } from 'react';
 import { useTranslations, useLocale } from 'use-intl';
 
+import { Button } from '@/components/Button';
 import { DatePicker } from '@/components/DatePicker';
 import { MarkdownField } from '@/components/markdown/MarkdownField';
-import { MenuItem } from '@/components/Menu';
+import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/Menu';
 import { NoteWindow } from '@/components/NoteWindow';
 import { Property, PropertySheet } from '@/components/Property';
 import { RecordSection } from '@/components/RecordSection';
@@ -27,6 +28,11 @@ type Props = {
     tags: string[];
     api: RecordApi<NotePatch>;
 };
+
+const EXPORTS = [
+    { format: 'pdf', name: 'PDF' },
+    { format: 'docx', name: 'Microsoft Word' },
+] as const;
 
 /** One write to a note outside its fields, at the revision on screen; a refusal is said in a toast. */
 function useNoteAction() {
@@ -135,6 +141,35 @@ export function NoteDetail({ note, today, tags, api }: Props) {
                                 placeholder={t('contentPlaceholder')}
                                 readOnly={deleted}
                                 toolbar={expanded}
+                                toolbarEnd={
+                                    <Menu>
+                                        <MenuTrigger
+                                            render={
+                                                <Button variant="ghost" size="sm" className="h-10 gap-2 px-3 text-sm" />
+                                            }
+                                        >
+                                            <Download className="size-4.5" aria-hidden={true} />
+                                            {t('export')}
+                                        </MenuTrigger>
+                                        <MenuContent>
+                                            {EXPORTS.map(({ format, name }) => (
+                                                <MenuItem
+                                                    key={format}
+                                                    // NOTES-B29: the file holds what is on screen, so it waits for the save.
+                                                    onClick={() =>
+                                                        api.settled(() =>
+                                                            window.location.assign(
+                                                                `/notes/${note.id}/exports/${format}`,
+                                                            ),
+                                                        )
+                                                    }
+                                                >
+                                                    {name}
+                                                </MenuItem>
+                                            ))}
+                                        </MenuContent>
+                                    </Menu>
+                                }
                                 save={(content) => api.save({ content })}
                                 toggle={(index) => act('patch', `/notes/${note.id}/checklist-items/${index}`, note)}
                             />

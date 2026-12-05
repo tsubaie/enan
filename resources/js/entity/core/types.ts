@@ -78,6 +78,8 @@ export type RecordApi<P> = {
     errors: Partial<Record<string, string>>;
     /** Closes the record once its saves have settled. */
     close: () => void;
+    /** Runs once the record's saves have settled, so what it asks the server for is what is on screen. */
+    settled: (action: () => void) => void;
 };
 
 /** EP-B29: one column of a module's table layout. */

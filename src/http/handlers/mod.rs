@@ -10,6 +10,7 @@ pub mod note_bulk_archives;
 pub mod note_bulk_tags;
 pub mod note_checklist_items;
 pub mod note_deletions;
+pub mod note_exports;
 pub mod note_restorations;
 pub mod notes;
 pub mod people;

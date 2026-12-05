@@ -4,9 +4,9 @@ use laravel::prelude::*;
 
 use crate::http::handlers::{
     code_logins, comment_likes, comment_pins, comments, home, locale, login_codes, note_archives, note_bulk_archives,
-    note_bulk_tags, note_checklist_items, note_deletions, note_restorations, notes, people, person_deletions,
-    person_restorations, sessions, task_completions, task_deletions, task_groups, task_promotions, task_reopenings,
-    task_restorations, task_subtask_orders, tasks,
+    note_bulk_tags, note_checklist_items, note_deletions, note_exports, note_restorations, notes, people,
+    person_deletions, person_restorations, sessions, task_completions, task_deletions, task_groups, task_promotions,
+    task_reopenings, task_restorations, task_subtask_orders, tasks,
 };
 
 pub fn routes(route: &mut Router) {
@@ -60,6 +60,7 @@ pub fn routes(route: &mut Router) {
         route.post("/notes/{note}/archive", note_archives::store);
         route.delete("/notes/{note}/archive", note_archives::destroy);
         route.patch("/notes/{note}/checklist-items/{index}", note_checklist_items::update);
+        route.get("/notes/{note}/exports/{format}", note_exports::show);
         route.post("/comments", comments::store);
         route.post("/comments/{comment}/like", comment_likes::store);
         route.delete("/comments/{comment}/like", comment_likes::destroy);

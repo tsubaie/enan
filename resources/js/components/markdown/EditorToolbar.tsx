@@ -1,5 +1,5 @@
 import { Bold, Heading2, Heading3, Italic, List, ListChecks, Minus, type LucideIcon } from 'lucide-react';
-import { Fragment, type RefObject } from 'react';
+import { Fragment, type ReactNode, type RefObject } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { Button } from '@/components/Button';
@@ -30,12 +30,14 @@ type Props = {
     /** Whether the text is being written: read, the row keeps its place with its tools off. */
     writing: boolean;
     onWritingChange: (writing: boolean) => void;
+    /** What the row offers at its far end besides formatting, such as a note's export (NOTES-B29). */
+    end?: ReactNode;
 };
 
 // Ported from Enan's EditorToolbar (NOTES-B28): the formatting the expanded view offers beside the
 // keys (B23), a row under the window's bar that stays put while the text scrolls. A press keeps focus in the text: leaving the textarea would
 // commit it and show the preview.
-export function EditorToolbar({ box, onChange, writing, onWritingChange }: Props) {
+export function EditorToolbar({ box, onChange, writing, onWritingChange, end }: Props) {
     const t = useTranslations('common');
 
     return (
@@ -87,7 +89,7 @@ export function EditorToolbar({ box, onChange, writing, onWritingChange }: Props
                 </Fragment>
             ))}
             {/* Says which of the two the reader is in, and is the plain way from one to the other. */}
-            <span className="ms-auto">
+            <span className="ms-auto flex items-center gap-2">
                 <Segmented
                     label={t('mode')}
                     value={writing ? 'write' : 'read'}
@@ -97,6 +99,7 @@ export function EditorToolbar({ box, onChange, writing, onWritingChange }: Props
                     ]}
                     onChange={(mode) => onWritingChange(mode === 'write')}
                 />
+                {end}
             </span>
         </div>
     );
