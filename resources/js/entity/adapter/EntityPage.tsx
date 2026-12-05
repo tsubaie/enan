@@ -9,7 +9,7 @@ import { ShowMore } from '@/components/ShowMore';
 import { ShellTitle } from '@/layouts/AppShell';
 
 import { EntityBulkBar } from '../core/EntityBulkBar';
-import { EntityDeleteDialog, EntityUnsavedDialog } from '../core/EntityDialogs';
+import { EntityUnsavedDialog } from '../core/EntityDialogs';
 import { EntityFooter, EntityUpdated } from '../core/EntityFooter';
 import { EntityList } from '../core/EntityList';
 import { EntityPanel } from '../core/EntityPanel';
@@ -293,9 +293,7 @@ export function EntityPage<T extends Entity, D extends Revised, C extends Record
                 }
             >
                 {state.creating ? (
-                    <EntityPanel name={props.title} close={panel.close}>
-                        {props.createForm(create)}
-                    </EntityPanel>
+                    props.createForm(create)
                 ) : detail ? (
                     <RecordPanel<D, P>
                         // Restoring swaps the read-only record for the editable one, so it starts afresh.
@@ -358,25 +356,8 @@ function useBulkActions<T extends Entity>(
         {
             id: 'trash',
             label: t('delete'),
-            // ADR 0085: the same confirm-and-reason dialog a single delete goes through.
-            render: (items, finish) => (
-                <EntityDeleteDialog
-                    open={true}
-                    pending={false}
-                    title={t('deleteManyTitle')}
-                    description={t('deleteManyDescription')}
-                    cancel={() => finish(false)}
-                    confirm={(reason) => {
-                        void remove(
-                            items.map((item) => item.id),
-                            reason,
-                        ).then(
-                            () => finish(true),
-                            () => finish(false, true),
-                        );
-                    }}
-                />
-            ),
+            // EP-B36a: reversible, so it runs on the press, as a single delete does.
+            run: (items) => remove(items.map((item) => item.id)),
         },
     ];
 }
@@ -415,7 +396,6 @@ type RecordProps<D extends Revised, P extends object> = {
 function RecordPanel<D extends Revised, P extends object>(props: RecordProps<D, P>) {
     const t = useTranslations('common');
     const { record, guard } = props;
-    const [deleting, setDeleting] = useState(false);
     const api = useRecord<D, P>(record, {
         listProp: props.listProp,
         url: props.url,
@@ -451,20 +431,11 @@ function RecordPanel<D extends Revised, P extends object>(props: RecordProps<D, 
             {/* EP-B37: every record ends the same way; a module renders no delete of its own. */}
             <EntityFooter
                 pending={api.acting}
-                remove={record.deleted_at ? undefined : () => setDeleting(true)}
+                remove={record.deleted_at ? undefined : () => void api.remove()}
                 restore={record.deleted_at ? () => void api.restore() : undefined}
             >
                 <EntityUpdated at={record.updated_at} />
             </EntityFooter>
-            <EntityDeleteDialog
-                open={deleting}
-                pending={api.acting}
-                cancel={() => setDeleting(false)}
-                confirm={(reason) => {
-                    setDeleting(false);
-                    void api.remove(reason);
-                }}
-            />
             <EntityUnsavedDialog
                 open={api.blocked !== null}
                 cancel={() => api.resolveBlocked('cancel')}

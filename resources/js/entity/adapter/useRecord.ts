@@ -158,7 +158,7 @@ export function useRecord<D extends Revised, P extends object>(record: D, option
                     .then((clean) => clean && action?.());
             }
         },
-        remove: (reason: string | null) =>
+        remove: () =>
             act(async () => {
                 if (!(await queue.settle())) {
                     throw new SaveError('failed');
@@ -167,7 +167,7 @@ export function useRecord<D extends Revised, P extends object>(record: D, option
                 const from = revision();
                 const op = crypto.randomUUID();
 
-                await write('delete', url, { revision: from, op, reason }, ['detail', 'counts']);
+                await write('delete', url, { revision: from, op }, ['detail', 'counts']);
                 markListStale();
                 close();
                 undoToast({

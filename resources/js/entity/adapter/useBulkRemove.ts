@@ -15,10 +15,10 @@ type Options = {
 export function useBulkRemove({ url, listProp, toast }: Options) {
     const offerUndo = useUndoToast();
 
-    return async (ids: string[], reason: string | null) => {
+    return async (ids: string[]) => {
         const op = crypto.randomUUID();
 
-        await write('post', url, { op, reason, ids }, ['counts']);
+        await write('post', url, { op, ids }, ['counts']);
         reloadList(listProp);
 
         offerUndo({

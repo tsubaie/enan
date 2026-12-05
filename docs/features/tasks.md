@@ -57,7 +57,7 @@ Invariants:
 
 | Id | Requirement | Slice |
 |---|---|---|
-| TASKS-B01 | **Create.** Title is required. Defaults: status `inbox`, no priority, no date. A new task is appended to the end of its siblings. | 1 |
+| TASKS-B01 | **Create.** Title is required. Defaults: status `inbox`, no priority, no date. The form offers the record's properties on one sheet (status, priority, due date); the status may be any open one, and `completed` is refused. A new task is appended to the end of its siblings. | 1 |
 | TASKS-B02 | **Status.** Any change between the four open statuses is a plain save. Saving `status: completed` is refused (422): completing is its own action. | 3 |
 | TASKS-B02a | **Complete.** Completing an already completed task is a conflict. With open subtasks it is refused with their count unless forced; forcing completes them too. One operation records every row it changed and what each held before. | 6a |
 | TASKS-B02b | **Undo completion** restores every row of that operation to its exact earlier status. It is refused if any of those rows changed since. **Reopen** sets `next_action` and is not an undo. | 6a |
