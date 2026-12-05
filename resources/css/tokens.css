@@ -479,6 +479,18 @@ html[data-wallpaper='sky'] {
     ) {
     backdrop-filter: blur(28px) saturate(120%);
 }
+/* A centred dialog floats in the same layer as the popups and is the same glass: the tint, the
+   sheen, the grain, the rim and the shadow. A sheet and the search palette keep their own. */
+.dark [data-slot='dialog-content']:not([data-sheet], .search-palette) {
+    background-color: rgb(48 48 60 / 0.62);
+    background-image: linear-gradient(180deg, rgb(255 255 255 / 0.08), transparent 45%), var(--frost-grain);
+    backdrop-filter: blur(40px) saturate(180%);
+    box-shadow:
+        inset 0 1px 0 rgb(255 255 255 / 0.24),
+        inset 0 0 0 1px rgb(255 255 255 / 0.1),
+        0 24px 60px -20px rgb(0 0 0 / 0.75);
+    --tw-ring-color: transparent;
+}
 /* Popovers and menus (the account menu, notifications, pickers, selects) float over everything in
    their own layer, so they are the same liquid glass as Spotlight and the toast: a clear tint over a
    heavy saturated blur, a sheen across the top, the grain, a bright rim and a deep shadow. */
@@ -552,6 +564,10 @@ html[data-wallpaper='sky'] {
     background: color-mix(in oklch, var(--color-scrim), transparent 65%);
     backdrop-filter: blur(10px) saturate(120%);
 }
+:has(> [data-slot='dialog-content']:not([data-sheet], .search-palette)) > [data-slot='dialog-overlay'] {
+    background: color-mix(in oklch, var(--color-scrim), transparent 45%);
+    backdrop-filter: blur(10px) saturate(120%);
+}
 /* No browser clear button in the field: Escape clears and closes, as Spotlight does. */
 .search-palette input[type='search']::-webkit-search-cancel-button {
     appearance: none;
@@ -575,34 +591,17 @@ main:has(.home-page) {
 main:has(.home-page)::-webkit-scrollbar {
     display: none;
 }
-/* The record's bar (EntityPanel): Apple's scroll edge effect. Once content scrolls under it, a
-   backing in the sheet's own tone appears behind the controls, so nothing reads through behind
-   the title, and its lower edge is a soft shadow rather than a rule. It is solid rather than a
-   blur: a backdrop blur nested inside the sheet's own backdrop blur does not take effect, so a
-   translucent backing let the text beneath show through, and fading it with a mask did the same. */
-.panel-bar::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    border-start-start-radius: inherit;
-    border-start-end-radius: inherit;
-    background: var(--sheet-top);
-    box-shadow: 0 12px 20px -14px rgb(0 0 0 / 0.55);
-    opacity: 0;
-    transition: opacity 200ms ease-out;
-    pointer-events: none;
+/* The record's bar (EntityPanel): Apple's scroll edge effect, in the sheet's own glass. The record
+   scrolls in its own box under the bar, and that box's top edge fades out, so what scrolls away
+   dissolves into the glass before it reaches the bar's controls. There is no backing behind the
+   bar: a solid one read as a slab on the glass, and a blurred one does not take effect inside the
+   sheet's own backdrop blur. The scrollbar is hidden as on the sheet. */
+.panel-scroll {
+    scrollbar-width: none;
+    mask-image: linear-gradient(to bottom, transparent, black 0.875rem);
 }
-.panel-bar-scrolled::before {
-    opacity: 1;
-}
-@media (prefers-reduced-transparency: reduce) {
-    .panel-bar::before {
-        background: var(--color-surface);
-        backdrop-filter: none;
-        box-shadow: none;
-        border-bottom: 1px solid var(--color-border);
-    }
+.panel-scroll::-webkit-scrollbar {
+    display: none;
 }
 /* The expanded field and the AI review are a sheet of the record's own glass: the same frost, rim
    and sheen as the record panel, over a lightly blurred window, with no rules between its header,
@@ -646,9 +645,10 @@ main:has(.home-page)::-webkit-scrollbar {
 /* A record is a floating sheet of the same frosted glass as the page and the menu: inset from the
    window with the same corners, the menu's density, a blur heavy enough that the rows behind melt
    into colour and never ghost through its fields, and the lit edge the other glass carries. Its
-   fill is the sheets' --sheet-glass (#166). */
+   fill is clearer than the sheets' --sheet-glass: the wallpaper's colour comes through the record
+   (the owner's choice, 2026-12-05, over the denser fill of #166). */
 .dark .entity-detail {
-    background-color: var(--sheet-glass);
+    background-color: rgb(36 36 40 / 0.58);
     background-image: linear-gradient(180deg, rgb(255 255 255 / 0.06), transparent 35%), var(--frost-grain);
     backdrop-filter: blur(64px) saturate(170%);
     border-color: rgb(255 255 255 / 0.12);
@@ -1456,6 +1456,88 @@ main:has(.home-page)::-webkit-scrollbar {
 @media (hover: none) {
     .entity-detail .property-quiet [data-slot='select-trigger'] > svg:last-child {
         opacity: 0.5;
+    }
+}
+/* In the strip the whole fact is the target and takes the wash, so the value draws no outline of
+   its own inside it; the keyboard's focus ring is the control's own and stays. */
+:is(.entity-detail, :root)
+    .property-strip
+    .property-quiet:is(:hover, :focus-within)
+    :is([data-slot='select-trigger'], [data-slot='popover-trigger']):not([data-property-action]) {
+    border-color: transparent;
+}
+/* The record's own toggle leads: its ring is a size up from a list row's. */
+.record-hero .entity-check[data-slot='checkbox']::before {
+    inset: 11px;
+}
+.record-hero .entity-check [data-slot='checkbox-indicator'] > svg {
+    width: 16px;
+    height: 16px;
+}
+/* The strip: a record's few defining facts side by side, label over value, on a ground a step
+   lighter than the panel (the lowest of Material's dark elevation steps would be 5%; glass needs a
+   little more to read as a surface). A short hairline stands between two facts; the one that would
+   fall on the strip's own edge after a wrap is clipped. Each fact is still one target. */
+.property-strip {
+    grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+    gap: 0;
+    padding: 0.25rem 0;
+    background: color-mix(in oklab, var(--color-text) 7%, transparent);
+}
+.property-strip .property {
+    position: relative;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: 0;
+    min-height: 0;
+    padding: 0.5rem 0.375rem 0.25rem;
+    border-radius: 0.75rem;
+}
+.property-strip .property::before {
+    content: '';
+    position: absolute;
+    inset-block: 0.625rem;
+    inset-inline-start: -1px;
+    width: 1px;
+    background: color-mix(in oklab, var(--color-text) 10%, transparent);
+}
+.property-strip .property > span:first-child {
+    padding-inline: 0.625rem;
+    font-size: 0.75rem;
+}
+.property-strip .property :is([data-slot='select-trigger'], [data-slot='popover-trigger']) {
+    font-weight: 500;
+}
+/* A record's lines (a checklist): no rules between them, which would make a table of a list.
+   Lines this close bind by nearness, the way a written list does: 32px with a pointer, 44px by
+   touch. The line under the pointer or holding the caret takes a fill. */
+.record-lines > li,
+.record-line-new {
+    transition: background-color 120ms ease;
+}
+@media (hover: hover) {
+    .record-lines > li:hover,
+    .record-lines > li:focus-within,
+    .record-line-new:hover,
+    .record-line-new:focus-within {
+        background: color-mix(in oklab, var(--color-text) 5%, transparent);
+    }
+}
+@media (pointer: fine) {
+    .record-lines .entity-check-sm[data-slot='checkbox'] {
+        height: 32px;
+    }
+    .record-lines .entity-check-sm[data-slot='checkbox']::before {
+        inset: 8px 14px;
+    }
+}
+/* The picture of the next completed line dissolves into the panel: the list goes on under it. */
+.record-more-peek {
+    mask-image: linear-gradient(to bottom, black, transparent 90%);
+}
+@media (pointer: coarse) {
+    .record-line-new {
+        min-height: 44px;
     }
 }
 /* EP-B45: in a record, text sits on the interface's start edge whatever script it is typed in, so

@@ -2,18 +2,20 @@ import { useState } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { ErrorPanel } from '@/components/ErrorPanel';
-import { Field } from '@/components/Field';
 import { Input } from '@/components/Input';
 import { Property, PropertySheet } from '@/components/Property';
+import { RecordSection } from '@/components/RecordSection';
+import { recordField, recordTitle } from '@/components/RecordTitleField';
 import { Textarea } from '@/components/Textarea';
 import { EntityCreateForm } from '@/entity/adapter/EntityCreateForm';
 import type { CreateApi } from '@/entity/core/types';
+import { cn } from '@/lib/cn';
 
 import { DueDateField, PrioritySelect, StatusSelect } from './TaskPickers';
 import type { NewTask, TaskPriority, TaskStatus } from './types';
 
-// TASKS-B01: a task needs only a title; the rest can be set now or on the record. Ported from
-// Enan's create form: the same fields in the same order as the record, on the same sheet. Each
+// TASKS-B01: a task needs only a title; the rest can be set now or on the record. The form is the
+// record before it exists: the same title, facts strip and description, in the same places. Each
 // field is named for `NewTask`, and a picker carries its value in a hidden input.
 export function CreateTask({ api, today }: { api: CreateApi; today: string }) {
     const t = useTranslations('tasks');
@@ -28,28 +30,54 @@ export function CreateTask({ api, today }: { api: CreateApi; today: string }) {
                 const error = (field: keyof NewTask) => (failed[field] ? errors('validation_failed') : undefined);
 
                 return (
-                    <div className="grid min-w-0 gap-6">
-                        <Field label={t('title')} error={error('title')}>
-                            {(field) => <Input name="title" required={true} maxLength={500} {...field} />}
-                        </Field>
+                    <div className="grid min-w-0 gap-7">
+                        <div className="grid gap-1">
+                            <Input
+                                name="title"
+                                required={true}
+                                maxLength={500}
+                                aria-label={t('title')}
+                                aria-invalid={error('title') ? true : undefined}
+                                placeholder={t('title')}
+                                className={cn(recordField, 'h-auto px-2 py-1', recordTitle)}
+                            />
+                            {error('title') && (
+                                <span role="alert" className="px-2 text-xs text-danger">
+                                    {error('title')}
+                                </span>
+                            )}
+                        </div>
                         {/* A picker only offers values the server takes, so a refusal here has no field to sit under. */}
                         {(error('status') ?? error('priority') ?? error('due_date')) && (
                             <ErrorPanel>{errors('validation_failed')}</ErrorPanel>
                         )}
-                        <PropertySheet>
-                            <Property label={t('status')}>
+                        <PropertySheet layout="strip">
+                            <Property label={t('status')} quiet={true}>
                                 <StatusSelect name="status" value={status} onChange={setStatus} />
                             </Property>
-                            <Property label={t('priority')} empty={!priority}>
+                            <Property label={t('priority')} quiet={true} empty={!priority}>
                                 <PrioritySelect name="priority" value={priority} onChange={setPriority} />
                             </Property>
-                            <Property label={t('dueDate')} empty={!dueDate}>
+                            <Property label={t('dueDate')} quiet={true} empty={!dueDate}>
                                 <DueDateField name="due_date" value={dueDate} onChange={setDueDate} today={today} />
                             </Property>
                         </PropertySheet>
-                        <Field label={t('description')} error={error('description')}>
-                            {(field) => <Textarea name="description" rows={5} {...field} />}
-                        </Field>
+                        <RecordSection title={t('description')}>
+                            <Textarea
+                                name="description"
+                                rows={2}
+                                maxLength={50000}
+                                aria-label={t('description')}
+                                aria-invalid={error('description') ? true : undefined}
+                                placeholder={t('descriptionPlaceholder')}
+                                className={cn(recordField, 'min-h-9 resize-none px-2 leading-relaxed')}
+                            />
+                            {error('description') && (
+                                <span role="alert" className="px-2 text-xs text-danger">
+                                    {error('description')}
+                                </span>
+                            )}
+                        </RecordSection>
                     </div>
                 );
             }}

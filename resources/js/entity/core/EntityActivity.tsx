@@ -1,11 +1,14 @@
 import {
     ArchiveRestore,
     ArrowUpDown,
+    CalendarDays,
     Check,
-    ChevronDown,
     Circle,
+    CircleDot,
     CornerLeftUp,
+    Flag,
     FolderPlus,
+    History,
     Pencil,
     Plus,
     RotateCcw,
@@ -13,10 +16,10 @@ import {
     Undo2,
     type LucideIcon,
 } from 'lucide-react';
-import { useId, useState } from 'react';
 import { useFormatter, useTranslations } from 'use-intl';
 
-import { cn } from '@/lib/cn';
+import { Button } from '@/components/Button';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/Popover';
 
 import type { Activity } from './types';
 
@@ -29,6 +32,7 @@ type Props = {
 
 const icons: Record<string, LucideIcon> = {
     created: Plus,
+    added: Plus,
     updated: Pencil,
     completed: Check,
     completion_undone: Undo2,
@@ -38,45 +42,58 @@ const icons: Record<string, LucideIcon> = {
     promoted: CornerLeftUp,
     grouped: FolderPlus,
     subtasks_reordered: ArrowUpDown,
+    title_changed: Pencil,
+    description_changed: Pencil,
+    status_changed: CircleDot,
+    priority_changed: Flag,
+    due_date_changed: CalendarDays,
 };
 
 // EP-B49: a record's history as a timeline, read from the audit log: what happened, who did it and
-// when. It is closed until its heading is pressed. The action is `kind.verb` (`task.completed`);
-// the verb picks the mark and is worded from the shared `activity` messages.
+// when. It waits behind one quiet button on the record's last line and opens over the record, so a
+// record that is only being read carries none of it. The action is `kind.verb` (`task.completed`,
+// or `subtask.completed` with the subtask's name in `about`); the verb picks the mark, and the
+// wording comes from the shared `activity` messages.
 export function EntityActivity({ entries, createdAt }: Props) {
     const t = useTranslations('common');
     const format = useFormatter();
-    const [open, setOpen] = useState(false);
-    const list = useId();
     const now = new Date();
-    const rows = createdAt ? [...entries, { action: 'record.created', actor: null, at: createdAt }] : entries;
+    const rows: Activity[] = createdAt
+        ? [...entries, { action: 'record.created', actor: null, at: createdAt }]
+        : entries;
 
     if (rows.length === 0) {
         return null;
     }
 
+    const label = (entry: Activity, verb: string) => {
+        if (t.has(`activity.${entry.action}`)) {
+            return t(`activity.${entry.action}`);
+        }
+        if (entry.about) {
+            return t('activity.subtask.updated');
+        }
+
+        return t.has(`activity.${verb}`) ? t(`activity.${verb}`) : entry.action;
+    };
+
     return (
-        <section className="grid min-w-0 gap-3">
-            <h3 className="flex">
-                <button
-                    type="button"
-                    aria-expanded={open}
-                    aria-controls={list}
-                    className="-my-1 flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-text-muted outline-none hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50"
-                    onClick={() => setOpen(!open)}
-                >
-                    {t('activity.title')}
-                    <ChevronDown
-                        aria-hidden={true}
-                        className={cn(
-                            'size-3.5 transition-transform motion-reduce:transition-none',
-                            open && 'rotate-180',
-                        )}
+        <Popover>
+            <PopoverTrigger
+                render={
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        className="-my-1 text-xs text-text-muted data-[popup-open]:text-text"
                     />
-                </button>
-            </h3>
-            {open && (
-                <ol id={list} className="grid px-2">
+                }
+            >
+                <History aria-hidden={true} />
+                {t('activity.title')}
+            </PopoverTrigger>
+            <PopoverContent side="top" align="end" className="max-h-[min(30rem,70dvh)] w-80 overflow-y-auto p-4">
+                <h3 className="pb-3 text-xs font-semibold text-text-muted">{t('activity.title')}</h3>
+                <ol className="grid">
                     {rows.map((entry, index) => {
                         const verb = entry.action.split('.').at(-1) ?? '';
                         const Icon = icons[verb] ?? Circle;
@@ -84,7 +101,7 @@ export function EntityActivity({ entries, createdAt }: Props) {
 
                         return (
                             <li
-                                key={`${entry.action}:${entry.at}`}
+                                key={`${entry.action}:${entry.at}:${entry.about ?? ''}`}
                                 className="relative flex min-w-0 gap-3 pb-4 last:pb-0"
                             >
                                 {index < rows.length - 1 && (
@@ -100,10 +117,11 @@ export function EntityActivity({ entries, createdAt }: Props) {
                                     <Icon className="size-3.5" />
                                 </span>
                                 <div className="grid min-w-0 gap-0.5 pt-0.5">
-                                    <span className="text-sm">
-                                        {t.has(`activity.${verb}`) ? t(`activity.${verb}`) : entry.action}
+                                    <span className="flex flex-wrap gap-x-1.5 text-sm">
+                                        <span className="font-medium">{label(entry, verb)}</span>
+                                        {entry.about && <bdi className="min-w-0 text-text-muted">{entry.about}</bdi>}
                                     </span>
-                                    <span className="flex flex-wrap gap-x-1.5 text-xs text-text-muted">
+                                    <span className="flex flex-wrap gap-x-1.5 text-xs text-text-muted/70">
                                         {entry.actor && (
                                             <>
                                                 <bdi>{entry.actor}</bdi>
@@ -122,7 +140,7 @@ export function EntityActivity({ entries, createdAt }: Props) {
                         );
                     })}
                 </ol>
-            )}
-        </section>
+            </PopoverContent>
+        </Popover>
     );
 }

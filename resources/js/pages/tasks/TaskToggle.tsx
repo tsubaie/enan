@@ -90,7 +90,7 @@ export function TaskToggle({ task, onCompleted, subtask = false }: Props) {
                     <DialogTitle>{t('completeParent')}</DialogTitle>
                     <DialogDescription>{t('openChildren', { count: open ?? 0 })}</DialogDescription>
                     <DialogFooter>
-                        <Button variant="outline" onClick={() => setOpen(null)}>
+                        <Button variant="ghost" onClick={() => setOpen(null)}>
                             {common('cancel')}
                         </Button>
                         <Button disabled={pending} onClick={() => void toggle(true)}>

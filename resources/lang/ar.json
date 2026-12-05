@@ -44,6 +44,7 @@
         "outside": "هذا السجل خارج طريقة العرض الحالية.",
         "showAll": "عرض في الكل",
         "more": "عرض المزيد",
+        "less": "عرض أقل",
         "showing": "يُعرض {shown, number, integer} من {total, number, integer}",
         "showingCount": "يُعرض {shown, number, integer}",
         "navKpisShort": "المؤشرات",
@@ -137,20 +138,36 @@
         "moveDown": "نقل للأسفل",
         "dragToReorder": "اسحب لإعادة الترتيب",
         "actionsFor": "إجراءات {name}",
+        "moreActions": "إجراءات أخرى",
         "copyLink": "نسخ الرابط",
         "linkCopied": "تم نسخ الرابط",
         "activity": {
-            "title": "النشاط",
+            "title": "سجل التغييرات",
             "created": "إنشاء",
+            "title_changed": "تعديل العنوان",
+            "description_changed": "تعديل الوصف",
+            "status_changed": "تغيير الحالة",
+            "priority_changed": "تغيير الأولوية",
+            "due_date_changed": "تغيير تاريخ الاستحقاق",
             "updated": "تعديل",
             "completed": "إكمال",
             "completion_undone": "تراجع عن الإكمال",
             "reopened": "إعادة فتح",
             "deleted": "نقل إلى المحذوفات",
-            "restored": "استعادة",
+            "restored": "استعادة من المحذوفات",
             "promoted": "تحويل إلى مهمة مستقلة",
             "grouped": "تجميع تحت مهمة جديدة",
-            "subtasks_reordered": "إعادة ترتيب المهام الفرعية"
+            "subtasks_reordered": "إعادة ترتيب المهام الفرعية",
+            "subtask": {
+                "added": "إضافة مهمة فرعية",
+                "completed": "إكمال مهمة فرعية",
+                "completion_undone": "تراجع عن إكمال مهمة فرعية",
+                "reopened": "إعادة فتح مهمة فرعية",
+                "deleted": "نقل مهمة فرعية إلى المحذوفات",
+                "restored": "استعادة مهمة فرعية من المحذوفات",
+                "title_changed": "تعديل عنوان مهمة فرعية",
+                "updated": "تعديل مهمة فرعية"
+            }
         }
     },
     "people": {

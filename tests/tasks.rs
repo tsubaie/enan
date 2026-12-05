@@ -243,13 +243,48 @@ async fn ep_b49_a_record_lists_its_activity_newest_first_with_repeats_folded(app
         .equals("detail.activity.0.action", "task.completed")
         .equals("detail.activity.0.actor", "Noura")
         .has("detail.activity.0.at")
-        .equals("detail.activity.1.action", "task.updated");
+        .equals("detail.activity.1.action", "task.title_changed");
 
     app.get(record(&untouched.id.to_string())?)
         .acting_as(&user)
         .await
         .assert_inertia()
         .has_count("detail.activity", 0);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn ep_b49_a_record_s_activity_includes_what_was_done_to_its_subtasks(app: Application) -> laravel::Result<()> {
+    let user = create!(User::factory() { name: "Noura" }).await?;
+    let task = Task::factory().create().await?;
+
+    app.post(route!(tasks::store)?)
+        .acting_as(&user)
+        .json(json!({"title": "Book the room", "parent_id": task.id}))
+        .await
+        .assert_redirect();
+
+    let subtask = Task::query()
+        .filter(Task::parent_id.eq(task.id))
+        .first_or_fail()
+        .await?;
+
+    app.post(route!(task_completions::store, &subtask)?)
+        .acting_as(&user)
+        .json(json!({"revision": 1, "op": "0195c1f0-0000-7000-8000-000000000050"}))
+        .await
+        .assert_redirect();
+
+    app.get(record(&task.id.to_string())?)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .has_count("detail.activity", 2)
+        .equals("detail.activity.0.action", "subtask.completed")
+        .equals("detail.activity.0.about", "Book the room")
+        .equals("detail.activity.1.action", "subtask.added")
+        .equals("detail.activity.1.actor", "Noura");
 
     Ok(())
 }

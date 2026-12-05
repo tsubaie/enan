@@ -80,7 +80,7 @@ function GroupDialog({ tasks, finish }: Props) {
                                 </ErrorPanel>
                             )}
                             <DialogFooter>
-                                <Button variant="outline" onClick={() => finish(false)}>
+                                <Button variant="ghost" onClick={() => finish(false)}>
                                     {common('cancel')}
                                 </Button>
                                 <Button type="submit" disabled={processing}>

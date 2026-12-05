@@ -4,7 +4,14 @@ import { cn } from '@/lib/cn';
 
 import { Textarea } from './Textarea';
 
-export const recordTitle = 'font-display text-title leading-snug font-semibold';
+export const recordTitle = 'font-display text-[1.625rem] leading-tight font-semibold tracking-tight md:text-[1.625rem]';
+
+/**
+ * EP-B51: text on a record that is edited where it is read. No box at rest; a fill under the
+ * pointer and a deeper one in focus say it is a field, without waiting for a hover to find out.
+ */
+export const recordField =
+    'plaintext rounded-lg border-transparent bg-transparent transition-colors hover:bg-text/5 focus-visible:bg-text/8 dark:bg-transparent dark:hover:bg-text/5 dark:focus-visible:bg-text/8';
 
 type Props = {
     value: string;
@@ -40,11 +47,7 @@ export function RecordTitleField({ value, label, required, save, className }: Pr
                     aria-label={label}
                     aria-invalid={empty}
                     value={draft}
-                    className={cn(
-                        'plaintext min-h-0 resize-none rounded-md border-transparent bg-transparent px-2 py-1 hover:border-border md:text-title dark:bg-transparent',
-                        recordTitle,
-                        className,
-                    )}
+                    className={cn(recordField, 'min-h-0 resize-none px-2 py-1', recordTitle, className)}
                     onChange={(event) => setDraft(event.target.value)}
                     onKeyDown={(event) => {
                         if (event.key === 'Enter') {

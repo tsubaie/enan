@@ -43,7 +43,8 @@ export type SaveState = 'idle' | 'saving' | 'saved' | 'error' | 'conflict';
 
 /** What every record that is edited in place carries (ADR 0095). */
 /** One thing done to a record: the audit log's `kind.verb`, who did it, and when. */
-export type Activity = { action: string; actor: string | null; at: string };
+/** `about` names the part of the record the entry is about, such as a subtask. */
+export type Activity = { action: string; actor: string | null; at: string; about?: string | null };
 
 export type Revised = Entity & {
     revision: number;

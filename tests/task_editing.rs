@@ -65,7 +65,16 @@ async fn tasks_b12_a_save_writes_only_the_fields_it_carries(app: Application) ->
     assert_eq!(saved.revision, 2);
     assert_eq!(saved.updated_by, Some(user.id));
     assert_eq!(saved.search_text, "call the bank today\n");
-    assert_eq!(audited(&task).await?, [("task.updated".to_owned(), None)]);
+    let mut audit = audited(&task).await?;
+
+    audit.sort();
+    assert_eq!(
+        audit,
+        [
+            ("task.status_changed".to_owned(), None),
+            ("task.title_changed".to_owned(), None)
+        ]
+    );
 
     Ok(())
 }
