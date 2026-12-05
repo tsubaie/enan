@@ -65,7 +65,7 @@ Writes are ordinary routes that redirect back: `POST` creates, `PATCH` saves wit
 | Id | Requirement | Slice |
 |---|---|---|
 | EP-B07 | From 1024 px: a views rail, the list, and the record as a slide-over `clamp(480px, 46%, 880px)` wide. The list keeps its width when a record opens. The page title sits in the shell header. The list bar carries search, sort, layout, selection, Filter and Create. | 1, 2 |
-| EP-B08 | Below 1024 px the record is a bottom sheet over the list (ADR 0087). It closes when pulled down from the top of its content or when the dimmed page above it is tapped. Browser Back closes it. | 1, 4 |
+| EP-B08 | Below 1024 px the record is a bottom sheet over the list (ADR 0087). The sheet is as tall as what it holds, with no empty ground under a short record or form, and scrolls once it reaches the top inset. It closes when pulled down from the top of its content or when the dimmed page above it is tapped. Browser Back closes it. | 1, 4 |
 | EP-B09 | Every direction (slide, column order, arrow keys) follows the document's `dir`. | 4 |
 | EP-B23 | From 1024 px an open record blurs and dims the page behind it. The backdrop covers the whole window behind the record and takes every press, so nothing under it can be clicked. Reduced transparency dims without blur; reduced motion does not animate. | 4 |
 | EP-B26 | The slide-over has no focus trap: the list behind it still takes Tab and the keyboard, and `Esc` closes. The pointer is another matter (EP-B23, EP-B43). It is its own scroll container. | 1 |
