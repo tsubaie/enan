@@ -68,8 +68,8 @@ Writes are ordinary routes that redirect back: `POST` creates, `PATCH` saves wit
 | EP-B07 | From 1024 px: a views rail, the list, and the record as a slide-over `clamp(480px, 46%, 880px)` wide. The list keeps its width when a record opens. The page title sits in the shell header. The list bar carries search, sort, layout, selection, Filter and Create. | 1, 2 |
 | EP-B08 | Below 1024 px the record is a bottom sheet over the list (ADR 0087). It closes when pulled down from the top of its content or when the dimmed page above it is tapped. Browser Back closes it. | 1, 4 |
 | EP-B09 | Every direction (slide, column order, arrow keys) follows the document's `dir`. | 4 |
-| EP-B23 | From 1024 px an open record blurs and dims the page behind it. The backdrop only paints, so the list still takes clicks. Reduced transparency dims without blur; reduced motion does not animate. | 4 |
-| EP-B26 | The slide-over is not modal: no focus trap, the list scrolls and takes Tab, `Esc` closes. It is its own scroll container. | 1 |
+| EP-B23 | From 1024 px an open record blurs and dims the page behind it. The backdrop covers the whole window behind the record and takes every press, so nothing under it can be clicked. Reduced transparency dims without blur; reduced motion does not animate. | 4 |
+| EP-B26 | The slide-over has no focus trap: the list behind it still takes Tab and the keyboard, and `Esc` closes. The pointer is another matter (EP-B23, EP-B43). It is its own scroll container. | 1 |
 | EP-B27 | `rowStyle: 'grid'` lays rows out as tiles with container-query columns; arrows move by row and by tile. | later |
 | EP-B28 | `filters.mode` is one reading the whole list is taken under, shown as a segmented control and never counted as a filter. | later |
 | EP-B29 | Declaring `columns` offers a table layout: a real `<table>` with one row header per record and one focusable control per row. `?layout=table` wins; local storage remembers the last choice per module. The table is offered from 1024 px only. | 5 |
@@ -83,7 +83,7 @@ Writes are ordinary routes that redirect back: `POST` creates, `PATCH` saves wit
 | EP-B40 | Below 1024 px there is no featured strip; the first thing under the bar is a record. On a phone the header gives the page title's place to the view summary. | 4 |
 | EP-B41 | The search field names its module ("Search tasks"). The no-matches state offers Clear filters. | 2 |
 | EP-B42 | A module may declare facets: each is one URL key, a choice from a fixed list or a single calendar day picked with the date picker. They sit behind the Filter button, which is then offered at every width and counts the facets in use. Changing one clears the open record and the selection; Clear and "Show in All" clear them. | 7 |
-| EP-B43 | From 1024 px a press on the page's ground outside the record closes it, as `Esc` does. A press on a control does only what that control does. | 4 |
+| EP-B43 | From 1024 px a press anywhere outside the record closes it, as `Esc` does, and does nothing else: a row, a link or a button under the backdrop is not activated. Popups, dialogs and toasts sit above the backdrop and work as usual. | 4 |
 
 ## Forms and records
 
@@ -139,7 +139,7 @@ Writes are ordinary routes that redirect back: `POST` creates, `PATCH` saves wit
 ## Tests
 
 - Rust, per module page: `assert_inertia()` on the list, `reload_only(&["detail"])` for the record, a `null` `detail` for an unknown id.
-- JS, ported from the original where the logic is pure: `url-state`, `save-queue`, `keyboard`, `pointer-away`, `row-motion`, `neighbors`, `list-window`.
+- JS, ported from the original where the logic is pure: `url-state`, `save-queue`, `keyboard`, `row-motion`, `neighbors`, `list-window`.
 - One render test per page from the props the Rust test asserted (ADR 0084).
 - Every test name carries the requirement id it proves.
 
