@@ -161,6 +161,12 @@ async fn comm_b03_an_archived_or_trashed_committee_takes_no_new_work_and_keeps_i
         .await
         .assert_inertia()
         .has_count("committees", 0);
+    // The list narrowed to the archived committee names it in the filter.
+    app.get(format!("{}?view=all&committee={}", route!(tasks::index)?, archived.id))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("committees.0.status", "archived");
 
     Ok(())
 }

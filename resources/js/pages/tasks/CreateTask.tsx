@@ -11,7 +11,7 @@ import { EntityCreateForm } from '@/entity/adapter/EntityCreateForm';
 import type { CreateApi } from '@/entity/core/types';
 import { cn } from '@/lib/cn';
 
-import { CommitteeSelect } from '@/pages/committees/CommitteePicker';
+import { CommitteeSelect, takesWork } from '@/pages/committees/CommitteePicker';
 import type { CommitteeChoice } from '@/pages/committees/types';
 
 import { DueDateField, OwnerSelect, PrioritySelect, StatusSelect } from './TaskPickers';
@@ -37,7 +37,9 @@ export function CreateTask({ api, today, people, committees, committee: initial 
     const [dueDate, setDueDate] = useState<string | null>(null);
     const [owner, setOwner] = useState('');
     // A committee that takes no new work is not offered, so it is not kept either.
-    const [committee, setCommittee] = useState(committees.some((item) => item.id === initial) ? initial : '');
+    const [committee, setCommittee] = useState(
+        committees.some((item) => item.id === initial && takesWork(item)) ? initial : '',
+    );
 
     return (
         <EntityCreateForm title={t('newTask')} action={api.action} cancel={api.cancel}>

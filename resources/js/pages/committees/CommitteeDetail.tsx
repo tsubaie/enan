@@ -4,12 +4,12 @@ import { Fragment, useState, type ReactNode } from 'react';
 import { useFormatter, useTranslations } from 'use-intl';
 
 import { ChoiceSelect } from '@/components/ChoiceSelect';
-import { Input } from '@/components/Input';
 import { Property, PropertySheet } from '@/components/Property';
 import { RecordSection } from '@/components/RecordSection';
 import { RecordTextField } from '@/components/RecordTextField';
-import { RecordTitleField, recordField, recordTitle } from '@/components/RecordTitleField';
+import { RecordTitleField, recordTitle } from '@/components/RecordTitleField';
 import { Segmented } from '@/components/Segmented';
+import { TextValue } from '@/components/TextValue';
 import type { RecordApi } from '@/entity/core/types';
 import { cn } from '@/lib/cn';
 import { NoteRow } from '@/pages/notes/NoteRow';
@@ -81,7 +81,7 @@ export function CommitteeDetail({ committee, today, api }: Props) {
                         />
                     </Property>
                     <Property label={t('ownership')} quiet={true} empty={!committee.ownership}>
-                        <Ownership
+                        <TextValue
                             value={committee.ownership ?? ''}
                             label={t('ownership')}
                             placeholder={common('addValue')}
@@ -147,40 +147,6 @@ export function CommitteeDetail({ committee, today, api }: Props) {
                 {tab === 'activity' && <LinkedActivityList entries={committee.linked_activity} />}
             </section>
         </div>
-    );
-}
-
-type OwnershipProps = { value: string; label: string; placeholder: string; save: (value: string | null) => void };
-
-// One line of text edited where it is read: it saves a changed value on leave and on Enter.
-function Ownership({ value, label, placeholder, save }: OwnershipProps) {
-    const [draft, setDraft] = useState(value);
-    const [seen, setSeen] = useState(value);
-
-    if (seen !== value) {
-        setSeen(value);
-        setDraft(value);
-    }
-
-    const commit = () => {
-        const next = draft.trim();
-
-        if (next !== value) {
-            save(next || null);
-        }
-    };
-
-    return (
-        <Input
-            value={draft}
-            maxLength={500}
-            aria-label={label}
-            placeholder={placeholder}
-            className={cn(recordField, 'px-2')}
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={(event) => event.key === 'Enter' && commit()}
-            onBlur={commit}
-        />
     );
 }
 

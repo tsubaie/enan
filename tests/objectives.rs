@@ -101,7 +101,7 @@ async fn kpis_b06_an_administrator_lists_adds_and_renames_objectives(app: Applic
         .assert_invalid(&["name"]);
     app.post(route!(objectives::store)?)
         .acting_as(&admin)
-        .json(json!({"name": "Quality", "description": "Fewer defects"}))
+        .json(json!({"name": "Quality"}))
         .await
         .assert_redirect();
 
@@ -115,7 +115,6 @@ async fn kpis_b06_an_administrator_lists_adds_and_renames_objectives(app: Applic
         .equals("objectives.0.name", "Growth")
         .equals("objectives.0.kpi_count", 1)
         .equals("objectives.1.name", "Quality")
-        .equals("objectives.1.description", "Fewer defects")
         .equals("objectives.1.kpi_count", 0);
 
     app.patch(route!(objectives::update, &growth)?)

@@ -70,7 +70,8 @@ export function KpiReadings({ kpi, today, editable }: Props) {
                     <tbody>
                         {kpi.readings.map((reading) => (
                             <ReadingRow
-                                key={reading.id}
+                                // A save re-bases the note field, which is not controlled.
+                                key={`${reading.id}-${reading.revision}`}
                                 kpi={kpi}
                                 reading={reading}
                                 editable={editable}

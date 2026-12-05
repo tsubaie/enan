@@ -31,12 +31,13 @@ const figure = 'fill-text-muted text-[11px] tabular-nums';
 // application, so a mark has no tooltip here; the figures and the table under it say the same.
 export function TrendChart({ series, labels, format, tone = 'series', rtl = false }: Props) {
     const hasTarget = series.some((point) => point.target !== null);
-    const top = Math.max(1, ...series.flatMap((point) => [point.value ?? 0, point.target ?? 0])) * 1.25;
+    const top =
+        Math.max(1, ...series.flatMap((point) => [Math.abs(point.value ?? 0), Math.abs(point.target ?? 0)])) * 1.25;
     const floor = VIEW.height - VIEW.bottom;
     const slot = (VIEW.width - VIEW.side * 2) / series.length;
     const bar = Math.min(series.length < 4 ? BAR.wide : BAR.narrow, slot * 0.7);
     const centre = (index: number) => VIEW.side + slot * ((rtl ? series.length - 1 - index : index) + 0.5);
-    const height = (value: number) => (Math.max(value, 0) / top) * (floor - VIEW.top);
+    const height = (value: number) => (Math.abs(value) / top) * (floor - VIEW.top);
     const targets = series.flatMap((point, index) =>
         point.target === null ? [] : [{ x: centre(index), y: floor - height(point.target), point }],
     );

@@ -14,7 +14,7 @@ import { adminLayout } from '@/layouts/AdminLayout';
 import { KpiThresholds } from './KpiThresholds';
 import type { Setting } from './types';
 
-type Objective = { id: string; revision: number; name: string; description: string | null; kpi_count: number };
+type Objective = { id: string; revision: number; name: string; kpi_count: number };
 
 type Props = { objectives: Objective[]; settings: Setting[] };
 

@@ -27,6 +27,7 @@ const PAGE: u64 = 50;
 /// many deleted ones, one reading of it considers, so a full trash never crowds a live KPI out.
 const CANDIDATES: u64 = 500;
 
+// shortcut: the record shows and counts the newest 200 readings, 16 years of monthly ones; page when a KPI is read more often.
 const READINGS_SHOWN: u64 = 200;
 
 /// A facet that names one record, or the records that name none.
@@ -140,8 +141,6 @@ pub struct NewReading {
 pub struct EditReading {
     #[validate(required)]
     pub revision: i64,
-    #[validate(min_value(-9999999999_i64), max_value(9999999999_i64))]
-    pub value: Sometimes<Decimal>,
     #[validate(max_length(2000))]
     pub note: Sometimes<Option<String>>,
 }
@@ -564,9 +563,6 @@ pub async fn edit_reading(
         .increment(KpiReading::revision, 1)
         .updated_by(user.id);
 
-    if let Some(value) = input.value.present() {
-        save = save.value(value.round(4));
-    }
     if let Some(note) = input.note.present() {
         save = save.note(note.clone());
     }
@@ -846,7 +842,8 @@ fn in_order(sort: Option<KpiSort>, left: &Ranked, right: &Ranked) -> Ordering {
             (None, None) => Ordering::Equal,
         }
         .then_with(named),
-        Some(KpiSort::Attention) => filed().then(left.rank.cmp(&right.rank)).then_with(named),
+        // A chosen sort drops the objective headings (EP-B14), so the worst is first in the whole list.
+        Some(KpiSort::Attention) => left.rank.cmp(&right.rank).then_with(named),
         None => filed().then(a.sort_order.cmp(&b.sort_order)).then_with(named),
     }
 }

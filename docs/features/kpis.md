@@ -17,7 +17,7 @@ The scorecard the workspace is steered by: objectives, the measures that serve t
 | unit | `count` (default), `percent`, `sar`, `usd`, `points` |
 | status | `on_target`, `near_target`, `off_target`, `no_data`, `stale`, `no_target`: worked out on every read, never stored |
 | view | `all` (default), `attention`, one a status, `trash` |
-| sort | none (the workspace's own order), `attention`, `status`, `name`, `change` |
+| sort | none (the workspace's own order), `attention` (the worst first across the whole list, not within an objective), `status`, `name`, `change` |
 | period | none (the effective period), `previous`, `next` |
 
 ## Data model
@@ -26,7 +26,7 @@ Four tables (migrations `2026_12_18_000001` to `2026_12_18_000004`). Every one h
 
 | Table | Columns | Notes |
 |---|---|---|
-| `objectives` | `revision`, `name` string(500), `description` text null, `sort_order`, `created_by`, `updated_by` | index `(sort_order, id)` |
+| `objectives` | `revision`, `name` string(500), `description` text null (kept from the original; no screen reads or writes it yet), `sort_order`, `created_by`, `updated_by` | index `(sort_order, id)` |
 | `kpis` | `revision`, `name` string(500), `unit`, `direction`, `frequency` (each checked), `category` string(100) null, `objective_id` null, `owner_id` null (people), `notes` text null, `sort_order`, `reminders_enabled` default true, `search_text`, `created_by`, `updated_by` | `objective_id` and `owner_id` are set to null if the row they name is ever removed; a soft-deleted objective keeps its KPIs |
 | `kpi_readings` | `revision`, `kpi_id`, `reading_date` date, `value` decimal(14,4), `note` string(2000) null, `created_by`, `updated_by` | unique `(kpi_id, reading_date)` among live rows (KPIS-I01) |
 | `kpi_targets` | `kpi_id`, `year` 1900 to 2999, `period` 1 to 12, `target_value` decimal(14,4), `created_by` | unique `(kpi_id, year, period)` among live rows (KPIS-I02) |

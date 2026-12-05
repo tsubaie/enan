@@ -28,7 +28,7 @@ type Props = {
     today: string;
     /** TASKS-B10: the people a task can be given to. */
     assignees: Assignee[];
-    /** The active committees, which a task can be given to. */
+    /** The active committees, and the one the list is narrowed to. */
     committees: CommitteeChoice[];
 } & Pick<SharedProps, 'user'>;
 

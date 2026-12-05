@@ -120,6 +120,16 @@ fn kpis_b02_the_effective_target_is_this_period_or_the_first_after_it() {
     assert_eq!(pick(2026, 3), Some(2.0));
     assert_eq!(pick(2027, 1), Some(3.0));
     assert_eq!(pick(2027, 2), None);
+    // KPIS-I02: an annual KPI has one period, so a quarter's leftover target is never its own.
+    let leftover = [Target {
+        year: 2026,
+        period: 3,
+        value: 1.0,
+    }];
+    assert_eq!(
+        effective_target(&leftover, Period { year: 2026, period: 1 }, Frequency::Annual),
+        None
+    );
     assert_eq!(
         Period::of(date(2026, 12, 31), Frequency::Monthly),
         Period { year: 2026, period: 12 }
@@ -211,4 +221,21 @@ fn kpis_b03_the_record_reads_the_period_either_side_at_its_own_reading() {
     assert_eq!(periods[1].value, Some(90.0));
     assert_eq!(periods[2].status, Status::NoData);
     assert_eq!(periods[2].target, None);
+}
+
+#[test]
+fn kpis_b11_the_status_rolls_over_with_the_day() {
+    let kpi = facts(Direction::Higher, &[(date(2026, 8, 10), 100.0)], &[(2026, 3, 100.0)]);
+
+    assert_eq!(kpi.meta(at(date(2026, 9, 30))).status, Status::OnTarget);
+    // The next quarter has no reading and no target of its own yet.
+    assert_ne!(kpi.meta(at(date(2026, 10, 1))).status, Status::OnTarget);
+}
+
+#[test]
+fn kpis_i04_the_thresholds_start_at_the_originals_defaults() {
+    let Thresholds { higher, lower } = Thresholds::default();
+
+    assert_eq!((higher.on, higher.near), (0.99, 0.85));
+    assert_eq!((lower.on, lower.near), (1.01, 1.18));
 }

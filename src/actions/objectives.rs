@@ -12,8 +12,6 @@ use crate::models::{Objective, ObjectivePolicy, User};
 pub struct NewObjective {
     #[validate(required, max_length(500))]
     pub name: String,
-    #[validate(max_length(5000))]
-    pub description: Option<String>,
 }
 
 #[laravel::input(fills = Objective)]
@@ -24,8 +22,6 @@ pub struct EditObjective {
     pub revision: i64,
     #[validate(required, max_length(500))]
     pub name: Sometimes<String>,
-    #[validate(max_length(5000))]
-    pub description: Sometimes<Option<String>>,
 }
 
 #[laravel::input]
@@ -47,7 +43,6 @@ pub struct ObjectiveRow {
     pub id: Uuid,
     pub revision: i64,
     pub name: String,
-    pub description: Option<String>,
     /// How many KPIs not in the trash serve it.
     pub kpi_count: u64,
 }
@@ -69,7 +64,6 @@ pub async fn list() -> laravel::Result<Vec<ObjectiveRow>> {
             id: objective.id,
             revision: objective.revision,
             name: objective.name,
-            description: objective.description,
         })
         .collect())
 }

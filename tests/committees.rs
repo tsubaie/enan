@@ -273,6 +273,13 @@ async fn comm_b05_a_card_counts_the_live_top_level_tasks_and_dates_the_last_note
         .dated(today.saturating_sub(3.days()))
         .create()
         .await?;
+    // An archived note is in neither the tab nor the Notes list, so the link's count leaves it out.
+    Note::factory()
+        .of_committee(&committee)
+        .dated(today.saturating_sub(20.days()))
+        .archived()
+        .create()
+        .await?;
     Note::factory()
         .of_committee(&committee)
         .dated(today.saturating_sub(9.days()))

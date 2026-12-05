@@ -41,7 +41,7 @@ const kpi: Kpi = {
 };
 
 describe('KpiCard', () => {
-    it('KPIS-B07: a tile says the status in words, the figure, its target and the move', () => {
+    it('KPIS-B07, KPIS-B28: a tile says the status in words, the figure and its target with their unit, and the move', () => {
         const { container } = renderWithMessages(<KpiCard kpi={kpi} today="2026-08-10" />);
 
         expect(screen.getByText('Revenue')).toBeTruthy();
