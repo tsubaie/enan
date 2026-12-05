@@ -17,7 +17,7 @@ The scorecard the workspace is steered by: objectives, the measures that serve t
 | unit | `count` (default), `percent`, `sar`, `usd`, `points` |
 | status | `on_target`, `near_target`, `off_target`, `no_data`, `stale`, `no_target`: worked out on every read, never stored |
 | view | `all` (default), `attention`, one a status, `trash` |
-| sort | none (the workspace's own order), `attention` (the worst first across the whole list, not within an objective), `status`, `name`, `change` |
+| sort | none (the workspace's own order), `attention` (the worst first within each objective, which keeps its heading), `status`, `name`, `change` |
 | period | none (the effective period), `previous`, `next` |
 
 ## Data model
@@ -48,7 +48,7 @@ Four tables (migrations `2026_12_18_000001` to `2026_12_18_000004`). Every one h
 | KPIS-B02 | **Effective target**: the current period's, else the earliest future one, else none. The tile and the record name the period used. |
 | KPIS-B03 | **Achievement**: reading over target when higher is better, target over reading when lower is; capped at 999 percent, the arc at 100; none when either is zero or negative. The record's gauge reads the effective period and the one either side, each at its own reading against its own target. |
 | KPIS-B04 | **Change** is measured against the last reading of the previous period, not the reading before; none when that is zero or missing. Its ink follows the direction, not the sign. The record quotes the newest reading's note. |
-| KPIS-B05 | **Trend**: a bar a period for the period's last reading and the targets as a line of dots, each with its figure; back to the oldest reading or target, eight periods at most, forward to the last planned period of this year. The same figures are a table for a reader who is not shown the drawing. `meta.sparkline` carries the last eight readings. |
+| KPIS-B05 | **Trend**: a bar a period for the period's last reading and the targets as a line of dots, each with its figure; back to the oldest reading or target, eight periods at most, forward to the last planned period of this year. The same figures are a table for a reader who is not shown the drawing. |
 | KPIS-B06 | **Objectives** are added, renamed, ordered by hand and deleted on `/admin/objectives` by an administrator. Deleting one keeps `objective_id` on its KPIs, which then sit under its name marked "(archived)". Every member reads them, as the facet and the picker. |
 | KPIS-B07 | **List**: tiles in a grid (EP-B27), under their objective in the order set for objectives, unfiled last. A tile carries the name, the status as a chip, an arc of the achievement with the percentage inside, the figure with its unit, the change, and the target with its period. Views with counts; facets objective, category and owner, each with `none` where it applies; search over name, category and notes; sorts "Needs attention first" (severity inside each objective), "Worst status first", name, "Biggest change". A table layout carries the same figures as columns. |
 | KPIS-B08 | **Record**: the name as the heading; the answer in a sentence; the gauge with the period toggle; the latest note; owner, reminders and objective; the trend; two buttons, Readings and Targets, each saying how many it holds and opening a dialog; the definition (direction, unit, reporting, category, notes) folded away at the end. A field saves on its own with the revision. Targets are set a year at a time; clearing a field and saving takes that period's target back. Create asks for the whole definition. |

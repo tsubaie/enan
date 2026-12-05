@@ -75,7 +75,6 @@ export function useKpiLabels() {
     return {
         status: (status: KpiStatus) => t(status),
         tone: (status: KpiStatus) => tones[status],
-        ink: (status: KpiStatus) => inks[tones[status]],
         chip: (status: KpiStatus) => chips[tones[status]],
         unit: (unit: Unit) => t(unitNames[unit]),
         /** The unit's mark alone (%, SAR), for an entry field; a plain count has none. */

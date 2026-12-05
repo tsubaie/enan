@@ -70,6 +70,8 @@ export default function Index(props: Props) {
             }}
             searchLabel={t('searchList')}
             group={group}
+            // KPIS-B07: needs attention first is an order inside each objective.
+            groupedSorts={['attention']}
             tiles={true}
             storeUrl="/kpis"
             deletedMessage={t('deletedToast')}

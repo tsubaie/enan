@@ -167,14 +167,14 @@ pub struct Meta {
     pub current_date: Option<Date>,
     /// KPIS-B31: the period's own figure; none when nothing is dated inside it.
     pub value: Option<f64>,
+    /// The period before today's; the change is measured against it.
+    #[serde(skip)]
     pub previous: Option<f64>,
     pub percent_change: Option<f64>,
     pub effective_target: Option<f64>,
     pub effective_target_period: Option<Period>,
     pub status: Status,
     pub achievement: Option<f64>,
-    /// KPIS-B05: the last eight readings up to today, oldest first.
-    pub sparkline: Vec<Point>,
 }
 
 /// KPIS-B03: one period as the record's toggle reads it.
@@ -344,15 +344,6 @@ impl Facts {
             self.neighbour(at, period, goal)
         };
 
-        let mut sparkline: Vec<Point> = self
-            .readings
-            .iter()
-            .filter(|point| point.date <= at.today)
-            .copied()
-            .collect();
-        sparkline.sort_by_key(|point| point.date);
-        sparkline.drain(..sparkline.len().saturating_sub(8));
-
         Meta {
             current: current.map(|point| point.value),
             current_date: current.map(|point| point.date),
@@ -372,7 +363,6 @@ impl Facts {
             effective_target_period: target.map(|target| target.at()),
             status,
             achievement: achieved,
-            sparkline,
         }
     }
 

@@ -117,7 +117,7 @@ Writes are ordinary routes that redirect back: `POST` creates, `PATCH` saves wit
 | Id | Requirement | Slice |
 |---|---|---|
 | EP-B13 | With a record open, `j` and `k` step to the record after or before it. At the end of the loaded rows the next step loads more first. | 5 |
-| EP-B14 | Grouping renders headings with counts. A sort the reader chooses turns grouping off. | 2 |
+| EP-B14 | Grouping renders headings with counts. A sort the reader chooses turns grouping off, unless the module names it as one that orders rows inside their groups (KPIs' "needs attention first"). | 2 |
 | EP-B15 | Empty states: nothing at all (primary action) versus no matches (Clear filters). The first load shows six placeholder rows; a loading record shows a placeholder title and rows. | 2 |
 | EP-B16 | A failed list load shows an error panel with Retry in the list's place. A record that fails to load shows the same panel, with Retry and Close, in the record's place; the address does not move until the record arrives. | 4, 7 |
 | EP-B17 | Opening a record moves focus to its heading; closing returns focus to its row; create returns focus to the new row. | 1 |

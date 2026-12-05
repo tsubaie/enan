@@ -204,9 +204,60 @@ async fn kpis_b08_a_years_targets_are_set_changed_and_taken_back_in_one_write(ap
     .await
     .assert_redirect();
 
+    // The same year sent again changes nothing, so History gains no entry.
+    put(json!({"items": [
+        {"year": 2026, "period": 1, "target_value": 120},
+        {"year": 2026, "period": 2, "target_value": null},
+    ]}))
+    .await
+    .assert_redirect();
+
     assert_eq!(targets(&kpi).await?, [(2026, 1, "120".to_owned())]);
     assert_eq!(KpiTarget::query().count().await?, 2);
     assert_eq!(audited(&kpi).await?, ["kpi.targets_changed", "kpi.targets_changed"]);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn kpis_i03_a_kpi_in_the_trash_takes_no_reading_and_no_target(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let kpi = Kpi::factory().create().await?;
+
+    app.post(readings(&kpi))
+        .acting_as(&user)
+        .json(json!({"reading_date": "2026-08-01", "value": 10}))
+        .await
+        .assert_redirect();
+    let row = live(&kpi).await?.remove(0);
+    Kpi::query()
+        .filter(Kpi::id.eq(kpi.id))
+        .update()
+        .deleted_at(laravel::now())
+        .await?;
+
+    app.post(readings(&kpi))
+        .acting_as(&user)
+        .json(json!({"reading_date": "2026-08-02", "value": 11}))
+        .await
+        .assert_forbidden();
+    app.patch(reading(&kpi, &row))
+        .acting_as(&user)
+        .json(json!({"revision": 1, "note": "late"}))
+        .await
+        .assert_forbidden();
+    app.delete(reading(&kpi, &row))
+        .acting_as(&user)
+        .await
+        .assert_forbidden();
+    app.put(format!("/kpis/{}/targets", kpi.id))
+        .acting_as(&user)
+        .json(json!({"items": [{"year": 2026, "period": 1, "target_value": 1}]}))
+        .await
+        .assert_forbidden();
+
+    assert_eq!(live(&kpi).await?.len(), 1);
+    assert!(targets(&kpi).await?.is_empty());
 
     Ok(())
 }
