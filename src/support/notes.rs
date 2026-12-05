@@ -3,8 +3,10 @@ use laravel::time::ToSpan;
 use laravel::time::civil::Date;
 use serde::{Deserialize, Serialize};
 
-use crate::models::NoteType;
-use crate::support::markdown::plain_text;
+use laravel::str::Uuid;
+
+use crate::models::{NoteType, Person};
+use crate::support::markdown::{self, plain_text, prose};
 use crate::support::search::normalize;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
@@ -77,4 +79,29 @@ pub fn search_text(title: &str, content: Option<&str>, tags: &[String]) -> Strin
         normalize(&content.map(plain_text).unwrap_or_default()),
         normalize(&tags.join(" "))
     )
+}
+
+/// NOTES-B08: the people a note's content mentions. A mention is `@` and a person's whole name with
+/// no letter or digit after it; at one `@` the longest name wins, so `@Ali Hassan` is not also Ali.
+pub fn mentioned(content: &str, people: &[Person]) -> Vec<Uuid> {
+    let prose = prose(content);
+    let mut found = Vec::new();
+
+    let names: Vec<&str> = people.iter().map(|person| person.full_name.as_str()).collect();
+
+    for (at, _) in prose.match_indices('@') {
+        if let Some(name) = markdown::named(&prose[at + 1..], &names) {
+            found.extend(
+                people
+                    .iter()
+                    .filter(|person| person.full_name == name)
+                    .map(|person| person.id),
+            );
+        }
+    }
+
+    found.sort();
+    found.dedup();
+
+    found
 }

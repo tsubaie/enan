@@ -1,5 +1,5 @@
 import { Avatar } from '@/components/Avatar';
-import { CalendarDays, ListChecks } from 'lucide-react';
+import { CalendarDays, ListChecks, NotebookPen } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 
 import { CardBody, CardExcerpt, CardFacts, CardTitle, cardFact, cardFactIcon } from '@/entity/core/Card';
@@ -50,6 +50,14 @@ export function TaskRow({ task, today }: { task: Task; today: string }) {
                         />
                         <bdi className="truncate">
                             {task.owner.deleted ? t('ownerInTrash', { name: task.owner.name }) : task.owner.name}
+                        </bdi>
+                    </span>
+                )}
+                {task.source_note && (
+                    <span className={cardFact}>
+                        <NotebookPen className={cardFactIcon} aria-hidden={true} />
+                        <bdi className="truncate">
+                            {task.source_note.deleted ? t('noteTrashed') : task.source_note.title}
                         </bdi>
                     </span>
                 )}

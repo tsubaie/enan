@@ -25,6 +25,7 @@ const person: Person = {
     initials: null,
     open_tasks: 3,
     late_tasks: 1,
+    note_count: 2,
 };
 
 describe('PersonRow', () => {
@@ -36,15 +37,17 @@ describe('PersonRow', () => {
         expect(screen.getByText('Chief of staff')).toBeTruthy();
         expect(screen.getByText('3 open tasks')).toBeTruthy();
         expect(screen.getByText('1 late').className).toContain('text-danger');
+        expect(screen.getByText('2 notes')).toBeTruthy();
         expect(screen.getByText('Internal')).toBeTruthy();
         expect(screen.getByText('finance')).toBeTruthy();
         expect(screen.queryByText('legal')).toBeNull();
     });
 
     it('PEOPLE-B02: someone with nothing open says so, and nothing about late tasks', () => {
-        renderWithMessages(<PersonRow person={{ ...person, open_tasks: 0, late_tasks: 0, tags: [] }} />);
+        renderWithMessages(<PersonRow person={{ ...person, open_tasks: 0, late_tasks: 0, note_count: 0, tags: [] }} />);
 
         expect(screen.getByText('No open tasks')).toBeTruthy();
         expect(screen.queryByText(/late/u)).toBeNull();
+        expect(screen.queryByText(/note/u)).toBeNull();
     });
 });

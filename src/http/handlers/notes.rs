@@ -1,6 +1,7 @@
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::str::Uuid;
+use laravel::validation::invalid;
 use serde::Serialize;
 
 use super::people::saved;
@@ -20,6 +21,7 @@ pub struct NoteFilters {
     note_type: Option<NoteType>,
     #[validate(max_length(50))]
     tag: Option<String>,
+    person: Option<Uuid>,
     panel: Option<Uuid>,
 }
 
@@ -30,6 +32,7 @@ struct Applied {
     q: Option<String>,
     note_type: Option<NoteType>,
     tag: Option<String>,
+    person: Option<Uuid>,
     default_view: NoteView,
 }
 
@@ -46,6 +49,7 @@ pub async fn index(
         search: filters.q,
         note_type: filters.note_type,
         tag: filters.tag,
+        person: filters.person,
     };
     let applied = Applied {
         view: query.view,
@@ -53,6 +57,7 @@ pub async fn index(
         q: query.search.clone(),
         note_type: query.note_type,
         tag: query.tag.clone(),
+        person: query.person,
         default_view: NoteView::default(),
     };
     let counted = query.clone();
@@ -65,6 +70,8 @@ pub async fn index(
             filters => applied,
             detail => inertia::lazy(async move || open_record(&user, filters.panel).await),
             tags => inertia::lazy(actions::notes::tags),
+            people => inertia::lazy(actions::people::directory),
+            attachable_tasks => inertia::lazy(actions::notes::tasks::attachable),
             today => today()?,
             messages => Locale::of(&request).messages(&["common", "notes", "errors"]),
         },
@@ -94,6 +101,10 @@ pub async fn store(user: Authenticated<User>, Valid(input): Valid<NewNote>) -> l
 
 pub async fn update(user: Authenticated<User>, note: Note, Valid(input): Valid<EditNote>) -> laravel::Result<Redirect> {
     user.authorize(NotePolicy::update, &note).await?;
+
+    if actions::notes::over_tagged(&note, &input) {
+        invalid!(tags => "rule_violation");
+    }
 
     saved(actions::notes::update(&user, &note, input).await?)
 }

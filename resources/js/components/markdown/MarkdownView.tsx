@@ -26,8 +26,14 @@ export function MarkdownView({ source, html, className, onEdit, onToggle }: Prop
     useEffect(() => {
         // A block with no letters yet (an empty bullet, a lone "@") has no direction of its own to
         // follow, and "auto" would call it left-to-right: it takes the page's instead.
-        for (const block of root.current?.querySelectorAll('[dir=auto]') ?? []) {
-            if (!/\p{L}/u.test(block.textContent ?? '')) {
+        for (const block of root.current?.querySelectorAll(':not(mark)[dir=auto]') ?? []) {
+            const words = block.cloneNode(true) as Element;
+
+            // A pill is not what the line is written in.
+            for (const pill of words.querySelectorAll('mark')) {
+                pill.remove();
+            }
+            if (!/\p{L}/u.test(words.textContent)) {
                 block.removeAttribute('dir');
             }
         }
@@ -36,6 +42,19 @@ export function MarkdownView({ source, html, className, onEdit, onToggle }: Prop
             box.disabled = !onToggle;
             // A box is named after its item, so a screen reader says what is being ticked.
             box.setAttribute('aria-label', box.parentElement?.textContent?.trim() ?? '');
+        }
+
+        // NOTES-B08: a mention arrives as its text, `@Name`, and is dressed here: a small figure for
+        // the `@`, then the name. It lies the way its line does.
+        for (const pill of root.current?.querySelectorAll<HTMLElement>('mark:not([data-pill])') ?? []) {
+            const name = document.createElement('bdi');
+            const figure = document.createElement('i');
+
+            name.textContent = pill.textContent.slice(1);
+            figure.setAttribute('aria-hidden', 'true');
+            pill.dir = getComputedStyle(pill.parentElement ?? pill).direction;
+            pill.dataset.pill = '';
+            pill.replaceChildren(figure, name);
         }
     }, [html, onToggle]);
 
