@@ -1,5 +1,5 @@
 import { ArrowUp, Pin, ThumbsUp } from 'lucide-react';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useFormatter, useTranslations } from 'use-intl';
 
 import { Button } from '@/components/Button';
@@ -39,6 +39,9 @@ const waits =
     'opacity-0 group-focus-within/comment:opacity-100 group-hover/comment:opacity-100 pointer-coarse:opacity-100';
 
 const SHOWN = 1;
+// The server's own limit (`NewComment`), and where the count of what is left comes into view.
+const LIMIT = 1000;
+const NEAR = 800;
 // The comments start where the capsule does, past the writer's mark, and stop short of its end.
 const inset = 'ps-13 pe-4';
 
@@ -263,6 +266,9 @@ function Composer({ submit, me }: Pick<Props, 'submit' | 'me'>) {
     const [draft, setDraft] = useState('');
     const [pending, setPending] = useState(false);
     const body = draft.trim();
+    const counter = useId();
+    const left = LIMIT - draft.length;
+    const near = draft.length >= NEAR;
 
     async function post() {
         if (body === '' || pending) {
@@ -298,7 +304,8 @@ function Composer({ submit, me }: Pick<Props, 'submit' | 'me'>) {
                 <Textarea
                     value={draft}
                     rows={1}
-                    maxLength={5000}
+                    maxLength={LIMIT}
+                    aria-describedby={near ? counter : undefined}
                     enterKeyHint="send"
                     aria-label={t('comments.write')}
                     placeholder={t('comments.write')}
@@ -318,6 +325,18 @@ function Composer({ submit, me }: Pick<Props, 'submit' | 'me'>) {
                         }
                     }}
                 />
+                {near && (
+                    <span
+                        id={counter}
+                        className={cn(
+                            'mb-2 shrink-0 px-1 text-[0.6875rem] font-medium tabular-nums',
+                            left <= 20 ? 'text-danger' : 'text-text-muted',
+                        )}
+                    >
+                        <span aria-hidden={true}>{left}</span>
+                        <span className="sr-only">{t('comments.left', { count: left })}</span>
+                    </span>
+                )}
                 {/* The way to post arrives with the first word, and is the only way on some touch keyboards. */}
                 <Button
                     type="submit"

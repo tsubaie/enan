@@ -63,7 +63,7 @@ async fn tasks_b20_a_record_lists_its_comments_newest_first_with_their_authors(
 }
 
 #[laravel::test]
-async fn tasks_b20_an_empty_comment_and_a_comment_on_a_trashed_task_are_refused(
+async fn tasks_b20_an_empty_or_overlong_comment_and_a_comment_on_a_trashed_task_are_refused(
     app: Application,
 ) -> laravel::Result<()> {
     let user = User::factory().create().await?;
@@ -74,6 +74,13 @@ async fn tasks_b20_an_empty_comment_and_a_comment_on_a_trashed_task_are_refused(
         .acting_as(&user)
         .from(&record(&task)?)
         .json(json!({"body": "   "}))
+        .await
+        .assert_invalid(&["body"]);
+
+    app.post(route!(task_comments::store, &task)?)
+        .acting_as(&user)
+        .from(&record(&task)?)
+        .json(json!({"body": "م".repeat(1001)}))
         .await
         .assert_invalid(&["body"]);
 
