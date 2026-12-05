@@ -1,6 +1,6 @@
-import { Form, Head, Link, useForm } from '@inertiajs/react';
+import { Form, Head, Link } from '@inertiajs/react';
 import { ArrowRight } from 'lucide-react';
-import { useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { Button } from '@/components/Button';
@@ -92,46 +92,54 @@ function EmailStep({ onSent }: { onSent: (email: string) => void }) {
 
 function CodeStep({ email, onRestart }: { email: string; onRestart: () => void }) {
     const t = useTranslations('auth');
-    const form = useForm({ email, code: '' });
-
-    const submit = (event: FormEvent) => {
-        event.preventDefault();
-        form.post('/login/code/sign-in', {
-            preserveState: true,
-            preserveScroll: true,
-            onError: () => form.setData('code', ''),
-        });
-    };
+    const [ready, setReady] = useState(false);
 
     return (
-        <form className="grid gap-5" onSubmit={submit}>
-            <p role="status" className="text-sm text-text-muted">
-                {t('codeSent', { email })}
-            </p>
-            <Field label={t('code')} error={form.errors.code ? t('codeWrong') : undefined}>
-                {(control) => (
-                    <Input
-                        dir="ltr"
-                        inputMode="numeric"
-                        autoComplete="one-time-code"
-                        pattern="[0-9]{6}"
-                        maxLength={6}
-                        required
-                        autoFocus={true}
-                        value={form.data.code}
-                        onChange={(event) => form.setData('code', event.target.value.replace(/\D/gu, ''))}
-                        className="text-center font-mono tracking-[0.4em]"
-                        {...control}
-                    />
-                )}
-            </Field>
-            <Button type="submit" disabled={form.processing || form.data.code.length !== 6}>
-                {t('login')}
-                <ArrowRight className="rtl:rotate-180" aria-hidden={true} />
-            </Button>
-            <Button variant="ghost" onClick={onRestart}>
-                {t('useAnotherEmail')}
-            </Button>
-        </form>
+        <Form
+            action="/login/code/sign-in"
+            method="post"
+            className="grid gap-5"
+            noValidate
+            options={{ preserveState: true, preserveScroll: true }}
+            resetOnError={['code']}
+            onError={() => setReady(false)}
+            onInput={(event) => setReady(event.currentTarget.checkValidity())}
+        >
+            {({ errors: failed, processing }) => (
+                <>
+                    <input type="hidden" name="email" value={email} />
+                    <p role="status" className="text-sm text-text-muted">
+                        {t('codeSent', { email })}
+                    </p>
+                    <Field label={t('code')} error={failed.code ? t('codeWrong') : undefined}>
+                        {(control) => (
+                            <Input
+                                name="code"
+                                dir="ltr"
+                                inputMode="numeric"
+                                autoComplete="one-time-code"
+                                pattern="[0-9]{6}"
+                                maxLength={6}
+                                required
+                                autoFocus={true}
+                                // Only digits are kept, so a pasted "123 456" still fits.
+                                onInput={(event) => {
+                                    event.currentTarget.value = event.currentTarget.value.replace(/\D/gu, '');
+                                }}
+                                className="text-center font-mono tracking-[0.4em]"
+                                {...control}
+                            />
+                        )}
+                    </Field>
+                    <Button type="submit" disabled={processing || !ready}>
+                        {t('login')}
+                        <ArrowRight className="rtl:rotate-180" aria-hidden={true} />
+                    </Button>
+                    <Button variant="ghost" onClick={onRestart}>
+                        {t('useAnotherEmail')}
+                    </Button>
+                </>
+            )}
+        </Form>
     );
 }

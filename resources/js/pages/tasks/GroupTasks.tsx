@@ -1,3 +1,4 @@
+import { Form } from '@inertiajs/react';
 import { useState } from 'react';
 import { useTranslations } from 'use-intl';
 
@@ -6,7 +7,6 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } f
 import { ErrorPanel } from '@/components/ErrorPanel';
 import { Field } from '@/components/Field';
 import { Input } from '@/components/Input';
-import { useSubmitForm } from '@/entity/adapter/useSubmitForm';
 import type { BulkAction } from '@/entity/core/types';
 
 import type { Task } from './types';
@@ -30,64 +30,66 @@ function GroupDialog({ tasks, finish }: Props) {
     const t = useTranslations('tasks');
     const common = useTranslations('common');
     const errors = useTranslations('errors');
-    const [title, setTitle] = useState('');
-    const [missing, setMissing] = useState(false);
-    const form = useSubmitForm<{ title: string; ids: string[] }>('/tasks/groups', { onSuccess: () => finish(true) });
     // The server's refusal: the titles of the tasks that cannot become subtasks.
-    const titles = form.detail.refused;
-    const refused = Array.isArray(titles) ? titles.map(String) : [];
-
-    function group() {
-        const name = title.trim();
-
-        setMissing(name === '');
-
-        if (name !== '') {
-            // The tasks arrive in the order the list shows them, which is the order they keep.
-            form.submit({ title: name, ids: tasks.map((task) => task.id) });
-        }
-    }
+    const [refused, setRefused] = useState<string[]>([]);
+    const [missing, setMissing] = useState(false);
 
     return (
         <Dialog open={true} onOpenChange={(next) => !next && finish(false)}>
             <DialogContent closeLabel={common('close')}>
                 <DialogTitle>{t('group')}</DialogTitle>
                 <DialogDescription>{t('groupDescription')}</DialogDescription>
-                <form
+                <Form
+                    action="/tasks/groups"
+                    method="post"
                     className="grid gap-4"
-                    onSubmit={(event) => {
-                        event.preventDefault();
-                        group();
+                    noValidate
+                    options={{ preserveScroll: true }}
+                    // The tasks arrive in the order the list shows them, which is the order they keep.
+                    transform={(data) => ({
+                        title: String(data.title ?? '').trim(),
+                        ids: tasks.map((task) => task.id),
+                    })}
+                    // A dialog without a title is not sent: the field says so in the reader's language.
+                    onBefore={(visit) => {
+                        const titled = (visit.data as { title?: string }).title !== '';
+
+                        setMissing(!titled);
+
+                        return titled;
                     }}
+                    onStart={() => setRefused([])}
+                    // Flashed data arrives before the errors it explains.
+                    onFlash={(flash) => setRefused(Array.isArray(flash.refused) ? flash.refused.map(String) : [])}
+                    onSuccess={() => finish(true)}
                 >
-                    <Field label={t('title')} error={missing ? common('titleRequired') : undefined}>
-                        {(control) => (
-                            <Input
-                                {...control}
-                                maxLength={500}
-                                autoFocus={true}
-                                value={title}
-                                onChange={(event) => setTitle(event.target.value)}
-                            />
-                        )}
-                    </Field>
-                    {Object.keys(form.errors).length > 0 && (
-                        <ErrorPanel>
-                            {errors('rule_violation')}
-                            {refused.length > 0 && (
-                                <span className="mt-1 block whitespace-pre-line">{refused.join('\n')}</span>
+                    {({ errors: failed, processing }) => (
+                        <>
+                            <Field
+                                label={t('title')}
+                                error={missing || failed.title ? common('titleRequired') : undefined}
+                            >
+                                {(control) => <Input {...control} name="title" maxLength={500} autoFocus={true} />}
+                            </Field>
+                            {Object.keys(failed).some((field) => field !== 'title') && (
+                                <ErrorPanel>
+                                    {errors('rule_violation')}
+                                    {refused.length > 0 && (
+                                        <span className="mt-1 block whitespace-pre-line">{refused.join('\n')}</span>
+                                    )}
+                                </ErrorPanel>
                             )}
-                        </ErrorPanel>
+                            <DialogFooter>
+                                <Button variant="outline" onClick={() => finish(false)}>
+                                    {common('cancel')}
+                                </Button>
+                                <Button type="submit" disabled={processing}>
+                                    {common('create')}
+                                </Button>
+                            </DialogFooter>
+                        </>
                     )}
-                    <DialogFooter>
-                        <Button variant="outline" onClick={() => finish(false)}>
-                            {common('cancel')}
-                        </Button>
-                        <Button type="submit" disabled={form.pending}>
-                            {common('create')}
-                        </Button>
-                    </DialogFooter>
-                </form>
+                </Form>
             </DialogContent>
         </Dialog>
     );

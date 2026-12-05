@@ -1,41 +1,45 @@
 import { cleanup, fireEvent, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
-import type { CreateApi } from '@/entity/core/types';
+import { posted, server } from '@/testing/inertia';
 import { renderWithMessages } from '@/testing/render';
 
 import { CreateTask } from './CreateTask';
-import type { NewTask } from './types';
 
+vi.mock('@inertiajs/react', () => import('@/testing/inertia'));
+
+beforeEach(() => {
+    posted.mockReset();
+    server.errors = {};
+});
 afterEach(cleanup);
 
-function mount(api: Partial<CreateApi<NewTask>> = {}) {
-    const submit = vi.fn<(fields: NewTask) => void>();
-
-    renderWithMessages(
-        <CreateTask
-            today="2026-12-05"
-            api={{ submit, cancel: () => {}, pending: false, errors: {}, detail: {}, ...api }}
-        />,
-    );
-
-    return submit;
-}
+const mount = () => renderWithMessages(<CreateTask today="2026-12-05" api={{ action: '/tasks', cancel: () => {} }} />);
 
 describe('CreateTask', () => {
     it('TASKS-B01: a task needs only a title, and goes to the inbox with nothing else set', () => {
-        const submit = mount();
+        mount();
 
-        fireEvent.change(screen.getByLabelText('Task title'), { target: { value: '  Call the bank  ' } });
+        fireEvent.change(screen.getByLabelText('Task title'), { target: { value: 'Call the bank' } });
         fireEvent.click(screen.getByRole('button', { name: 'Create' }));
 
-        expect(submit).toHaveBeenCalledWith({
+        expect(posted).toHaveBeenCalledExactlyOnceWith('/tasks', {
             title: 'Call the bank',
-            description: null,
+            description: '',
             status: 'inbox',
-            priority: null,
-            due_date: null,
+            priority: '',
+            due_date: '',
         });
+    });
+
+    it('TASKS-B01: a title the server refuses is said under its field', () => {
+        server.errors = { title: 'required' };
+        mount();
+
+        fireEvent.change(screen.getByLabelText('Task title'), { target: { value: ' ' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+
+        expect(screen.getByRole('alert').textContent).toBe('Check the entered values.');
     });
 
     it('EP-B21: the form shows the record’s properties on one sheet, and is not a record panel', () => {

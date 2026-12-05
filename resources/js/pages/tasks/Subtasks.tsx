@@ -218,31 +218,28 @@ function SubtaskTitle({ subtask, readOnly, save }: TitleProps) {
 
 type AddProps = { label: string; placeholder: string; add: (title: string) => Promise<void> };
 
-// Enter adds the line and keeps the field, so a checklist is typed one line after another.
+// Enter adds the line and keeps the field, so a checklist is typed one line after another. It is
+// a write on the open record like the lines above it, not a form that is filled in and then sent.
 function AddSubtask({ label, placeholder, add }: AddProps) {
     const [title, setTitle] = useState('');
 
     return (
-        <form
-            onSubmit={(event) => {
-                event.preventDefault();
-
+        <Input
+            value={title}
+            maxLength={500}
+            enterKeyHint="enter"
+            aria-label={label}
+            placeholder={placeholder}
+            className="plaintext h-8 px-2"
+            onChange={(event) => setTitle(event.target.value)}
+            onKeyDown={(event) => {
                 const next = title.trim();
 
-                if (next !== '') {
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing && next !== '') {
                     setTitle('');
                     void add(next);
                 }
             }}
-        >
-            <Input
-                value={title}
-                maxLength={500}
-                aria-label={label}
-                placeholder={placeholder}
-                className="plaintext h-8 px-2"
-                onChange={(event) => setTitle(event.target.value)}
-            />
-        </form>
+        />
     );
 }
