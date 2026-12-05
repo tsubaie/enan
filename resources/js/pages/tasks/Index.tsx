@@ -12,7 +12,7 @@ import { useGroupAction } from './GroupTasks';
 import { TaskDetail } from './TaskDetail';
 import { TaskRow } from './TaskRow';
 import { TaskToggle } from './TaskToggle';
-import type { Task, TaskPatch, TaskRecord } from './types';
+import { isReadOnly, type Task, type TaskPatch, type TaskRecord } from './types';
 import { useTaskFacets, useTaskGroup, useTaskSorts, useTaskViews } from './views';
 
 type Props = {
@@ -63,6 +63,7 @@ export default function Index({ tasks, counts, filters, detail, today, user }: P
             }
             // TASKS-B09: what is in the trash or completed is not gathered under a new parent.
             bulkActions={filters.view === 'trash' || filters.view === 'completed' ? [] : [groupTasks]}
+            readOnly={isReadOnly}
             record={(task, api) => <TaskDetail task={task} today={today} api={api} me={user?.name} />}
             createForm={(api) => <CreateTask api={api} today={today} />}
         />

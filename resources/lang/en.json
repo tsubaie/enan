@@ -58,6 +58,7 @@
         "undoFailed": "Could not undo. The record is in Trash.",
         "conflict": "Someone else changed this record. Your draft is kept.",
         "reapply": "Reload and reapply my changes",
+        "editDropped": "This record can no longer be edited. Your change was not saved.",
         "unsaved": "Your changes have not been saved. Retry or discard before leaving.",
         "discard": "Discard changes",
         "filter": "Filter",

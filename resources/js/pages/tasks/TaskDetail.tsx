@@ -13,7 +13,7 @@ import { cn } from '@/lib/cn';
 import { Subtasks } from './Subtasks';
 import { DueDateField, PrioritySelect, StatusSelect } from './TaskPickers';
 import { TaskToggle } from './TaskToggle';
-import type { TaskPatch, TaskRecord } from './types';
+import { isReadOnly, type TaskPatch, type TaskRecord } from './types';
 
 type Props = {
     task: TaskRecord;
@@ -37,8 +37,7 @@ export function TaskDetail({ task, today, api, me }: Props) {
             throw error;
         });
     const completed = task.status === 'completed';
-    // A task in the trash or already completed is read, not edited.
-    const locked = deleted || completed;
+    const locked = isReadOnly(task);
 
     return (
         <div className="grid min-w-0 gap-7">

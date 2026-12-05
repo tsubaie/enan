@@ -28,7 +28,7 @@ docker run -d --name enan-rust -p 127.0.0.1:8000:8000 \
     -v "$PWD/.env:/app/.env:ro" -v enan-rust-storage:/app/storage enan-rust:local
 ```
 
-The container migrates on every start, seeds a new database once, and runs the queue worker beside the server at <http://localhost:8000>.
+The container runs as uid 10001, so `.env` must be readable by that user (`chmod o+r .env`). Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` in it first: outside `APP_ENV=local` the seed refuses to make the first member without them. The container migrates on every start, seeds a database that has no member yet, and runs the queue worker beside the server at <http://localhost:8000>.
 
 ## Checks
 

@@ -74,7 +74,7 @@ async fn open_record(user: &User, panel: Option<Uuid>) -> laravel::Result<Option
     let Some(id) = panel else {
         return Ok(None);
     };
-    let Some(task) = actions::tasks::find(id).await? else {
+    let Some(task) = Task::find(id).await? else {
         return Ok(None);
     };
 

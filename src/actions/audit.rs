@@ -46,7 +46,8 @@ pub async fn history(
     let entries = AuditEntry::query()
         .filter(AuditEntry::subject_id.is_in(&subjects))
         .order_by(AuditEntry::id.desc())
-        .limit(100)
+        // shortcut: repeats are merged after this limit, so 500 saves of one field in a row hide what is older; page then.
+        .limit(500)
         .get()
         .await?;
 

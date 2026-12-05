@@ -89,6 +89,8 @@ type Props<T extends Entity, D extends Revised, P> = {
     /** The module's own bulk actions. */
     bulkActions?: BulkAction<T>[];
     record: (record: D, api: RecordApi<P>) => ReactNode;
+    /** A record that is read, not edited: edits still waiting when it turns out so are dropped (EP-B10). */
+    readOnly?: (record: D) => boolean;
     createForm: (api: CreateApi) => ReactNode;
 };
 
@@ -303,6 +305,7 @@ export function EntityPage<T extends Entity, D extends Revised, P extends object
                         deletedMessage={props.deletedMessage}
                         close={moves.close}
                         guard={guard}
+                        readOnly={props.readOnly}
                         render={props.record}
                     />
                 ) : panel.loading ? (
@@ -378,6 +381,7 @@ type RecordProps<D extends Revised, P extends object> = {
     close: () => void;
     /** Hands the page the way to leave this record without losing a save (EP-B11). */
     guard: { current: Leave };
+    readOnly?: ((record: D) => boolean) | undefined;
     render: (record: D, api: RecordApi<P>) => ReactNode;
 };
 
@@ -389,7 +393,13 @@ function RecordPanel<D extends Revised, P extends object>(props: RecordProps<D, 
         listProp: props.listProp,
         url: props.url,
         close: props.close,
-        toast: { message: props.deletedMessage, undo: t('undo'), failed: t('undoFailed') },
+        readOnly: props.readOnly,
+        toast: {
+            message: props.deletedMessage,
+            undo: t('undo'),
+            failed: t('undoFailed'),
+            dropped: t('editDropped'),
+        },
     });
 
     useEffect(() => {

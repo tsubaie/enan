@@ -99,7 +99,7 @@ Writes are ordinary routes that redirect back: `POST` creates, `PATCH` saves wit
 
 | Id | Requirement | Slice |
 |---|---|---|
-| EP-B10 | Saves queue per record: one request in flight, newer edits merge, each request sends the latest known `revision`. States: `idle → saving → saved (2 s) → idle`, or `error` with Retry, or `conflict` with "Reload and reapply". | 3 |
+| EP-B10 | Saves queue per record: one request in flight, newer edits merge, each request sends the latest known `revision`. States: `idle → saving → saved (2 s) → idle`, or `error` with Retry, or `conflict` with "Reload and reapply". When the reloaded record is one the module calls read-only (a completed task), the edits are dropped instead of sent again, and a notice says so. | 3 |
 | EP-B11 | Leaving (close, switch record, change view, follow a link) waits for a pending save. If a save failed, a dialog asks to retry or discard. An invalid autosaved field blocks leaving and says why. | 3 |
 | EP-B12 | A row that leaves or joins a list already on screen fades out or rises in. Skipped when the whole list is replaced, on first load, and under reduced motion. | 4 |
 

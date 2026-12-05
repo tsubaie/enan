@@ -274,3 +274,25 @@ async fn a_deleted_task_cannot_be_edited(app: Application) -> laravel::Result<()
 
     Ok(())
 }
+
+#[laravel::test]
+async fn tasks_b02_a_completed_task_is_not_saved_over(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let task = Task::factory().completed().create().await?;
+
+    for field in [("status", "inbox"), ("title", "Changed")] {
+        app.patch(route!(tasks::update, &task)?)
+            .acting_as(&user)
+            .from(&route!(tasks::index)?)
+            .form([("revision", "1"), field])
+            .await
+            .assert_redirect_back_with_errors(&["revision"]);
+    }
+
+    let saved = reloaded(&task).await?;
+
+    assert_eq!(saved.status, TaskStatus::Completed);
+    assert_eq!(saved.title, task.title);
+
+    Ok(())
+}

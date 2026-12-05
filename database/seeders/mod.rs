@@ -3,17 +3,42 @@ use laravel::model::create;
 
 use laravel::time::ToSpan;
 
+use crate::config::workspace::Workspace;
 use crate::models::{Task, TaskPriority, User};
 use crate::support::tasks::today;
 
 #[seeder(default, without_events)]
 pub async fn database() -> laravel::Result<()> {
+    // The container seeds on every start: a database that has a member is left as it is.
+    if User::query().exists().await? {
+        return Ok(());
+    }
+
+    let config = laravel::config();
+    let workspace = config.section::<Workspace>();
+
+    let given = |value: &Option<String>| value.clone().filter(|value| !value.is_empty());
+
+    let (email, password) = match (given(&workspace.admin_email), given(&workspace.admin_password)) {
+        (Some(email), Some(password)) => (email.to_lowercase(), password),
+        _ if config.app.env.is_local() => ("admin@example.local".to_owned(), "ChangeMe123!".to_owned()),
+        _ => {
+            return Err(laravel::Error::msg(
+                "set ADMIN_EMAIL and ADMIN_PASSWORD to seed the first member",
+            ));
+        }
+    };
+
     create!(User::factory() {
         name: "Admin",
-        email: "admin@example.local",
-        password: "ChangeMe123!",
+        email: email,
+        password: password,
     })
     .await?;
+
+    if !config.app.env.is_local() {
+        return Ok(());
+    }
 
     let today = today()?;
 

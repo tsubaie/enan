@@ -6,4 +6,8 @@ pub struct Workspace {
     pub timezone: String,
     #[env("COMMENTS_MAX_PINNED", default = 1)]
     pub max_pinned_comments: usize,
+    #[env("ADMIN_EMAIL")]
+    pub admin_email: Option<String>,
+    #[env("ADMIN_PASSWORD")]
+    pub admin_password: Option<String>,
 }

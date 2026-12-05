@@ -46,15 +46,17 @@ pub async fn add(user: &User, entity_type: &str, entity_id: Uuid, input: NewComm
 }
 
 pub async fn like(user: &User, comment: &Comment) -> laravel::Result<()> {
-    if !CommentLike::query().filter(mine(user, comment)).exists().await? {
-        create!(CommentLike {
-            comment_id: comment.id,
-            user_id: user.id,
-        })
-        .await?;
-    }
+    let liked = create!(CommentLike {
+        comment_id: comment.id,
+        user_id: user.id,
+    })
+    .await;
 
-    Ok(())
+    // A second thumbs-up from the same member is the first one sent again.
+    match liked {
+        Err(error) if !db::is_unique_violation(&error) => Err(error),
+        _ => Ok(()),
+    }
 }
 
 pub async fn unlike(user: &User, comment: &Comment) -> laravel::Result<()> {
@@ -82,24 +84,27 @@ pub async fn pin(comment: &Comment, pinned: bool) -> laravel::Result<()> {
 
     // A record holds only so many pins: one more takes the place of the oldest.
     let room = max_pinned().saturating_sub(1);
-    let pushed_out: Vec<Uuid> = Comment::query()
-        .filter(
-            Comment::entity_type.eq(&comment.entity_type)
-                & Comment::entity_id.eq(comment.entity_id)
-                & Comment::id.ne(comment.id)
-                & Comment::pinned_at.is_not_null(),
-        )
-        .order_by(Comment::pinned_at.desc())
-        .get()
-        .await?
-        .into_iter()
-        .skip(room)
-        .map(|other| other.id)
-        .collect();
 
     db::transaction(async |_| {
-        of(pushed_out).pinned_at(None::<Timestamp>).await?;
+        // The write comes first: it holds the database, so two pins at once count each other.
         of(vec![comment.id]).pinned_at(laravel::now()).await?;
+
+        let pushed_out: Vec<Uuid> = Comment::query()
+            .filter(
+                Comment::entity_type.eq(&comment.entity_type)
+                    & Comment::entity_id.eq(comment.entity_id)
+                    & Comment::id.ne(comment.id)
+                    & Comment::pinned_at.is_not_null(),
+            )
+            .order_by(Comment::pinned_at.desc())
+            .get()
+            .await?
+            .into_iter()
+            .skip(room)
+            .map(|other| other.id)
+            .collect();
+
+        of(pushed_out).pinned_at(None::<Timestamp>).await?;
 
         Ok(())
     })
@@ -107,15 +112,14 @@ pub async fn pin(comment: &Comment, pinned: bool) -> laravel::Result<()> {
 }
 
 pub async fn list(entity_type: &str, entity_id: Uuid, viewer: &User) -> laravel::Result<Vec<Posted>> {
-    let mut comments = Comment::query()
+    // Pinned comments lead, so a pin is never cut by the limit; within each group the newest is first.
+    let comments = Comment::query()
         .filter(Comment::entity_type.eq(entity_type) & Comment::entity_id.eq(entity_id))
+        .order_by(db::raw!("pinned_at is null"))
         .order_by(Comment::id.desc())
         .limit(100)
         .get()
         .await?;
-
-    // Pinned comments lead; within each group the newest is first.
-    comments.sort_by_key(|comment| comment.pinned_at.is_none());
 
     let ids: Vec<Uuid> = comments.iter().map(|comment| comment.id).collect();
     let likes = CommentLike::query()

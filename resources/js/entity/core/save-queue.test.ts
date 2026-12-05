@@ -105,6 +105,22 @@ describe('save queue', () => {
         expect(await queue.settle()).toBe(true);
     });
 
+    it('EP-B10: after a conflict, a record that came back read-only drops the edits', async () => {
+        const { calls, states, queue } = setup();
+
+        queue.save(task, { title: 'Mine' });
+        calls[0]?.done.reject(new SaveError('conflict'));
+        await tick();
+        await queue.retry(
+            () => Promise.resolve({ id: 'a', revision: 5 }),
+            () => true,
+        );
+
+        expect(calls).toHaveLength(1);
+        expect(await queue.settle()).toBe(true);
+        expect(states.at(-1)).toBe('idle');
+    });
+
     it('EP-B11: Discard drops what failed and settles', async () => {
         const { calls, states, queue } = setup();
 
