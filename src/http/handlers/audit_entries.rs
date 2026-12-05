@@ -26,6 +26,7 @@ pub async fn index(
                 "kind": filter.kind, "change": filter.change, "from": filter.from, "to": filter.to,
             }),
             today => crate::support::tasks::today()?,
+            timezone => zone,
             messages => Locale::of(&request).messages(&["common", "admin", "errors"]),
         },
     ))

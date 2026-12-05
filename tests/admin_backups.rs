@@ -39,9 +39,17 @@ async fn admin_b12_backups_and_export_are_an_administrators(app: Application) ->
     app.get(route!(handler::index)?)
         .await
         .assert_redirect_to(route!(sessions::create)?);
-    app.get(route!(handler::index)?).acting_as(&member).await.assert_status(403);
-    app.post(route!(handler::store)?).from("/").acting_as(&member).await.assert_status(403);
-    app.delete(route!(handler::destroy, id)?).from("/")
+    app.get(route!(handler::index)?)
+        .acting_as(&member)
+        .await
+        .assert_status(403);
+    app.post(route!(handler::store)?)
+        .from("/")
+        .acting_as(&member)
+        .await
+        .assert_status(403);
+    app.delete(route!(handler::destroy, id)?)
+        .from("/")
         .acting_as(&member)
         .await
         .assert_status(403);
@@ -49,7 +57,10 @@ async fn admin_b12_backups_and_export_are_an_administrators(app: Application) ->
         .acting_as(&member)
         .await
         .assert_status(403);
-    app.post(route!(exports::store)?).from("/").acting_as(&member).await.assert_status(403);
+    app.get(route!(exports::show)?)
+        .acting_as(&member)
+        .await
+        .assert_status(403);
 
     queue.assert_nothing_pushed();
 
@@ -68,7 +79,8 @@ async fn admin_b12_create_backup_queues_the_job(app: Application) -> laravel::Re
         .assert_inertia()
         .component("admin/Backups")
         .equals("retention", 14);
-    app.post(route!(handler::store)?).from("/")
+    app.post(route!(handler::store)?)
+        .from("/")
         .acting_as(&admin)
         .await
         .assert_redirect_back_without_errors();
@@ -161,7 +173,8 @@ async fn admin_b12_deleting_removes_the_folder_and_a_stranger_folder_is_not_foun
     assert!(!dir.join(&id).exists());
     assert!(!backups::delete(&admin, &dir, &id).await?);
 
-    app.delete(route!(handler::destroy, laravel::str::uuid7())?).from("/")
+    app.delete(route!(handler::destroy, laravel::str::uuid7())?)
+        .from("/")
         .acting_as(&admin)
         .await
         .assert_not_found();
@@ -201,7 +214,7 @@ async fn admin_b13_restore_replaces_a_database_file_only_from_a_verified_backup(
 async fn admin_b14_the_export_holds_each_table_and_no_secret(app: Application) -> laravel::Result<()> {
     let admin = User::factory().admin().create().await?;
 
-    app.post(route!(exports::store)?).from("/")
+    app.get(route!(exports::show)?)
         .acting_as(&admin)
         .await
         .assert_ok()

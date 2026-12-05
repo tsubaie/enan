@@ -8,9 +8,10 @@ use serde_json::json;
 
 async fn choose(app: &Application, user: &User, methods: &[&str]) -> laravel::Result<TestResponse> {
     Ok(app
-        .put(route!(sign_in_methods::update)?).from("/")
+        .put(route!(sign_in_methods::update)?)
+        .from("/")
         .acting_as(user)
-        .json(&json!({ "methods": methods }))
+        .json(json!({ "methods": methods }))
         .await)
 }
 
@@ -62,7 +63,9 @@ async fn admin_b64_at_least_one_servable_way_in_must_be_chosen(app: Application)
     choose(&app, &admin, &["password", "passkey"])
         .await?
         .assert_invalid(&["methods"]);
-    choose(&app, &admin, &["code"]).await?.assert_redirect_back_without_errors();
+    choose(&app, &admin, &["code"])
+        .await?
+        .assert_redirect_back_without_errors();
 
     assert_eq!(settings::get("auth.sign_in_methods").await?, json!(["code"]));
 
@@ -81,7 +84,8 @@ async fn admin_b64_the_login_page_offers_only_what_is_on_and_a_method_off_is_ref
         .await
         .assert_inertia()
         .equals("methods", json!(["code"]));
-    app.post(route!(sessions::store)?).from("/")
+    app.post(route!(sessions::store)?)
+        .from("/")
         .form([("email", admin.email.as_str()), ("password", "password")])
         .await
         .assert_redirect_back_with_errors(&["email"])
@@ -94,11 +98,13 @@ async fn admin_b64_the_login_page_offers_only_what_is_on_and_a_method_off_is_ref
 async fn admin_b72_sign_ins_and_failures_are_audited(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
 
-    app.post(route!(sessions::store)?).from("/")
+    app.post(route!(sessions::store)?)
+        .from("/")
         .form([("email", user.email.as_str()), ("password", "wrong")])
         .await
         .assert_redirect_back_with_errors(&["email"]);
-    app.post(route!(sessions::store)?).from("/")
+    app.post(route!(sessions::store)?)
+        .from("/")
         .form([("email", user.email.as_str()), ("password", "password")])
         .await
         .assert_redirect_to(route!(home::show)?);
@@ -112,7 +118,10 @@ async fn admin_b72_sign_ins_and_failures_are_audited(app: Application) -> larave
 
     // A failure names the email that was tried, never a member.
     assert_eq!(failed.actor_id, None);
-    assert_eq!(failed.details, Some(json!({ "method": "password", "email": user.email })));
+    assert_eq!(
+        failed.details,
+        Some(json!({ "method": "password", "email": user.email }))
+    );
     assert_eq!(signed_in.actor_id, Some(user.id));
     assert!(User::find_or_fail(user.id).await?.last_login_at.is_some());
 

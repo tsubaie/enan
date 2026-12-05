@@ -56,14 +56,16 @@ async fn admin_b01_an_empty_workspace_is_sent_to_setup_and_a_token_is_made_once(
 async fn admin_b01_setup_makes_the_first_administrator_and_the_workspace(app: Application) -> laravel::Result<()> {
     token("the-token").await?;
 
-    app.post(route!(workspace_setup::store)?).from("/")
+    app.post(route!(workspace_setup::store)?)
+        .from("/")
         .form(form("a-wrong-token", "amal@example.com"))
         .await
         .assert_redirect_back_with_errors(&["setup_token"]);
     assert_eq!(User::query().count().await?, 0);
 
     let response = app
-        .post(route!(workspace_setup::store)?).from("/")
+        .post(route!(workspace_setup::store)?)
+        .from("/")
         .form(form("the-token", "Amal@Example.com"))
         .await;
 
@@ -80,8 +82,13 @@ async fn admin_b01_setup_makes_the_first_administrator_and_the_workspace(app: Ap
     assert_eq!(settings::text("workspace.default_locale").await?, "ar");
 
     // With no principal named, the administrator is the principal and is linked to that person.
-    let principal = Person::first_where(Person::user_id.eq(admin.id)).await?.expect("the person");
-    assert_eq!(settings::text("workspace.principal_person_id").await?, principal.id.to_string());
+    let principal = Person::first_where(Person::user_id.eq(admin.id))
+        .await?
+        .expect("the person");
+    assert_eq!(
+        settings::text("workspace.principal_person_id").await?,
+        principal.id.to_string()
+    );
 
     Ok(())
 }
@@ -90,7 +97,8 @@ async fn admin_b01_setup_makes_the_first_administrator_and_the_workspace(app: Ap
 async fn admin_b01_setup_validates_its_fields(app: Application) -> laravel::Result<()> {
     token("the-token").await?;
 
-    app.post(route!(workspace_setup::store)?).from("/")
+    app.post(route!(workspace_setup::store)?)
+        .from("/")
         .form([
             ("setup_token", "the-token"),
             ("name", ""),
@@ -105,7 +113,8 @@ async fn admin_b01_setup_validates_its_fields(app: Application) -> laravel::Resu
 
     let mut bad_zone = form("the-token", "amal@example.com");
     bad_zone[3] = ("timezone", "Mars/Olympus");
-    app.post(route!(workspace_setup::store)?).from("/")
+    app.post(route!(workspace_setup::store)?)
+        .from("/")
         .form(bad_zone)
         .await
         .assert_redirect_back_with_errors(&["timezone"]);
@@ -136,9 +145,15 @@ async fn admin_b01_setup_runs_once_and_the_same_submission_replays(app: Applicat
     let again = setup::complete(&input("amal@example.com")).await?.expect("replayed");
     assert_eq!(first.id, again.id);
     // A different one is refused, and so is the same one after the window.
-    assert_eq!(setup::complete(&input("other@example.com")).await?.err(), Some("already_set_up"));
+    assert_eq!(
+        setup::complete(&input("other@example.com")).await?.err(),
+        Some("already_set_up")
+    );
     app.travel(16.minutes());
-    assert_eq!(setup::complete(&input("amal@example.com")).await?.err(), Some("already_set_up"));
+    assert_eq!(
+        setup::complete(&input("amal@example.com")).await?.err(),
+        Some("already_set_up")
+    );
 
     assert_eq!(User::query().count().await?, 1);
     // A principal named apart from the administrator is a person of their own.
@@ -157,8 +172,13 @@ async fn admin_b02_recovery_does_not_exist_unless_the_operator_set_a_token(app: 
     let admin = User::factory().admin().create().await?;
 
     app.get(route!(recovery_page::create)?).await.assert_not_found();
-    app.post(route!(recovery_page::store)?).from("/")
-        .form([("token", "anything"), ("email", admin.email.as_str()), ("password", PASSWORD)])
+    app.post(route!(recovery_page::store)?)
+        .from("/")
+        .form([
+            ("token", "anything"),
+            ("email", admin.email.as_str()),
+            ("password", PASSWORD),
+        ])
         .await
         .assert_not_found();
     assert!(!recovery::is_offered());

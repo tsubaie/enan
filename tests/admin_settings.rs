@@ -7,9 +7,10 @@ use serde_json::json;
 
 async fn save(app: &Application, user: &User, key: &str, value: serde_json::Value) -> laravel::Result<TestResponse> {
     Ok(app
-        .patch(route!(handler::update)?).from("/")
+        .patch(route!(handler::update)?)
+        .from("/")
         .acting_as(user)
-        .json(&json!({ "key": key, "value": value }))
+        .json(json!({ "key": key, "value": value }))
         .await)
 }
 
@@ -30,7 +31,9 @@ async fn admin_b07_settings_are_an_administrators(app: Application) -> laravel::
         app.get(page).acting_as(&member).await.assert_status(403);
     }
 
-    save(&app, &member, "workspace.name", json!("Mine")).await?.assert_status(403);
+    save(&app, &member, "workspace.name", json!("Mine"))
+        .await?
+        .assert_status(403);
     assert_eq!(Setting::query().count().await?, 0);
 
     Ok(())
@@ -100,11 +103,12 @@ async fn admin_b07_an_unknown_key_or_a_wrong_value_is_refused(app: Application) 
         ("tasks.default_view", json!("trash")),
         ("ai.model.default", json!("claude")),
         ("ai.monthly_budget_micros", json!(0)),
-        ("workspace.principal_person_id", json!(laravel::str::uuid7().to_string())),
+        (
+            "workspace.principal_person_id",
+            json!(laravel::str::uuid7().to_string()),
+        ),
     ] {
-        save(&app, &admin, key, value)
-            .await?
-            .assert_invalid(&["value"]);
+        save(&app, &admin, key, value).await?.assert_invalid(&["value"]);
     }
 
     assert_eq!(Setting::query().count().await?, 0);
@@ -118,14 +122,27 @@ async fn admin_b07_the_principal_must_be_a_person_who_is_not_in_the_trash(app: A
     let person = Person::factory().named("Amal").create().await?;
     let gone = Person::factory().named("Zaid").trashed().create().await?;
 
-    save(&app, &admin, "workspace.principal_person_id", json!(gone.id.to_string()))
-        .await?
-        .assert_invalid(&["value"]);
-    save(&app, &admin, "workspace.principal_person_id", json!(person.id.to_string()))
-        .await?
-        .assert_redirect_back_without_errors();
+    save(
+        &app,
+        &admin,
+        "workspace.principal_person_id",
+        json!(gone.id.to_string()),
+    )
+    .await?
+    .assert_invalid(&["value"]);
+    save(
+        &app,
+        &admin,
+        "workspace.principal_person_id",
+        json!(person.id.to_string()),
+    )
+    .await?
+    .assert_redirect_back_without_errors();
 
-    assert_eq!(settings::text("workspace.principal_person_id").await?, person.id.to_string());
+    assert_eq!(
+        settings::text("workspace.principal_person_id").await?,
+        person.id.to_string()
+    );
 
     Ok(())
 }
@@ -168,9 +185,14 @@ async fn admin_b08_note_types_and_templates_are_stored(app: Application) -> lara
     save(&app, &admin, "notes.templates", templates.clone())
         .await?
         .assert_redirect_back_without_errors();
-    save(&app, &admin, "notes.types", json!([{ "id": "", "labels": {}, "enabled": true }]))
-        .await?
-        .assert_invalid(&["value"]);
+    save(
+        &app,
+        &admin,
+        "notes.types",
+        json!([{ "id": "", "labels": {}, "enabled": true }]),
+    )
+    .await?
+    .assert_invalid(&["value"]);
 
     assert_eq!(settings::get("notes.types").await?, types);
     assert_eq!(settings::get("notes.templates").await?, templates);

@@ -14,17 +14,23 @@ async fn admin_b24_the_ai_connection_is_an_administrators(app: Application) -> l
     app.get(route!(ai_settings::show)?)
         .await
         .assert_redirect_to(route!(sessions::create)?);
-    app.get(route!(ai_settings::show)?).acting_as(&member).await.assert_status(403);
-    app.put(route!(ai_credentials::update)?).from("/")
+    app.get(route!(ai_settings::show)?)
+        .acting_as(&member)
+        .await
+        .assert_status(403);
+    app.put(route!(ai_credentials::update)?)
+        .from("/")
         .acting_as(&member)
         .form([("api_key", KEY)])
         .await
         .assert_status(403);
-    app.delete(route!(ai_credentials::destroy)?).from("/")
+    app.delete(route!(ai_credentials::destroy)?)
+        .from("/")
         .acting_as(&member)
         .await
         .assert_status(403);
-    app.post(route!(ai_connection_tests::store)?).from("/")
+    app.post(route!(ai_connection_tests::store)?)
+        .from("/")
         .acting_as(&member)
         .await
         .assert_status(403);
@@ -38,12 +44,14 @@ async fn admin_b24_the_ai_connection_is_an_administrators(app: Application) -> l
 async fn admin_b24_a_saved_key_is_sealed_and_never_sent_to_the_page(app: Application) -> laravel::Result<()> {
     let admin = User::factory().admin().create().await?;
 
-    app.put(route!(ai_credentials::update)?).from("/")
+    app.put(route!(ai_credentials::update)?)
+        .from("/")
         .acting_as(&admin)
         .form([("api_key", "short")])
         .await
         .assert_redirect_back_with_errors(&["api_key"]);
-    app.put(route!(ai_credentials::update)?).from("/")
+    app.put(route!(ai_credentials::update)?)
+        .from("/")
         .acting_as(&admin)
         .form([("api_key", KEY)])
         .await
@@ -72,12 +80,14 @@ async fn admin_b24_a_saved_key_is_sealed_and_never_sent_to_the_page(app: Applica
     assert_eq!(entry.details, Some(json!({})));
 
     // Replacing keeps one row; removing leaves none.
-    app.put(route!(ai_credentials::update)?).from("/")
+    app.put(route!(ai_credentials::update)?)
+        .from("/")
         .acting_as(&admin)
         .form([("api_key", "sk-or-test-another-made-up")])
         .await;
     assert_eq!(AiCredential::query().count().await?, 1);
-    app.delete(route!(ai_credentials::destroy)?).from("/")
+    app.delete(route!(ai_credentials::destroy)?)
+        .from("/")
         .acting_as(&admin)
         .await
         .assert_redirect_back_without_errors();
@@ -90,7 +100,10 @@ async fn admin_b24_a_saved_key_is_sealed_and_never_sent_to_the_page(app: Applica
 async fn admin_b23_the_connection_test_names_the_cause(app: Application) -> laravel::Result<()> {
     let admin = User::factory().admin().create().await?;
     let state = async |app: &Application| -> laravel::Result<(String, Option<String>)> {
-        app.post(route!(ai_connection_tests::store)?).from("/").acting_as(&admin).await;
+        app.post(route!(ai_connection_tests::store)?)
+            .from("/")
+            .acting_as(&admin)
+            .await;
         let status = app::actions::ai::status().await?;
 
         Ok((status.connection.state, status.connection.error))
@@ -99,13 +112,17 @@ async fn admin_b23_the_connection_test_names_the_cause(app: Application) -> lara
     // With no key nothing is sent.
     assert_eq!(state(&app).await?, ("failed".to_owned(), Some("key".to_owned())));
 
-    app.put(route!(ai_credentials::update)?).from("/")
+    app.put(route!(ai_credentials::update)?)
+        .from("/")
         .acting_as(&admin)
         .form([("api_key", KEY)])
         .await;
 
     {
-        let _http = client::fake().with("openrouter.ai/*", client::response().json(json!({ "data": { "label": "k" } })));
+        let _http = client::fake().with(
+            "openrouter.ai/*",
+            client::response().json(json!({ "data": { "label": "k" } })),
+        );
         assert_eq!(state(&app).await?, ("ok".to_owned(), None));
     }
     {

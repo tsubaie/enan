@@ -1,0 +1,266 @@
+import { Form, Head, router, usePage } from '@inertiajs/react';
+import { useEffect, useState } from 'react';
+import { useTranslations } from 'use-intl';
+
+import { Button } from '@/components/Button';
+import { ChoiceSelect } from '@/components/ChoiceSelect';
+import { Dialog, DialogContent, DialogTitle } from '@/components/Dialog';
+import { ErrorPanel } from '@/components/ErrorPanel';
+import { Field } from '@/components/Field';
+import { Input } from '@/components/Input';
+import { adminLayout } from '@/layouts/AdminLayout';
+
+import { panel } from './types';
+import { useWrite } from './write';
+
+type Role = 'admin' | 'member';
+type Member = {
+    id: string;
+    revision: number;
+    name: string;
+    email: string;
+    role: Role;
+    is_active: boolean;
+    person: { id: string; name: string } | null;
+};
+type Person = { id: string; full_name: string };
+type Props = { members: Member[]; people?: Person[] };
+
+const NONE = 'none';
+
+// ADMIN-B03, ported from Enan's UsersPage: who is in the workspace, Add member with a temporary
+// password shown once, and Edit for the name, the role and whether the member is active.
+export default function Users({ members, people }: Props) {
+    const t = useTranslations('admin');
+    const c = useTranslations('common');
+    const [selected, setSelected] = useState<string | null>(null);
+    const [adding, setAdding] = useState(false);
+    const member = members.find((one) => one.id === selected);
+
+    // ADMIN-B06: the directory is asked for once the page is up; only the edit dialog needs it.
+    useEffect(() => router.reload({ only: ['people'] }), []);
+
+    return (
+        <>
+            <Head title={t('users')} />
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+                <p className="text-sm text-text-muted">{t('usersDescription')}</p>
+                <Button onClick={() => setAdding(true)}>{t('addUser')}</Button>
+            </div>
+            <ul className={panel}>
+                {members.map((one) => (
+                    <li key={one.id} className="flex flex-wrap items-center justify-between gap-3 p-5">
+                        <div className="min-w-0">
+                            <p dir="auto" className="font-medium">
+                                {one.name}
+                            </p>
+                            <p className="mt-1 text-sm break-all text-text-muted">
+                                <bdi>{one.email}</bdi>
+                            </p>
+                        </div>
+                        <div className="flex items-center gap-3">
+                            <span className="text-xs text-text-muted">
+                                {t(one.role)} · {one.is_active ? c('active') : c('inactive')}
+                            </span>
+                            <Button variant="secondary" onClick={() => setSelected(one.id)}>
+                                {c('edit')}
+                            </Button>
+                        </div>
+                    </li>
+                ))}
+            </ul>
+            <Dialog open={adding} onOpenChange={setAdding}>
+                <DialogContent closeLabel={c('close')}>
+                    <DialogTitle>{t('addUser')}</DialogTitle>
+                    <NewMember />
+                </DialogContent>
+            </Dialog>
+            <Dialog open={Boolean(member)} onOpenChange={(open) => !open && setSelected(null)}>
+                <DialogContent closeLabel={c('close')}>
+                    <DialogTitle>{c('edit')}</DialogTitle>
+                    {member && (
+                        <EditMember key={`${member.id}:${member.revision}`} member={member} people={people ?? []} />
+                    )}
+                </DialogContent>
+            </Dialog>
+        </>
+    );
+}
+
+Users.layout = adminLayout;
+
+function useRoles() {
+    const t = useTranslations('admin');
+
+    return [
+        { value: 'member' as const, label: t('member'), text: t('member') },
+        { value: 'admin' as const, label: t('admin'), text: t('admin') },
+    ];
+}
+
+/** ADMIN-B03: the password is shown once: it lives only in the answer to the request that made it. */
+function TemporaryPassword({ password }: { password: string }) {
+    const t = useTranslations('admin');
+
+    return (
+        <div className="grid gap-3">
+            <p>{t('temporaryPassword')}</p>
+            <code className="rounded-lg bg-surface-raised p-4 break-all" dir="ltr">
+                {password}
+            </code>
+        </div>
+    );
+}
+
+function useTemporaryPassword() {
+    const flash = usePage().flash as { temporary_password?: unknown };
+
+    return typeof flash.temporary_password === 'string' ? flash.temporary_password : null;
+}
+
+export function NewMember() {
+    const t = useTranslations('admin');
+    const a = useTranslations('auth');
+    const c = useTranslations('common');
+    const errors = useTranslations('errors');
+    const roles = useRoles();
+    const [role, setRole] = useState<Role>('member');
+    const [done, setDone] = useState(false);
+    const password = useTemporaryPassword();
+
+    if (done && password) {
+        return <TemporaryPassword password={password} />;
+    }
+
+    return (
+        <Form
+            action="/admin/users"
+            method="post"
+            className="grid gap-4"
+            options={{ preserveScroll: true, preserveState: true }}
+            onSuccess={() => setDone(true)}
+        >
+            {({ errors: failed, processing }) => (
+                <>
+                    <Field label={t('name')} error={failed.name && errors('validation_failed')}>
+                        {(control) => <Input name="name" required {...control} />}
+                    </Field>
+                    <Field label={a('email')} error={failed.email && a('emailInvalid')}>
+                        {(control) => <Input name="email" type="email" required {...control} />}
+                    </Field>
+                    <Field label={t('role')}>
+                        {(control) => (
+                            <ChoiceSelect
+                                id={control.id}
+                                name="role"
+                                label={t('role')}
+                                items={roles}
+                                value={role}
+                                onChange={setRole}
+                            />
+                        )}
+                    </Field>
+                    <Button disabled={processing} type="submit">
+                        {processing ? c('saving') : t('addUser')}
+                    </Button>
+                </>
+            )}
+        </Form>
+    );
+}
+
+function EditMember({ member, people }: { member: Member; people: Person[] }) {
+    const t = useTranslations('admin');
+    const a = useTranslations('account');
+    const c = useTranslations('common');
+    const errors = useTranslations('errors');
+    const roles = useRoles();
+    const { send, pending, errors: failed } = useWrite();
+    const [name, setName] = useState(member.name);
+    const [role, setRole] = useState(member.role);
+    const [active, setActive] = useState(member.is_active);
+    const [saved, setSaved] = useState(false);
+    const password = useTemporaryPassword();
+    // ADMIN-B04: the last active administrator cannot be demoted or deactivated.
+    const refusal =
+        failed.role || failed.person_id
+            ? errors('rule_violation')
+            : failed.revision
+              ? errors('conflict')
+              : Object.keys(failed).length > 0
+                ? errors('validation_failed')
+                : null;
+
+    return (
+        <div className="grid gap-4">
+            <Field label={t('name')}>
+                {(control) => <Input {...control} value={name} onChange={(event) => setName(event.target.value)} />}
+            </Field>
+            <Field label={t('role')}>
+                {(control) => (
+                    <ChoiceSelect id={control.id} label={t('role')} items={roles} value={role} onChange={setRole} />
+                )}
+            </Field>
+            <Button variant="secondary" aria-pressed={active} onClick={() => setActive(!active)}>
+                {active ? c('active') : c('inactive')}
+            </Button>
+            {refusal && <ErrorPanel>{refusal}</ErrorPanel>}
+            <Button
+                disabled={pending}
+                onClick={() =>
+                    send({
+                        url: `/admin/users/${member.id}`,
+                        method: 'patch',
+                        data: { revision: member.revision, name, role, is_active: active },
+                        done: () => setSaved(true),
+                    })
+                }
+            >
+                {pending ? c('saving') : c('save')}
+            </Button>
+            {saved && <p role="status">{c('saved')}</p>}
+            {/* ADMIN-B06: a member is linked to one directory record, and a record to one member. */}
+            <div className="grid gap-4 border-t pt-4">
+                <Field label={a('linkedPerson')}>
+                    {(control) => (
+                        <ChoiceSelect
+                            id={control.id}
+                            label={a('linkedPerson')}
+                            disabled={pending}
+                            value={member.person?.id ?? NONE}
+                            items={[
+                                { value: NONE, text: t('settingsPrincipalNone'), label: t('settingsPrincipalNone') },
+                                ...(member.person && !people.some((person) => person.id === member.person?.id)
+                                    ? [{ id: member.person.id, full_name: member.person.name }]
+                                    : []
+                                )
+                                    .concat(people)
+                                    .map((person) => ({
+                                        value: person.id,
+                                        text: person.full_name,
+                                        label: <bdi>{person.full_name}</bdi>,
+                                    })),
+                            ]}
+                            onChange={(next) =>
+                                send({
+                                    url: `/admin/users/${member.id}/person`,
+                                    method: 'put',
+                                    data: { person_id: next === NONE ? null : next },
+                                })
+                            }
+                        />
+                    )}
+                </Field>
+                {/* ADMIN-B03: a new temporary password, shown once. */}
+                <Button
+                    variant="outline"
+                    disabled={pending}
+                    onClick={() => send({ url: `/admin/users/${member.id}/password-reset`, method: 'post' })}
+                >
+                    {a('newPassword')}
+                </Button>
+                {password && <TemporaryPassword password={password} />}
+            </div>
+        </div>
+    );
+}

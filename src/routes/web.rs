@@ -131,9 +131,9 @@ pub fn routes(route: &mut Router) {
         route.get("/admin", admin_overview::show);
         route.get("/admin/users", users::index);
         route.post("/admin/users", users::store);
-        route.patch("/admin/users/{member}", users::update);
-        route.post("/admin/users/{member}/password-reset", user_password_resets::store);
-        route.put("/admin/users/{member}/person", user_people::update);
+        route.patch("/admin/users/{user}", users::update);
+        route.post("/admin/users/{user}/password-reset", user_password_resets::store);
+        route.put("/admin/users/{user}/person", user_people::update);
         route.get("/admin/settings", settings::index);
         route.patch("/admin/settings", settings::update);
         route.get("/admin/tasks", task_settings::show);
@@ -153,7 +153,7 @@ pub fn routes(route: &mut Router) {
         route.post("/admin/backups", backups::store);
         route.delete("/admin/backups/{backup}", backups::destroy);
         route.get("/admin/backups/{backup}/download", backup_downloads::show);
-        route.post("/admin/export", exports::store);
+        route.get("/admin/export", exports::show);
         route.get("/admin/jobs", jobs::index);
         route.delete("/admin/jobs/{job}", jobs::destroy);
         route.post("/admin/jobs/{job}/retry", job_retries::store);

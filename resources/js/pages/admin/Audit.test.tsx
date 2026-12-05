@@ -1,0 +1,84 @@
+import { cleanup, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test';
+
+import { renderWithMessages } from '@/testing/render';
+
+import { AuditList } from './Audit';
+
+const visit = vi.hoisted(() => vi.fn());
+
+vi.mock('@inertiajs/react', () => ({
+    Head: () => null,
+    Link: ({ href, children }: { href: string; children: ReactNode }) => <a href={href}>{children}</a>,
+    router: { visit, reload: () => {}, get: () => {} },
+    usePage: () => ({ url: '/admin', props: {}, flash: {} }),
+}));
+
+beforeEach(() => visit.mockReset());
+afterEach(cleanup);
+
+const entry = { id: '1', actor: 'Amal', at: '2026-12-05T09:00:00Z', reason: null, details: null };
+
+test('ADMIN-B43: entries are grouped by day and said in words', () => {
+    renderWithMessages(
+        <AuditList
+            today="2026-12-05"
+            timezone="UTC"
+            entries={[
+                { ...entry, action: 'task.completed', details: { title: 'Call the bank' } },
+                {
+                    ...entry,
+                    id: '2',
+                    at: '2026-12-04T09:00:00Z',
+                    action: 'setting.updated',
+                    details: { key: 'workspace.timezone' },
+                },
+                { ...entry, id: '3', at: '2026-11-20T09:00:00Z', action: 'task.promoted' },
+            ]}
+        />,
+    );
+
+    expect(screen.getByRole('region', { name: 'Today' }).textContent).toContain('Completed task Call the bank');
+    expect(screen.getByRole('region', { name: 'Yesterday' }).textContent).toContain('Edited setting Time zone');
+    expect(screen.getByRole('region', { name: 'Nov 20, 2026' }).textContent).toContain('promoted task');
+});
+
+test('ADMIN-B72: a sign-in says how, and a failed one shows the address that was tried', () => {
+    renderWithMessages(
+        <AuditList
+            today="2026-12-05"
+            timezone="UTC"
+            entries={[
+                { ...entry, action: 'session.signed_in', details: { method: 'code' } },
+                {
+                    ...entry,
+                    id: '2',
+                    actor: null,
+                    action: 'session.sign_in_failed',
+                    details: { method: 'password', email: 'who@example.com' },
+                },
+            ]}
+        />,
+    );
+
+    expect(screen.getByText('Signed in with an emailed code')).toBeTruthy();
+    expect(screen.getByText('Failed sign-in with a password')).toBeTruthy();
+    expect(screen.getByText('who@example.com')).toBeTruthy();
+});
+
+test('ADMIN-B43: a run of reorders by one person is one line with its count', () => {
+    renderWithMessages(
+        <AuditList
+            today="2026-12-05"
+            timezone="UTC"
+            entries={[
+                { ...entry, action: 'task.subtasks_reordered' },
+                { ...entry, id: '2', action: 'task.subtasks_reordered' },
+            ]}
+        />,
+    );
+
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+    expect(screen.getByText('Reordered task (2 items)')).toBeTruthy();
+});

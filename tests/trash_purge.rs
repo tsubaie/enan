@@ -62,7 +62,9 @@ async fn admin_b48_a_retention_of_zero_means_never(app: Application) -> laravel:
     let admin = User::factory().admin().create().await?;
     let task = Task::factory().trashed().create().await?;
 
-    settings::update(&admin, "retention.trash_days", &json!(0)).await?.expect("saved");
+    settings::update(&admin, "retention.trash_days", &json!(0))
+        .await?
+        .expect("saved");
     app.travel(4000.days());
 
     assert_eq!(trash::purge().await?, 0);

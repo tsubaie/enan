@@ -15,7 +15,7 @@ pub async fn index(user: Authenticated<User>, request: Request) -> laravel::Resu
         props! {
             members => actions::users::list().await?,
             people => inertia::lazy(actions::people::directory),
-            messages => Locale::of(&request).messages(&["common", "admin", "auth", "errors"]),
+            messages => Locale::of(&request).messages(&["common", "admin", "account", "auth", "errors"]),
         },
     ))
 }

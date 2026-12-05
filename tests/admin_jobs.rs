@@ -35,15 +35,21 @@ async fn admin_b15_jobs_and_the_audit_log_are_an_administrators(app: Application
     let member = User::factory().create().await?;
     let job = waiting(false).await?;
 
-    for page in [route!(jobs::index)?, route!(audit_entries::index)?, route!(admin_overview::show)?] {
+    for page in [
+        route!(jobs::index)?,
+        route!(audit_entries::index)?,
+        route!(admin_overview::show)?,
+    ] {
         app.get(&page).await.assert_redirect_to(route!(sessions::create)?);
         app.get(&page).acting_as(&member).await.assert_status(403);
     }
-    app.delete(route!(jobs::destroy, job.id)?).from("/")
+    app.delete(route!(jobs::destroy, job.id)?)
+        .from("/")
         .acting_as(&member)
         .await
         .assert_status(403);
-    app.post(route!(job_retries::store, "any")?).from("/")
+    app.post(route!(job_retries::store, "any")?)
+        .from("/")
         .acting_as(&member)
         .await
         .assert_status(403);
@@ -87,11 +93,13 @@ async fn admin_b15_cancel_takes_a_waiting_job_off_the_queue_but_not_a_running_on
     let queued = waiting(false).await?;
     let running = waiting(true).await?;
 
-    app.delete(route!(jobs::destroy, queued.id)?).from("/")
+    app.delete(route!(jobs::destroy, queued.id)?)
+        .from("/")
         .acting_as(&admin)
         .await
         .assert_redirect_back_without_errors();
-    app.delete(route!(jobs::destroy, running.id)?).from("/")
+    app.delete(route!(jobs::destroy, running.id)?)
+        .from("/")
         .acting_as(&admin)
         .await
         .assert_not_found();
@@ -115,13 +123,15 @@ async fn admin_b15_retry_hands_a_failed_job_to_the_queues_own_retry(app: Applica
 
     failed("job-9").await?;
 
-    app.post(route!(job_retries::store, "unknown")?).from("/")
+    app.post(route!(job_retries::store, "unknown")?)
+        .from("/")
         .acting_as(&admin)
         .await
         .assert_not_found();
     processes.assert_nothing_ran();
 
-    app.post(route!(job_retries::store, "job-9")?).from("/")
+    app.post(route!(job_retries::store, "job-9")?)
+        .from("/")
         .acting_as(&admin)
         .await
         .assert_redirect_back_without_errors();
@@ -168,8 +178,9 @@ async fn admin_b16_the_audit_log_is_narrowed_by_kind_change_and_day(app: Applica
         .acting_as(&admin)
         .await
         .assert_inertia()
-        .equals("entries.0.action", "user.created")
-        .equals("entries.0.actor", admin.name.as_str());
+        // The newest is first, so the oldest is last.
+        .equals("entries.2.action", "task.deleted")
+        .equals("entries.2.actor", admin.name.as_str());
 
     Ok(())
 }
@@ -187,8 +198,9 @@ async fn admin_b39_the_overview_says_what_needs_the_administrator(app: Applicati
         .assert_ok()
         .assert_inertia()
         .component("admin/Overview")
-        .equals("members.total", 2)
         .equals("members.active", 1)
+        .equals("members.admins", 1)
+        .equals("active_jobs", 0)
         .equals("failed_jobs", 1)
         .equals("ai.source", "none")
         .equals("ai.connection.state", "untested");

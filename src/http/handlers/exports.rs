@@ -4,8 +4,8 @@ use laravel::prelude::*;
 use crate::actions;
 use crate::models::{BackupPolicy, User};
 
-/// ADMIN-B14: the workspace's data as one zip.
-pub async fn store(user: Authenticated<User>) -> laravel::Result<Download> {
+/// ADMIN-B14: the workspace's data as one zip, built and sent at once.
+pub async fn show(user: Authenticated<User>) -> laravel::Result<Download> {
     user.authorize(BackupPolicy::export, ()).await?;
 
     let bytes = actions::exports::build(&user).await?;

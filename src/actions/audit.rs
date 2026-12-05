@@ -233,7 +233,12 @@ pub async fn entries(filter: &EntryFilter, zone: &str) -> laravel::Result<Vec<En
         query = query.filter(AuditEntry::created_at.lt(after.timestamp()));
     }
 
-    let entries = query.order_by(AuditEntry::id.desc()).limit(100).get().await?;
+    let entries = query
+        .order_by(AuditEntry::created_at.desc())
+        .order_by(AuditEntry::id.desc())
+        .limit(100)
+        .get()
+        .await?;
     let actors: Vec<Uuid> = entries.iter().filter_map(|entry| entry.actor_id).collect();
     let names: HashMap<Uuid, String> = User::query()
         .filter(User::id.is_in(&actors))

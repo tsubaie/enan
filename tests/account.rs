@@ -14,11 +14,13 @@ async fn acct_b08_the_account_is_for_a_signed_in_member(app: Application) -> lar
     app.get(route!(account::show)?)
         .await
         .assert_redirect_to(route!(sessions::create)?);
-    app.patch(route!(account::update)?).from("/")
+    app.patch(route!(account::update)?)
+        .from("/")
         .form([("revision", "1"), ("name", "X")])
         .await
         .assert_redirect_to(route!(sessions::create)?);
-    app.put(route!(account_passwords::update)?).from("/")
+    app.put(route!(account_passwords::update)?)
+        .from("/")
         .await
         .assert_redirect_to(route!(sessions::create)?);
 
@@ -26,7 +28,9 @@ async fn acct_b08_the_account_is_for_a_signed_in_member(app: Application) -> lar
 }
 
 #[laravel::test]
-async fn acct_b05_the_page_shows_the_account_and_says_when_no_person_is_linked(app: Application) -> laravel::Result<()> {
+async fn acct_b05_the_page_shows_the_account_and_says_when_no_person_is_linked(
+    app: Application,
+) -> laravel::Result<()> {
     let user = User::factory().create().await?;
 
     app.get(route!(account::show)?)
@@ -45,7 +49,11 @@ async fn acct_b05_the_page_shows_the_account_and_says_when_no_person_is_linked(a
         .equals("preferences.0.workspace", "en");
 
     let mut person = Person::factory().named("Amal").create().await?;
-    update!(person { user_id: user.id, organization: "Court" }).await?;
+    update!(person {
+        user_id: user.id,
+        organization: "Court"
+    })
+    .await?;
 
     app.get(route!(account::show)?)
         .acting_as(&user)
@@ -62,21 +70,32 @@ async fn acct_b01_the_name_saves_and_role_cannot_be_changed_here(app: Applicatio
     let user = User::factory().create().await?;
 
     // ACCT-I02: a role sent along is not part of the form, and changes nothing.
-    app.patch(route!(account::update)?).from("/")
+    app.patch(route!(account::update)?)
+        .from("/")
         .acting_as(&user)
-        .form([("revision", "1"), ("name", "New Name"), ("role", "admin"), ("is_active", "false")])
+        .form([
+            ("revision", "1"),
+            ("name", "New Name"),
+            ("role", "admin"),
+            ("is_active", "false"),
+        ])
         .await
         .assert_redirect_back_without_errors();
 
     let saved = User::find_or_fail(user.id).await?;
-    assert_eq!((saved.name.as_str(), saved.role, saved.is_active), ("New Name", Role::Member, true));
+    assert_eq!(
+        (saved.name.as_str(), saved.role, saved.is_active),
+        ("New Name", Role::Member, true)
+    );
 
-    app.patch(route!(account::update)?).from("/")
+    app.patch(route!(account::update)?)
+        .from("/")
         .acting_as(&user)
         .form([("revision", "1"), ("name", "Stale")])
         .await
         .assert_redirect_back_with_errors(&["revision"]);
-    app.patch(route!(account::update)?).from("/")
+    app.patch(route!(account::update)?)
+        .from("/")
         .acting_as(&saved)
         .form([("revision", "2"), ("name", "")])
         .await
@@ -89,24 +108,34 @@ async fn acct_b01_the_name_saves_and_role_cannot_be_changed_here(app: Applicatio
 async fn acct_b01_changing_the_email_takes_the_current_password_and_a_free_address(
     app: Application,
 ) -> laravel::Result<()> {
-    let user = User::factory().state(|user, _| user.google_id("google-1")).create().await?;
+    let user = User::factory()
+        .state(|user, _| user.google_id("google-1"))
+        .create()
+        .await?;
     let other = User::factory().create().await?;
     let change = async |email: &str, current: &str| -> laravel::Result<TestResponse> {
         Ok(app
-            .put(route!(account_emails::update)?).from("/")
+            .put(route!(account_emails::update)?)
+            .from("/")
             .acting_as(&user)
             .form([("email", email), ("current", current)])
             .await)
     };
 
-    change("new@example.com", "wrong").await?.assert_redirect_back_with_errors(&["current"]);
+    change("new@example.com", "wrong")
+        .await?
+        .assert_redirect_back_with_errors(&["current"]);
     change(&other.email.to_uppercase(), "password")
         .await?
         .assert_redirect_back_with_errors(&["email"]);
-    change("not-an-email", "password").await?.assert_redirect_back_with_errors(&["email"]);
+    change("not-an-email", "password")
+        .await?
+        .assert_redirect_back_with_errors(&["email"]);
     assert_eq!(User::find_or_fail(user.id).await?.email, user.email);
 
-    change("New@Example.com", "password").await?.assert_redirect_back_without_errors();
+    change("New@Example.com", "password")
+        .await?
+        .assert_redirect_back_without_errors();
 
     let saved = User::find_or_fail(user.id).await?;
 
@@ -124,14 +153,19 @@ async fn acct_b02_changing_the_password_takes_the_current_one_and_keeps_this_ses
     let user = User::factory().create().await?;
     let change = async |current: &str, next: &str| -> laravel::Result<TestResponse> {
         Ok(app
-            .put(route!(account_passwords::update)?).from("/")
+            .put(route!(account_passwords::update)?)
+            .from("/")
             .acting_as(&user)
             .form([("current", current), ("password", next)])
             .await)
     };
 
-    change("wrong", "a brand new password").await?.assert_redirect_back_with_errors(&["current"]);
-    change("password", "short").await?.assert_redirect_back_with_errors(&["password"]);
+    change("wrong", "a brand new password")
+        .await?
+        .assert_redirect_back_with_errors(&["current"]);
+    change("password", "short")
+        .await?
+        .assert_redirect_back_with_errors(&["password"]);
 
     let response = change("password", "a brand new password").await?;
 
@@ -151,7 +185,8 @@ async fn acct_b02_five_wrong_current_passwords_close_the_check(app: Application)
     let user = User::factory().create().await?;
 
     for _ in 0..5 {
-        app.put(route!(account_passwords::update)?).from("/")
+        app.put(route!(account_passwords::update)?)
+            .from("/")
             .acting_as(&user)
             .form([("current", "wrong"), ("password", "a brand new password")])
             .await
@@ -159,7 +194,8 @@ async fn acct_b02_five_wrong_current_passwords_close_the_check(app: Application)
     }
 
     // Even the right one is refused now, so a stolen session cannot guess its way in.
-    app.put(route!(account_passwords::update)?).from("/")
+    app.put(route!(account_passwords::update)?)
+        .from("/")
         .acting_as(&user)
         .form([("current", "password"), ("password", "a brand new password")])
         .await
@@ -198,22 +234,26 @@ async fn acct_b03_only_ones_own_other_sessions_can_be_ended(app: Application) ->
         .equals("sessions.0.current", false);
 
     // ACCT-I01: another member's session is not found, whatever id is sent.
-    app.delete(route!(account_sessions::destroy, "theirs")?).from("/")
+    app.delete(route!(account_sessions::destroy, "theirs")?)
+        .from("/")
         .acting_as(&user)
         .await
         .assert_not_found();
-    app.delete(route!(account_sessions::destroy, "mine-elsewhere")?).from("/")
+    app.delete(route!(account_sessions::destroy, "mine-elsewhere")?)
+        .from("/")
         .acting_as(&user)
         .await
         .assert_redirect_back_without_errors();
 
     row("mine-again", &user).await?;
-    app.delete(route!(account_other_sessions::destroy)?).from("/")
+    app.delete(route!(account_other_sessions::destroy)?)
+        .from("/")
         .acting_as(&user)
         .form([("current", "wrong")])
         .await
         .assert_redirect_back_with_errors(&["current"]);
-    app.delete(route!(account_other_sessions::destroy)?).from("/")
+    app.delete(route!(account_other_sessions::destroy)?)
+        .from("/")
         .acting_as(&user)
         .form([("current", "password")])
         .await
@@ -238,9 +278,10 @@ async fn acct_b04_a_preference_is_the_members_own_and_clearing_it_removes_the_ro
     let user = User::factory().create().await?;
     let set = async |key: &str, value: Option<&str>| -> laravel::Result<TestResponse> {
         Ok(app
-            .put(route!(account_preferences::update)?).from("/")
+            .put(route!(account_preferences::update)?)
+            .from("/")
             .acting_as(&user)
-            .json(&json!({ "key": key, "value": value }))
+            .json(json!({ "key": key, "value": value }))
             .await)
     };
 
@@ -248,14 +289,28 @@ async fn acct_b04_a_preference_is_the_members_own_and_clearing_it_removes_the_ro
     // The account never writes a workspace setting.
     set("workspace.name", Some("Mine")).await?.assert_invalid(&["value"]);
 
-    set("user.theme", Some("light")).await?.assert_redirect_back_without_errors();
+    set("user.theme", Some("light"))
+        .await?
+        .assert_redirect_back_without_errors();
     set("user.locale", Some("ar"))
         .await?
         .assert_redirect_back_without_errors()
         .assert_cookie("locale", "ar");
 
-    assert_eq!(Setting::query().filter(Setting::owner.eq(user.id.to_string())).count().await?, 2);
-    assert_eq!(Setting::query().filter(Setting::owner.eq(Setting::WORKSPACE)).count().await?, 0);
+    assert_eq!(
+        Setting::query()
+            .filter(Setting::owner.eq(user.id.to_string()))
+            .count()
+            .await?,
+        2
+    );
+    assert_eq!(
+        Setting::query()
+            .filter(Setting::owner.eq(Setting::WORKSPACE))
+            .count()
+            .await?,
+        0
+    );
     // ACCT-B04: the theme is read on the server for every page.
     app.get(route!(home::show)?)
         .acting_as(&user)
@@ -266,7 +321,13 @@ async fn acct_b04_a_preference_is_the_members_own_and_clearing_it_removes_the_ro
 
     // ACCT-I03: "workspace default" removes the row, so a later workspace change still reaches the member.
     set("user.theme", None).await?.assert_redirect_back_without_errors();
-    assert_eq!(Setting::query().filter(Setting::owner.eq(user.id.to_string())).count().await?, 1);
+    assert_eq!(
+        Setting::query()
+            .filter(Setting::owner.eq(user.id.to_string()))
+            .count()
+            .await?,
+        1
+    );
     assert_eq!(settings::preferences(&user).await?.len(), 1);
 
     Ok(())

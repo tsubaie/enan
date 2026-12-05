@@ -1,0 +1,335 @@
+import { Head } from '@inertiajs/react';
+import { Plus } from 'lucide-react';
+import { useState } from 'react';
+import { useTranslations } from 'use-intl';
+
+import { Button } from '@/components/Button';
+import { Checkbox } from '@/components/Checkbox';
+import { ErrorPanel } from '@/components/ErrorPanel';
+import { Input } from '@/components/Input';
+import { Textarea } from '@/components/Textarea';
+import { adminLayout } from '@/layouts/AdminLayout';
+
+import { templates as builtInTemplates } from '../notes/templates';
+import { settingOf, type Setting } from './types';
+import { useWrite } from './write';
+
+type Texts = { en: string; ar: string };
+type NoteType = { id: string; labels: Texts; enabled: boolean };
+type NoteTemplate = NoteType & { body: Texts };
+
+// The types and templates Notes is built with, in both languages: what the editors start from
+// until an administrator saves a list of their own.
+const builtInTypes: NoteType[] = [
+    { id: 'board_meeting', labels: { en: 'Board meeting', ar: 'اجتماع مجلس' }, enabled: true },
+    { id: 'executive_meeting', labels: { en: 'Executive meeting', ar: 'اجتماع تنفيذي' }, enabled: true },
+    { id: 'sector_meeting', labels: { en: 'Sector meeting', ar: 'اجتماع قطاع' }, enabled: true },
+    { id: 'one_on_one', labels: { en: 'One-on-one', ar: 'لقاء ثنائي' }, enabled: true },
+    { id: 'personal', labels: { en: 'Personal', ar: 'شخصية' }, enabled: true },
+    { id: 'other', labels: { en: 'Other', ar: 'أخرى' }, enabled: true },
+];
+const templateLabels: Record<string, Texts> = {
+    meeting: { en: 'Meeting', ar: 'اجتماع' },
+    one_on_one: { en: 'One-on-one', ar: 'لقاء فردي' },
+};
+
+function saved<T>(setting: Setting, otherwise: T[]): T[] {
+    return Array.isArray(setting.value) && setting.value.length > 0 ? (setting.value as T[]) : otherwise;
+}
+
+// ADMIN-B08 and ADMIN-B30, ported from Enan's NoteTypesAdmin and NoteTemplatesAdmin: the types a
+// note can carry and the templates a note can start from.
+export default function Notes({ settings }: { settings: Setting[] }) {
+    const t = useTranslations('admin');
+    const defaultType = settingOf(settings, 'notes.default_type').value;
+
+    return (
+        <>
+            <Head title={t('notes')} />
+            <div className="grid gap-10">
+                <div className="grid gap-3">
+                    <h2 className="text-nav font-medium">{t('noteTypesTitle')}</h2>
+                    <p className="text-sm font-light text-text-muted">{t('noteTypesDescription')}</p>
+                    <TypesForm
+                        initial={saved(settingOf(settings, 'notes.types'), builtInTypes)}
+                        initialDefault={typeof defaultType === 'string' ? defaultType : ''}
+                    />
+                </div>
+                <div className="grid gap-3">
+                    <h2 className="text-nav font-medium">{t('noteTemplatesTitle')}</h2>
+                    <p className="text-sm font-light text-text-muted">{t('noteTemplatesDescription')}</p>
+                    <TemplatesForm
+                        initial={saved(
+                            settingOf(settings, 'notes.templates'),
+                            builtInTemplates.map((template) => ({
+                                id: template.id,
+                                labels: templateLabels[template.id] ?? { en: template.id, ar: template.id },
+                                body: { ...template.body },
+                                enabled: true,
+                            })),
+                        )}
+                    />
+                </div>
+            </div>
+        </>
+    );
+}
+
+Notes.layout = adminLayout;
+
+/** One list is one setting, saved whole with its Save button. */
+function useListSave() {
+    const c = useTranslations('common');
+    const errors = useTranslations('errors');
+    const { send, pending, errors: failed } = useWrite();
+    const [done, setDone] = useState(false);
+    const save = (key: string, value: unknown, then?: () => void) => {
+        setDone(false);
+        send({
+            url: '/admin/settings',
+            method: 'patch',
+            data: { key, value },
+            done: () => {
+                setDone(true);
+                then?.();
+            },
+        });
+    };
+    const bar = (label: string, onSave: () => void) => (
+        <>
+            {Object.keys(failed).length > 0 && <ErrorPanel>{errors('validation_failed')}</ErrorPanel>}
+            <div className="flex items-center gap-3">
+                <Button onClick={onSave} disabled={pending}>
+                    {label}
+                </Button>
+                {done && !pending && (
+                    <span role="status" className="text-xs text-success">
+                        {c('saved')}
+                    </span>
+                )}
+            </div>
+        </>
+    );
+
+    return { save, bar };
+}
+
+function TypesForm({ initial, initialDefault }: { initial: NoteType[]; initialDefault: string }) {
+    const t = useTranslations('admin');
+    const c = useTranslations('common');
+    const [types, setTypes] = useState(initial);
+    const [defaultType, setDefaultType] = useState(initialDefault);
+    const { save, bar } = useListSave();
+    const update = (index: number, patch: Partial<NoteType>) =>
+        setTypes((current) => current.map((type, i) => (i === index ? { ...type, ...patch } : type)));
+    const setLabel = (index: number, type: NoteType, locale: keyof Texts, value: string) =>
+        update(index, { labels: { ...type.labels, [locale]: value } });
+
+    return (
+        <div className="grid gap-4">
+            <table className="w-full overflow-hidden rounded-xl text-sm">
+                <thead className="text-start text-xs text-text-muted">
+                    <tr>
+                        <th className="py-2 pe-3 text-start">{t('typeId')}</th>
+                        <th className="py-2 pe-3 text-start">{t('labelEn')}</th>
+                        <th className="py-2 pe-3 text-start">{t('labelAr')}</th>
+                        <th className="py-2 pe-3 text-start">{t('enabled')}</th>
+                        <th className="py-2 text-start">{t('defaultType')}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {types.map((type, index) => (
+                        <tr key={type.id} className="border-t">
+                            <td className="py-2 pe-3 font-mono text-xs">{type.id}</td>
+                            <td className="py-2 pe-3">
+                                <Input
+                                    aria-label={`${t('labelEn')} ${type.id}`}
+                                    value={type.labels.en}
+                                    onChange={(event) => setLabel(index, type, 'en', event.target.value)}
+                                />
+                            </td>
+                            <td className="py-2 pe-3">
+                                <Input
+                                    dir="rtl"
+                                    aria-label={`${t('labelAr')} ${type.id}`}
+                                    value={type.labels.ar}
+                                    onChange={(event) => setLabel(index, type, 'ar', event.target.value)}
+                                />
+                            </td>
+                            <td className="py-2 pe-3">
+                                <Checkbox
+                                    aria-label={`${t('enabled')} ${type.id}`}
+                                    checked={type.enabled}
+                                    onCheckedChange={(checked) => update(index, { enabled: checked })}
+                                />
+                            </td>
+                            <td className="py-2">
+                                <input
+                                    type="radio"
+                                    name="defaultType"
+                                    aria-label={`${t('defaultType')} ${type.id}`}
+                                    checked={defaultType === type.id}
+                                    disabled={!type.enabled}
+                                    onChange={() => setDefaultType(type.id)}
+                                />
+                            </td>
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+            <AddEntryForm
+                names={{ id: t('typeId'), en: t('labelEn'), ar: t('labelAr'), add: t('addType') }}
+                taken={types.map((type) => type.id)}
+                onAdd={(id, labels) => setTypes((current) => [...current, { id, labels, enabled: true }])}
+            />
+            <label className="flex items-center gap-2 text-sm">
+                <Checkbox checked={defaultType === ''} onCheckedChange={(checked) => checked && setDefaultType('')} />
+                {t('noDefault')}
+            </label>
+            {bar(c('save'), () =>
+                // The default is saved after the list, and only while its type is still offered.
+                save('notes.types', types, () =>
+                    save(
+                        'notes.default_type',
+                        types.some((type) => type.enabled && type.id === defaultType) ? defaultType : null,
+                    ),
+                ),
+            )}
+        </div>
+    );
+}
+
+function TemplatesForm({ initial }: { initial: NoteTemplate[] }) {
+    const t = useTranslations('admin');
+    const [templates, setTemplates] = useState(initial);
+    const { save, bar } = useListSave();
+    const update = (index: number, patch: Partial<NoteTemplate>) =>
+        setTemplates((current) => current.map((template, i) => (i === index ? { ...template, ...patch } : template)));
+
+    return (
+        <div className="grid gap-4">
+            <div className="grid gap-4">
+                {templates.map((template, index) => {
+                    const text = (field: 'labels' | 'body', locale: keyof Texts, value: string) =>
+                        update(index, { [field]: { ...template[field], [locale]: value } });
+
+                    return (
+                        <fieldset key={template.id} className="grid gap-2 rounded-lg border p-3">
+                            <div className="flex flex-wrap items-center gap-3">
+                                <legend className="font-mono text-xs">{template.id}</legend>
+                                <label className="flex items-center gap-2 text-sm">
+                                    <Checkbox
+                                        aria-label={`${t('enabled')} ${template.id}`}
+                                        checked={template.enabled}
+                                        onCheckedChange={(checked) => update(index, { enabled: checked })}
+                                    />
+                                    {t('enabled')}
+                                </label>
+                            </div>
+                            <div className="grid gap-2 md:grid-cols-2">
+                                <Input
+                                    aria-label={`${t('labelEn')} ${template.id}`}
+                                    value={template.labels.en}
+                                    onChange={(event) => text('labels', 'en', event.target.value)}
+                                />
+                                <Input
+                                    dir="rtl"
+                                    aria-label={`${t('labelAr')} ${template.id}`}
+                                    value={template.labels.ar}
+                                    onChange={(event) => text('labels', 'ar', event.target.value)}
+                                />
+                                <Textarea
+                                    aria-label={`${t('bodyEn')} ${template.id}`}
+                                    className="min-h-40 font-mono text-xs"
+                                    value={template.body.en}
+                                    onChange={(event) => text('body', 'en', event.target.value)}
+                                />
+                                <Textarea
+                                    dir="rtl"
+                                    aria-label={`${t('bodyAr')} ${template.id}`}
+                                    className="min-h-40 font-mono text-xs"
+                                    value={template.body.ar}
+                                    onChange={(event) => text('body', 'ar', event.target.value)}
+                                />
+                            </div>
+                        </fieldset>
+                    );
+                })}
+            </div>
+            <AddEntryForm
+                names={{
+                    id: t('templateId'),
+                    en: t('templateLabelEn'),
+                    ar: t('templateLabelAr'),
+                    add: t('addTemplate'),
+                }}
+                taken={templates.map((template) => template.id)}
+                onAdd={(id, labels) =>
+                    setTemplates((current) => [...current, { id, labels, body: { en: '', ar: '' }, enabled: true }])
+                }
+            />
+            {bar(t('saveTemplates'), () => save('notes.templates', templates))}
+        </div>
+    );
+}
+
+/** ADMIN-B08: an entry is added by a lowercase identifier nothing else uses and a label in each language. */
+export function AddEntryForm({
+    names,
+    taken,
+    onAdd,
+}: {
+    names: { id: string; en: string; ar: string; add: string };
+    taken: string[];
+    onAdd: (id: string, labels: Texts) => void;
+}) {
+    const [id, setId] = useState('');
+    const [labelEn, setLabelEn] = useState('');
+    const [labelAr, setLabelAr] = useState('');
+    const valid = /^[a-z][a-z0-9_]{0,49}$/u.test(id) && !taken.includes(id) && labelEn.trim() && labelAr.trim();
+
+    return (
+        <form
+            className="flex flex-wrap items-end gap-2"
+            onSubmit={(event) => {
+                event.preventDefault();
+
+                if (!valid) {
+                    return;
+                }
+
+                onAdd(id, { en: labelEn.trim(), ar: labelAr.trim() });
+                setId('');
+                setLabelEn('');
+                setLabelAr('');
+            }}
+        >
+            <Input
+                aria-label={names.id}
+                placeholder={names.id}
+                value={id}
+                className="w-40"
+                onChange={(event) => setId(event.target.value.trim().toLowerCase())}
+            />
+            <Input
+                aria-label={names.en}
+                placeholder={names.en}
+                value={labelEn}
+                className="w-44"
+                onChange={(event) => setLabelEn(event.target.value)}
+            />
+            <Input
+                dir="rtl"
+                aria-label={names.ar}
+                placeholder={names.ar}
+                value={labelAr}
+                className="w-44"
+                onChange={(event) => setLabelAr(event.target.value)}
+            />
+            <Button type="submit" variant="secondary" disabled={!valid}>
+                <Plus className="size-4" aria-hidden={true} />
+                {names.add}
+            </Button>
+        </form>
+    );
+}
