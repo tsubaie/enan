@@ -8,8 +8,8 @@ use laravel::time::{Timestamp, ToSpan};
 use laravel::validation::Sometimes;
 use serde::Serialize;
 
+use crate::actions::audit;
 use crate::models::{Task, TaskPolicy, TaskPriority, TaskStatus, User};
-use crate::support::audit;
 use crate::support::tasks::{Band, TaskSort, TaskView, band_of, normalize, search_text, today};
 
 mod completion;

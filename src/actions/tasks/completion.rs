@@ -4,8 +4,8 @@ use laravel::str::Uuid;
 use laravel::time::Timestamp;
 
 use super::{CompleteTask, Completion, Write, at_revision};
+use crate::actions::audit;
 use crate::models::{Task, TaskCompletion, TaskCompletionItem, TaskStatus, User};
-use crate::support::audit;
 
 fn open_subtasks(task: &Task) -> Builder<Task> {
     Task::query().filter(Task::parent_id.eq(task.id) & Task::live() & Task::status.ne(TaskStatus::Completed))
