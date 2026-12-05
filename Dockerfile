@@ -24,6 +24,6 @@ ENV SERVER_HOST=0.0.0.0 SERVER_PORT=8000
 EXPOSE 8000
 USER app
 VOLUME /app/storage
-# shortcut: one container runs migrations, the queue worker and the server; split them into
+# shortcut: one container runs migrations, the queue worker, the scheduler and the server; split them into
 # services once the worker needs its own restarts or scaling. The seed leaves a database that has a member alone.
-CMD ["sh", "-c", "./enan-rust migrate --force && ./enan-rust db:seed --force && { ./enan-rust queue:work & exec ./enan-rust; }"]
+CMD ["sh", "-c", "./enan-rust migrate --force && ./enan-rust db:seed --force && { ./enan-rust queue:work & ./enan-rust schedule:work & exec ./enan-rust; }"]

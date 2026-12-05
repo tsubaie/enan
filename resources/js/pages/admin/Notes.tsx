@@ -14,7 +14,8 @@ import { templates as builtInTemplates } from '../notes/templates';
 import { settingOf, type Setting } from './types';
 import { useWrite } from './write';
 
-type Texts = { en: string; ar: string };
+// A text left empty is saved as null, or not at all.
+type Texts = { en?: string | null; ar?: string | null };
 type NoteType = { id: string; labels: Texts; enabled: boolean };
 type NoteTemplate = NoteType & { body: Texts };
 
@@ -144,7 +145,7 @@ function TypesForm({ initial, initialDefault }: { initial: NoteType[]; initialDe
                             <td className="py-2 pe-3">
                                 <Input
                                     aria-label={`${t('labelEn')} ${type.id}`}
-                                    value={type.labels.en}
+                                    value={type.labels.en ?? ''}
                                     onChange={(event) => setLabel(index, type, 'en', event.target.value)}
                                 />
                             </td>
@@ -152,7 +153,7 @@ function TypesForm({ initial, initialDefault }: { initial: NoteType[]; initialDe
                                 <Input
                                     dir="rtl"
                                     aria-label={`${t('labelAr')} ${type.id}`}
-                                    value={type.labels.ar}
+                                    value={type.labels.ar ?? ''}
                                     onChange={(event) => setLabel(index, type, 'ar', event.target.value)}
                                 />
                             </td>
@@ -229,26 +230,26 @@ function TemplatesForm({ initial }: { initial: NoteTemplate[] }) {
                             <div className="grid gap-2 md:grid-cols-2">
                                 <Input
                                     aria-label={`${t('labelEn')} ${template.id}`}
-                                    value={template.labels.en}
+                                    value={template.labels.en ?? ''}
                                     onChange={(event) => text('labels', 'en', event.target.value)}
                                 />
                                 <Input
                                     dir="rtl"
                                     aria-label={`${t('labelAr')} ${template.id}`}
-                                    value={template.labels.ar}
+                                    value={template.labels.ar ?? ''}
                                     onChange={(event) => text('labels', 'ar', event.target.value)}
                                 />
                                 <Textarea
                                     aria-label={`${t('bodyEn')} ${template.id}`}
                                     className="min-h-40 font-mono text-xs"
-                                    value={template.body.en}
+                                    value={template.body.en ?? ''}
                                     onChange={(event) => text('body', 'en', event.target.value)}
                                 />
                                 <Textarea
                                     dir="rtl"
                                     aria-label={`${t('bodyAr')} ${template.id}`}
                                     className="min-h-40 font-mono text-xs"
-                                    value={template.body.ar}
+                                    value={template.body.ar ?? ''}
                                     onChange={(event) => text('body', 'ar', event.target.value)}
                                 />
                             </div>

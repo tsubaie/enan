@@ -151,6 +151,10 @@ async fn admin_b16_the_audit_log_is_narrowed_by_kind_change_and_day(app: Applica
     record("task.restored").await?;
     record("user.created").await?;
     record("session.signed_in").await?;
+    // An action names what changed before the word for what was done.
+    record("task.title_changed").await?;
+    record("kpi.reading_removed").await?;
+    record("kpi.reading_added").await?;
 
     let list = async |query: &str, count: usize| -> laravel::Result<()> {
         app.get(format!("{}?{query}", route!(audit_entries::index)?))
@@ -164,13 +168,15 @@ async fn admin_b16_the_audit_log_is_narrowed_by_kind_change_and_day(app: Applica
     };
 
     // ADMIN-B72: sign-ins are shown only when asked for.
-    list("", 3).await?;
+    list("", 6).await?;
     list("kind=sign_in", 1).await?;
-    list("kind=tasks", 2).await?;
+    list("kind=tasks", 3).await?;
     list("kind=tasks&change=removed", 1).await?;
-    list("change=added", 1).await?;
+    list("kind=tasks&change=changed", 2).await?;
+    list("change=removed", 2).await?;
+    list("change=added", 2).await?;
     // ADMIN-B73: both days are included.
-    list("from=2026-12-03&to=2026-12-03", 2).await?;
+    list("from=2026-12-03&to=2026-12-03", 5).await?;
     list("to=2026-12-01", 1).await?;
     list("from=2026-12-04", 0).await?;
 
@@ -179,8 +185,34 @@ async fn admin_b16_the_audit_log_is_narrowed_by_kind_change_and_day(app: Applica
         .await
         .assert_inertia()
         // The newest is first, so the oldest is last.
-        .equals("entries.2.action", "task.deleted")
-        .equals("entries.2.actor", admin.name.as_str());
+        .equals("entries.5.action", "task.deleted")
+        .equals("entries.5.actor", admin.name.as_str());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b16_entries_older_than_the_first_hundred_are_reached_by_asking_for_more(
+    app: Application,
+) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+
+    for _ in 0..101 {
+        app::actions::audit::record_change(Some(&admin), "task.deleted", admin.id, json!({})).await?;
+    }
+
+    app.get(route!(audit_entries::index)?)
+        .acting_as(&admin)
+        .await
+        .assert_inertia()
+        .has_count("entries", 100)
+        .equals("more", true);
+    app.get(format!("{}?limit=200", route!(audit_entries::index)?))
+        .acting_as(&admin)
+        .await
+        .assert_inertia()
+        .has_count("entries", 101)
+        .equals("more", false);
 
     Ok(())
 }

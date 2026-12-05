@@ -71,7 +71,7 @@ export default function Ai({ ai, capabilities, settings }: Props) {
 
 Ai.layout = adminLayout;
 
-function Connection({ ai }: { ai: Status }) {
+export function Connection({ ai }: { ai: Status }) {
     const t = useTranslations('admin');
     const { send, pending } = useWrite();
     const { state, error } = ai.connection;
@@ -143,7 +143,7 @@ function KeyRow({ source }: { source: Status['source'] }) {
                                 dir="ltr"
                                 aria-label={t('aiKey')}
                                 placeholder={t('aiKeyPlaceholder')}
-                                maxLength={4096}
+                                maxLength={512}
                                 className="min-w-0 flex-1"
                                 onChange={(event) => setTyped(event.target.value.trim() !== '')}
                             />

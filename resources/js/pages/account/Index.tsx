@@ -22,7 +22,7 @@ type Session = {
     last_activity: string;
     current: boolean;
 };
-type Preference = { key: string; value: string | null; workspace: unknown };
+type Preference = { key: string; value: string | null };
 type Props = {
     account: Account;
     person: { id: string; name: string } | null;

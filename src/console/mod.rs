@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use laravel::console::{Console, command};
 use laravel::schedule::{self, Schedule};
 
-use crate::actions::backups;
+use crate::actions::backups::{self, Restored};
 use crate::jobs::{CreateBackup, PurgeTrash};
 
 // Times are UTC, as the framework's schedule is.
@@ -23,13 +23,23 @@ pub async fn restore_backup(
     /// The database file to replace, such as storage/app/database.sqlite.
     #[arg(long)]
     to: PathBuf,
+    /// Restore although the database looks open: its `-shm` file is left from a crash.
+    #[arg(long)]
+    force: bool,
     console: &mut Console,
 ) -> laravel::Result<()> {
     // ADMIN-B13, ADMIN-B32: only a backup whose sizes and checksums agree with its manifest is restored.
-    if backups::restore(&backups::dir(), &id, &to)? {
-        console.success(format!("Backup `{id}` restored to {}.", to.display()));
-    } else {
-        console.error(format!("`{id}` does not verify as a backup; nothing was changed."));
+    match backups::restore(&backups::dir(), &id, &to, force)? {
+        Restored::Done => console.success(format!(
+            "Backup `{id}` restored to {}. The database it replaced is kept as {}.replaced.",
+            to.display(),
+            to.display()
+        )),
+        Restored::NotABackup => console.error(format!("`{id}` does not verify as a backup; nothing was changed.")),
+        Restored::InUse => console.error(format!(
+            "{} is open: stop the application first, or pass --force if it is not running. Nothing was changed.",
+            to.display()
+        )),
     }
 
     Ok(())

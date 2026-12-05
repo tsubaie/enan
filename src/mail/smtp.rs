@@ -9,7 +9,8 @@ use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
 use crate::actions::{mail_settings, settings};
 
 /// ADMIN-B61: why a message was not sent, in words an administrator can act on: `auth`, `network`,
-/// `tls`, `rejected`, `credentials`, `server`, or `not_configured`.
+/// `tls`, `rejected`, `credentials` (the saved password can no longer be read), `server`, or
+/// `not_configured`.
 #[derive(Debug)]
 pub struct MailFailure(pub &'static str);
 

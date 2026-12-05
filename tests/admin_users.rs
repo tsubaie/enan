@@ -298,3 +298,43 @@ async fn admin_b06_a_member_is_linked_to_one_person(app: Application) -> laravel
 
     Ok(())
 }
+
+#[laravel::test]
+async fn admin_b03_an_administrator_cannot_reset_their_own_password_here(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+
+    app.post(route!(user_password_resets::store, admin.id)?)
+        .from("/")
+        .acting_as(&admin)
+        .await
+        .assert_status(403);
+
+    // The password they know still works: nothing was replaced unseen.
+    assert!(laravel::hash::check("password", &User::find_or_fail(admin.id).await?.password).await);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn acct_b07_an_administrator_cannot_deactivate_themselves(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+
+    // Another active administrator exists, so only the rule about one's own account refuses this.
+    User::factory().admin().create().await?;
+
+    app.patch(route!(users::update, admin.id)?)
+        .from("/")
+        .acting_as(&admin)
+        .form([
+            ("revision", "1"),
+            ("name", "Same"),
+            ("role", "admin"),
+            ("is_active", "false"),
+        ])
+        .await
+        .assert_redirect_back_with_errors(&["is_active"]);
+
+    assert!(User::find_or_fail(admin.id).await?.is_active);
+
+    Ok(())
+}

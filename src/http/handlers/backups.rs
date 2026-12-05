@@ -1,13 +1,12 @@
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 
-use crate::actions;
 use crate::actions::backups;
 use crate::jobs::CreateBackup;
 use crate::models::{BackupPolicy, User};
 use crate::support::locale::Locale;
 
-/// ADMIN-B12: the backups, the retention and the restore notice.
+/// ADMIN-B12: the backups and the restore notice.
 pub async fn index(user: Authenticated<User>, request: Request) -> laravel::Result<Page> {
     user.authorize(BackupPolicy::view_any, ()).await?;
 
@@ -15,7 +14,6 @@ pub async fn index(user: Authenticated<User>, request: Request) -> laravel::Resu
         "admin/Backups",
         props! {
             backups => backups::rows(&backups::dir()),
-            retention => actions::settings::whole("retention.backup_count").await?,
             messages => Locale::of(&request).messages(&["common", "admin", "errors"]),
         },
     ))

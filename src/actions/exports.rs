@@ -1,13 +1,17 @@
 use std::io::Write;
 
-use laravel::model::Model;
+use laravel::db;
+use laravel::str::Uuid;
 use serde::Serialize;
 use serde_json::json;
 
 use crate::actions::audit;
-use crate::models::{AuditEntry, Comment, Note, Person, Setting, Task, User};
+use crate::models::{
+    AuditEntry, Comment, Committee, Kpi, KpiReading, KpiTarget, Note, Objective, Person, Setting, Task, User,
+};
 
 /// ADMIN-B14: everything the workspace holds as one zip: a manifest and one JSON file per table.
+/// shortcut: each module's table is named here one by one; add a new module's table when it lands.
 /// Sessions, queued jobs, sign-in tokens and every secret (passwords, the mail password, the AI
 /// key) are left out: the models never serialize them.
 /// shortcut: built in memory and sent at once; make it a queued job with a download when a workspace outgrows that.
@@ -19,7 +23,20 @@ pub async fn build(actor: &User) -> laravel::Result<Vec<u8>> {
     add(&mut zip, &mut counts, "people", Person::query().get().await?)?;
     add(&mut zip, &mut counts, "tasks", Task::query().get().await?)?;
     add(&mut zip, &mut counts, "notes", Note::query().get().await?)?;
+    add(
+        &mut zip,
+        &mut counts,
+        "note_person",
+        db::query!("SELECT note_id, person_id FROM note_person")
+            .select_as::<NotePerson>()
+            .await?,
+    )?;
     add(&mut zip, &mut counts, "comments", Comment::query().get().await?)?;
+    add(&mut zip, &mut counts, "committees", Committee::query().get().await?)?;
+    add(&mut zip, &mut counts, "objectives", Objective::query().get().await?)?;
+    add(&mut zip, &mut counts, "kpis", Kpi::query().get().await?)?;
+    add(&mut zip, &mut counts, "kpi_readings", KpiReading::query().get().await?)?;
+    add(&mut zip, &mut counts, "kpi_targets", KpiTarget::query().get().await?)?;
     add(&mut zip, &mut counts, "audit_log", AuditEntry::query().get().await?)?;
     add(
         &mut zip,
@@ -42,13 +59,20 @@ pub async fn build(actor: &User) -> laravel::Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// Who a note names: the join table has no model of its own.
+#[derive(Serialize, db::FromRow)]
+struct NotePerson {
+    note_id: Uuid,
+    person_id: Uuid,
+}
+
 type Zip = zip::ZipWriter<std::io::Cursor<Vec<u8>>>;
 
-fn add<M: Model + Serialize>(
+fn add(
     zip: &mut Zip,
     counts: &mut serde_json::Map<String, serde_json::Value>,
     table: &str,
-    rows: Vec<M>,
+    rows: Vec<impl Serialize>,
 ) -> laravel::Result<()> {
     counts.insert(table.to_owned(), json!(rows.len()));
 

@@ -3,7 +3,6 @@ use std::collections::HashMap;
 use laravel::db;
 use laravel::model::{create, update};
 use laravel::str::{self, Uuid};
-use laravel::time::Timestamp;
 use serde::Serialize;
 use serde_json::json;
 
@@ -21,7 +20,6 @@ pub struct Member {
     pub email: String,
     pub role: Role,
     pub is_active: bool,
-    pub last_login_at: Option<Timestamp>,
     /// ADMIN-B06: the person this member is in the directory.
     pub person: Option<LinkedPerson>,
 }
@@ -72,6 +70,8 @@ pub enum Refused {
     LastAdmin,
     /// ADMIN-B06: no such person, or they are already another member.
     PersonTaken,
+    /// ACCT-B07: nobody deactivates their own account.
+    OwnAccount,
 }
 
 pub async fn list() -> laravel::Result<Vec<Member>> {
@@ -102,7 +102,6 @@ pub async fn list() -> laravel::Result<Vec<Member>> {
             email: user.email,
             role: user.role,
             is_active: user.is_active,
-            last_login_at: user.last_login_at,
         })
         .collect())
 }
@@ -150,6 +149,9 @@ pub async fn update(actor: &User, member: &User, input: EditUser) -> laravel::Re
 
         if leaving && User::query().filter(User::active_admins()).count().await? <= 1 {
             return Ok(Err(Refused::LastAdmin));
+        }
+        if !input.is_active && member.id == actor.id {
+            return Ok(Err(Refused::OwnAccount));
         }
 
         let saved = User::query()

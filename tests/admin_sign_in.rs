@@ -138,18 +138,95 @@ async fn admin_b65_google_is_not_served_without_a_client(app: Application) -> la
     Ok(())
 }
 
-#[laravel::test]
+// Obvious fakes: the server's Google client, so the method is served and the handler's rules run.
+fn with_google_client() -> Application {
+    app::testing::configure()
+        .with_env("GOOGLE_CLIENT_ID", "fake-google-client-id")
+        .with_env("GOOGLE_CLIENT_SECRET", "fake-google-client-secret")
+        .create()
+}
+
+#[laravel::test(app = with_google_client)]
 async fn admin_b65_google_never_makes_an_account(app: Application) -> laravel::Result<()> {
-    // The handler's own rule, apart from whether a client is configured.
     let _social = social::fake().with(
         Provider::GOOGLE,
         social::User::fake("google-1").verified_email("stranger@example.com"),
     );
 
     User::factory().create().await?;
-    app.get(route!(google_sign_ins::show)?).await.assert_guest();
+    app.get(route!(google_sign_ins::show)?)
+        .await
+        .assert_redirect_to(route!(sessions::create)?)
+        .assert_guest();
 
     assert_eq!(User::query().count().await?, 1);
+
+    Ok(())
+}
+
+#[laravel::test(app = with_google_client)]
+async fn admin_b65_google_signs_in_the_member_whose_verified_email_matches(app: Application) -> laravel::Result<()> {
+    let member = User::factory().create().await?;
+
+    {
+        let _social = social::fake().with(
+            Provider::GOOGLE,
+            social::User::fake("google-1").verified_email(member.email.to_uppercase()),
+        );
+
+        app.get(route!(google_sign_ins::show)?)
+            .await
+            .assert_redirect_to(route!(home::show)?)
+            .assert_authenticated_as(&member);
+    }
+
+    // From then on the member is known by the Google account, whatever address it carries.
+    app.assert_database_has("users", json!({ "id": member.id.to_string(), "google_id": "google-1" }))
+        .await;
+
+    let _social = social::fake().with(
+        Provider::GOOGLE,
+        social::User::fake("google-1").verified_email("moved@example.com"),
+    );
+
+    app.get(route!(google_sign_ins::show)?)
+        .await
+        .assert_authenticated_as(&member);
+
+    Ok(())
+}
+
+#[laravel::test(app = with_google_client)]
+async fn admin_b65_google_refuses_an_unverified_email_and_a_deactivated_member(
+    app: Application,
+) -> laravel::Result<()> {
+    let member = User::factory().create().await?;
+    let inactive = User::factory().inactive().create().await?;
+
+    {
+        // An address Google did not verify could be anyone's.
+        let _social = social::fake().with(
+            Provider::GOOGLE,
+            social::User::fake("google-1").unverified_email(member.email.as_str()),
+        );
+
+        app.get(route!(google_sign_ins::show)?)
+            .await
+            .assert_redirect_to(route!(sessions::create)?)
+            .assert_guest();
+    }
+    app.assert_database_has("users", json!({ "id": member.id.to_string(), "google_id": null }))
+        .await;
+
+    let _social = social::fake().with(
+        Provider::GOOGLE,
+        social::User::fake("google-2").verified_email(inactive.email.as_str()),
+    );
+
+    app.get(route!(google_sign_ins::show)?)
+        .await
+        .assert_redirect_to(route!(sessions::create)?)
+        .assert_guest();
 
     Ok(())
 }

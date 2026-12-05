@@ -19,12 +19,10 @@ pub async fn show(user: Authenticated<User>, request: Request) -> laravel::Resul
                 "name": user.name,
                 "email": user.email,
                 "role": user.role,
-                "password_changed_at": user.password_changed_at,
             }),
             person => actions::account::person(&user).await?,
             preferences => actions::account::preferences(&user).await?,
             sessions => actions::account::sessions(&user, &current).await?,
-            methods => actions::sign_in_methods::status().await?.enabled,
             messages => Locale::of(&request).messages(&["common", "account", "admin", "auth", "errors"]),
         },
     ))

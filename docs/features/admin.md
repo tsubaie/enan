@@ -48,7 +48,7 @@ Status: **done**, **partly** (what is missing), **left out** (why).
 ### Sign-in
 
 - ADMIN-B63 **done** (it was already here: the emailed code). It is now refused while the method is off.
-- ADMIN-B64 **done.** `/admin/signin` chooses what the login page offers. A method that cannot be served cannot be chosen (a code needs mail, Google needs a client), and at least one servable method stays on. The login page offers exactly what is on, and a request for a method that is off is refused.
+- ADMIN-B64 **done.** `/admin/signin` chooses what the login page offers. A method that cannot be served cannot be chosen (a code needs mail, Google needs a client), and at least one servable method stays on. The login page offers exactly what is on, and a request for a method that is off is refused: its page, sending a code and signing in with one.
 - ADMIN-B65 **partly.** Sign in with Google uses the framework's social login with the server's `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. It never makes an account: a Google account signs in the member whose verified email matches, and is then remembered by its Google id. Missing: saving a client from the page; the page shows the redirect address and whether the server has a client.
 - ADMIN-B66 **left out.** Better Auth is the original's library; the framework's own authentication signs people in here.
 - ADMIN-B76 **left out.** The framework offers no WebAuthn. The method is listed and can never be ticked.
@@ -56,19 +56,19 @@ Status: **done**, **partly** (what is missing), **left out** (why).
 
 ### Users
 
-- ADMIN-B03 **partly.** `/admin/users` lists members, adds one with a temporary password shown once, edits the name, the role and whether the member is active, and makes a new temporary password. A deactivated member is signed out at their next request. Missing: an administrator seeing and ending another member's sessions one by one (deactivating or resetting a password ends them all).
+- ADMIN-B03 **partly.** `/admin/users` lists members, adds one with a temporary password shown once, edits the name, the role and whether the member is active, and makes a new temporary password, for anyone but oneself (one's own password changes on the account page). Nobody deactivates their own account (ACCT-B07). A deactivated member is signed out at their next request and is sent no sign-in code. Missing: an administrator seeing and ending another member's sessions one by one (deactivating or resetting a password ends them all).
 - ADMIN-B04 **done.** The last active administrator cannot be demoted or deactivated.
 - ADMIN-B05 **done** in [account.md](account.md).
 - ADMIN-B06 **done.** The edit dialog links a member to one person; a person already linked is refused.
 
 ### Settings
 
-- ADMIN-B07 **done.** Each setting is a plain-language row with the control its value calls for, saved on its own, validated by the registry, audited, with Reset to default once it differs. The workspace's name, time zone, wallpaper and the tasks' default view take effect at the next request.
+- ADMIN-B07 **partly.** Each setting is a plain-language row with the control its value calls for, saved on its own, validated by the registry, audited (a note vocabulary by its key alone), with Reset to default once it differs. The workspace's name, time zone, wallpaper and the tasks' default view take effect at the next request. Until one is saved, the name is the server's `APP_NAME` and the time zone its `WORKSPACE_TIMEZONE`; with no tasks view chosen ("Automatic") the list opens on Today when something is due, else on Next action. Missing: nothing reads `workspace.principal_person_id`, `workspace.default_locale`, `workspace.arabic_numerals`, or a member's `user.timezone` and `user.numerals` yet. They are stored and shown, and change nothing else: the language still comes from the reader's cookie or browser, and dates and digits from the reader's browser.
 - ADMIN-B08 **partly.** The note types editor stores `notes.types` and `notes.default_type`. Missing: Notes still reads its types from its own enum, its database check and its page's constants, so a type added here is not yet offered on a note.
 - ADMIN-B30 **partly.** The note templates editor stores `notes.templates`. Missing: Notes still offers its two built-in templates.
 - ADMIN-B28 **left out.** Tag management waits for NOTES-B21.
 - ADMIN-B09 **partly.** The thresholds editor sits under the objectives on `/admin/objectives`, stores `kpis.status_thresholds`, validates the order of each direction on the page and on the server, and shows a worked example. The scorecard reads the saved thresholds. Missing: the count of KPIs that would change status.
-- ADMIN-B48 **done** for the trash and the backups: 0 means never. The daily purge deletes tasks, notes, people, committees, KPIs (with their readings and targets) and objectives that outstayed `retention.trash_days`, skips an item something still links to, and deletes the comments of what it deleted. `retention.meeting_files_days` is left out: there are no meeting files.
+- ADMIN-B48 **done** for the trash and the backups: 0 means never. The daily purge deletes tasks, notes, people, committees, KPIs (with their readings and targets) and objectives that outstayed `retention.trash_days`, skips an item something still links to (a person a task, a note or a KPI names), and deletes the comments of what it deleted. Its audit entry counts every kind it deleted. `retention.meeting_files_days` is left out: there are no meeting files.
 - ADMIN-B49 **left out.** The framework has no server-timing header.
 - ADMIN-B42 **done.** The eight built-in wallpapers; the choice shows at once and on every page.
 - ADMIN-B47 **left out.** Uploaded wallpapers need image decoding and a file store that is not here.
@@ -85,21 +85,21 @@ Nothing in this application calls a model yet. These pages store choices for the
 
 ### Email
 
-- ADMIN-B60 **done.** `/admin/mail` saves, replaces and removes the SMTP server. The password is encrypted, never sent to the page, and kept when the field is left empty. Without saved settings the server's `SMTP_*` and `MAIL_FROM` are used.
+- ADMIN-B60 **done.** `/admin/mail` saves, replaces and removes the SMTP server. The password is encrypted, never sent to the page, and kept when the field is left empty and the host and user name are unchanged. A saved password or AI key that can no longer be decrypted (the `APP_KEY` changed) does not break the page: it is named as the cause of a failed test message and can be entered again or removed. Without saved settings the server's `SMTP_*` and `MAIL_FROM` are used.
 - ADMIN-B61 **done.** Mail goes out through SMTP with STARTTLS (587) or TLS from the start (465). "Send test email" sends to the administrator who asked and names why it failed.
 - ADMIN-B62 **done** for the test message and the sign-in code: each is written in the reader's language.
 
 ### Backups and export
 
-- ADMIN-B12 **partly.** The page lists backups, with Create backup (a queued job), Download and Delete. A daily job makes one at 02:30 UTC and keeps the newest `retention.backup_count`. Missing: files (the application stores none), and the schedule shown on the page.
+- ADMIN-B12 **partly.** The page lists backups, with Create backup (a queued job), Download and Delete. A daily job makes one at 02:30 UTC and keeps the newest `retention.backup_count`; the container runs `schedule:work` beside the queue worker, which is what starts it and the purge. A staging folder a stopped backup left is cleared after an hour. Missing: files (the application stores none), and the schedule shown on the page.
 - ADMIN-B44 **done.** A download is checked against its manifest first and is audited. It is a zip of the database and the manifest.
-- ADMIN-B13 **partly.** `laravel backup:restore <id> --to <path>` verifies the backup and replaces the database file at the path, with the application stopped. Missing: maintenance mode.
+- ADMIN-B13 **partly.** `laravel backup:restore <id> --to <path>` verifies the backup and replaces the database file at the path, with the application stopped: a database that is open (it has a `-shm` file) is refused unless `--force` is passed. The database it replaces is kept beside it as `<path>.replaced`. Missing: maintenance mode.
 - ADMIN-B31 **left out.** There are no files to restore.
 - ADMIN-B32 **partly.** A backup whose size or checksum disagrees with its manifest is refused. The archive limits do not apply: a backup is not an archive here.
 - ADMIN-B33 **left out.** The framework's queue has no abort signal for a running job.
 - ADMIN-B46 **partly.** The page says a backup was started and that it appears when it finishes. Missing: live progress and the failure of the last attempt on the page (a failed backup shows on the Jobs page).
 - ADMIN-B41 **done.** The restore notice stands above the list.
-- ADMIN-B14 **partly.** `GET /admin/export` builds and sends a zip with a manifest and one JSON file a table (users without password hashes, people, tasks, notes, comments, audit log, settings without secrets). Missing: it is built in the request, not by a queued job, and has no Markdown renders or documents.
+- ADMIN-B14 **partly.** `GET /admin/export` builds and sends a zip with a manifest and one JSON file a table (users without password hashes, people, tasks, notes and who each names, comments, committees, objectives, KPIs with their readings and targets, audit log, settings without secrets). Missing: it is built in the request, not by a queued job, and has no Markdown renders or documents.
 
 ### Service guarantees
 
@@ -109,7 +109,7 @@ Nothing in this application calls a model yet. These pages store choices for the
 ### Shell
 
 - ADMIN-B19 **done.** The avatar in the header opens the account menu: Account, Administration for an administrator, Sign out.
-- ADMIN-B39 **done.** The overview says what needs the administrator (failed jobs in seven days, no backup, a failed AI test), then lists the pages by group with one line of state each.
+- ADMIN-B39 **done.** The overview says what needs the administrator (failed jobs in seven days, no backup or none for two days, a failed AI test), then lists the pages by group with one line of state each.
 - ADMIN-B40 **done.** The pages are grouped as Workspace, Work and strategy, and Maintenance, in a rail from `lg` and behind a back link below it.
 - ADMIN-B43 **done.** Jobs and audit entries are said in words, grouped by day, with a run of reorders as one line.
 - ADMIN-B70 **done.** Backups show five and the rest behind Show more; jobs and audit entries twenty-five.
@@ -120,7 +120,7 @@ Nothing in this application calls a model yet. These pages store choices for the
 ### Jobs and audit
 
 - ADMIN-B15 **partly.** The page lists what waits, what runs and what failed in the last seven days with attempts and the error. Retry hands a failed job to the queue's own retry; Cancel removes a waiting job. Missing: jobs that succeeded (the framework keeps none).
-- ADMIN-B16 **partly.** The audit log is narrowed by kind, by what was done and by date. Missing: narrowing by actor.
+- ADMIN-B16 **partly.** The audit log is narrowed by kind, by what was done and by date, a hundred entries at a time: Show more asks for the next hundred. Missing: narrowing by actor.
 
 ### Deployment
 
@@ -170,13 +170,14 @@ Each page is the original's, in `resources/js/pages/admin`: `Overview`, `Setting
 
 ## Tests
 
-- `tests/setup_recovery.rs`: ADMIN-B01, B02.
-- `tests/admin_users.rs`: ADMIN-B03, B04, B06.
+- `tests/setup_recovery.rs`: ADMIN-B01, B02, B22.
+- `tests/admin_users.rs`: ADMIN-B03, B04, B06, and ACCT-B07.
+- `tests/login_codes.rs`: ADMIN-B63, and ADMIN-B64 and B03 for a code that is not sent.
 - `tests/admin_settings.rs`: ADMIN-B07, B08, B09, B42.
 - `tests/admin_sign_in.rs`: ADMIN-B64, B65, B72.
 - `tests/admin_mail.rs`: ADMIN-B60, B61.
 - `tests/admin_ai.rs`: ADMIN-B23, B24.
-- `tests/admin_backups.rs`: ADMIN-B12, B13, B14, B44. The snapshot statement itself (`VACUUM INTO`) cannot run inside a test's transaction and is not covered.
+- `tests/admin_backups.rs`: ADMIN-B12, B13, B14, B44. The snapshot statement (`VACUUM INTO`) cannot run inside a test's transaction, so it is proved on a database file of the test's own; `create` as a whole (the snapshot of the application's own database, then the prune) is not covered.
 - `tests/admin_jobs.rs`: ADMIN-B15, B16, B39.
 - `tests/trash_purge.rs`: ADMIN-B48, B72.
 - `resources/js/layouts/admin-sections.test.ts`, `resources/js/pages/admin/*.test.ts(x)`: ADMIN-B08, B09, B15, B39, B40, B43, B64, B65, B72, B73.

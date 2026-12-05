@@ -45,5 +45,6 @@ pub fn refused(outcome: Result<(), Refused>) -> laravel::Result<Redirect> {
         Err(Refused::Conflict) => invalid!(revision => "conflict"),
         Err(Refused::LastAdmin) => invalid!(role => "last_admin"),
         Err(Refused::PersonTaken) => invalid!(person_id => "person_taken"),
+        Err(Refused::OwnAccount) => invalid!(is_active => "own_account"),
     }
 }

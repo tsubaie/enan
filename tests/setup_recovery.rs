@@ -3,6 +3,7 @@ use app::http::handlers::{home, recovery as recovery_page, sessions, workspace_s
 use app::models::{Person, RecoveryToken, Role, User, WorkspaceSetup};
 use app::support::digest::sha256;
 use laravel::model::create;
+use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 
 const PASSWORD: &str = "a long enough password";
@@ -187,7 +188,7 @@ async fn admin_b02_recovery_does_not_exist_unless_the_operator_set_a_token(app: 
 }
 
 #[laravel::test]
-async fn admin_b02_a_used_recovery_token_is_refused(_app: Application) -> laravel::Result<()> {
+async fn admin_b02_the_action_recovers_nothing_without_a_token(_app: Application) -> laravel::Result<()> {
     // The action's own rule: with no token configured there is nothing to recover with.
     let input = recovery::Recovery {
         token: "t".to_owned(),
@@ -196,6 +197,113 @@ async fn admin_b02_a_used_recovery_token_is_refused(_app: Application) -> larave
     };
 
     assert_eq!(recovery::recover(&input).await?, Err("not_found"));
+    assert_eq!(RecoveryToken::query().count().await?, 0);
+
+    Ok(())
+}
+
+// An obvious fake: the operator's token as a test's own application is given it.
+const RECOVERY_TOKEN: &str = "fake-recovery-token-for-tests";
+
+fn with_recovery_token() -> Application {
+    app::testing::configure()
+        .with_env("RECOVERY_TOKEN", RECOVERY_TOKEN)
+        .create()
+}
+
+fn recovery_input(token: &str, email: &str) -> recovery::Recovery {
+    recovery::Recovery {
+        token: token.to_owned(),
+        email: email.to_owned(),
+        password: PASSWORD.into(),
+    }
+}
+
+#[laravel::test(app = with_recovery_token)]
+async fn admin_b02_recovery_resets_an_active_administrator_once(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let member = User::factory().create().await?;
+    let inactive = User::factory().admin().inactive().create().await?;
+    let (owner, now) = (admin.id.to_string(), laravel::now().timestamp());
+
+    laravel::db::query!(
+        "INSERT INTO sessions (id, user_id, ip_address, user_agent, payload, last_activity)
+         VALUES ('elsewhere', {owner}, '10.0.0.1', 'Firefox', '', {now})"
+    )
+    .insert()
+    .await?;
+    settings::write(None, "auth.sign_in_methods", &serde_json::json!(["code"])).await?;
+
+    // A wrong token, a member and a deactivated administrator recover nothing.
+    assert_eq!(
+        recovery::recover(&recovery_input("a-wrong-token", &admin.email)).await?,
+        Err("forbidden")
+    );
+    for email in [&member.email, &inactive.email] {
+        assert_eq!(
+            recovery::recover(&recovery_input(RECOVERY_TOKEN, email)).await?,
+            Err("not_found")
+        );
+    }
+    assert_eq!(RecoveryToken::query().count().await?, 0);
+    assert!(laravel::hash::check("password", &User::find_or_fail(member.id).await?.password).await);
+
+    app.post(route!(recovery_page::store)?)
+        .from("/")
+        .form([
+            ("token", RECOVERY_TOKEN),
+            ("email", admin.email.as_str()),
+            ("password", PASSWORD),
+        ])
+        .await
+        .assert_redirect_to(route!(sessions::create)?)
+        .assert_guest();
+
+    // The new password is the administrator's, their sessions ended, and password sign-in is back on.
+    assert!(laravel::hash::check(PASSWORD, &User::find_or_fail(admin.id).await?.password).await);
+    app.assert_database_missing("sessions", serde_json::json!({ "id": "elsewhere" }))
+        .await;
+    assert_eq!(
+        settings::get("auth.sign_in_methods").await?,
+        serde_json::json!(["password", "code"])
+    );
+
+    // The token worked once: only its hash was kept, and it is refused from then on.
+    assert_eq!(RecoveryToken::query().count().await?, 1);
+    assert_eq!(
+        recovery::recover(&recovery_input(RECOVERY_TOKEN, &admin.email)).await?,
+        Err("state")
+    );
+
+    Ok(())
+}
+
+#[laravel::test(app = with_recovery_token)]
+async fn admin_b22_recovery_is_throttled_on_the_clients_address(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let attempt = async |token: &str| -> laravel::Result<TestResponse> {
+        Ok(app
+            .post(route!(recovery_page::store)?)
+            .from("/")
+            .form([
+                ("token", token),
+                ("email", admin.email.as_str()),
+                ("password", PASSWORD),
+            ])
+            .await)
+    };
+
+    for _ in 0..5 {
+        attempt("a-wrong-token")
+            .await?
+            .assert_redirect_back_with_errors(&["token"]);
+    }
+
+    // The sixth try in the window is refused even with the right token.
+    attempt(RECOVERY_TOKEN)
+        .await?
+        .assert_redirect_back_with_errors(&["token"]);
+    assert!(laravel::hash::check("password", &User::find_or_fail(admin.id).await?.password).await);
     assert_eq!(RecoveryToken::query().count().await?, 0);
 
     Ok(())

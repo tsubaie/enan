@@ -23,7 +23,7 @@ type Status = {
 };
 
 const sourceKey = { saved: 'mailSaved', environment: 'mailFromServer', none: 'mailNotSetUp' } as const;
-const reasons = ['auth', 'network', 'tls', 'rejected', 'server', 'not_configured'] as const;
+const reasons = ['auth', 'network', 'tls', 'rejected', 'credentials', 'server', 'not_configured'] as const;
 
 // ADMIN-B60 and ADMIN-B61, ported from Enan's MailPage: whether mail is set up and from where, a
 // test message to the administrator's own address, and the server's settings.

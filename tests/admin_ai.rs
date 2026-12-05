@@ -110,7 +110,10 @@ async fn admin_b23_the_connection_test_names_the_cause(app: Application) -> lara
     };
 
     // With no key nothing is sent.
-    assert_eq!(state(&app).await?, ("failed".to_owned(), Some("key".to_owned())));
+    assert_eq!(
+        state(&app).await?,
+        ("failed".to_owned(), Some("invalid_key".to_owned()))
+    );
 
     app.put(route!(ai_credentials::update)?)
         .from("/")
@@ -127,19 +130,56 @@ async fn admin_b23_the_connection_test_names_the_cause(app: Application) -> lara
     }
     {
         let _http = client::fake().with("openrouter.ai/*", client::response().status(401));
-        assert_eq!(state(&app).await?, ("failed".to_owned(), Some("key".to_owned())));
+        assert_eq!(
+            state(&app).await?,
+            ("failed".to_owned(), Some("invalid_key".to_owned()))
+        );
     }
     {
         let _http = client::fake().with(
             "openrouter.ai/*",
             client::response().json(json!({ "data": { "limit_remaining": 0 } })),
         );
-        assert_eq!(state(&app).await?, ("failed".to_owned(), Some("credit".to_owned())));
+        assert_eq!(state(&app).await?, ("failed".to_owned(), Some("billing".to_owned())));
     }
     {
         let _http = client::fake().with("openrouter.ai/*", client::failed_connection());
         assert_eq!(state(&app).await?, ("failed".to_owned(), Some("network".to_owned())));
     }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b24_a_key_that_can_no_longer_be_read_counts_as_none_and_can_be_replaced(
+    app: Application,
+) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let save = async |app: &Application| -> laravel::Result<laravel::testing::TestResponse> {
+        Ok(app
+            .put(route!(ai_credentials::update)?)
+            .from("/")
+            .acting_as(&admin)
+            .form([("api_key", KEY)])
+            .await)
+    };
+
+    save(&app).await?;
+    // What a key sealed with another application key looks like to this server.
+    laravel::db::query!("UPDATE ai_credentials SET api_key = 'not-sealed-with-this-key'")
+        .update()
+        .await?;
+
+    app.get(route!(ai_settings::show)?)
+        .acting_as(&admin)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("ai.source", "none");
+
+    save(&app).await?.assert_redirect_back_without_errors();
+    assert_eq!(app::actions::ai::status().await?.source, "saved");
+    assert_eq!(AiCredential::query().count().await?, 1);
 
     Ok(())
 }

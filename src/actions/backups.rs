@@ -2,8 +2,9 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-use laravel::db;
+use laravel::db::{self, AnyConnection};
 use laravel::str::{self, Uuid};
 use serde::Serialize;
 use serde_json::json;
@@ -15,6 +16,7 @@ use crate::support::digest::sha256_file;
 
 const MANIFEST: &str = "manifest.json";
 const DATABASE: &str = "db.sqlite";
+const STAGING: &str = ".staging-";
 
 /// ADMIN-B12: a backup as the page lists it.
 #[derive(Debug, Serialize)]
@@ -83,15 +85,14 @@ pub fn verify(dir: &Path, id: &str) -> Option<Backup> {
 /// ADMIN-B12: snapshots the database into a new backup, then keeps the newest `retention.backup_count`.
 pub async fn create(dir: &Path) -> laravel::Result<Backup> {
     let id = str::uuid7().to_string();
-    let staging = dir.join(format!(".staging-{id}"));
+    let staging = dir.join(format!("{STAGING}{id}"));
 
+    clear_abandoned(dir);
     fs::create_dir_all(&staging)?;
 
-    let target = staging.join(DATABASE).to_string_lossy().into_owned();
-    // ADMIN-B33: a consistent copy while the application keeps running.
-    let snapshot = db::query!("VACUUM INTO {target}").statement().await;
+    let snapshot = snapshot(db::default_connection()?, &staging.join(DATABASE)).await;
 
-    let sealed = snapshot.and_then(|_| Ok(seal(&staging, &id)?));
+    let sealed = snapshot.and_then(|()| Ok(seal(&staging, &id)?));
 
     // A backup that does not finish leaves nothing behind.
     let backup = match sealed.and_then(|backup| Ok(fs::rename(&staging, dir.join(&id)).map(|()| backup)?)) {
@@ -106,6 +107,31 @@ pub async fn create(dir: &Path) -> laravel::Result<Backup> {
     prune(dir, settings::whole("retention.backup_count").await?);
 
     Ok(backup)
+}
+
+/// ADMIN-B33: a consistent copy of the connection's database at `target`, while the application keeps running.
+pub async fn snapshot(connection: AnyConnection, target: &Path) -> laravel::Result<()> {
+    let target = target.to_string_lossy().into_owned();
+
+    db::query!(connection, "VACUUM INTO {target}").statement().await?;
+
+    Ok(())
+}
+
+/// A worker stopped in the middle of a backup leaves its staging folder: a whole copy of the database
+/// nothing lists or prunes. One older than an hour belongs to no backup still being written.
+pub fn clear_abandoned(dir: &Path) {
+    let abandoned = |entry: &fs::DirEntry| {
+        entry.file_name().to_string_lossy().starts_with(STAGING)
+            && entry
+                .metadata()
+                .and_then(|found| found.modified())
+                .is_ok_and(|at| at.elapsed().is_ok_and(|age| age > Duration::from_secs(3600)))
+    };
+
+    for entry in fs::read_dir(dir).into_iter().flatten().flatten().filter(abandoned) {
+        let _ = fs::remove_dir_all(entry.path());
+    }
 }
 
 /// Writes the manifest for the database file in `folder`, naming the backup `id`.
@@ -148,6 +174,8 @@ pub async fn delete(actor: &User, dir: &Path, id: &str) -> laravel::Result<bool>
         return Ok(false);
     }
 
+    // The folder goes first, so the log never says deleted of a backup that is still there.
+    fs::remove_dir_all(dir.join(id))?;
     audit::record_change(
         Some(actor),
         "backup.deleted",
@@ -155,7 +183,6 @@ pub async fn delete(actor: &User, dir: &Path, id: &str) -> laravel::Result<bool>
         json!({ "id": id }),
     )
     .await?;
-    fs::remove_dir_all(dir.join(id))?;
 
     Ok(true)
 }
@@ -187,25 +214,51 @@ pub async fn archive(actor: &User, dir: &Path, id: &str) -> laravel::Result<Opti
     Ok(Some(bytes))
 }
 
+/// What `restore` did.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Restored {
+    Done,
+    /// The folder does not verify as a backup.
+    NotABackup,
+    /// The database at the target is open: the application is still running.
+    InUse,
+}
+
 /// ADMIN-B13: puts a verified backup's database at `target`, written beside it and renamed over
-/// it, so a failure leaves the database that was there. The application must not be running.
-pub fn restore(dir: &Path, id: &str, target: &Path) -> std::io::Result<bool> {
+/// it, so a failure leaves the database that was there, and the one replaced is kept beside it as
+/// `<target>.replaced`. The application must not be running: SQLite keeps `<target>-shm` while any
+/// connection is open, so a target that has one is refused unless `force` says it is left from a crash.
+pub fn restore(dir: &Path, id: &str, target: &Path, force: bool) -> std::io::Result<Restored> {
     if verify(dir, id).is_none() {
-        return Ok(false);
+        return Ok(Restored::NotABackup);
     }
 
-    let staged = target.with_extension("restoring");
+    let beside = |suffix: &str| {
+        let mut path = target.as_os_str().to_owned();
+
+        path.push(suffix);
+        PathBuf::from(path)
+    };
+
+    if !force && beside("-shm").exists() {
+        return Ok(Restored::InUse);
+    }
+
+    let staged = beside(".restoring");
 
     fs::copy(dir.join(id).join(DATABASE), &staged)?;
+    // On the disk before it takes the name, so a power cut cannot leave half a database under it.
+    fs::File::open(&staged)?.sync_all()?;
+
+    if target.exists() {
+        fs::rename(target, beside(".replaced"))?;
+    }
     fs::rename(&staged, target)?;
 
-    // The journal of the database that was replaced must not be replayed over the restored one.
-    for suffix in ["-wal", "-shm"] {
-        let mut journal = target.as_os_str().to_owned();
+    // The journal of the database that was replaced must not be replayed over the restored one: it
+    // stays with the one it belongs to.
+    let _ = fs::rename(beside("-wal"), beside(".replaced-wal"));
+    let _ = fs::remove_file(beside("-shm"));
 
-        journal.push(suffix);
-        let _ = fs::remove_file(journal);
-    }
-
-    Ok(true)
+    Ok(Restored::Done)
 }

@@ -51,16 +51,40 @@ pub struct SaveMailSettings {
     pub from_address: String,
 }
 
+/// The saved server. `Some(None)` when it is there and can no longer be read: its password was
+/// sealed with an application key the server no longer has.
+async fn saved() -> laravel::Result<Option<Option<MailSettings>>> {
+    match MailSettings::query().first().await {
+        Ok(saved) => Ok(saved.map(Some)),
+        Err(_) if MailSettings::query().exists().await? => Ok(Some(None)),
+        Err(error) => Err(error),
+    }
+}
+
 pub async fn status() -> laravel::Result<MailStatus> {
-    if let Some(saved) = MailSettings::query().first().await? {
-        return Ok(MailStatus {
-            source: "saved",
-            host: Some(saved.host),
-            port: Some(saved.port),
-            username: Some(saved.username),
-            from_address: Some(saved.from_address),
-            has_password: saved.password.is_some(),
-        });
+    match saved().await? {
+        Some(Some(saved)) => {
+            return Ok(MailStatus {
+                source: "saved",
+                host: Some(saved.host),
+                port: Some(saved.port),
+                username: Some(saved.username),
+                from_address: Some(saved.from_address),
+                has_password: saved.password.is_some(),
+            });
+        }
+        // Unreadable: the page still opens, so the server can be entered again or removed.
+        Some(None) => {
+            return Ok(MailStatus {
+                source: "saved",
+                host: None,
+                port: None,
+                username: None,
+                from_address: None,
+                has_password: false,
+            });
+        }
+        None => {}
     }
 
     let config = laravel::config();
@@ -88,7 +112,11 @@ pub async fn status() -> laravel::Result<MailStatus> {
 
 /// The server to send through, or `None` when none is set up. A saved server takes the place of the environment's.
 pub async fn server() -> laravel::Result<Option<Server>> {
-    if let Some(saved) = MailSettings::query().first().await? {
+    if let Some(saved) = saved().await? {
+        let Some(saved) = saved else {
+            return Err(MailFailure("credentials").into());
+        };
+
         return Ok(Some(Server {
             host: saved.host,
             port: saved.port,
@@ -113,13 +141,21 @@ pub async fn server() -> laravel::Result<Option<Server>> {
     })
 }
 
-/// ADMIN-B60: a password left empty keeps the saved one; with nothing saved yet it keeps the
-/// server's `SMTP_PASSWORD` while the host and user are still the server's own.
+/// ADMIN-B60: a password left empty keeps the saved one while the host and user stay the same, so
+/// a password is never offered to another server; with nothing saved yet it keeps the server's
+/// `SMTP_PASSWORD` on the same condition.
 pub async fn save(actor: &User, input: SaveMailSettings) -> laravel::Result<()> {
     let username = input.username.unwrap_or_default();
 
     db::transaction(async |_| {
-        let previous = MailSettings::query().first().await?;
+        let previous = match saved().await? {
+            Some(None) => {
+                // What cannot be read cannot be kept: the new settings take its place.
+                MailSettings::query().delete().await?;
+                None
+            }
+            readable => readable.flatten(),
+        };
         let config = laravel::config();
         let env = config.section::<MailServer>();
         let same_as_env = env.host.as_deref().map(str::to_lowercase).as_deref() == Some(input.host.as_str())
@@ -127,7 +163,10 @@ pub async fn save(actor: &User, input: SaveMailSettings) -> laravel::Result<()> 
 
         let password = match (&input.password, &previous) {
             (Some(password), _) => Some(password.clone()),
-            (None, Some(saved)) => saved.password.clone().map(|password| password.into_inner()),
+            (None, Some(saved)) if saved.host == input.host && saved.username == username => {
+                saved.password.clone().map(|password| password.into_inner())
+            }
+            (None, Some(_)) => None,
             (None, None) if same_as_env => env.password.clone(),
             (None, None) => None,
         };

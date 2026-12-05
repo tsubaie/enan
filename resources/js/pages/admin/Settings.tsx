@@ -1,6 +1,5 @@
-import { Head, Link, router } from '@inertiajs/react';
+import { Head, Link } from '@inertiajs/react';
 import { ArrowUpRight, Check } from 'lucide-react';
-import { useEffect } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { ChoiceSelect } from '@/components/ChoiceSelect';
@@ -14,7 +13,7 @@ import { NumberSetting, SettingRowFrame, TextSetting, useSaveSetting, type Save 
 import { settingOf, type Setting } from './types';
 
 type Person = { id: string; full_name: string };
-type Props = { settings: Setting[]; people?: Person[] };
+type Props = { settings: Setting[]; people: Person[] };
 
 const NONE = 'none';
 // ADMIN-B42: the built-in wallpapers. Uploading one's own (ADMIN-B47) is not ported.
@@ -26,16 +25,13 @@ export default function Settings({ settings, people }: Props) {
     const t = useTranslations('admin');
     const { save, pending, refusal } = useSaveSetting();
 
-    // The directory is asked for once the page is up: only the principal's row needs it.
-    useEffect(() => router.reload({ only: ['people'] }), []);
-
     return (
         <>
             <Head title={t('settings')} />
             <div className="grid gap-2">
                 <p className="text-sm font-light text-text-muted">{t('settingsDescription')}</p>
                 {refusal}
-                <WorkspaceSection settings={settings} people={people ?? []} save={save} />
+                <WorkspaceSection settings={settings} people={people} save={save} />
                 <div className="mt-8">
                     <WallpaperPicker
                         value={String(settingOf(settings, 'workspace.wallpaper').value)}

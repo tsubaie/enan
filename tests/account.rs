@@ -45,22 +45,16 @@ async fn acct_b05_the_page_shows_the_account_and_says_when_no_person_is_linked(
         .equals("person", serde_json::Value::Null)
         .has_count("preferences", 4)
         .equals("preferences.0.key", "user.locale")
-        .equals("preferences.0.value", serde_json::Value::Null)
-        .equals("preferences.0.workspace", "en");
+        .equals("preferences.0.value", serde_json::Value::Null);
 
     let mut person = Person::factory().named("Amal").create().await?;
-    update!(person {
-        user_id: user.id,
-        organization: "Court"
-    })
-    .await?;
+    update!(person { user_id: user.id }).await?;
 
     app.get(route!(account::show)?)
         .acting_as(&user)
         .await
         .assert_inertia()
-        .equals("person.name", "Amal")
-        .equals("person.organization", "Court");
+        .equals("person.name", "Amal");
 
     Ok(())
 }

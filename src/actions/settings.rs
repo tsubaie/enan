@@ -14,8 +14,6 @@ pub struct SettingRow {
     pub key: &'static str,
     pub value: Value,
     pub default: Value,
-    /// Whether an administrator ever saved it, so a default can stand for "not decided".
-    pub saved: bool,
 }
 
 /// Why a setting was not saved, as the page words it.
@@ -38,7 +36,6 @@ pub async fn all() -> laravel::Result<Vec<SettingRow>> {
 
             Some(SettingRow {
                 key,
-                saved: chosen.is_some(),
                 value: chosen.unwrap_or_else(|| default.clone()),
                 default,
             })
@@ -83,14 +80,6 @@ pub async fn whole(key: &str) -> laravel::Result<u64> {
     Ok(get(key).await?.as_u64().unwrap_or_default())
 }
 
-/// Whether an administrator ever saved this key, so a default can stand for "not decided".
-pub async fn is_saved(key: &str) -> laravel::Result<bool> {
-    Setting::query()
-        .filter(Setting::key.eq(key) & Setting::owner.eq(Setting::WORKSPACE))
-        .exists()
-        .await
-}
-
 /// ADMIN-B07: validated against the registry, saved and audited as one change.
 pub async fn update(actor: &User, key: &str, value: &Value) -> laravel::Result<Result<Value, Refused>> {
     if !WORKSPACE_KEYS.contains(&key) {
@@ -105,7 +94,7 @@ pub async fn update(actor: &User, key: &str, value: &Value) -> laravel::Result<R
     };
 
     db::transaction(async |_| {
-        // The principal is drawn for everyone, so it names a person who exists and is not in the trash.
+        // The principal names a person who exists and is not in the trash. Nothing reads it yet (ADMIN-B07).
         if key == "workspace.principal_person_id"
             && let Some(id) = value.as_str().and_then(|id| id.parse::<Uuid>().ok())
             && !Person::query()
@@ -130,13 +119,14 @@ pub async fn update(actor: &User, key: &str, value: &Value) -> laravel::Result<R
 pub async fn write(actor: Option<&User>, key: &str, value: &Value) -> laravel::Result<()> {
     store(Setting::WORKSPACE, key, value, actor).await?;
 
-    audit::record_change(
-        actor,
-        "setting.updated",
-        AuditEntry::WORKSPACE,
-        json!({ "key": key, "value": value }),
-    )
-    .await
+    // A note vocabulary can be long, so the log names it without copying it.
+    let details = if key.starts_with("notes.") {
+        json!({ "key": key })
+    } else {
+        json!({ "key": key, "value": value })
+    };
+
+    audit::record_change(actor, "setting.updated", AuditEntry::WORKSPACE, details).await
 }
 
 /// ACCT-B04: a member's own value for one of their preferences, when they chose one.

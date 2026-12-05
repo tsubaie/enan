@@ -25,7 +25,10 @@ pub async fn apply_workspace_settings(auth: Auth<User>, request: Request, next: 
     let keys = [TIMEZONE, NAME, WALLPAPER, TASKS_VIEW];
 
     for (key, value) in settings::for_request(&keys, member.as_ref()).await? {
-        if let Some(key) = keys.iter().chain(&[THEME]).find(|known| **known == key) {
+        // A null is "not chosen" (the tasks view is then worked out), which is the same as no value.
+        if !value.is_null()
+            && let Some(key) = keys.iter().chain(&[THEME]).find(|known| **known == key)
+        {
             context::add_hidden(key, value);
         }
     }

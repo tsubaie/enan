@@ -1,6 +1,6 @@
 use app::actions::{settings, trash};
 use app::jobs::PurgeTrash;
-use app::models::{AuditEntry, Committee, Note, Person, Task, User};
+use app::models::{AuditEntry, Committee, Kpi, Note, Objective, Person, Task, User};
 use laravel::testing::prelude::*;
 use serde_json::json;
 
@@ -39,7 +39,10 @@ async fn admin_b48_the_purge_deletes_what_outstayed_the_retention(app: Applicati
     assert_eq!(entry.actor_id, None);
     assert_eq!(
         entry.details,
-        Some(json!({ "tasks": 1, "notes": 1, "people": 1, "committees": 1, "kpis": 0 }))
+        Some(json!({
+            "tasks": 1, "notes": 1, "people": 1, "committees": 1, "kpis": 0,
+            "objectives": 0, "kpi_readings": 0, "kpi_targets": 0,
+        }))
     );
 
     Ok(())
@@ -61,6 +64,40 @@ async fn admin_b48_an_item_something_still_links_to_waits_and_no_other_row_chang
     assert!(Person::find(owner.id).await?.is_some());
     let child = Task::find_or_fail(child.id).await?;
     assert_eq!((child.parent_id, child.owner_id), (Some(parent.id), Some(owner.id)));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b48_a_person_who_owns_a_live_kpi_waits_and_the_kpi_keeps_its_owner(
+    app: Application,
+) -> laravel::Result<()> {
+    let owner = Person::factory().named("Owner").trashed().create().await?;
+    let kpi = Kpi::factory().owned_by(&owner).create().await?;
+
+    app.travel(31.days());
+    assert_eq!(trash::purge().await?, 0);
+
+    assert!(Person::find(owner.id).await?.is_some());
+    assert_eq!(Kpi::find_or_fail(kpi.id).await?.owner_id, Some(owner.id));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b48_a_purge_of_an_objective_alone_is_counted_and_audited(app: Application) -> laravel::Result<()> {
+    let objective = Objective::factory().trashed().create().await?;
+
+    app.travel(31.days());
+    assert_eq!(trash::purge().await?, 1);
+
+    assert!(Objective::find(objective.id).await?.is_none());
+
+    let entry = AuditEntry::first_where(AuditEntry::action.eq("trash.purged"))
+        .await?
+        .expect("one entry for the run");
+
+    assert_eq!(entry.details.expect("the counts")["objectives"], json!(1));
 
     Ok(())
 }

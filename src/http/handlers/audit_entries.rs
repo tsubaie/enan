@@ -15,13 +15,15 @@ pub async fn index(
     user.authorize(AuditEntryPolicy::view_any, ()).await?;
 
     let zone = actions::settings::text("workspace.timezone").await?;
+    let (entries, more) = actions::audit::entries(&filter, &zone).await?;
 
     Ok(inertia::render(
         "admin/Audit",
         props! {
-            entries => actions::audit::entries(&filter, &zone).await?,
-            kinds => KINDS.iter().map(|(kind, prefixes)| (*kind, *prefixes)).collect::<Vec<_>>(),
-            changes => CHANGES.iter().map(|(change, words)| (*change, *words)).collect::<Vec<_>>(),
+            entries => entries,
+            more => more,
+            kinds => KINDS.iter().map(|(kind, _)| *kind).collect::<Vec<_>>(),
+            changes => CHANGES.iter().map(|(change, _)| *change).collect::<Vec<_>>(),
             filter => serde_json::json!({
                 "kind": filter.kind, "change": filter.change, "from": filter.from, "to": filter.to,
             }),

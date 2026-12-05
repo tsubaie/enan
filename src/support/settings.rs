@@ -1,5 +1,6 @@
 use serde_json::{Value, json};
 
+use crate::config::workspace::Workspace;
 use crate::support::tasks::TaskView;
 
 /// ADMIN-B07: the settings registry. Keys are the contract: each has a default and a rule for what
@@ -42,10 +43,15 @@ pub const AI_CAPABILITIES: &[&str] = &[
 
 pub fn default_of(key: &str) -> Option<Value> {
     Some(match key {
-        "workspace.name" => json!("Enan"),
-        "workspace.principal_person_id" | "ai.monthly_budget_micros" | "notes.default_type" => Value::Null,
+        // Until an administrator saves one, the name and the time zone are the server's own.
+        "workspace.name" => json!(laravel::config().app.name),
+        "workspace.timezone" => json!(laravel::config().section::<Workspace>().timezone),
+        // `tasks.default_view`: none chosen means the view is worked out from what is due.
+        "workspace.principal_person_id" | "ai.monthly_budget_micros" | "notes.default_type" | "tasks.default_view" => {
+            Value::Null
+        }
         "workspace.default_locale" | "user.locale" => json!("en"),
-        "workspace.timezone" | "user.timezone" => json!("UTC"),
+        "user.timezone" => json!("UTC"),
         "workspace.arabic_numerals" => json!(false),
         "workspace.wallpaper" => json!("jade"),
         "retention.trash_days" => json!(30),
@@ -61,7 +67,6 @@ pub fn default_of(key: &str) -> Option<Value> {
             "higher": { "on": 0.99, "near": 0.85 },
             "lower": { "on": 1.01, "near": 1.18 },
         }),
-        "tasks.default_view" => json!("today"),
         "user.theme" => json!("dark"),
         "user.numerals" => json!("western"),
         _ => return None,
@@ -93,14 +98,12 @@ pub fn accept(key: &str, value: &Value) -> Option<Value> {
                     .as_u64()
                     .is_some_and(|micros| (1..=1_000_000_000_000_000).contains(&micros))
         }
-        "notes.types" => list(value)?.iter().all(|entry| is_vocabulary(entry, false)),
-        "notes.templates" => list(value)?.iter().all(|entry| is_vocabulary(entry, true)),
-        "notes.default_type" => value.is_null() || value.is_string(),
+        "notes.types" => is_vocabularies(value, false),
+        "notes.templates" => is_vocabularies(value, true),
+        "notes.default_type" => value.is_null() || value.as_str().is_some_and(|id| id.len() <= MAX_ID),
         "kpis.status_thresholds" => is_thresholds(value),
         "tasks.default_view" => {
-            let view = serde_json::from_value::<TaskView>(value.clone()).ok()?;
-
-            view != TaskView::Trash
+            value.is_null() || serde_json::from_value::<TaskView>(value.clone()).ok()? != TaskView::Trash
         }
         "user.theme" => one_of(value, &["dark", "light"]),
         "user.numerals" => one_of(value, &["western", "arabic"]),
@@ -150,19 +153,31 @@ fn whole_within(value: &Value, max: u64) -> bool {
     value.as_u64().is_some_and(|number| number <= max)
 }
 
+const MAX_ID: usize = 64;
+const MAX_ENTRIES: usize = 50;
+const MAX_TEXT: usize = 20_000;
+
+fn is_vocabularies(value: &Value, with_body: bool) -> bool {
+    list(value).is_some_and(|entries| {
+        entries.len() <= MAX_ENTRIES && entries.iter().all(|entry| is_vocabulary(entry, with_body))
+    })
+}
+
 /// A note type or template: an identifier, a label in each language, whether it is offered, and for a template its body.
 fn is_vocabulary(entry: &Value, with_body: bool) -> bool {
+    // A text left empty arrives as null: the framework turns empty input into null, nested input too.
+    let text_ok = |text: &Value| text.is_null() || text.as_str().is_some_and(|text| text.chars().count() <= MAX_TEXT);
     let texts = |field: &str| {
         entry.get(field).and_then(Value::as_object).is_some_and(|by_locale| {
             by_locale
                 .iter()
-                .all(|(locale, text)| ["en", "ar"].contains(&locale.as_str()) && text.is_string())
+                .all(|(locale, text)| ["en", "ar"].contains(&locale.as_str()) && text_ok(text))
         })
     };
     let id_ok = entry
         .get("id")
         .and_then(Value::as_str)
-        .is_some_and(|id| !id.is_empty() && id.len() <= 64);
+        .is_some_and(|id| !id.is_empty() && id.len() <= MAX_ID);
 
     id_ok && texts("labels") && entry.get("enabled").is_some_and(Value::is_boolean) && (!with_body || texts("body"))
 }

@@ -25,7 +25,7 @@ pub struct Connection {
     /// `untested`, `ok` or `failed`.
     pub state: String,
     pub checked_at: Option<Timestamp>,
-    /// Why it failed, by cause: `key`, `credit`, `rate_limit`, `network` or `provider`.
+    /// Why it failed, by cause: `invalid_key`, `billing`, `rate_limit`, `network` or `provider`.
     pub error: Option<String>,
 }
 
@@ -37,8 +37,13 @@ pub struct SaveKey {
 }
 
 async fn key() -> laravel::Result<Option<(String, &'static str)>> {
-    if let Some(saved) = AiCredential::first_where(AiCredential::provider.eq(AiCredential::OPENROUTER)).await? {
-        return Ok(Some((saved.api_key.into_inner(), "saved")));
+    match AiCredential::first_where(AiCredential::provider.eq(AiCredential::OPENROUTER)).await {
+        Ok(Some(saved)) => return Ok(Some((saved.api_key.into_inner(), "saved"))),
+        Ok(None) => {}
+        // A key sealed with an application key the server no longer has counts as no saved key,
+        // so the page still opens and the key can be saved again.
+        Err(_) if AiCredential::query().exists().await? => {}
+        Err(error) => return Err(error),
     }
 
     Ok(laravel::config()
@@ -62,13 +67,12 @@ pub async fn status() -> laravel::Result<AiStatus> {
 /// ADMIN-B24: saves or replaces the key, sealed. A new key has not been tested.
 pub async fn save_key(actor: &User, input: SaveKey) -> laravel::Result<()> {
     db::transaction(async |_| {
-        AiCredential::update_or_create(
-            AiCredential::provider.eq(AiCredential::OPENROUTER),
-            create!(AiCredential {
-                api_key: input.api_key.clone(),
-                ..
-            }),
-        )
+        // Replaced without being read: the saved key may no longer be readable.
+        AiCredential::query().delete().await?;
+        create!(AiCredential {
+            provider: AiCredential::OPENROUTER,
+            api_key: input.api_key.clone(),
+        })
         .await?;
 
         // Audited without the key.
@@ -99,7 +103,7 @@ pub async fn remove_key(actor: &User) -> laravel::Result<()> {
 /// cause in a word, never the provider's own text.
 pub async fn test() -> laravel::Result<Connection> {
     let error = match key().await? {
-        None => Some("key"),
+        None => Some("invalid_key"),
         Some((key, _)) => {
             let config = laravel::config();
             let url = format!("{}/key", config.section::<OpenRouter>().url.trim_end_matches('/'));
@@ -108,12 +112,12 @@ pub async fn test() -> laravel::Result<Connection> {
                 Err(_) => Some("network"),
                 Ok(response) => match response.status().as_u16() {
                     200 => match response.json::<Value>() {
-                        Ok(body) if exhausted(&body) => Some("credit"),
+                        Ok(body) if exhausted(&body) => Some("billing"),
                         Ok(body) if body.get("data").is_some_and(Value::is_object) => None,
                         _ => Some("provider"),
                     },
-                    401 | 403 => Some("key"),
-                    402 => Some("credit"),
+                    401 | 403 => Some("invalid_key"),
+                    402 => Some("billing"),
                     429 => Some("rate_limit"),
                     _ => Some("provider"),
                 },

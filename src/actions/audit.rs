@@ -153,6 +153,8 @@ pub struct EntryFilter {
     pub change: Option<String>,
     pub from: Option<laravel::time::civil::Date>,
     pub to: Option<laravel::time::civil::Date>,
+    /// How many entries to send: "Show more" asks for the next hundred once it has shown them all.
+    pub limit: Option<u64>,
 }
 
 /// ADMIN-B72: the kinds the log can be narrowed to, each by the first part of its actions.
@@ -169,10 +171,10 @@ pub const KINDS: &[(&str, &[&str])] = &[
     ("maintenance", &["backup", "export", "job", "trash"]),
 ];
 
-/// ADMIN-B73: the words an action ends in, by what it did. A removal is looked for first.
+/// ADMIN-B73: the words an action ends in (`task.deleted`, `task.title_changed`), by what it did.
 pub const CHANGES: &[(&str, &[&str])] = &[
     ("removed", &["deleted", "removed", "purged", "cancelled"]),
-    ("added", &["created", "saved"]),
+    ("added", &["created", "saved", "added"]),
     (
         "changed",
         &[
@@ -198,8 +200,14 @@ fn any_of(conditions: impl Iterator<Item = laravel::db::Condition>) -> Option<la
     conditions.reduce(|all, one| all | one)
 }
 
-/// ADMIN-B16: the newest hundred entries the filter leaves, with who made each.
-pub async fn entries(filter: &EntryFilter, zone: &str) -> laravel::Result<Vec<Entry>> {
+/// How many entries the log sends at first, and how many more each "Show more" adds.
+pub const PAGE: u64 = 100;
+
+/// ADMIN-B16: the newest entries the filter leaves, with who made each, and whether older ones remain.
+pub async fn entries(filter: &EntryFilter, zone: &str) -> laravel::Result<(Vec<Entry>, bool)> {
+    // shortcut: a longer list is sent whole again, capped at 5000; narrow by day to read past that.
+    let limit = filter.limit.unwrap_or(PAGE).clamp(PAGE, 5000);
+
     let mut query = AuditEntry::query();
 
     let prefixes = KINDS.iter().find(|(kind, _)| Some(*kind) == filter.kind.as_deref());
@@ -218,7 +226,7 @@ pub async fn entries(filter: &EntryFilter, zone: &str) -> laravel::Result<Vec<En
     if let Some(words) = CHANGES
         .iter()
         .find(|(change, _)| Some(*change) == filter.change.as_deref())
-        && let Some(did) = any_of(words.1.iter().map(|word| AuditEntry::action.like(format!("%.{word}"))))
+        && let Some(did) = any_of(words.1.iter().map(|word| AuditEntry::action.like(format!("%{word}"))))
     {
         query = query.filter(did);
     }
@@ -235,12 +243,15 @@ pub async fn entries(filter: &EntryFilter, zone: &str) -> laravel::Result<Vec<En
         query = query.filter(AuditEntry::created_at.lt(after.timestamp()));
     }
 
-    let entries = query
+    let mut entries = query
         .order_by(AuditEntry::created_at.desc())
         .order_by(AuditEntry::id.desc())
-        .limit(100)
+        .limit(limit + 1)
         .get()
         .await?;
+    let more = entries.len() as u64 > limit;
+
+    entries.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
     let actors: Vec<Uuid> = entries.iter().filter_map(|entry| entry.actor_id).collect();
     let names: HashMap<Uuid, String> = User::query()
         .filter(User::id.is_in(&actors))
@@ -250,7 +261,7 @@ pub async fn entries(filter: &EntryFilter, zone: &str) -> laravel::Result<Vec<En
         .map(|user| (user.id, user.name))
         .collect();
 
-    Ok(entries
+    let entries = entries
         .into_iter()
         .map(|entry| Entry {
             id: entry.id,
@@ -260,7 +271,9 @@ pub async fn entries(filter: &EntryFilter, zone: &str) -> laravel::Result<Vec<En
             reason: entry.reason,
             details: entry.details,
         })
-        .collect())
+        .collect();
+
+    Ok((entries, more))
 }
 
 /// ADMIN-B39: when the workspace was last changed by anyone.

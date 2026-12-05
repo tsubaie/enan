@@ -9,6 +9,7 @@ import { adminLayout } from '@/layouts/AdminLayout';
 import { SettingRowFrame, useSaveSetting } from './setting-controls';
 import { settingOf, type Setting } from './types';
 
+const AUTO = 'auto';
 // Every view but the trash can be the one Tasks opens on.
 const views = ['all', 'today', 'overdue', 'upcoming', 'next', 'waiting', 'inbox', 'someday', 'completed'] as const;
 
@@ -29,9 +30,17 @@ export default function Tasks({ settings }: { settings: Setting[] }) {
                         <SettingRowFrame label={t('settingsDefaultView')} setting={setting} save={save}>
                             <ChoiceSelect
                                 label={t('settingsDefaultView')}
-                                value={String(setting.value)}
-                                items={views.map((view) => ({ value: view, text: tasks(view), label: tasks(view) }))}
-                                onChange={(value) => save({ key: setting.key, value })}
+                                value={typeof setting.value === 'string' ? setting.value : AUTO}
+                                items={[
+                                    // None chosen: today's tasks when something is due, else the next ones.
+                                    {
+                                        value: AUTO,
+                                        text: t('settingsDefaultViewAuto'),
+                                        label: t('settingsDefaultViewAuto'),
+                                    },
+                                    ...views.map((view) => ({ value: view, text: tasks(view), label: tasks(view) })),
+                                ]}
+                                onChange={(value) => save({ key: setting.key, value: value === AUTO ? null : value })}
                             />
                         </SettingRowFrame>
                     </PropertySheet>

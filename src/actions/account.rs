@@ -52,8 +52,6 @@ pub struct SetPreference {
 pub struct LinkedPerson {
     pub id: Uuid,
     pub name: String,
-    pub organization: Option<String>,
-    pub role_title: Option<String>,
 }
 
 /// ACCT-B03: a browser the member is signed in from.
@@ -66,13 +64,11 @@ pub struct SessionRow {
     pub current: bool,
 }
 
-/// ACCT-B04: each preference with the member's own value (`None` while the workspace's applies)
-/// and the workspace's value it falls back to.
+/// ACCT-B04: each preference with the member's own value (`None` while the workspace's applies).
 #[derive(Debug, Serialize)]
 pub struct Preference {
     pub key: &'static str,
     pub value: Option<Value>,
-    pub workspace: Value,
 }
 
 pub async fn person(user: &User) -> laravel::Result<Option<LinkedPerson>> {
@@ -81,8 +77,6 @@ pub async fn person(user: &User) -> laravel::Result<Option<LinkedPerson>> {
         .map(|person| LinkedPerson {
             id: person.id,
             name: person.name().to_owned(),
-            organization: person.organization,
-            role_title: person.role_title,
         }))
 }
 
@@ -106,20 +100,17 @@ pub async fn sessions(user: &User, current: &str) -> laravel::Result<Vec<Session
 
 pub async fn preferences(user: &User) -> laravel::Result<Vec<Preference>> {
     let own = settings::preferences(user).await?;
-    let mut rows = Vec::new();
 
-    for key in USER_KEYS {
-        rows.push(Preference {
+    Ok(USER_KEYS
+        .iter()
+        .map(|key| Preference {
             key,
             value: own
                 .iter()
                 .find(|(saved, _)| saved == key)
                 .map(|(_, value)| value.clone()),
-            workspace: workspace_value(key).await?,
-        });
-    }
-
-    Ok(rows)
+        })
+        .collect())
 }
 
 /// ACCT-I03: what a preference is while the member has not chosen.

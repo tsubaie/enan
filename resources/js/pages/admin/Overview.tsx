@@ -33,6 +33,7 @@ Overview.layout = adminLayout;
 const attentionTarget: Record<Attention, { page: AdminPage; action: 'reviewJobs' | 'openBackups' | 'openAi' }> = {
     failedJobs: { page: 'jobs', action: 'reviewJobs' },
     noBackup: { page: 'backups', action: 'openBackups' },
+    staleBackup: { page: 'backups', action: 'openBackups' },
     aiFailed: { page: 'ai', action: 'openAi' },
 };
 
@@ -66,7 +67,9 @@ function AttentionList({ items, summary }: { items: Attention[]; summary: Summar
                                     ? t('attentionFailedJobs', { count: summary.failed_jobs })
                                     : item === 'noBackup'
                                       ? t('attentionNoBackup')
-                                      : t('attentionAiFailed')}
+                                      : item === 'staleBackup'
+                                        ? t('attentionStaleBackup')
+                                        : t('attentionAiFailed')}
                             </span>
                         </span>
                         <Link href={`/admin/${attentionTarget[item].page}`} className={chipLink}>

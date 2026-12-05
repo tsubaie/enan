@@ -38,8 +38,10 @@ type Entry = {
 type Filter = { kind: string | null; change: string | null; from: string | null; to: string | null };
 type Props = {
     entries: Entry[];
-    kinds: [string, string[]][];
-    changes: [string, string[]][];
+    /** Whether the log holds older entries than the ones sent. */
+    more: boolean;
+    kinds: string[];
+    changes: string[];
     filter: Filter;
     today: string;
     timezone: string;
@@ -47,22 +49,40 @@ type Props = {
 
 // ADMIN-B70: twenty-five, then Show more.
 const PAGE = 25;
+// How many entries the server adds each time it is asked for more.
+const SENT = 100;
 
 // ADMIN-B16, ported from Enan's AuditLogPage: the log grouped by day, narrowed by kind, by what was
 // done and by a span of days. The narrowings combine, and sign-ins show only when asked for.
-export default function Audit({ entries, kinds, changes, filter, today, timezone }: Props) {
+export default function Audit({ entries, more, kinds, changes, filter, today, timezone }: Props) {
     const t = useTranslations('admin');
     const [when, setWhen] = useState<When>(filter.from || filter.to ? 'custom' : 'any');
     const [shown, setShown] = useState(PAGE);
+    const [pending, setPending] = useState(false);
     const option = <V extends string>(value: V, text: string) => ({ value, label: text, text });
     const narrowed = filter.kind || filter.change || filter.from || filter.to;
+    const load = (next: Filter, limit: number | null) =>
+        router.get(
+            '/admin/audit',
+            Object.fromEntries(Object.entries({ ...next, limit }).filter((entry) => entry[1] !== null)),
+            {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+                onStart: () => setPending(true),
+                onFinish: () => setPending(false),
+            },
+        );
     const visit = (next: Filter) => {
         setShown(PAGE);
-        router.get('/admin/audit', Object.fromEntries(Object.entries(next).filter((entry) => entry[1] !== null)), {
-            preserveState: true,
-            preserveScroll: true,
-            replace: true,
-        });
+        load(next, null);
+    };
+    // Once every entry that was sent is shown, the next ones are asked for.
+    const showMore = () => {
+        if (shown + PAGE > entries.length && more) {
+            load(filter, entries.length + SENT);
+        }
+        setShown(shown + PAGE);
     };
     const choose = (next: When, custom: [string | null, string | null] = [filter.from, filter.to]) => {
         const [from, to] = spanOf(next, today, custom);
@@ -80,7 +100,7 @@ export default function Audit({ entries, kinds, changes, filter, today, timezone
                         <ChoiceSelect
                             label={t('auditFilter')}
                             value={filter.kind ?? 'all'}
-                            items={['all', ...kinds.map(([kind]) => kind)].map((kind) =>
+                            items={['all', ...kinds].map((kind) =>
                                 option(kind, t(`auditType_${kind}` as 'auditType_all')),
                             )}
                             onChange={(kind) =>
@@ -97,7 +117,7 @@ export default function Audit({ entries, kinds, changes, filter, today, timezone
                             <ChoiceSelect
                                 label={t('auditChangeFilter')}
                                 value={filter.change ?? 'all'}
-                                items={['all', ...changes.map(([change]) => change)].map((change) =>
+                                items={['all', ...changes].map((change) =>
                                     option(change, t(`auditChange_${change}` as 'auditChange_all')),
                                 )}
                                 onChange={(change) => visit({ ...filter, change: change === 'all' ? null : change })}
@@ -138,12 +158,12 @@ export default function Audit({ entries, kinds, changes, filter, today, timezone
                 ) : (
                     <AuditList entries={entries.slice(0, shown)} today={today} timezone={timezone} />
                 )}
-                {entries.length > shown && (
+                {(entries.length > shown || more) && (
                     <ShowMore
-                        shown={shown}
-                        total={entries.length}
-                        pending={false}
-                        onMore={() => setShown(shown + PAGE)}
+                        shown={Math.min(shown, entries.length)}
+                        total={more ? undefined : entries.length}
+                        pending={pending}
+                        onMore={showMore}
                     />
                 )}
             </div>

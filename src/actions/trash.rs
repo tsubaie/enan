@@ -19,7 +19,7 @@ pub async fn purge() -> laravel::Result<u64> {
     let before = laravel::now() - i64::try_from(days).unwrap_or(3650).days();
 
     db::transaction(async |_| {
-        let (mut tasks, mut notes, mut people, mut committees, mut kpis) = (0, 0, 0, 0, 0);
+        let (mut tasks, mut notes, mut people, mut committees, mut kpis, mut objectives) = (0, 0, 0, 0, 0, 0);
 
         // A parent goes only after its subtasks, and a note or person only after the tasks that name it.
         for _ in 0..10 {
@@ -38,6 +38,7 @@ pub async fn purge() -> laravel::Result<u64> {
             let pass_people = db::query!(
                 "DELETE FROM people WHERE deleted_at < {before}
                  AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.owner_id = people.id)
+                 AND NOT EXISTS (SELECT 1 FROM kpis k WHERE k.owner_id = people.id)
                  AND NOT EXISTS (SELECT 1 FROM note_person l WHERE l.person_id = people.id)"
             )
             .delete()
@@ -55,7 +56,7 @@ pub async fn purge() -> laravel::Result<u64> {
                 .delete()
                 .await?;
 
-            db::query!(
+            objectives += db::query!(
                 "DELETE FROM objectives WHERE deleted_at < {before}
                  AND NOT EXISTS (SELECT 1 FROM kpis k WHERE k.objective_id = objectives.id)"
             )
@@ -74,10 +75,10 @@ pub async fn purge() -> laravel::Result<u64> {
         }
 
         // A KPI's readings and targets go with it; the ones deleted on their own go by their own date.
-        db::query!("DELETE FROM kpi_readings WHERE deleted_at < {before}")
+        let readings = db::query!("DELETE FROM kpi_readings WHERE deleted_at < {before}")
             .delete()
             .await?;
-        db::query!("DELETE FROM kpi_targets WHERE deleted_at < {before}")
+        let targets = db::query!("DELETE FROM kpi_targets WHERE deleted_at < {before}")
             .delete()
             .await?;
 
@@ -91,14 +92,17 @@ pub async fn purge() -> laravel::Result<u64> {
         .delete()
         .await?;
 
-        let purged = tasks + notes + people + committees + kpis;
+        let purged = tasks + notes + people + committees + kpis + objectives + readings + targets;
 
         if purged > 0 {
             audit::record_change(
                 None,
                 "trash.purged",
                 AuditEntry::WORKSPACE,
-                json!({ "tasks": tasks, "notes": notes, "people": people, "committees": committees, "kpis": kpis }),
+                json!({
+                    "tasks": tasks, "notes": notes, "people": people, "committees": committees, "kpis": kpis,
+                    "objectives": objectives, "kpi_readings": readings, "kpi_targets": targets,
+                }),
             )
             .await?;
         }

@@ -9,6 +9,7 @@ import { ErrorPanel } from '@/components/ErrorPanel';
 import { Field } from '@/components/Field';
 import { Input } from '@/components/Input';
 import { adminLayout } from '@/layouts/AdminLayout';
+import type { SharedProps } from '@/types/shared';
 
 import { panel } from './types';
 import { useWrite } from './write';
@@ -78,9 +79,7 @@ export default function Users({ members, people }: Props) {
             <Dialog open={Boolean(member)} onOpenChange={(open) => !open && setSelected(null)}>
                 <DialogContent closeLabel={c('close')}>
                     <DialogTitle>{c('edit')}</DialogTitle>
-                    {member && (
-                        <EditMember key={`${member.id}:${member.revision}`} member={member} people={people ?? []} />
-                    )}
+                    {member && <EditMember key={member.id} member={member} people={people ?? []} />}
                 </DialogContent>
             </Dialog>
         </>
@@ -180,10 +179,14 @@ function EditMember({ member, people }: { member: Member; people: Person[] }) {
     const [role, setRole] = useState(member.role);
     const [active, setActive] = useState(member.is_active);
     const [saved, setSaved] = useState(false);
+    // The flash may still hold another member's password, so it shows only after this dialog's own reset.
+    const [reset, setReset] = useState(false);
     const password = useTemporaryPassword();
-    // ADMIN-B04: the last active administrator cannot be demoted or deactivated.
+    // One's own password changes on the account page: a reset here would sign its owner out unseen.
+    const own = usePage<SharedProps>().props.user?.email === member.email;
+    // ADMIN-B04: the last active administrator cannot be demoted or deactivated. ACCT-B07: nor anyone themselves.
     const refusal =
-        failed.role || failed.person_id
+        failed.role || failed.person_id || failed.is_active
             ? errors('rule_violation')
             : failed.revision
               ? errors('conflict')
@@ -252,14 +255,22 @@ function EditMember({ member, people }: { member: Member; people: Person[] }) {
                     )}
                 </Field>
                 {/* ADMIN-B03: a new temporary password, shown once. */}
-                <Button
-                    variant="outline"
-                    disabled={pending}
-                    onClick={() => send({ url: `/admin/users/${member.id}/password-reset`, method: 'post' })}
-                >
-                    {a('newPassword')}
-                </Button>
-                {password && <TemporaryPassword password={password} />}
+                {!own && (
+                    <Button
+                        variant="outline"
+                        disabled={pending}
+                        onClick={() =>
+                            send({
+                                url: `/admin/users/${member.id}/password-reset`,
+                                method: 'post',
+                                done: () => setReset(true),
+                            })
+                        }
+                    >
+                        {a('newPassword')}
+                    </Button>
+                )}
+                {reset && password && <TemporaryPassword password={password} />}
             </div>
         </div>
     );

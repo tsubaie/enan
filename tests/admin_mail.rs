@@ -111,6 +111,7 @@ async fn admin_b60_an_empty_password_keeps_the_saved_one_and_removal_clears_all(
         .form([
             ("host", "smtp.example.com"),
             ("port", "587"),
+            ("username", "mailer"),
             ("from_address", "office@example.com"),
         ])
         .await
@@ -178,6 +179,83 @@ async fn admin_b61_the_test_message_goes_to_the_administrator_who_asked(app: App
         .assert_redirect_back_without_errors();
 
     mail.assert_sent_where::<TestMessage>(|sent| sent.has_to(&admin.email));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b60_a_saved_password_is_not_kept_for_another_host(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+
+    app.put(route!(handler::update)?)
+        .from("/")
+        .acting_as(&admin)
+        .form(SERVER)
+        .await;
+    app.put(route!(handler::update)?)
+        .from("/")
+        .acting_as(&admin)
+        .form([
+            ("host", "smtp.elsewhere.example"),
+            ("port", "465"),
+            ("username", "mailer"),
+            ("from_address", "office@example.com"),
+        ])
+        .await
+        .assert_redirect_back_without_errors();
+
+    let server = mail_settings::server().await?.expect("the server");
+    assert_eq!(
+        (server.host.as_str(), server.password),
+        ("smtp.elsewhere.example", None)
+    );
+
+    Ok(())
+}
+
+fn sending_through_the_workspace_server() -> Application {
+    app::testing::configure().with_env("MAIL_MAILER", "workspace").create()
+}
+
+// No mail fake here: the message goes to the real transport, which stops before any connection
+// because the saved password cannot be read.
+#[laravel::test(app = sending_through_the_workspace_server)]
+async fn admin_b61_a_password_that_can_no_longer_be_read_is_named_and_can_be_replaced(
+    app: Application,
+) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+
+    app.put(route!(handler::update)?)
+        .from("/")
+        .acting_as(&admin)
+        .form(SERVER)
+        .await;
+    // What a password sealed with another application key looks like to this server.
+    laravel::db::query!("UPDATE mail_settings SET password = 'not-sealed-with-this-key'")
+        .update()
+        .await?;
+
+    app.get(route!(handler::show)?)
+        .acting_as(&admin)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("mail.source", "saved")
+        .equals("mail.has_password", false);
+    app.post(route!(mail_tests::store)?)
+        .from("/")
+        .acting_as(&admin)
+        .await
+        .assert_invalid_messages(&[("mail", "credentials")]);
+
+    app.put(route!(handler::update)?)
+        .from("/")
+        .acting_as(&admin)
+        .form(SERVER)
+        .await
+        .assert_redirect_back_without_errors();
+    let server = mail_settings::server().await?.expect("the server");
+    assert_eq!(server.password.as_deref(), Some("a-mail-password"));
 
     Ok(())
 }

@@ -17,7 +17,17 @@ pub struct UpdateSetting {
 
 /// ADMIN-B07: the Workspace settings page: the workspace itself, the wallpaper and data retention.
 pub async fn index(user: Authenticated<User>, request: Request) -> laravel::Result<Page> {
-    page(&user, &request, "admin/Settings").await
+    user.authorize(SettingPolicy::view_any, ()).await?;
+
+    Ok(inertia::render(
+        "admin/Settings",
+        props! {
+            settings => actions::settings::all().await?,
+            // Only this page has the principal's row, which needs the directory.
+            people => actions::people::directory().await?,
+            messages => messages(&request),
+        },
+    ))
 }
 
 /// The settings of one part of the product sit on that part's page, each a view over the same registry.
@@ -28,10 +38,13 @@ pub async fn page(user: &User, request: &Request, component: &'static str) -> la
         component,
         props! {
             settings => actions::settings::all().await?,
-            people => inertia::lazy(actions::people::directory),
-            messages => Locale::of(request).messages(&["common", "admin", "tasks", "notes", "kpis", "errors"]),
+            messages => messages(request),
         },
     ))
+}
+
+fn messages(request: &Request) -> serde_json::Value {
+    Locale::of(request).messages(&["common", "admin", "tasks", "notes", "kpis", "errors"])
 }
 
 pub async fn update(user: Authenticated<User>, Valid(input): Valid<UpdateSetting>) -> laravel::Result<Redirect> {

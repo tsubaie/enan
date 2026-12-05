@@ -1,5 +1,5 @@
 /** ADMIN-B07: a workspace setting as its editor shows it. */
-export type Setting = { key: string; value: unknown; default: unknown; saved: boolean };
+export type Setting = { key: string; value: unknown; default: unknown };
 
 export function settingOf(settings: Setting[], key: string): Setting {
     const found = settings.find((setting) => setting.key === key);

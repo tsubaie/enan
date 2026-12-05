@@ -50,8 +50,9 @@ async fn admin_b07_the_page_shows_each_key_with_its_default(app: Application) ->
         .assert_inertia()
         .component("admin/Settings")
         .equals("settings.0.key", "workspace.name")
-        .equals("settings.0.value", "Enan")
-        .equals("settings.0.saved", false)
+        // The name nobody saved is the server's own, and no APP_NAME is set here.
+        .equals("settings.0.value", "Laravel")
+        .has("people")
         .equals("messages.admin.settings", "Workspace settings");
 
     Ok(())
@@ -101,6 +102,15 @@ async fn admin_b07_an_unknown_key_or_a_wrong_value_is_refused(app: Application) 
         ("retention.trash_days", json!(3651)),
         ("retention.backup_count", json!(-1)),
         ("tasks.default_view", json!("trash")),
+        ("notes.default_type", json!("x".repeat(65))),
+        (
+            "notes.types",
+            json!(vec![json!({ "id": "a", "labels": {}, "enabled": true }); 51]),
+        ),
+        (
+            "notes.templates",
+            json!([{ "id": "a", "labels": {}, "enabled": true, "body": { "en": "x".repeat(20_001) } }]),
+        ),
         ("ai.model.default", json!("claude")),
         ("ai.monthly_budget_micros", json!(0)),
         (
@@ -197,6 +207,29 @@ async fn admin_b08_note_types_and_templates_are_stored(app: Application) -> lara
     assert_eq!(settings::get("notes.types").await?, types);
     assert_eq!(settings::get("notes.templates").await?, templates);
 
+    // A list can be long, so the log names the setting without copying it.
+    let entries = AuditEntry::query()
+        .filter(AuditEntry::action.eq("setting.updated"))
+        .get()
+        .await?;
+    assert_eq!(entries.len(), 2);
+    assert!(entries.iter().all(|entry| {
+        entry
+            .details
+            .as_ref()
+            .is_some_and(|details| details.get("value").is_none())
+    }));
+
+    // A text left empty reaches the server as null, and a template just added has no body yet.
+    let blank = json!([{ "id": "blank", "labels": { "en": "Blank", "ar": "" }, "enabled": true, "body": { "en": "", "ar": "" } }]);
+    save(&app, &admin, "notes.templates", blank)
+        .await?
+        .assert_redirect_back_without_errors();
+    assert_eq!(
+        settings::get("notes.templates").await?,
+        json!([{ "id": "blank", "labels": { "en": "Blank", "ar": null }, "enabled": true, "body": { "en": null, "ar": null } }])
+    );
+
     app.get(route!(note_settings::show)?)
         .acting_as(&admin)
         .await
@@ -219,6 +252,62 @@ async fn admin_b07_the_tasks_default_view_is_the_one_the_list_opens_on(app: Appl
         .await
         .assert_inertia()
         .equals("filters.view", "inbox");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b07_with_no_view_chosen_the_list_opens_on_the_one_worked_out(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let opens_on = async |view: &str| -> laravel::Result<()> {
+        app.get(route!(tasks::index)?)
+            .acting_as(&admin)
+            .await
+            .assert_inertia()
+            .equals("filters.view", view);
+
+        Ok(())
+    };
+
+    // Nothing is due, so the list opens on the next actions; "today" is not a saved default.
+    opens_on("next").await?;
+    assert_eq!(settings::get("tasks.default_view").await?, json!(null));
+
+    save(&app, &admin, "tasks.default_view", json!("inbox"))
+        .await?
+        .assert_redirect_back_without_errors();
+    opens_on("inbox").await?;
+
+    // Reset to default hands the choice back.
+    save(&app, &admin, "tasks.default_view", json!(null))
+        .await?
+        .assert_redirect_back_without_errors();
+    opens_on("next").await?;
+
+    Ok(())
+}
+
+fn with_server_settings() -> Application {
+    app::testing::configure()
+        .with_envs([("APP_NAME", "Acme"), ("WORKSPACE_TIMEZONE", "Asia/Riyadh")])
+        .create()
+}
+
+#[laravel::test(app = with_server_settings)]
+async fn admin_b07_an_unsaved_name_and_time_zone_are_the_servers_own(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+
+    assert_eq!(settings::text("workspace.name").await?, "Acme");
+    assert_eq!(settings::text("workspace.timezone").await?, "Asia/Riyadh");
+
+    // 22:30 UTC is already tomorrow in Riyadh: the audit page's zone and its "today" agree.
+    app.travel_to("2026-12-05T22:30:00Z".parse::<laravel::time::Timestamp>()?);
+    app.get(route!(app::http::handlers::audit_entries::index)?)
+        .acting_as(&admin)
+        .await
+        .assert_inertia()
+        .equals("timezone", "Asia/Riyadh")
+        .equals("today", "2026-12-06");
 
     Ok(())
 }
