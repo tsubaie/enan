@@ -34,11 +34,12 @@ type Props<T extends Entity> = {
 };
 
 // EP-B20: a card row is an inset sheet with a 56 px minimum target, and it is one button. The
-// button paints nothing of its own on hover, so the whole card changes as one surface.
+// button paints nothing of its own on hover or press (the ghost variant's dark wash included), so
+// the whole card changes as one surface.
 const card =
     'entity-card entity-glass mx-3 mb-2 overflow-hidden rounded-2xl border bg-bg/50 hover:border-accent/40 hover:bg-surface-raised/60 @lg:mx-0 @lg:me-6';
 const opener =
-    'entity-card-open h-auto min-h-14 min-w-0 flex-1 justify-start rounded-none px-3 py-3.5 text-start whitespace-normal hover:bg-transparent active:bg-transparent';
+    'entity-card-open h-auto min-h-14 min-w-0 flex-1 justify-start rounded-none px-3 py-3.5 text-start whitespace-normal hover:bg-transparent active:bg-transparent aria-expanded:bg-transparent dark:hover:bg-transparent';
 
 export function EntityList<T extends Entity>(props: Props<T>) {
     const { items, current, row, lead, open, selection } = props;

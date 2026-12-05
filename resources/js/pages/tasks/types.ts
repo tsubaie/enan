@@ -42,6 +42,8 @@ export const openStatuses: TaskStatus[] = ['inbox', 'next_action', 'waiting_on',
 export type NewTask = {
     title: string;
     description: string | null;
+    /** An open status; completing is its own action (TASKS-B02). */
+    status: TaskStatus;
     priority: TaskPriority | null;
     due_date: string | null;
 };

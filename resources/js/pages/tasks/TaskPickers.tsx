@@ -1,4 +1,4 @@
-import { Flag } from 'lucide-react';
+import { CheckCircle2, Clock, Flag, Inbox, Moon, Play, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
 
@@ -11,8 +11,25 @@ import { openStatuses, priorities, type TaskPriority, type TaskStatus } from './
 
 type Size = 'sm' | 'default';
 
-// Ported from Enan's TaskPickers: the priority picker shows a tinted flag before the label, so the
-// state reads at a glance in the trigger and in the list.
+// Ported from Enan's TaskPickers: the status picker shows a coloured dot and its icon before the
+// label, and the priority picker a tinted flag, so the state reads at a glance in the trigger and
+// in the list.
+const statusIcons: Record<TaskStatus, LucideIcon> = {
+    inbox: Inbox,
+    next_action: Play,
+    waiting_on: Clock,
+    someday: Moon,
+    completed: CheckCircle2,
+};
+
+const statusTone: Record<TaskStatus, string> = {
+    inbox: 'bg-text-muted',
+    next_action: 'bg-accent',
+    waiting_on: 'bg-warning',
+    someday: 'bg-text-muted/60',
+    completed: 'bg-success',
+};
+
 const priorityTone: Record<TaskPriority, string> = {
     urgent: 'text-danger',
     high: 'text-warning',
@@ -20,9 +37,10 @@ const priorityTone: Record<TaskPriority, string> = {
     low: 'text-text-muted',
 };
 
-function Option({ icon, children }: { icon?: ReactNode; children: ReactNode }) {
+function Option({ dot, icon, children }: { dot?: string; icon?: ReactNode; children: ReactNode }) {
     return (
         <span className="flex min-w-0 items-center gap-2">
+            {dot && <span className={cn('size-2 shrink-0 rounded-full', dot)} aria-hidden={true} />}
             {icon}
             <span className="truncate">{children}</span>
         </span>
@@ -44,11 +62,19 @@ export function StatusSelect({ value, onChange, name, id, size }: PickerProps<Ta
 
     return (
         <ChoiceSelect
-            items={statuses.map((status) => ({
-                value: status,
-                text: t(status),
-                label: <Option>{t(status)}</Option>,
-            }))}
+            items={statuses.map((status) => {
+                const Icon = statusIcons[status];
+
+                return {
+                    value: status,
+                    text: t(status),
+                    label: (
+                        <Option dot={statusTone[status]} icon={<Icon className="size-4 text-text-muted" />}>
+                            {t(status)}
+                        </Option>
+                    ),
+                };
+            })}
             value={value}
             label={t('status')}
             name={name}

@@ -172,6 +172,32 @@ async fn tasks_b01_a_task_needs_only_a_title(app: Application) -> laravel::Resul
 }
 
 #[laravel::test]
+async fn tasks_b01_a_new_task_takes_an_open_status(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+
+    app.post(route!(tasks::store)?)
+        .acting_as(&user)
+        .form([("title", "Chase the invoice"), ("status", "waiting_on")])
+        .await
+        .assert_redirect();
+
+    let task = Task::query().first_or_fail().await?;
+    assert_eq!(task.status, TaskStatus::WaitingOn);
+
+    // Completing is its own action (TASKS-B02), so a task is not created completed.
+    app.post(route!(tasks::store)?)
+        .acting_as(&user)
+        .from(&route!(tasks::index)?)
+        .form([("title", "Already done"), ("status", "completed")])
+        .await
+        .assert_redirect_back_with_errors(&["status"]);
+
+    assert_eq!(Task::query().count().await?, 1);
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn tasks_b01_a_task_without_a_title_is_refused(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
 

@@ -4,11 +4,12 @@ import type { ReactNode } from 'react';
 
 import { Button } from './Button';
 
-// Eight seconds is long enough to read one sentence and reach the action beside it; a toast that
-// offers Undo asks for longer itself (EP-B36a). The primitive holds the timer while the viewport
-// is hovered or focused.
+// Eight seconds is long enough to read one sentence and reach the action beside it (EP-B36a). The
+// primitive holds the timer while the viewport is hovered or focused, and Trash is the way back
+// that outlives it.
 const TOAST_TIMEOUT = 8000;
-const TOAST_LIMIT = 2;
+// Three at once, each undoable on its own: a newer action never takes an older one's Undo away.
+const TOAST_LIMIT = 3;
 
 const touch = 'pointer-coarse:min-h-11 pointer-coarse:min-w-11';
 
@@ -69,9 +70,6 @@ function ToastList({ closeLabel }: { closeLabel: string }) {
     ));
 }
 
-/** EP-B36a: how long a delete can be undone from its toast. */
-export const UNDO_WINDOW = 60_000;
-
 type UndoToast = {
     /** The sentence the toast reads. It names the kind of record, not its title. */
     message: string;
@@ -88,7 +86,6 @@ export function useUndoToast() {
     return ({ message, labels, undo }: UndoToast) => {
         const id = manager.add({
             title: message,
-            timeout: UNDO_WINDOW,
             actionProps: {
                 children: labels.undo,
                 onClick: () => {

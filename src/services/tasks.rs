@@ -136,6 +136,10 @@ pub struct NewTask {
     pub title: String,
     #[validate(max_length(50000))]
     pub description: Option<String>,
+    /// Left out, it is the inbox. Completing is its own action (TASKS-B02).
+    #[serde(default)]
+    #[validate(not_one_of("completed"))]
+    pub status: TaskStatus,
     pub priority: Option<TaskPriority>,
     pub due_date: Option<Date>,
     /// TASKS-B08: the task this one is a subtask of.
