@@ -11,9 +11,10 @@ This is a full-stack Laravel for Rust application with an Inertia + React + Type
 - `src/actions/` — A module's business rules, as plain async functions grouped by domain (`actions::tasks::complete`, `actions::login_codes::send`). Handlers authorize, validate, call one action, and return a page or a redirect.
 - `src/services/` — Container services and API clients, created when the first one is needed. There is no service trait per module: the framework skills ask for direct model queries and plain action functions.
 - `src/jobs/` — Queued jobs.
+- `src/mail/` — Mailables.
 - `src/models/` — Database models and factories.
 - `src/config/` — Application configuration structs.
-- `src/support/` — Shared value objects (such as `Locale`) and `audit::record`, the one writer of the audit log. Services call it inside the transaction of the change; reactions to a change are domain events delivered after the commit (ADR 0096).
+- `src/support/` — Shared value objects (such as `Locale`). The one writer of the audit log is `actions::audit::record`: an action calls it inside the transaction of the change, and reactions to a change are domain events delivered after the commit (ADR 0096).
 - `src/console/`, `src/events/` & `src/listeners/` — Console commands, events and listeners, created when the first one is needed.
 - `database/migrations/` — SQL migrations.
 - `resources/js/pages/` — Inertia React page components.
