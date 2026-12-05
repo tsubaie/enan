@@ -2387,6 +2387,18 @@ html.dark[data-wallpaper-tone='light'] .app-canvas:has(.entity-page)::before {
     background-image: var(--frost-grain);
     backdrop-filter: blur(48px) saturate(140%);
 }
+/* An Administration page's sections stand apart, each under a heading of the text's own size, as
+   the original's do; a record's sections are spaced by the record instead. */
+.admin-page section[aria-labelledby] {
+    margin-top: 2rem;
+}
+.admin-page section[aria-labelledby] > h3 {
+    min-height: 2rem;
+    padding-inline: 0;
+    font-size: var(--text-sm);
+    font-weight: 500;
+    color: var(--color-text);
+}
 .dark .entity-rail {
     background-color: rgb(30 30 38 / 0.12);
     background-image: var(--frost-grain);

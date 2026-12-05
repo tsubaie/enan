@@ -235,7 +235,8 @@ const settingNames: Record<string, string> = {
 function useSentence(row: Counted): ReactNode {
     const t = useTranslations('admin');
     // A key is looked up only once the catalog is known to hold it, so an action added later shows its own name.
-    const catalog = (useMessages().admin ?? {}) as Record<string, string>;
+    const messages = useMessages();
+    const catalog = (messages.admin ?? {}) as Record<string, string>;
     const word = (key: string | null, raw: string) => (key && key in catalog ? t(key as 'audit') : humanize(raw));
     const { subject, verb, actionKey, entityKey } = wordsOf(row.action);
     const details = row.details ?? {};
@@ -246,7 +247,10 @@ function useSentence(row: Counted): ReactNode {
         return t(verb === 'signed_in' ? 'auditSignedIn' : 'auditSignInFailed', { method });
     }
 
-    const action = word(actionKey && `auditAction_${actionKey}`, verb);
+    // A change the original has no word for is said as the record's own history says it.
+    const activity = ((messages.common as { activity?: Record<string, unknown> } | undefined)?.activity ?? {})[verb];
+    const action =
+        !actionKey && typeof activity === 'string' ? activity : word(actionKey && `auditAction_${actionKey}`, verb);
     const entity = word(`auditEntity_${entityKey}`, subject);
     const named = [details.title, details.name, details._name, details.key].find((one) => typeof one === 'string') as
         | string
