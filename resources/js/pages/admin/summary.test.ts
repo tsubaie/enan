@@ -23,7 +23,7 @@ test('ADMIN-B39: a last backup older than two days is raised', () => {
 });
 
 test('ADMIN-B39: failed jobs, no backup and a failed AI test are raised', () => {
-    const failed = { state: 'failed', checked_at: null, error: 'key' } as const;
+    const failed = { state: 'failed', checked_at: null, error: 'invalid_key' } as const;
 
     expect(
         attentionOf({ ...calm, failed_jobs: 2, last_backup: null, ai: { source: 'saved', connection: failed } }, now),
@@ -31,7 +31,7 @@ test('ADMIN-B39: failed jobs, no backup and a failed AI test are raised', () => 
 });
 
 test('ADMIN-B39: a workspace that never set AI up is not raised', () => {
-    const failed = { state: 'failed', checked_at: null, error: 'key' } as const;
+    const failed = { state: 'failed', checked_at: null, error: 'invalid_key' } as const;
 
     expect(attentionOf({ ...calm, ai: { source: 'none', connection: failed } }, now)).toEqual([]);
 });
