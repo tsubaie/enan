@@ -5,8 +5,9 @@ use laravel::time::civil::Date;
 use laravel::validation::invalid;
 use serde::Serialize;
 
+use crate::actions;
+use crate::actions::tasks::{DeleteTask, EditTask, NewTask, TaskDetail, TaskQuery, Write};
 use crate::models::{Task, TaskPolicy, TaskPriority, User};
-use crate::services::tasks::{DeleteTask, EditTask, NewTask, TaskDetail, TaskQuery, TaskService, Write};
 use crate::support::locale::Locale;
 use crate::support::tasks::{TaskSort, TaskView, today};
 
@@ -36,13 +37,12 @@ struct Applied {
 
 pub async fn index(
     user: Authenticated<User>,
-    tasks: Inject<dyn TaskService>,
     Query(filters): Query<TaskFilters>,
     request: Request,
 ) -> laravel::Result<Page> {
     user.authorize(TaskPolicy::view_any, ()).await?;
 
-    let default_view = tasks.default_view().await?;
+    let default_view = actions::tasks::default_view().await?;
     let query = TaskQuery {
         view: filters.view.unwrap_or(default_view),
         search: filters.q,
@@ -58,15 +58,15 @@ pub async fn index(
         due: query.due,
         default_view,
     };
-    let (list, counts, counted) = (tasks.clone(), tasks.clone(), query.clone());
+    let counted = query.clone();
 
     Ok(inertia::render(
         "tasks/Index",
         props! {
-            tasks => inertia::scroll_with(async move || list.list(&query).await),
-            counts => inertia::lazy(async move || counts.counts(&counted).await),
+            tasks => inertia::scroll_with(async move || actions::tasks::list(&query).await),
+            counts => inertia::lazy(async move || actions::tasks::counts(&counted).await),
             filters => applied,
-            detail => inertia::lazy(async move || open_record(&user, &*tasks, filters.panel).await),
+            detail => inertia::lazy(async move || open_record(&user, filters.panel).await),
             today => today()?,
             messages => Locale::of(&request).messages(&["common", "tasks", "errors"]),
         },
@@ -75,11 +75,11 @@ pub async fn index(
 
 /// The record `?panel=` names. One that is missing or not the reader's to see is no record at all
 /// (EP-B04), so the page does not say which it was.
-async fn open_record(user: &User, tasks: &dyn TaskService, panel: Option<Uuid>) -> laravel::Result<Option<TaskDetail>> {
+async fn open_record(user: &User, panel: Option<Uuid>) -> laravel::Result<Option<TaskDetail>> {
     let Some(id) = panel else {
         return Ok(None);
     };
-    let Some(task) = tasks.task(id).await? else {
+    let Some(task) = actions::tasks::find(id).await? else {
         return Ok(None);
     };
 
@@ -87,17 +87,13 @@ async fn open_record(user: &User, tasks: &dyn TaskService, panel: Option<Uuid>) 
         return Ok(None);
     }
 
-    tasks.detail(task).await.map(Some)
+    actions::tasks::detail(task).await.map(Some)
 }
 
-pub async fn store(
-    user: Authenticated<User>,
-    tasks: Inject<dyn TaskService>,
-    Valid(input): Valid<NewTask>,
-) -> laravel::Result<Redirect> {
+pub async fn store(user: Authenticated<User>, Valid(input): Valid<NewTask>) -> laravel::Result<Redirect> {
     let subtask = input.parent_id.is_some();
 
-    let Some(task) = tasks.create(&user, input).await? else {
+    let Some(task) = actions::tasks::create(&user, input).await? else {
         invalid!(parent_id => "rule_violation");
     };
 
@@ -110,26 +106,20 @@ pub async fn store(
     Ok(redirect!(index).with_query([("view", "all".to_owned()), ("panel", task.id.to_string())]))
 }
 
-pub async fn update(
-    user: Authenticated<User>,
-    tasks: Inject<dyn TaskService>,
-    task: Task,
-    Valid(input): Valid<EditTask>,
-) -> laravel::Result<Redirect> {
+pub async fn update(user: Authenticated<User>, task: Task, Valid(input): Valid<EditTask>) -> laravel::Result<Redirect> {
     user.authorize(TaskPolicy::update, &task).await?;
 
-    answer(tasks.update(&user, &task, input).await?)
+    answer(actions::tasks::update(&user, &task, input).await?)
 }
 
 pub async fn destroy(
     user: Authenticated<User>,
-    tasks: Inject<dyn TaskService>,
     task: Task,
     Valid(input): Valid<DeleteTask>,
 ) -> laravel::Result<Redirect> {
     user.authorize(TaskPolicy::delete, &task).await?;
 
-    answer(tasks.delete(&user, &task, input).await?)
+    answer(actions::tasks::delete(&user, &task, input).await?)
 }
 
 /// The page asks for its props again after a write, so every outcome goes back to it. The error

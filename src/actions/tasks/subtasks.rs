@@ -7,7 +7,7 @@ use laravel::time::Timestamp;
 use laravel::time::civil::Date;
 use serde::Serialize;
 
-use super::{TaskRow, Tasks, Write};
+use super::{TaskRow, Write, at_revision};
 use crate::models::{Task, User};
 use crate::support::audit;
 use crate::support::tasks::search_text;
@@ -186,7 +186,7 @@ pub async fn restore(user: &User, rows: &[Task]) -> laravel::Result<usize> {
 }
 
 pub async fn promote(user: &User, task: &Task, revision: i64) -> laravel::Result<Write> {
-    let promote = Tasks::at_revision(task, revision)
+    let promote = at_revision(task, revision)
         .filter(Task::live() & Task::parent_id.is_not_null())
         .update()
         .increment(Task::revision, 1)

@@ -1,7 +1,7 @@
 # Feature: Tasks
 
 **Status:** in progress. Delivered so far (slices 1 to 7): TASKS-B01, TASKS-B02 (the status rule), TASKS-B03, TASKS-B04, TASKS-B06, TASKS-B07, TASKS-B11, TASKS-B12, TASKS-B16, TASKS-B18, TASKS-B19, TASKS-I02, TASKS-I03, with slice 6a TASKS-B02a, TASKS-B02b and TASKS-B17, and with slice 6b TASKS-I01, TASKS-I04, TASKS-I05, TASKS-B08 and TASKS-B09. Slice 6 is delivered in two pull requests: 6a is completion, the sidebar count and the refresh; 6b is subtasks and grouping. Slice 7 added the priority and due-day facets of TASKS-B05. The **Slice** column says which pull request delivers each requirement; a requirement is done only when its named test exists and passes.
-**Owner:** `src/services/tasks.rs`, `src/models/task.rs`, `resources/js/pages/tasks`
+**Owner:** `src/actions/tasks.rs`, `src/models/task.rs`, `resources/js/pages/tasks`
 **Source:** ported from the original Enan app's `docs/features/tasks.md`. Requirement ids are kept. The list and record behaviour is in [entity-pages.md](entity-pages.md).
 
 ## Purpose
@@ -95,7 +95,7 @@ Deferred with their modules: owner and assignment (B10), source notes (B16 in th
 | PUT | `/tasks/{task}/subtask-order` | `task_subtask_orders::update` (the ids of every live subtask, in the new order) | 6b |
 | POST | `/tasks/groups` | `task_groups::store` (a title and 2 to 200 task ids; redirects to the new parent's record) | 6b |
 
-Handlers only authorize, validate, call `TaskService`, and return a page or a redirect (ADR 0076).
+Handlers only authorize, validate, call one function of `actions::tasks`, and return a page or a redirect.
 
 ## UI
 

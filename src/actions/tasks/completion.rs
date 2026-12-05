@@ -3,7 +3,7 @@ use laravel::model::create;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
 
-use super::{CompleteTask, Completion, Tasks, Write};
+use super::{CompleteTask, Completion, Write, at_revision};
 use crate::models::{Task, TaskCompletion, TaskCompletionItem, TaskStatus, User};
 use crate::support::audit;
 
@@ -13,7 +13,7 @@ fn open_subtasks(task: &Task) -> Builder<Task> {
 
 /// Completes one row if it is still open at `revision`, and says whether it was.
 async fn complete_row(user: &User, task: &Task, revision: i64) -> laravel::Result<bool> {
-    let completed = Tasks::at_revision(task, revision)
+    let completed = at_revision(task, revision)
         .filter(Task::live() & Task::status.ne(TaskStatus::Completed))
         .update()
         .increment(Task::revision, 1)
@@ -109,7 +109,7 @@ pub async fn undo(user: &User, task: &Task, op: Uuid) -> laravel::Result<Write> 
         }
 
         for (item, row) in plan {
-            Tasks::at_revision(&row, row.revision)
+            at_revision(&row, row.revision)
                 .update()
                 .increment(Task::revision, 1)
                 .status(item.previous_status)
@@ -133,7 +133,7 @@ pub async fn undo(user: &User, task: &Task, op: Uuid) -> laravel::Result<Write> 
 
 /// Reopen is the reader's own command, not an undo: it lands on next action wherever the task came from.
 pub async fn reopen(user: &User, task: &Task, revision: i64) -> laravel::Result<Write> {
-    let reopened = Tasks::at_revision(task, revision)
+    let reopened = at_revision(task, revision)
         .filter(Task::live() & Task::status.eq(TaskStatus::Completed))
         .update()
         .increment(Task::revision, 1)
