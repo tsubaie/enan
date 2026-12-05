@@ -82,7 +82,9 @@ async fn open_record(user: &User, panel: Option<Uuid>) -> laravel::Result<Option
         return Ok(None);
     }
 
-    actions::tasks::detail(task).await.map(Some)
+    let can_comment = user.can(TaskPolicy::comment, &task).await?;
+
+    actions::tasks::detail(task, user, can_comment).await.map(Some)
 }
 
 pub async fn store(user: Authenticated<User>, Valid(input): Valid<NewTask>) -> laravel::Result<Redirect> {

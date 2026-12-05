@@ -112,6 +112,10 @@ impl TaskPolicy {
     pub fn restore(_user: &User, _task: &Task) -> bool {
         true
     }
+
+    pub fn comment(_user: &User, task: &Task) -> bool {
+        task.deleted_at.is_none()
+    }
 }
 
 #[factory(Task)]

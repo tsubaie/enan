@@ -1474,39 +1474,59 @@ main:has(.home-page)::-webkit-scrollbar {
     width: 16px;
     height: 16px;
 }
-/* The strip: a record's few defining facts side by side, label over value, on a ground a step
-   lighter than the panel (the lowest of Material's dark elevation steps would be 5%; glass needs a
-   little more to read as a surface). A short hairline stands between two facts; the one that would
-   fall on the strip's own edge after a wrap is clipped. Each fact is still one target. */
+/* The strip: a record's few defining facts on a ground a step lighter than the panel (the lowest
+   of Material's dark elevation steps would be 5%; glass needs a little more to read as a surface).
+   Each fact is still one target. From 481px the facts stand side by side, label over value, a short
+   hairline between two. Narrower than that three do not fit a line, and two and one leaves a hole,
+   so the facts are rows: label, then value, a hairline between two rows. */
 .property-strip {
-    grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
     gap: 0;
     padding: 0.25rem 0;
     background: color-mix(in oklab, var(--color-text) 7%, transparent);
 }
 .property-strip .property {
     position: relative;
-    grid-template-columns: minmax(0, 1fr);
-    align-content: start;
-    gap: 0;
-    min-height: 0;
-    padding: 0.5rem 0.375rem 0.25rem;
     border-radius: 0.75rem;
-}
-.property-strip .property::before {
-    content: '';
-    position: absolute;
-    inset-block: 0.625rem;
-    inset-inline-start: -1px;
-    width: 1px;
-    background: color-mix(in oklab, var(--color-text) 10%, transparent);
-}
-.property-strip .property > span:first-child {
-    padding-inline: 0.625rem;
-    font-size: 0.75rem;
 }
 .property-strip .property :is([data-slot='select-trigger'], [data-slot='popover-trigger']) {
     font-weight: 500;
+}
+@media (max-width: 30rem) {
+    .property-strip .property {
+        padding-inline: 1rem 0.5rem;
+    }
+    .property-strip .property + .property::before {
+        content: '';
+        position: absolute;
+        inset-block-start: 0;
+        inset-inline: 1rem;
+        height: 1px;
+        background: color-mix(in oklab, var(--color-text) 8%, transparent);
+    }
+}
+@media (min-width: 30.0625rem) {
+    .property-strip {
+        grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+    }
+    .property-strip .property {
+        grid-template-columns: minmax(0, 1fr);
+        align-content: start;
+        gap: 0;
+        min-height: 0;
+        padding: 0.5rem 0.375rem 0.25rem;
+    }
+    .property-strip .property::before {
+        content: '';
+        position: absolute;
+        inset-block: 0.625rem;
+        inset-inline-start: -1px;
+        width: 1px;
+        background: color-mix(in oklab, var(--color-text) 10%, transparent);
+    }
+    .property-strip .property > span:first-child {
+        padding-inline: 0.625rem;
+        font-size: 0.75rem;
+    }
 }
 /* A record's lines (a checklist): no rules between them, which would make a table of a list.
    Lines this close bind by nearness, the way a written list does: 32px with a pointer, 44px by
@@ -1531,8 +1551,8 @@ main:has(.home-page)::-webkit-scrollbar {
         inset: 8px 14px;
     }
 }
-/* The picture of the next completed line dissolves into the panel: the list goes on under it. */
-.record-more-peek {
+/* FoldMore: the picture of the next item dissolves into the panel: the list goes on under it. */
+.fold-peek {
     mask-image: linear-gradient(to bottom, black, transparent 90%);
 }
 @media (pointer: coarse) {

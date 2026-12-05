@@ -4,6 +4,7 @@ import { useTranslations } from 'use-intl';
 import { EntityPage } from '@/entity/adapter/EntityPage';
 import type { AppliedFilters } from '@/entity/adapter/useListState';
 import { AppShell } from '@/layouts/AppShell';
+import type { SharedProps } from '@/types/shared';
 
 import { useTaskColumns } from './columns';
 import { CreateTask } from './CreateTask';
@@ -23,9 +24,9 @@ type Props = {
     detail: TaskRecord | null;
     /** Today in the workspace's timezone, `YYYY-MM-DD`. */
     today: string;
-};
+} & Pick<SharedProps, 'user'>;
 
-export default function Index({ tasks, counts, filters, detail, today }: Props) {
+export default function Index({ tasks, counts, filters, detail, today, user }: Props) {
     const t = useTranslations();
     const views = useTaskViews();
     const sorts = useTaskSorts();
@@ -62,7 +63,7 @@ export default function Index({ tasks, counts, filters, detail, today }: Props) 
             }
             // TASKS-B09: what is in the trash or completed is not gathered under a new parent.
             bulkActions={filters.view === 'trash' || filters.view === 'completed' ? [] : [groupTasks]}
-            record={(task, api) => <TaskDetail task={task} today={today} api={api} />}
+            record={(task, api) => <TaskDetail task={task} today={today} api={api} me={user?.name} />}
             createForm={(api) => <CreateTask api={api} today={today} />}
         />
     );

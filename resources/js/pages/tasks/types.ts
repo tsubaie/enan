@@ -1,4 +1,4 @@
-import type { Activity } from '@/entity/core/types';
+import type { Activity, Comment } from '@/entity/core/types';
 
 export type TaskStatus = 'inbox' | 'next_action' | 'waiting_on' | 'someday' | 'completed';
 export type TaskPriority = 'low' | 'medium' | 'high' | 'urgent';
@@ -34,6 +34,12 @@ export type TaskRecord = Omit<Task, 'subtasks'> & {
     deleted_at: string | null;
     deleted_op_id: string | null;
     activity: Activity[];
+    /** Newest first. */
+    comments: Comment[];
+    /** The server's policy, which also refuses the post itself. */
+    can_comment: boolean;
+    /** How many pins a record holds; one more takes the oldest one's place. */
+    max_pinned_comments: number;
 };
 
 /** What a save may carry (`EditTask` in src/actions/tasks.rs), without the revision. */

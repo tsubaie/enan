@@ -43,6 +43,19 @@ export type SaveState = 'idle' | 'saving' | 'saved' | 'error' | 'conflict';
 
 /** What every record that is edited in place carries (ADR 0095). */
 /** One thing done to a record: the audit log's `kind.verb`, who did it, and when. */
+/** EP-B53: a comment on a record. The author is null once that member is gone. */
+export type Comment = {
+    id: string;
+    author: { id: string; name: string } | null;
+    body: string;
+    created_at: string;
+    /** Pinned comments lead the list. */
+    pinned: boolean;
+    /** How many members gave it a thumbs-up, and whether the reader is one of them. */
+    likes: number;
+    liked: boolean;
+};
+
 /** `about` names the part of the record the entry is about, such as a subtask. */
 export type Activity = { action: string; actor: string | null; at: string; about?: string | null };
 

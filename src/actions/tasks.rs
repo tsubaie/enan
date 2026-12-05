@@ -8,7 +8,7 @@ use laravel::time::{Timestamp, ToSpan};
 use laravel::validation::Sometimes;
 use serde::Serialize;
 
-use crate::actions::audit;
+use crate::actions::{audit, comments};
 use crate::models::{Task, TaskPolicy, TaskPriority, TaskStatus, User};
 use crate::support::tasks::{Band, TaskSort, TaskView, band_of, normalize, search_text, today};
 
@@ -169,6 +169,9 @@ pub struct TaskDetail {
     pub subtasks: Vec<Subtask>,
     pub deleted_subtasks: Vec<Subtask>,
     pub activity: Vec<audit::Activity>,
+    pub comments: Vec<comments::Posted>,
+    pub can_comment: bool,
+    pub max_pinned_comments: usize,
 }
 
 impl TaskRow {
@@ -253,7 +256,7 @@ pub async fn find(id: Uuid) -> laravel::Result<Option<Task>> {
     Task::find(id).await
 }
 
-pub async fn detail(task: Task) -> laravel::Result<TaskDetail> {
+pub async fn detail(task: Task, viewer: &User, can_comment: bool) -> laravel::Result<TaskDetail> {
     let today = today()?;
     let (subtasks, deleted_subtasks) = subtasks::checklist(&task, today).await?;
     // The trashed ones too: when a subtask went to the trash is part of the record's history.
@@ -274,6 +277,9 @@ pub async fn detail(task: Task) -> laravel::Result<TaskDetail> {
         subtasks,
         deleted_subtasks,
         activity: audit::history(task.id, task.created_at, "subtask", parts).await?,
+        comments: comments::list("task", task.id, viewer).await?,
+        can_comment,
+        max_pinned_comments: comments::max_pinned(),
         created_at: task.created_at,
         updated_at: task.updated_at,
         deleted_at: task.deleted_at,
