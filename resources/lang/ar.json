@@ -977,6 +977,7 @@
         "ownerInTrash": "{name} (في المحذوفات)"
     },
     "notes": {
+        "export": "تصدير",
         "searchList": "ابحث في الملاحظات",
         "title": "عنوان الملاحظة",
         "content": "المحتوى",

@@ -66,7 +66,7 @@ pub fn plain_text(markdown: &str) -> String {
     text
 }
 
-fn options() -> Options<'static> {
+pub(super) fn options() -> Options<'static> {
     let mut options = Options::default();
     options.extension.table = true;
     options.extension.tasklist = true;

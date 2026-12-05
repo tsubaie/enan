@@ -115,6 +115,10 @@ impl NoteFactory {
         self.state(move |note, _| note.title(title).search_text(search_text(title, None, &[])))
     }
 
+    pub fn written(self, content: &'static str) -> Self {
+        self.state(move |note, _| note.content(content))
+    }
+
     pub fn dated(self, date: Date) -> Self {
         self.state(move |note, _| note.note_date(date))
     }

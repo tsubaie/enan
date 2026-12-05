@@ -2,6 +2,7 @@ use laravel::db::{self, Builder, Condition, IntoExpr, Json};
 use laravel::model::create;
 use laravel::pagination::Paginator;
 use laravel::str::Uuid;
+use laravel::task;
 use laravel::time::civil::Date;
 use laravel::time::{Timestamp, ToSpan};
 use laravel::validation::Sometimes;
@@ -10,6 +11,7 @@ use serde::Serialize;
 use crate::actions::audit;
 use crate::actions::people::{TagCount, distinct};
 use crate::models::{Note, NotePolicy, NoteType, User};
+use crate::support::export::{Document, Format};
 use crate::support::markdown;
 use crate::support::notes::{Band, NoteSort, NoteView, band_of, search_text};
 use crate::support::search::normalize;
@@ -227,6 +229,41 @@ pub async fn detail(note: Note) -> laravel::Result<NoteDetail> {
         activity: audit::history(note.id, note.created_at, "", Vec::new()).await?,
         row: NoteRow::of(note, today()?),
     })
+}
+
+/// NOTES-B29: the note as a file, with the name it is saved under. Setting a long note takes a
+/// moment of processor time, so it runs beside the requests, not among them.
+pub async fn export(note: Note, format: Format) -> laravel::Result<(String, Vec<u8>)> {
+    let name = format!("{}.{}", file_stem(&note.title), format.extension());
+    let file = task::spawn_blocking(move || {
+        Document {
+            title: &note.title,
+            subtitle: &note.note_date.to_string(),
+            markdown: note.content.as_deref().unwrap_or_default(),
+        }
+        .render(format)
+    })
+    .await??;
+
+    Ok((name, file))
+}
+
+/// A title as a file name any system takes: no path marks, and short enough to keep its ending.
+fn file_stem(title: &str) -> String {
+    let stem: String = title
+        .chars()
+        .map(|letter| match letter {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => ' ',
+            letter if letter.is_control() => ' ',
+            letter => letter,
+        })
+        .take(80)
+        .collect();
+
+    match stem.trim().trim_matches('.') {
+        "" => "note".to_owned(),
+        stem => stem.to_owned(),
+    }
 }
 
 pub async fn create(user: &User, input: NewNote) -> laravel::Result<Note> {

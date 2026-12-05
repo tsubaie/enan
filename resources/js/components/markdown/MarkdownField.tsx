@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { cn } from '@/lib/cn';
@@ -27,6 +27,8 @@ type Props = {
     readOnly?: boolean;
     /** NOTES-B28: the expanded view keeps the formatting in a row above the text. */
     toolbar?: boolean;
+    /** What that row offers at its far end besides formatting. */
+    toolbarEnd?: ReactNode;
 };
 
 // Ported from Enan's MarkdownField. The content reads as formatted text; a click on it, or the
@@ -42,6 +44,7 @@ export function MarkdownField({
     toggle,
     readOnly = false,
     toolbar = false,
+    toolbarEnd,
 }: Props) {
     const t = useTranslations('common');
     const [draft, setDraft] = useState(value);
@@ -109,6 +112,7 @@ export function MarkdownField({
             writing={editing}
             // Leaving is what saves, so reading again is leaving the text.
             onWritingChange={(next) => (next ? write(null) : root.current?.focus())}
+            end={toolbarEnd}
         />
     );
 
