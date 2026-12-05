@@ -34,14 +34,17 @@ test('ADMIN-B43: entries are grouped by day and said in words', () => {
                     action: 'setting.updated',
                     details: { key: 'workspace.timezone' },
                 },
-                { ...entry, id: '3', at: '2026-11-20T09:00:00Z', action: 'task.promoted' },
+                { ...entry, id: '3', at: '2026-11-20T09:00:00Z', action: 'task.frobbed' },
+                { ...entry, id: '4', at: '2026-11-19T09:00:00Z', action: 'task.priority_changed' },
             ]}
         />,
     );
 
     expect(screen.getByRole('region', { name: 'Today' }).textContent).toContain('Completed task Call the bank');
     expect(screen.getByRole('region', { name: 'Yesterday' }).textContent).toContain('Edited setting Time zone');
-    expect(screen.getByRole('region', { name: 'Nov 20, 2026' }).textContent).toContain('promoted task');
+    expect(screen.getByRole('region', { name: 'Nov 20, 2026' }).textContent).toContain('frobbed task');
+    // A change the original has no word for is said as the record's history says it.
+    expect(screen.getByRole('region', { name: 'Nov 19, 2026' }).textContent).toContain('Priority changed task');
 });
 
 test('ADMIN-B72: a sign-in says how, and a failed one shows the address that was tried', () => {
