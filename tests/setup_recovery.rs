@@ -1,5 +1,5 @@
 use app::actions::{recovery, settings, setup};
-use app::http::handlers::{home, recovery as recovery_page, sessions, workspace_setup};
+use app::http::handlers::{home, login_codes, recovery as recovery_page, sessions, workspace_setup};
 use app::models::{Person, RecoveryToken, Role, User, WorkspaceSetup};
 use app::support::digest::sha256;
 use laravel::model::create;
@@ -34,9 +34,9 @@ fn form<'a>(token: &'a str, email: &'a str) -> [(&'a str, &'a str); 7] {
 async fn admin_b01_an_empty_workspace_is_sent_to_setup_and_a_token_is_made_once(
     app: Application,
 ) -> laravel::Result<()> {
-    app.get(route!(sessions::create)?)
-        .await
-        .assert_redirect_to(route!(workspace_setup::create)?);
+    for page in [route!(sessions::create)?, route!(login_codes::create)?] {
+        app.get(page).await.assert_redirect_to(route!(workspace_setup::create)?);
+    }
     app.get(route!(workspace_setup::create)?)
         .await
         .assert_ok()
@@ -217,6 +217,18 @@ fn recovery_input(token: &str, email: &str) -> recovery::Recovery {
         email: email.to_owned(),
         password: PASSWORD.into(),
     }
+}
+
+#[laravel::test(app = with_recovery_token)]
+async fn admin_b01_recovery_in_an_empty_workspace_is_sent_to_setup(app: Application) -> laravel::Result<()> {
+    app.get(route!(recovery_page::create)?)
+        .await
+        .assert_redirect_to(route!(workspace_setup::create)?);
+
+    User::factory().admin().create().await?;
+    app.get(route!(recovery_page::create)?).await.assert_ok();
+
+    Ok(())
 }
 
 #[laravel::test(app = with_recovery_token)]

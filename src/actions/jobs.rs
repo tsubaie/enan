@@ -14,7 +14,6 @@ pub struct JobRow {
     pub kind: String,
     /// `queued`, `running` or `failed`.
     pub state: &'static str,
-    pub attempts: i64,
     pub at: Timestamp,
     pub error: Option<String>,
 }
@@ -51,7 +50,6 @@ pub async fn list() -> laravel::Result<Vec<JobRow>> {
             id: job.id.to_string(),
             kind: kind(&job.payload),
             state: if job.reserved_at.is_some() { "running" } else { "queued" },
-            attempts: job.attempts,
             at: job.created_at,
             error: None,
         })
@@ -59,7 +57,6 @@ pub async fn list() -> laravel::Result<Vec<JobRow>> {
             kind: kind(&job.payload),
             id: job.job_id,
             state: "failed",
-            attempts: 0,
             at: job.failed_at,
             // The first line says what failed; the rest is a trace no page needs.
             error: job.error.lines().next().map(str::to_owned),

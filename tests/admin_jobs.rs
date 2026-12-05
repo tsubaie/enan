@@ -192,6 +192,28 @@ async fn admin_b16_the_audit_log_is_narrowed_by_kind_change_and_day(app: Applica
 }
 
 #[laravel::test]
+async fn admin_b73_a_day_is_counted_in_the_workspaces_time_zone(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+
+    app::actions::settings::update(&admin, "workspace.timezone", &json!("Asia/Riyadh"))
+        .await?
+        .expect("saved");
+    // Half past one in the morning of 3 December in Riyadh, still 2 December in UTC.
+    app.travel_to("2026-12-02T22:30:00Z".parse::<laravel::time::Timestamp>()?);
+    app::actions::audit::record_change(Some(&admin), "task.deleted", admin.id, json!({})).await?;
+
+    for (query, count) in [("kind=tasks&from=2026-12-03", 1), ("kind=tasks&to=2026-12-02", 0)] {
+        app.get(format!("{}?{query}", route!(audit_entries::index)?))
+            .acting_as(&admin)
+            .await
+            .assert_inertia()
+            .has_count("entries", count);
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn admin_b16_entries_older_than_the_first_hundred_are_reached_by_asking_for_more(
     app: Application,
 ) -> laravel::Result<()> {

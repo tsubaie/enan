@@ -2,6 +2,20 @@ use app::http::handlers::{sessions, user_password_resets, user_people, users};
 use app::models::{AuditEntry, Person, Role, User};
 use laravel::testing::prelude::*;
 
+/// A session of the member's kept by the database store, as another browser would have left it.
+async fn session_elsewhere(owner: &User) -> laravel::Result<()> {
+    let (owner, now) = (owner.id.to_string(), laravel::now().timestamp());
+
+    laravel::db::query!(
+        "INSERT INTO sessions (id, user_id, ip_address, user_agent, payload, last_activity)
+         VALUES ('elsewhere', {owner}, '10.0.0.1', 'Firefox', '', {now})"
+    )
+    .insert()
+    .await?;
+
+    Ok(())
+}
+
 #[laravel::test]
 async fn admin_b03_a_guest_is_sent_to_sign_in(app: Application) -> laravel::Result<()> {
     let member = User::factory().create().await?;
@@ -155,6 +169,7 @@ async fn admin_b03_editing_changes_name_role_and_active(app: Application) -> lar
     let admin = User::factory().admin().create().await?;
     let member = User::factory().create().await?;
 
+    session_elsewhere(&member).await?;
     app.patch(route!(users::update, member.id)?)
         .from("/")
         .acting_as(&admin)
@@ -173,6 +188,9 @@ async fn admin_b03_editing_changes_name_role_and_active(app: Application) -> lar
         (saved.name.as_str(), saved.role, saved.is_active, saved.revision),
         ("Renamed", Role::Admin, false, 2)
     );
+    // Deactivating ends every session of that member.
+    app.assert_database_missing("sessions", serde_json::json!({ "id": "elsewhere" }))
+        .await;
 
     // A page that loaded the member before that change is told so.
     app.patch(route!(users::update, member.id)?)
@@ -253,6 +271,7 @@ async fn admin_b03_resetting_a_password_replaces_it(app: Application) -> laravel
     let admin = User::factory().admin().create().await?;
     let member = User::factory().create().await?;
 
+    session_elsewhere(&member).await?;
     app.post(route!(user_password_resets::store, member.id)?)
         .from("/")
         .acting_as(&admin)
@@ -261,8 +280,10 @@ async fn admin_b03_resetting_a_password_replaces_it(app: Application) -> laravel
 
     let saved = User::find_or_fail(member.id).await?;
 
-    assert!(saved.password_changed_at.is_some());
     assert!(!laravel::hash::check("password", &saved.password).await);
+    // The reset ends every session of that member.
+    app.assert_database_missing("sessions", serde_json::json!({ "id": "elsewhere" }))
+        .await;
 
     Ok(())
 }

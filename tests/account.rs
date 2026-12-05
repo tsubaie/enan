@@ -161,15 +161,35 @@ async fn acct_b02_changing_the_password_takes_the_current_one_and_keeps_this_ses
         .await?
         .assert_redirect_back_with_errors(&["password"]);
 
-    let response = change("password", "a brand new password").await?;
+    let (owner, now) = (user.id.to_string(), laravel::now().timestamp());
 
-    response.assert_redirect_back_without_errors();
+    laravel::db::query!(
+        "INSERT INTO sessions (id, user_id, ip_address, user_agent, payload, last_activity)
+         VALUES ('elsewhere', {owner}, '10.0.0.1', 'Firefox', '', {now})"
+    )
+    .insert()
+    .await?;
+
+    let response = app
+        .put(route!(account_passwords::update)?)
+        .from(&route!(account::show)?)
+        .acting_as(&user)
+        .form([("current", "password"), ("password", "a brand new password")])
+        .follow_redirects()
+        .await;
+
     response.assert_authenticated_as(&user);
+    // Every other session is signed out, and the page is told how many.
+    response
+        .assert_inertia()
+        .missing("errors.current")
+        .flash("sessions_ended", 1);
+    app.assert_database_missing("sessions", serde_json::json!({ "id": "elsewhere" }))
+        .await;
 
     let saved = User::find_or_fail(user.id).await?;
 
     assert!(laravel::hash::check("a brand new password", &saved.password).await);
-    assert!(saved.password_changed_at.is_some());
 
     Ok(())
 }

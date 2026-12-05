@@ -143,6 +143,8 @@ function KeyRow({ source }: { source: Status['source'] }) {
                                 dir="ltr"
                                 aria-label={t('aiKey')}
                                 placeholder={t('aiKeyPlaceholder')}
+                                required
+                                minLength={8}
                                 maxLength={512}
                                 className="min-w-0 flex-1"
                                 onChange={(event) => setTyped(event.target.value.trim() !== '')}

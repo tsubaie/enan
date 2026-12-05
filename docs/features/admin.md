@@ -23,7 +23,7 @@ What an administrator sets up and looks after: who can sign in and how, the work
 
 | Migration | What it adds |
 |---|---|
-| `2026_12_20_000000_add_role_to_users` | `users.role`, `is_active`, `revision`, `last_login_at`, `password_changed_at`, `google_id`. Every user that already exists becomes an administrator. |
+| `2026_12_20_000000_add_role_to_users` | `users.role`, `is_active`, `revision`, `last_login_at`, `password_changed_at`, `google_id`. Every user that already exists becomes an administrator. `last_login_at` and `password_changed_at` are unused: the original shows neither, so nothing writes them; the audit log has each sign-in and password change. |
 | `2026_12_20_000001_create_settings_table` | `settings` (`key`, `owner`, `value` json, `updated_by`), one row a key and owner. |
 | `2026_12_20_000002_add_details_to_audit_log` | `audit_log.details` json, and an index on the time. |
 | `2026_12_20_000003_add_user_to_people` | `people.user_id`, unique. |
@@ -86,7 +86,7 @@ Nothing in this application calls a model yet. These pages store choices for the
 ### Email
 
 - ADMIN-B60 **done.** `/admin/mail` saves, replaces and removes the SMTP server. The password is encrypted, never sent to the page, and kept when the field is left empty and the host and user name are unchanged. A saved password or AI key that can no longer be decrypted (the `APP_KEY` changed) does not break the page: it is named as the cause of a failed test message and can be entered again or removed. Without saved settings the server's `SMTP_*` and `MAIL_FROM` are used.
-- ADMIN-B61 **done.** Mail goes out through SMTP with STARTTLS (587) or TLS from the start (465). "Send test email" sends to the administrator who asked and names why it failed.
+- ADMIN-B61 **done.** Mail goes out through SMTP with STARTTLS (587) or TLS from the start (465). "Send test email" sends to the administrator who asked, always through this server (whatever `MAIL_MAILER` is), and names why it failed. Other mail goes through it while `MAIL_MAILER` is unset, as `.env.example` leaves it.
 - ADMIN-B62 **done** for the test message and the sign-in code: each is written in the reader's language.
 
 ### Backups and export
@@ -99,7 +99,7 @@ Nothing in this application calls a model yet. These pages store choices for the
 - ADMIN-B33 **left out.** The framework's queue has no abort signal for a running job.
 - ADMIN-B46 **partly.** The page says a backup was started and that it appears when it finishes. Missing: live progress and the failure of the last attempt on the page (a failed backup shows on the Jobs page).
 - ADMIN-B41 **done.** The restore notice stands above the list.
-- ADMIN-B14 **partly.** `GET /admin/export` builds and sends a zip with a manifest and one JSON file a table (users without password hashes, people, tasks, notes and who each names, comments, committees, objectives, KPIs with their readings and targets, audit log, settings without secrets). Missing: it is built in the request, not by a queued job, and has no Markdown renders or documents.
+- ADMIN-B14 **partly.** `GET /admin/export` builds and sends a zip with a manifest and one JSON file a table (users without password hashes, people, tasks, notes and who each names, comments and their likes, committees, objectives, KPIs with their readings and targets, audit log, the workspace's settings and each member's preferences, without secrets). Missing: it is built in the request, not by a queued job, and has no Markdown renders or documents.
 
 ### Service guarantees
 
@@ -119,7 +119,7 @@ Nothing in this application calls a model yet. These pages store choices for the
 
 ### Jobs and audit
 
-- ADMIN-B15 **partly.** The page lists what waits, what runs and what failed in the last seven days with attempts and the error. Retry hands a failed job to the queue's own retry; Cancel removes a waiting job. Missing: jobs that succeeded (the framework keeps none).
+- ADMIN-B15 **partly.** The page lists what waits, what runs and what failed in the last seven days with the error. Retry hands a failed job to the queue's own retry; Cancel removes a waiting job. Missing: jobs that succeeded (the framework keeps none).
 - ADMIN-B16 **partly.** The audit log is narrowed by kind, by what was done and by date, a hundred entries at a time: Show more asks for the next hundred. Missing: narrowing by actor.
 
 ### Deployment

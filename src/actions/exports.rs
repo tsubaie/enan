@@ -7,7 +7,8 @@ use serde_json::json;
 
 use crate::actions::audit;
 use crate::models::{
-    AuditEntry, Comment, Committee, Kpi, KpiReading, KpiTarget, Note, Objective, Person, Setting, Task, User,
+    AuditEntry, Comment, CommentLike, Committee, Kpi, KpiReading, KpiTarget, Note, Objective, Person, Setting, Task,
+    User,
 };
 
 /// ADMIN-B14: everything the workspace holds as one zip: a manifest and one JSON file per table.
@@ -32,21 +33,20 @@ pub async fn build(actor: &User) -> laravel::Result<Vec<u8>> {
             .await?,
     )?;
     add(&mut zip, &mut counts, "comments", Comment::query().get().await?)?;
+    add(
+        &mut zip,
+        &mut counts,
+        "comment_likes",
+        CommentLike::query().get().await?,
+    )?;
     add(&mut zip, &mut counts, "committees", Committee::query().get().await?)?;
     add(&mut zip, &mut counts, "objectives", Objective::query().get().await?)?;
     add(&mut zip, &mut counts, "kpis", Kpi::query().get().await?)?;
     add(&mut zip, &mut counts, "kpi_readings", KpiReading::query().get().await?)?;
     add(&mut zip, &mut counts, "kpi_targets", KpiTarget::query().get().await?)?;
     add(&mut zip, &mut counts, "audit_log", AuditEntry::query().get().await?)?;
-    add(
-        &mut zip,
-        &mut counts,
-        "settings",
-        Setting::query()
-            .filter(Setting::owner.eq(Setting::WORKSPACE))
-            .get()
-            .await?,
-    )?;
+    // The workspace's settings and each member's own preferences: `owner` says whose.
+    add(&mut zip, &mut counts, "settings", Setting::query().get().await?)?;
 
     let manifest = json!({ "created_at": laravel::now(), "tables": counts });
 

@@ -250,15 +250,16 @@ pub fn restore(dir: &Path, id: &str, target: &Path, force: bool) -> std::io::Res
     // On the disk before it takes the name, so a power cut cannot leave half a database under it.
     fs::File::open(&staged)?.sync_all()?;
 
+    // SQLite replays any journal that lies beside a database, so each one stays with the database
+    // it belongs to: an earlier restore's goes, and the replaced one's moves before the restored
+    // database takes the name.
+    let _ = fs::remove_file(beside(".replaced-wal"));
     if target.exists() {
         fs::rename(target, beside(".replaced"))?;
     }
-    fs::rename(&staged, target)?;
-
-    // The journal of the database that was replaced must not be replayed over the restored one: it
-    // stays with the one it belongs to.
     let _ = fs::rename(beside("-wal"), beside(".replaced-wal"));
     let _ = fs::remove_file(beside("-shm"));
+    fs::rename(&staged, target)?;
 
     Ok(Restored::Done)
 }

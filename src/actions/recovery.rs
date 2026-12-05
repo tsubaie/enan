@@ -52,7 +52,6 @@ pub async fn recover(input: &Recovery) -> laravel::Result<Result<(), &'static st
 
         update!(user {
             password: &input.password,
-            password_changed_at: laravel::now(),
         })
         .await?;
         users::end_sessions(user.id).await?;

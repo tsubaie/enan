@@ -13,7 +13,7 @@ import { panel } from './types';
 import { useWrite } from './write';
 
 type State = 'queued' | 'running' | 'failed';
-type Job = { id: string; kind: string; state: State; attempts: number; at: string; error: string | null };
+type Job = { id: string; kind: string; state: State; at: string; error: string | null };
 type Props = { jobs: Job[] };
 
 // ADMIN-B70: twenty-five, then Show more.

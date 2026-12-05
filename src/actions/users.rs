@@ -192,7 +192,6 @@ pub async fn reset_password(actor: &User, member: &User) -> laravel::Result<Stri
     db::transaction(async |_| {
         update!(member {
             password: password.as_str(),
-            password_changed_at: laravel::now(),
         })
         .await?;
         end_sessions(member.id).await?;

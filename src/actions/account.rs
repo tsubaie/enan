@@ -200,11 +200,5 @@ pub async fn end_session(user: &User, id: &str, current: &str) -> laravel::Resul
 }
 
 pub async fn password_changed(user: &User) -> laravel::Result<()> {
-    User::query()
-        .filter(User::id.eq(user.id))
-        .update()
-        .password_changed_at(laravel::now())
-        .await?;
-
     audit::record_change(Some(user), "user.password_changed", user.id, json!({})).await
 }

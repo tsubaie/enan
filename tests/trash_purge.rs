@@ -1,6 +1,7 @@
 use app::actions::{settings, trash};
 use app::jobs::PurgeTrash;
-use app::models::{AuditEntry, Committee, Kpi, Note, Objective, Person, Task, User};
+use app::models::{AuditEntry, Comment, Committee, Kpi, KpiReading, Note, Objective, Person, Task, User};
+use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::json;
 
@@ -80,6 +81,45 @@ async fn admin_b48_a_person_who_owns_a_live_kpi_waits_and_the_kpi_keeps_its_owne
 
     assert!(Person::find(owner.id).await?.is_some());
     assert_eq!(Kpi::find_or_fail(kpi.id).await?.owner_id, Some(owner.id));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b48_subtasks_comments_and_a_kpis_readings_go_with_what_is_purged(
+    app: Application,
+) -> laravel::Result<()> {
+    let comment = async |task: &Task| {
+        create!(Comment {
+            entity_type: "task",
+            entity_id: task.id,
+            body: "a comment",
+        })
+        .await
+    };
+    let parent = Task::factory().trashed().create().await?;
+    let child = Task::factory().subtask_of(&parent).trashed().create().await?;
+    let live = Task::factory().create().await?;
+    let (gone, kept) = (comment(&parent).await?, comment(&live).await?);
+    let kpi = Kpi::factory().trashed().create().await?;
+    let reading = create!(KpiReading {
+        kpi_id: kpi.id,
+        reading_date: laravel::now().date(),
+        value: "1".parse::<laravel::numeric::Decimal>()?,
+    })
+    .await?;
+
+    app.travel(31.days());
+    // The subtask goes in the first pass and its parent in the next: two tasks and the KPI.
+    assert_eq!(trash::purge().await?, 3);
+
+    assert!(Task::find(parent.id).await?.is_none() && Task::find(child.id).await?.is_none());
+    assert!(Kpi::find(kpi.id).await?.is_none());
+    assert!(KpiReading::find(reading.id).await?.is_none());
+    // Only the comments of what was purged go.
+    assert!(Comment::find(gone.id).await?.is_none());
+    assert!(Comment::find(kept.id).await?.is_some());
+    assert!(Task::find(live.id).await?.is_some());
 
     Ok(())
 }

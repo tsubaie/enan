@@ -16,14 +16,16 @@ pub async fn check_current(user: &User, current: &Password) -> laravel::Result<(
     let limit = Limit::per(5, 15.minutes());
     let key = format!("current-password:{}", user.id);
 
-    if rate_limit::check(&key, limit).await?.is_err() {
+    // Counted before the check, so guesses sent all at once stay within the limit.
+    if rate_limit::attempt(&key, limit).await?.is_err() {
         invalid!(current => "rate_limited");
     }
     if !hash::check(current, &user.password).await {
-        rate_limit::hit(&key, limit).await?;
         actions::sign_in_methods::record_failure(&user.email, "password").await?;
         invalid!(current => "current_wrong");
     }
+
+    rate_limit::clear(&key).await?;
 
     Ok(())
 }

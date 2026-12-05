@@ -18,7 +18,7 @@ vi.mock('@inertiajs/react', () => ({
 beforeEach(() => visit.mockReset());
 afterEach(cleanup);
 
-const job = { id: '7', kind: 'CreateBackup', attempts: 1, at: '2026-12-01T10:00:00Z', error: null };
+const job = { id: '7', kind: 'CreateBackup', at: '2026-12-01T10:00:00Z', error: null };
 
 test('ADMIN-B43: a job kind is shown in words', () => {
     expect(kindInWords('CreateBackup')).toBe('Create Backup');

@@ -103,7 +103,7 @@ function WorkspaceSection({ settings, people, save }: Section & { people: Person
                     <ChoiceSelect
                         label={t('settingsTimezone')}
                         value={String(timezone.value)}
-                        items={['UTC', ...Intl.supportedValuesOf('timeZone')].map((zone) => ({
+                        items={[...new Set(['UTC', ...Intl.supportedValuesOf('timeZone')])].map((zone) => ({
                             value: zone,
                             text: zone,
                             label: <bdi dir="ltr">{zone.replaceAll('_', ' ')}</bdi>,

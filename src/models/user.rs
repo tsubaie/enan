@@ -32,8 +32,6 @@ pub struct User {
     pub role: Role,
     #[default]
     pub is_active: bool,
-    pub last_login_at: Option<Timestamp>,
-    pub password_changed_at: Option<Timestamp>,
     /// ADMIN-B65: the Google account this member signs in with, once they have used it.
     #[serde(skip)]
     pub google_id: Option<String>,

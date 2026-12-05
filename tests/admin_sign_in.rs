@@ -123,7 +123,6 @@ async fn admin_b72_sign_ins_and_failures_are_audited(app: Application) -> larave
         Some(json!({ "method": "password", "email": user.email }))
     );
     assert_eq!(signed_in.actor_id, Some(user.id));
-    assert!(User::find_or_fail(user.id).await?.last_login_at.is_some());
 
     Ok(())
 }

@@ -4,6 +4,7 @@ use serde::Serialize;
 use serde_json::json;
 
 use crate::actions::{audit, settings};
+use crate::config::mail::WORKSPACE_MAILER;
 use crate::config::services::MailServer;
 use crate::mail::{MailFailure, TestMessage};
 use crate::models::{AuditEntry, MailSettings, MailSettingsPolicy, User};
@@ -216,7 +217,8 @@ pub async fn remove(actor: &User) -> laravel::Result<()> {
 }
 
 /// ADMIN-B61: a test message to the administrator who asked, in their language. `Err` says in a
-/// word why it was not sent; with no server set up nothing is attempted.
+/// word why it was not sent; with no server set up nothing is attempted. It always goes through
+/// the workspace's server, whatever `MAIL_MAILER` is, so it proves the server the page shows.
 pub async fn send_test(user: &User, locale: Locale) -> laravel::Result<Result<(), &'static str>> {
     if status().await?.source == "none" {
         return Ok(Err("not_configured"));
@@ -227,7 +229,7 @@ pub async fn send_test(user: &User, locale: Locale) -> laravel::Result<Result<()
         locale,
     };
 
-    match mail::to(&user.email).send(message).await {
+    match mail::mailer(WORKSPACE_MAILER).to(&user.email).send(message).await {
         Ok(_) => Ok(Ok(())),
         Err(error) => Ok(Err(error
             .downcast_ref::<MailFailure>()

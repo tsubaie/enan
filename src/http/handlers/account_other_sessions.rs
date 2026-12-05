@@ -1,6 +1,5 @@
 use laravel::auth::Auth;
 use laravel::hash::Password;
-use laravel::inertia;
 use laravel::prelude::*;
 use laravel::validation::ValidRequest;
 
@@ -26,9 +25,7 @@ pub async fn destroy(
 
     auth.update_password(&input.current).await?;
 
-    let ended = actions::account::end_other_sessions(&user, &input.request().session()?.id()).await?;
-
-    inertia::flash("sessions_ended", ended)?;
+    actions::account::end_other_sessions(&user, &input.request().session()?.id()).await?;
 
     Ok(Redirect::back())
 }

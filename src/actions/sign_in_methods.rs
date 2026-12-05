@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 
-use laravel::model::update;
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -72,13 +71,6 @@ pub fn google_client_id() -> Option<String> {
 
 /// ADMIN-B72: every sign-in is an entry naming the member and the method.
 pub async fn record(user: &User, method: &str) -> laravel::Result<()> {
-    let mut member = user.clone();
-
-    update!(member {
-        last_login_at: laravel::now()
-    })
-    .await?;
-
     audit::record_change(Some(user), "session.signed_in", user.id, json!({ "method": method })).await
 }
 

@@ -27,9 +27,11 @@ pub async fn restore_backup(
     #[arg(long)]
     force: bool,
     console: &mut Console,
-) -> laravel::Result<()> {
+) -> laravel::Result<u8> {
     // ADMIN-B13, ADMIN-B32: only a backup whose sizes and checksums agree with its manifest is restored.
-    match backups::restore(&backups::dir(), &id, &to, force)? {
+    let restored = backups::restore(&backups::dir(), &id, &to, force)?;
+
+    match restored {
         Restored::Done => console.success(format!(
             "Backup `{id}` restored to {}. The database it replaced is kept as {}.replaced.",
             to.display(),
@@ -42,5 +44,6 @@ pub async fn restore_backup(
         )),
     }
 
-    Ok(())
+    // A refusal is a failure to the script that called this.
+    Ok(u8::from(restored != Restored::Done))
 }

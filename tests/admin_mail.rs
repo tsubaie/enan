@@ -213,13 +213,9 @@ async fn admin_b60_a_saved_password_is_not_kept_for_another_host(app: Applicatio
     Ok(())
 }
 
-fn sending_through_the_workspace_server() -> Application {
-    app::testing::configure().with_env("MAIL_MAILER", "workspace").create()
-}
-
-// No mail fake here: the message goes to the real transport, which stops before any connection
-// because the saved password cannot be read.
-#[laravel::test(app = sending_through_the_workspace_server)]
+// No mail fake here, and the tests' MAIL_MAILER is `log`: the test message still goes to the
+// workspace's own transport, which stops before any connection because the saved password cannot be read.
+#[laravel::test]
 async fn admin_b61_a_password_that_can_no_longer_be_read_is_named_and_can_be_replaced(
     app: Application,
 ) -> laravel::Result<()> {
@@ -256,6 +252,69 @@ async fn admin_b61_a_password_that_can_no_longer_be_read_is_named_and_can_be_rep
         .assert_redirect_back_without_errors();
     let server = mail_settings::server().await?.expect("the server");
     assert_eq!(server.password.as_deref(), Some("a-mail-password"));
+
+    Ok(())
+}
+
+fn with_a_server_from_the_environment() -> Application {
+    app::testing::configure()
+        .with_envs([
+            ("SMTP_HOST", "SMTP.Server.example"),
+            ("SMTP_PORT", "2525"),
+            ("SMTP_USER", "relay"),
+            ("SMTP_PASSWORD", "a-server-password"),
+            ("MAIL_FROM", "server@example.com"),
+        ])
+        .create()
+}
+
+#[laravel::test(app = with_a_server_from_the_environment)]
+async fn admin_b60_the_servers_own_password_is_kept_for_its_own_host_and_user_only(
+    app: Application,
+) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let save = async |host: &str, username: &str| -> laravel::Result<mail_settings::Server> {
+        app.put(route!(handler::update)?)
+            .from("/")
+            .acting_as(&admin)
+            .form([
+                ("host", host),
+                ("port", "587"),
+                ("username", username),
+                ("from_address", "office@example.com"),
+            ])
+            .await
+            .assert_redirect_back_without_errors();
+
+        Ok(mail_settings::server().await?.expect("the server"))
+    };
+
+    // Nothing saved: the server's own settings send, and the page never has the password.
+    let server = mail_settings::server().await?.expect("the server");
+    assert_eq!(
+        (server.host.as_str(), server.port, server.password.as_deref()),
+        ("SMTP.Server.example", 2525, Some("a-server-password"))
+    );
+    app.get(route!(handler::show)?)
+        .acting_as(&admin)
+        .await
+        .assert_ok()
+        .assert_dont_see("a-server-password")
+        .assert_inertia()
+        .equals("mail.source", "environment")
+        .equals("mail.username", "relay")
+        .equals("mail.has_password", true);
+
+    // Another host, or another user, is never offered the server's password.
+    assert_eq!(save("smtp.elsewhere.example", "relay").await?.password, None);
+    mail_settings::remove(&admin).await?;
+    assert_eq!(save("smtp.server.example", "someone-else").await?.password, None);
+    mail_settings::remove(&admin).await?;
+
+    // The same host and user, with the password left empty, keeps it.
+    let kept = save("smtp.server.example", "relay").await?;
+    assert_eq!(kept.password.as_deref(), Some("a-server-password"));
+    assert_eq!(mail_settings::status().await?.source, "saved");
 
     Ok(())
 }

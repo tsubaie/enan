@@ -211,6 +211,12 @@ async fn admin_b13_restore_replaces_a_database_file_only_from_a_verified_backup(
         "an old journal"
     );
 
+    // The next restore replaces a database with no journal: the earlier one's is not left beside
+    // the copy kept of it, where SQLite would replay it.
+    assert_eq!(backups::restore(&dir, &id, &target, false)?, Restored::Done);
+    assert!(target.with_extension("sqlite.replaced").exists());
+    assert!(!target.with_extension("sqlite.replaced-wal").exists());
+
     // ADMIN-B32: a backup whose content no longer matches its checksum changes nothing.
     fs::write(dir.join(&id).join("db.sqlite"), "THE BACKED UP DATABASE")?;
     fs::write(&target, "the live database")?;
@@ -309,6 +315,10 @@ async fn admin_b14_the_export_holds_each_table_and_no_secret(app: Application) -
         .assert_ok()
         .assert_download(&format!("enan-export-{}.zip", laravel::now().format("%Y-%m-%d")));
 
+    app::actions::settings::set_preference(&admin, "user.theme", Some(&serde_json::json!("dark")))
+        .await?
+        .expect("saved");
+
     let bytes = app::actions::exports::build(&admin).await?;
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).expect("a zip");
     let users = std::io::read_to_string(zip.by_name("users.json").expect("the users"))?;
@@ -322,6 +332,7 @@ async fn admin_b14_the_export_holds_each_table_and_no_secret(app: Application) -
         "notes.json",
         "note_person.json",
         "comments.json",
+        "comment_likes.json",
         "committees.json",
         "objectives.json",
         "kpis.json",
@@ -332,6 +343,8 @@ async fn admin_b14_the_export_holds_each_table_and_no_secret(app: Application) -
     ] {
         assert!(zip.by_name(file).is_ok(), "{file} is in the export");
     }
+    // A member's own preferences are exported beside the workspace's settings.
+    assert!(std::io::read_to_string(zip.by_name("settings.json").expect("the settings"))?.contains("user.theme"));
     assert_eq!(
         AuditEntry::query()
             .filter(AuditEntry::action.eq("export.downloaded"))
