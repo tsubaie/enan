@@ -35,7 +35,8 @@ export function CommitteeSelect({ value, onChange, committees, current = null, n
     const offered = committees.filter(takesWork);
     const held = current && !offered.some((committee) => committee.id === current.id);
     const items = [
-        { value: '', text: t('none'), label: t('none') },
+        // Every label truncates: the property strip gives the picker a narrow column.
+        { value: '', text: t('none'), label: <span className="truncate">{t('none')}</span> },
         ...[...(held ? [current] : []), ...offered].map((committee) => ({
             value: committee.id,
             text: label(committee),
