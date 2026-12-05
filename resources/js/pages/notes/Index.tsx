@@ -26,7 +26,7 @@ type Props = {
     tags: { tag: string; count: number }[];
     /** NOTES-B08: everyone a note can mention. */
     people: NotePerson[];
-    /** The active committees, which a note can be filed under. */
+    /** The active committees, and the one the list is narrowed to. */
     committees: CommitteeChoice[];
     /** TASKS-B22: the tasks a note can take. */
     attachable_tasks: { id: string; title: string }[];

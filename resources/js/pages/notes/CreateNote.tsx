@@ -9,7 +9,7 @@ import { EntityCreateForm } from '@/entity/adapter/EntityCreateForm';
 import type { CreateApi } from '@/entity/core/types';
 import { cn } from '@/lib/cn';
 
-import { CommitteeSelect } from '@/pages/committees/CommitteePicker';
+import { CommitteeSelect, takesWork } from '@/pages/committees/CommitteePicker';
 import type { CommitteeChoice } from '@/pages/committees/types';
 
 import { TemplateSelect, TypeSelect } from './pickers';
@@ -29,7 +29,9 @@ type Props = {
 
 export function CreateNote({ api, today, committees, committee: initial = '' }: Props) {
     const t = useTranslations('notes');
-    const [committee, setCommittee] = useState(committees.some((item) => item.id === initial) ? initial : '');
+    const [committee, setCommittee] = useState(
+        committees.some((item) => item.id === initial && takesWork(item)) ? initial : '',
+    );
     const errors = useTranslations('errors');
     const locale = useLocale();
     const [type, setType] = useState<NoteType | ''>('');
