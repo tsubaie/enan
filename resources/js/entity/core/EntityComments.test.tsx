@@ -129,3 +129,20 @@ it('EP-B53: a comment takes a thumbs-up and a pin, and the pinned comment is the
 
     expect(pin.mock.calls.at(-1)?.map((value) => (typeof value === 'boolean' ? value : value.id))).toEqual(['c', true]);
 });
+
+it('EP-B53: the count of what is left shows only near the limit of 1,000 characters', () => {
+    renderWithMessages(<EntityComments comments={[]} canComment={true} submit={vi.fn()} />);
+
+    const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Write a comment…' });
+
+    expect(box.maxLength).toBe(1000);
+
+    fireEvent.change(box, { target: { value: 'a'.repeat(799) } });
+    expect(screen.queryByText(/characters? left/)).toBeNull();
+
+    fireEvent.change(box, { target: { value: 'a'.repeat(999) } });
+
+    const left = screen.getByText('1 character left');
+
+    expect(box.getAttribute('aria-describedby')).toBe(left.parentElement?.id);
+});

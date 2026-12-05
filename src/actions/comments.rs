@@ -12,7 +12,7 @@ use crate::models::{Comment, CommentLike, User};
 #[laravel::input]
 #[validate(authenticated)]
 pub struct NewComment {
-    #[validate(required, max_length(5000))]
+    #[validate(required, max_length(1000))]
     pub body: String,
 }
 
