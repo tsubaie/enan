@@ -1,5 +1,6 @@
 use app::http::handlers::{sessions, user_password_resets, user_people, users};
 use app::models::{AuditEntry, Person, Role, User};
+use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 
 /// A session of the member's kept by the database store, as another browser would have left it.
@@ -14,6 +15,19 @@ async fn session_elsewhere(owner: &User) -> laravel::Result<()> {
     .await?;
 
     Ok(())
+}
+
+/// The temporary password the Members page was handed after a write, as the page reads it.
+fn temporary_password(page: &TestResponse) -> String {
+    let html = page.text();
+    let (_, rest) = html.split_once(r#"type="application/json">"#).expect("an Inertia page");
+    let (data, _) = rest.split_once("</script>").expect("the page's data");
+    let data: serde_json::Value = serde_json::from_str(data).expect("the page's data as JSON");
+
+    data["flash"]["temporary_password"]
+        .as_str()
+        .expect("the page was handed a temporary password")
+        .to_owned()
 }
 
 #[laravel::test]
@@ -115,15 +129,19 @@ async fn admin_b03_the_page_lists_members_by_name(app: Application) -> laravel::
 #[laravel::test]
 async fn admin_b03_adding_a_member_shows_a_temporary_password_once(app: Application) -> laravel::Result<()> {
     let admin = User::factory().admin().create().await?;
+    // ADMIN-B06: a person in the directory with the same address is this member.
+    let person = Person::factory()
+        .state(|person, _| person.email("noura@example.com"))
+        .create()
+        .await?;
 
-    let response = app
+    let page = app
         .post(route!(users::store)?)
-        .from("/")
+        .from(&route!(users::index)?)
         .acting_as(&admin)
         .form([("name", "Noura"), ("email", "Noura@Example.com"), ("role", "member")])
+        .follow_redirects()
         .await;
-
-    response.assert_redirect_back_without_errors();
 
     let created = User::first_where(User::email.eq("noura@example.com"))
         .await?
@@ -131,6 +149,15 @@ async fn admin_b03_adding_a_member_shows_a_temporary_password_once(app: Applicat
 
     assert_eq!(created.role, Role::Member);
     assert!(created.is_active);
+    // The page is handed the password the member signs in with, and only this once.
+    assert!(laravel::hash::check(temporary_password(&page), &created.password).await);
+    app.get(route!(users::index)?)
+        .acting_as(&admin)
+        .with_cookies_from(&page)
+        .await
+        .assert_inertia()
+        .missing_flash("temporary_password");
+    assert_eq!(Person::find_or_fail(person.id).await?.user_id, Some(created.id));
     assert_eq!(
         AuditEntry::query()
             .filter(AuditEntry::action.eq("user.created") & AuditEntry::subject_id.eq(created.id))
@@ -272,15 +299,18 @@ async fn admin_b03_resetting_a_password_replaces_it(app: Application) -> laravel
     let member = User::factory().create().await?;
 
     session_elsewhere(&member).await?;
-    app.post(route!(user_password_resets::store, member.id)?)
-        .from("/")
-        .acting_as(&admin)
-        .await
-        .assert_redirect_back_without_errors();
 
+    let page = app
+        .post(route!(user_password_resets::store, member.id)?)
+        .from(&route!(users::index)?)
+        .acting_as(&admin)
+        .follow_redirects()
+        .await;
     let saved = User::find_or_fail(member.id).await?;
 
     assert!(!laravel::hash::check("password", &saved.password).await);
+    // The page is handed the new password, which is the one that now signs the member in.
+    assert!(laravel::hash::check(temporary_password(&page), &saved.password).await);
     // The reset ends every session of that member.
     app.assert_database_missing("sessions", serde_json::json!({ "id": "elsewhere" }))
         .await;

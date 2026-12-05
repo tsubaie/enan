@@ -372,3 +372,38 @@ async fn admin_b09_the_scorecard_reads_the_saved_thresholds(_app: Application) -
 
     Ok(())
 }
+
+#[laravel::test]
+async fn admin_b07_a_saved_value_that_no_longer_parses_reads_as_the_default(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+
+    save(&app, &admin, "workspace.timezone", json!("Asia/Riyadh"))
+        .await?
+        .assert_redirect_back_without_errors();
+    save(
+        &app,
+        &admin,
+        "kpis.status_thresholds",
+        json!({ "higher": { "on": 0.9, "near": 0.7 }, "lower": { "on": 1.1, "near": 1.3 } }),
+    )
+    .await?
+    .assert_redirect_back_without_errors();
+
+    // What a zone the server no longer knows, and thresholds that are not two bands, look like in the table.
+    laravel::db::query!(r#"UPDATE settings SET value = '"Mars/Olympus"' WHERE key = 'workspace.timezone'"#)
+        .update()
+        .await?;
+    laravel::db::query!(r#"UPDATE settings SET value = '"high"' WHERE key = 'kpis.status_thresholds'"#)
+        .update()
+        .await?;
+
+    // Pages that ask what today is still open, on the server's own zone.
+    app.get(route!(tasks::index)?).acting_as(&admin).await.assert_ok();
+    assert_ne!(settings::text("workspace.timezone").await?, "Mars/Olympus");
+    assert_eq!(
+        app::support::kpis::thresholds().await?,
+        app::support::kpis::Thresholds::default()
+    );
+
+    Ok(())
+}

@@ -316,6 +316,22 @@ async fn admin_b64_no_code_is_sent_while_the_method_is_off(app: Application) -> 
 }
 
 #[laravel::test]
+async fn admin_b64_a_code_sent_before_the_method_went_off_signs_nobody_in(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let mail = mail::fake();
+
+    request_code(&app, &user.email).await?;
+    app::actions::settings::write(None, "auth.sign_in_methods", &serde_json::json!(["password"])).await?;
+
+    sign_in(&app, &user.email, &last_code(&mail))
+        .await?
+        .assert_not_found()
+        .assert_guest();
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn admin_b03_a_deactivated_member_is_sent_no_code(app: Application) -> laravel::Result<()> {
     let user = User::factory().inactive().create().await?;
     let mail = mail::fake();

@@ -254,8 +254,10 @@ pub fn restore(dir: &Path, id: &str, target: &Path, force: bool) -> std::io::Res
     // it belongs to: an earlier restore's goes, and the replaced one's moves before the restored
     // database takes the name.
     let _ = fs::remove_file(beside(".replaced-wal"));
+    // A second name for the replaced database, not a move: the path is never left without one.
+    let _ = fs::remove_file(beside(".replaced"));
     if target.exists() {
-        fs::rename(target, beside(".replaced"))?;
+        fs::hard_link(target, beside(".replaced"))?;
     }
     let _ = fs::rename(beside("-wal"), beside(".replaced-wal"));
     let _ = fs::remove_file(beside("-shm"));

@@ -146,6 +146,25 @@ fn with_google_client() -> Application {
 }
 
 #[laravel::test(app = with_google_client)]
+async fn admin_b64_google_is_refused_while_the_method_is_off(app: Application) -> laravel::Result<()> {
+    let member = User::factory().create().await?;
+    let _social = social::fake().with(
+        Provider::GOOGLE,
+        social::User::fake("google-1").verified_email(member.email.as_str()),
+    );
+
+    settings::write(None, "auth.sign_in_methods", &json!(["password"])).await?;
+
+    app.get(route!(google_sign_ins::create)?).await.assert_not_found();
+    app.get(route!(google_sign_ins::show)?)
+        .await
+        .assert_not_found()
+        .assert_guest();
+
+    Ok(())
+}
+
+#[laravel::test(app = with_google_client)]
 async fn admin_b65_google_never_makes_an_account(app: Application) -> laravel::Result<()> {
     let _social = social::fake().with(
         Provider::GOOGLE,
