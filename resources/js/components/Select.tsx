@@ -36,7 +36,8 @@ export function SelectTrigger({
 }
 
 export function SelectValue(props: SelectPrimitive.Value.Props) {
-    return <SelectPrimitive.Value data-slot="select-value" {...props} />;
+    // Allowed to shrink inside the trigger, so a label too long for it ends in an ellipsis.
+    return <SelectPrimitive.Value data-slot="select-value" className="min-w-0 truncate" {...props} />;
 }
 
 export function SelectContent({

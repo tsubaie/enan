@@ -7,8 +7,8 @@ import { CommitteeSelect } from './CommitteePicker';
 
 afterEach(cleanup);
 
-it('COMM-B03: "No committee" shortens with an ellipsis in a narrow property column', () => {
+it('COMM-B03: the chosen label shortens with an ellipsis in a narrow property column', () => {
     renderWithMessages(<CommitteeSelect value="" committees={[]} onChange={() => {}} />);
 
-    expect(screen.getByText('No committee').className).toContain('truncate');
+    expect(screen.getByText('No committee').closest('[data-slot=select-value]')?.className).toBe('min-w-0 truncate');
 });
