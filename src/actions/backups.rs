@@ -253,11 +253,13 @@ pub fn restore(dir: &Path, id: &str, target: &Path, force: bool) -> std::io::Res
     // SQLite replays any journal that lies beside a database, so each one stays with the database
     // it belongs to: an earlier restore's goes, and the replaced one's moves before the restored
     // database takes the name.
+    // shortcut: a rerun after a kill between moving the journal and the final rename drops that journal; keep a marker file if restores are ever scripted to retry.
     let _ = fs::remove_file(beside(".replaced-wal"));
     // A second name for the replaced database, not a move: the path is never left without one.
     let _ = fs::remove_file(beside(".replaced"));
     if target.exists() {
-        fs::hard_link(target, beside(".replaced"))?;
+        // A copy where the filesystem has no hard links.
+        fs::hard_link(target, beside(".replaced")).or_else(|_| fs::copy(target, beside(".replaced")).map(drop))?;
     }
     let _ = fs::rename(beside("-wal"), beside(".replaced-wal"));
     let _ = fs::remove_file(beside("-shm"));

@@ -16,7 +16,7 @@ cargo run -- db:seed   # creates admin@example.local for local use only
 npm run dev            # the server, the queue worker and Vite together
 ```
 
-Sign in with the seeded member's password. Sign-in by emailed code is offered once a mail server is saved in Administration (`/admin/mail`) or set with `SMTP_*` in `.env`; the queue worker must be running for the codes to be sent. To write emails to the log instead, uncomment `MAIL_MAILER=log` in `.env`.
+Sign in with the seeded member's password. Sign-in by emailed code is offered once a mail server is saved in Administration (`/admin/mail`) or set in `.env` with `SMTP_HOST` and `MAIL_FROM` (and the other `SMTP_*` values the server needs); the queue worker must be running for the codes to be sent. To write emails to the log instead, uncomment `MAIL_MAILER=log` in `.env`.
 
 ### In Docker
 
