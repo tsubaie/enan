@@ -132,6 +132,7 @@ export function DueDateField({
             id={id}
             size={size}
             tone={due?.tone}
+            note={band === 'overdue' ? t('overdue') : band === 'today' ? t('today') : undefined}
             clearable={true}
         />
     );

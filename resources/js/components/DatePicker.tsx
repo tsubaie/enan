@@ -20,6 +20,8 @@ export type DatePickerProps = {
     id?: string | undefined;
     /** Shows a × at the end of the field while a day is set; picking it reports null. */
     clearable?: boolean | undefined;
+    /** A word beside the date that says what its colour means, such as "Overdue". */
+    note?: string | undefined;
     tone?: 'danger' | 'accent' | 'muted' | undefined;
     size?: 'sm' | 'default' | undefined;
     className?: string | undefined;
@@ -37,6 +39,7 @@ export function DatePicker({
     name,
     id,
     clearable = false,
+    note,
     tone = 'muted',
     size = 'default',
     className,
@@ -76,6 +79,7 @@ export function DatePicker({
                 >
                     <CalendarDays className="size-4 shrink-0" />
                     <span className="truncate">{value ? plainDate(value) : t('noDate')}</span>
+                    {value && note && <span className="shrink-0 text-xs font-medium">· {note}</span>}
                 </PopoverTrigger>
                 {clearable && value && (
                     <Button

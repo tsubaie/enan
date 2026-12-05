@@ -42,9 +42,15 @@ export type CreateApi = { action: string; cancel: () => void };
 export type SaveState = 'idle' | 'saving' | 'saved' | 'error' | 'conflict';
 
 /** What every record that is edited in place carries (ADR 0095). */
+/** One thing done to a record: the audit log's `kind.verb`, who did it, and when. */
+export type Activity = { action: string; actor: string | null; at: string };
+
 export type Revised = Entity & {
     revision: number;
+    created_at?: string;
     updated_at: string;
+    /** EP-B49: the record's history, newest first. */
+    activity?: Activity[];
     deleted_at: string | null;
     /** The delete operation that removed it, which Restore names. */
     deleted_op_id: string | null;

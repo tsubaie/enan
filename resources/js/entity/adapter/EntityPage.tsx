@@ -10,6 +10,7 @@ import { ShellTitle } from '@/layouts/AppShell';
 
 import { EntityBulkBar } from '../core/EntityBulkBar';
 import { EntityUnsavedDialog } from '../core/EntityDialogs';
+import { EntityActivity } from '../core/EntityActivity';
 import { EntityFooter, EntityUpdated } from '../core/EntityFooter';
 import { EntityList } from '../core/EntityList';
 import { EntityPanel } from '../core/EntityPanel';
@@ -416,6 +417,11 @@ function RecordPanel<D extends Revised, P extends object>(props: RecordProps<D, 
                 errors: api.error?.fields ?? {},
                 close: () => api.leave(props.close),
             })}
+            {record.activity && (
+                <div className="mt-6">
+                    <EntityActivity entries={record.activity} createdAt={record.created_at} />
+                </div>
+            )}
             {/* EP-B37: every record ends the same way; a module renders no delete of its own. */}
             <EntityFooter
                 pending={api.acting}

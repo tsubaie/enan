@@ -15,35 +15,38 @@ type Props = {
 };
 
 // Ported from Enan's EntityFooter (EP-B37): every record closes the same way, with the module's
-// metadata at the start and the one delete control at the end. Ghost in the danger ink means
+// metadata at the start and the one delete control at the end. It rests on the bottom of the panel
+// behind a rule, so the delete control is never the next thing under the record's content. Ghost in the danger ink means
 // reversible, with Undo behind it. The colour is not held back until hover, because nothing hovers
 // on a tablet.
 export function EntityFooter({ children, remove, restore, pending = false }: Props) {
     const t = useTranslations('common');
 
     return (
-        <footer className="mt-10 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs text-text-muted">
-            <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">{children}</span>
-            <span className="flex shrink-0 items-center gap-1">
-                {restore && (
-                    <Button variant="outline" size="sm" disabled={pending} onClick={restore}>
-                        <RotateCcw aria-hidden={true} />
-                        {t('restore')}
-                    </Button>
-                )}
-                {remove && (
-                    <Button
-                        variant="ghost"
-                        size="sm"
-                        className="text-danger hover:bg-danger-soft hover:text-danger focus-visible:text-danger dark:hover:bg-danger-soft"
-                        disabled={pending}
-                        onClick={remove}
-                    >
-                        <Trash2 aria-hidden={true} />
-                        {t('delete')}
-                    </Button>
-                )}
-            </span>
+        <footer className="mt-auto pt-8">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border/70 pt-3 text-xs text-text-muted">
+                <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">{children}</span>
+                <span className="flex shrink-0 items-center gap-1">
+                    {restore && (
+                        <Button variant="outline" size="sm" disabled={pending} onClick={restore}>
+                            <RotateCcw aria-hidden={true} />
+                            {t('restore')}
+                        </Button>
+                    )}
+                    {remove && (
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            className="text-danger hover:bg-danger-soft hover:text-danger focus-visible:text-danger dark:hover:bg-danger-soft"
+                            disabled={pending}
+                            onClick={remove}
+                        >
+                            <Trash2 aria-hidden={true} />
+                            {t('delete')}
+                        </Button>
+                    )}
+                </span>
+            </div>
         </footer>
     );
 }

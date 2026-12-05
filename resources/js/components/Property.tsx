@@ -11,11 +11,23 @@ type Props = {
     empty?: boolean;
 };
 
+const controls = 'button, input, textarea, select, a[href]';
+
 // Ported from Enan's Property (EP-B25): a record is a record before it is a form. A property reads
 // label, then value, on one line; the control keeps its own accessible label.
 export function Property({ label, children, quiet = false, empty = false }: Props) {
     return (
+        // The label is part of the target: a press beside the control is a press on it. It is a
+        // pointer shortcut only; the control stays the one stop for the keyboard and for names.
         <div
+            onClick={(event) => {
+                const control = event.currentTarget.querySelector<HTMLElement>(controls);
+
+                if (control && !(event.target as Element).closest(controls)) {
+                    control.focus();
+                    control.click();
+                }
+            }}
             className={cn(
                 'property grid min-h-11 grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-3 px-3 py-1 text-sm',
                 quiet && 'property-quiet',

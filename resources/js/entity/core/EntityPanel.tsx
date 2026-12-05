@@ -1,9 +1,10 @@
-import { X } from 'lucide-react';
+import { Link2, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { Button } from '@/components/Button';
 import { SaveStatus } from '@/components/SaveStatus';
+import { useNotice } from '@/components/Toast';
 import { cn } from '@/lib/cn';
 
 import type { SaveState } from './types';
@@ -18,9 +19,18 @@ type Props = {
 };
 
 // Ported from Enan's EntityPanel: the bar with the save state and the one way out (EP-B38), then
-// the record.
+// the record. EP-B50: the bar also copies the record's link.
 export function EntityPanel({ name, close, saving = 'idle', children }: Props) {
     const t = useTranslations('common');
+    const notice = useNotice();
+    // The address already names the open record (EP-B01), so the link is the address.
+    const copyLink = () =>
+        void Promise.resolve()
+            .then(() => navigator.clipboard.writeText(window.location.href))
+            .then(
+                () => notice(t('linkCopied')),
+                () => notice(t('error')),
+            );
     const root = useRef<HTMLDivElement>(null);
     const scrolled = useHeadingGone(root);
 
@@ -45,6 +55,16 @@ export function EntityPanel({ name, close, saving = 'idle', children }: Props) {
                 <Button
                     variant="ghost"
                     size="icon-sm"
+                    className="rounded-full"
+                    aria-label={t('copyLink')}
+                    title={t('copyLink')}
+                    onClick={copyLink}
+                >
+                    <Link2 className="size-4" />
+                </Button>
+                <Button
+                    variant="ghost"
+                    size="icon-sm"
                     aria-label={t('close')}
                     onClick={close}
                     className="rounded-full max-lg:size-9 max-lg:bg-surface-raised"
@@ -52,7 +72,11 @@ export function EntityPanel({ name, close, saving = 'idle', children }: Props) {
                     <X className="size-4" />
                 </Button>
             </div>
-            <div ref={root} tabIndex={-1} className="p-4 outline-none lg:px-8 lg:pt-7 lg:pb-8">
+            <div
+                ref={root}
+                tabIndex={-1}
+                className="flex flex-[1_0_auto] flex-col p-4 outline-none lg:px-8 lg:pt-7 lg:pb-5"
+            >
                 {children}
             </div>
         </>

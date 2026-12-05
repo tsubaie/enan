@@ -168,6 +168,7 @@ pub struct TaskDetail {
     pub deleted_op_id: Option<Uuid>,
     pub subtasks: Vec<Subtask>,
     pub deleted_subtasks: Vec<Subtask>,
+    pub activity: Vec<audit::Activity>,
 }
 
 impl TaskRow {
@@ -259,6 +260,7 @@ pub async fn detail(task: Task) -> laravel::Result<TaskDetail> {
     Ok(TaskDetail {
         subtasks,
         deleted_subtasks,
+        activity: audit::history(task.id).await?,
         created_at: task.created_at,
         updated_at: task.updated_at,
         deleted_at: task.deleted_at,

@@ -1,11 +1,14 @@
-import { ArrowDown, ArrowUp, CornerLeftUp, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, CornerLeftUp, Ellipsis, GripVertical, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { Button } from '@/components/Button';
 import { Input } from '@/components/Input';
+import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/Menu';
+import { RecordSection } from '@/components/RecordSection';
 import { useNotice, useUndoToast } from '@/components/Toast';
 import { SaveError, useAction } from '@/entity/adapter/useAction';
+import { useDragOrder } from '@/entity/core/use-drag-order';
 import { cn } from '@/lib/cn';
 
 import { TaskToggle } from './TaskToggle';
@@ -13,7 +16,8 @@ import type { Subtask, TaskRecord } from './types';
 
 // TASKS-B08: the record's checklist. Each line is a task of its own, so its toggle, its title, its
 // place, "Make a task" and the trash each write that one subtask, and the record is asked for
-// again. Order is changed with buttons, which work the same by pointer, keyboard and touch.
+// again. A line is dragged to a new place by its grip; the menu's "Move up" and "Move down" do the
+// same by keyboard or one press, so dragging is never the only way.
 export function Subtasks({ task }: { task: TaskRecord }) {
     const t = useTranslations('tasks');
     const common = useTranslations('common');
@@ -62,74 +66,137 @@ export function Subtasks({ task }: { task: TaskRecord }) {
             });
         });
 
+    const drag = useDragOrder(
+        subtasks.map((subtask) => subtask.id),
+        (ids) => run(() => act('put', `/tasks/${task.id}/subtask-order`, { ids })),
+    );
+    // The lines in the order shown: the saved order, or the one being dragged into.
+    const lines = drag.order.flatMap((id) => subtasks.find((subtask) => subtask.id === id) ?? []);
+
     if (readOnly && subtasks.length === 0) {
         return null;
     }
 
     return (
-        <section aria-label={t('subtasks')} className="grid min-w-0 gap-2 px-2">
-            <h3 className="flex items-baseline gap-2 text-xs font-medium text-text-muted">
-                {t('subtasks')}
-                {subtasks.length > 0 && (
-                    <span className="font-normal tabular-nums" title={t('progress', { done, total: subtasks.length })}>
+        <RecordSection
+            title={t('subtasks')}
+            aside={
+                subtasks.length > 0 && (
+                    <span
+                        className="flex items-center gap-2 font-normal tabular-nums"
+                        title={t('progress', { done, total: subtasks.length })}
+                    >
+                        <progress
+                            aria-hidden={true}
+                            className="h-1 w-14 text-accent"
+                            value={done}
+                            max={subtasks.length}
+                        />
                         {t('progressShort', { done, total: subtasks.length })}
                     </span>
-                )}
-            </h3>
-            {subtasks.length > 0 && (
+                )
+            }
+        >
+            {lines.length > 0 && (
                 <ul className="grid min-w-0">
-                    {subtasks.map((subtask, index) => (
-                        <li key={subtask.id} className="group/subtask flex min-h-9 min-w-0 items-center gap-2">
-                            {!readOnly && <TaskToggle task={subtask} subtask={true} />}
-                            <SubtaskTitle
-                                subtask={subtask}
-                                readOnly={readOnly}
-                                save={(title) =>
-                                    run(() =>
-                                        act('patch', `/tasks/${subtask.id}`, { revision: subtask.revision, title }),
-                                    )
-                                }
-                            />
-                            {!readOnly && (
-                                <div className="flex shrink-0 opacity-60 group-focus-within/subtask:opacity-100 group-hover/subtask:opacity-100">
-                                    <LineButton
-                                        label={common('moveEarlier', { name: subtask.title })}
-                                        disabled={pending || index === 0}
-                                        onClick={() => void move(index, -1)}
-                                    >
-                                        <ArrowUp aria-hidden={true} />
-                                    </LineButton>
-                                    <LineButton
-                                        label={common('moveLater', { name: subtask.title })}
-                                        disabled={pending || index === subtasks.length - 1}
-                                        onClick={() => void move(index, 1)}
-                                    >
-                                        <ArrowDown aria-hidden={true} />
-                                    </LineButton>
-                                    <LineButton
-                                        label={`${t('convert')}: ${subtask.title}`}
-                                        disabled={pending}
-                                        onClick={() =>
-                                            void run(() =>
-                                                act('post', `/tasks/${subtask.id}/promotion`, {
-                                                    revision: subtask.revision,
-                                                }),
-                                            )
-                                        }
-                                    >
-                                        <CornerLeftUp className="rtl:-scale-x-100" aria-hidden={true} />
-                                    </LineButton>
-                                    <LineButton
-                                        label={`${common('delete')}: ${subtask.title}`}
-                                        disabled={pending}
-                                        onClick={() => void trash(subtask)}
-                                    >
-                                        <Trash2 aria-hidden={true} />
-                                    </LineButton>
-                                </div>
-                            )}
-                        </li>
-                    ))}
+                    {lines.map((subtask) => {
+                        const index = subtasks.indexOf(subtask);
+
+                        return (
+                            <li
+                                key={subtask.id}
+                                ref={drag.row(subtask.id)}
+                                style={drag.style(subtask.id)}
+                                className={cn(
+                                    'group/subtask flex min-h-9 min-w-0 items-center rounded-lg',
+                                    drag.dragging === subtask.id &&
+                                        'relative z-10 bg-surface-raised shadow-lg ring-1 ring-border',
+                                )}
+                            >
+                                {!readOnly && <TaskToggle task={subtask} subtask={true} />}
+                                <SubtaskTitle
+                                    subtask={subtask}
+                                    readOnly={readOnly}
+                                    save={(title) =>
+                                        run(() =>
+                                            act('patch', `/tasks/${subtask.id}`, {
+                                                revision: subtask.revision,
+                                                title,
+                                            }),
+                                        )
+                                    }
+                                />
+                                {!readOnly && (
+                                    // At rest the line is its text. The controls arrive with the pointer or
+                                    // the keyboard, and stay where nothing hovers.
+                                    <span className="flex shrink-0 items-center opacity-0 transition-opacity group-focus-within/subtask:opacity-100 group-hover/subtask:opacity-100 has-[[data-popup-open]]:opacity-100 pointer-coarse:opacity-100">
+                                        {subtasks.length > 1 && (
+                                            // Dragging is the pointer's shortcut; the menu moves a line by keyboard or one press.
+                                            <span
+                                                aria-hidden={true}
+                                                title={common('dragToReorder')}
+                                                className="flex size-8 cursor-grab touch-none items-center justify-center rounded-full text-text-muted hover:bg-muted active:cursor-grabbing"
+                                                {...drag.grip(subtask.id)}
+                                            >
+                                                <GripVertical className="size-4" />
+                                            </span>
+                                        )}
+                                        <Menu>
+                                            <MenuTrigger
+                                                render={
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="icon-sm"
+                                                        className="rounded-full text-text-muted pointer-coarse:size-10"
+                                                        aria-label={common('actionsFor', { name: subtask.title })}
+                                                    />
+                                                }
+                                            >
+                                                <Ellipsis className="size-4" />
+                                            </MenuTrigger>
+                                            <MenuContent>
+                                                <MenuItem
+                                                    disabled={pending || index === 0}
+                                                    onClick={() => void move(index, -1)}
+                                                >
+                                                    <ArrowUp aria-hidden={true} />
+                                                    {common('moveUp')}
+                                                </MenuItem>
+                                                <MenuItem
+                                                    disabled={pending || index === subtasks.length - 1}
+                                                    onClick={() => void move(index, 1)}
+                                                >
+                                                    <ArrowDown aria-hidden={true} />
+                                                    {common('moveDown')}
+                                                </MenuItem>
+                                                <MenuItem
+                                                    disabled={pending}
+                                                    onClick={() =>
+                                                        void run(() =>
+                                                            act('post', `/tasks/${subtask.id}/promotion`, {
+                                                                revision: subtask.revision,
+                                                            }),
+                                                        )
+                                                    }
+                                                >
+                                                    <CornerLeftUp className="rtl:-scale-x-100" aria-hidden={true} />
+                                                    {t('convert')}
+                                                </MenuItem>
+                                                <MenuItem
+                                                    tone="danger"
+                                                    disabled={pending}
+                                                    onClick={() => void trash(subtask)}
+                                                >
+                                                    <Trash2 aria-hidden={true} />
+                                                    {common('delete')}
+                                                </MenuItem>
+                                            </MenuContent>
+                                        </Menu>
+                                    </span>
+                                )}
+                            </li>
+                        );
+                    })}
                 </ul>
             )}
             {!readOnly && (
@@ -165,17 +232,7 @@ export function Subtasks({ task }: { task: TaskRecord }) {
                     ))}
                 </ul>
             )}
-        </section>
-    );
-}
-
-type LineButtonProps = { label: string; disabled: boolean; onClick: () => void; children: React.ReactNode };
-
-function LineButton({ label, children, ...props }: LineButtonProps) {
-    return (
-        <Button size="icon-xs" variant="ghost" aria-label={label} title={label} {...props}>
-            {children}
-        </Button>
+        </RecordSection>
     );
 }
 
@@ -224,22 +281,27 @@ function AddSubtask({ label, placeholder, add }: AddProps) {
     const [title, setTitle] = useState('');
 
     return (
-        <Input
-            value={title}
-            maxLength={500}
-            enterKeyHint="enter"
-            aria-label={label}
-            placeholder={placeholder}
-            className="plaintext h-8 px-2"
-            onChange={(event) => setTitle(event.target.value)}
-            onKeyDown={(event) => {
-                const next = title.trim();
+        <div className="flex min-h-9 min-w-0 items-center text-text-muted">
+            <span aria-hidden={true} className="flex w-11 shrink-0 justify-center">
+                <Plus className="size-4" />
+            </span>
+            <Input
+                value={title}
+                maxLength={500}
+                enterKeyHint="enter"
+                aria-label={label}
+                placeholder={placeholder}
+                className="plaintext h-8 min-w-0 flex-1 border-transparent bg-transparent px-2 hover:border-input dark:bg-transparent"
+                onChange={(event) => setTitle(event.target.value)}
+                onKeyDown={(event) => {
+                    const next = title.trim();
 
-                if (event.key === 'Enter' && !event.nativeEvent.isComposing && next !== '') {
-                    setTitle('');
-                    void add(next);
-                }
-            }}
-        />
+                    if (event.key === 'Enter' && !event.nativeEvent.isComposing && next !== '') {
+                        setTitle('');
+                        void add(next);
+                    }
+                }}
+            />
+        </div>
     );
 }

@@ -132,7 +132,26 @@
         "orderSaved": "تم حفظ الترتيب",
         "orderNotSaved": "لم يُحفظ الترتيب، وعادت العناصر إلى ترتيبها المحفوظ.",
         "moveEarlier": "تقديم {name} مكانًا واحدًا",
-        "moveLater": "تأخير {name} مكانًا واحدًا"
+        "moveLater": "تأخير {name} مكانًا واحدًا",
+        "moveUp": "نقل للأعلى",
+        "moveDown": "نقل للأسفل",
+        "dragToReorder": "اسحب لإعادة الترتيب",
+        "actionsFor": "إجراءات {name}",
+        "copyLink": "نسخ الرابط",
+        "linkCopied": "تم نسخ الرابط",
+        "activity": {
+            "title": "النشاط",
+            "created": "إنشاء",
+            "updated": "تعديل",
+            "completed": "إكمال",
+            "completion_undone": "تراجع عن الإكمال",
+            "reopened": "إعادة فتح",
+            "deleted": "نقل إلى المحذوفات",
+            "restored": "استعادة",
+            "promoted": "تحويل إلى مهمة مستقلة",
+            "grouped": "تجميع تحت مهمة جديدة",
+            "subtasks_reordered": "إعادة ترتيب المهام الفرعية"
+        }
     },
     "people": {
         "searchList": "ابحث في الأشخاص",
@@ -880,6 +899,7 @@
         "yesterday": "أمس",
         "progressShort": "{done, number, integer}/{total, number, integer}",
         "addSubtask": "أضف مهمة فرعية",
+        "descriptionPlaceholder": "أضف وصفًا…",
         "subtaskDetails": "تفاصيل المهمة الفرعية",
         "subtaskDetailsDescription": "المسؤول وتاريخ الاستحقاق والترتيب والإجراءات لهذه المهمة الفرعية.",
         "dragHandle": "اسحب لإعادة الترتيب",
