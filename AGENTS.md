@@ -8,8 +8,8 @@ This is a full-stack Laravel for Rust application with an Inertia + React + Type
 - `src/routes/` — Route definitions (`web.rs`, `api.rs`; add `channels.rs` when broadcasting is needed).
 - `src/http/handlers/` — Request handlers organized by resource.
 - `src/http/middleware/` — Application middleware (including `HandleInertiaRequests`).
-- `src/actions/` — Reusable domain operations (such as sending and redeeming sign-in codes).
-- `src/services/` — One service trait per module, bound beside its implementation with `#[singleton(as = dyn ...)]` and injected into handlers with `Inject` (ADR 0076). A module's business rules live here; handlers authorize, validate, call one service method, and return a page or a redirect.
+- `src/actions/` — A module's business rules, as plain async functions grouped by domain (`actions::tasks::complete`, `actions::login_codes::send`). Handlers authorize, validate, call one action, and return a page or a redirect.
+- `src/services/` — Container services and API clients, created when the first one is needed. There is no service trait per module: the framework skills ask for direct model queries and plain action functions.
 - `src/jobs/` — Queued jobs.
 - `src/models/` — Database models and factories.
 - `src/config/` — Application configuration structs.
@@ -36,6 +36,7 @@ This is a full-stack Laravel for Rust application with an Inertia + React + Type
 
 ## Conventions
 
+- The framework skills under `.agents/skills/` are the standard this application is written to. Where a project rule or an ADR conflicts with a skill, stop and tell the owner before writing code; do not pick a side silently.
 - Check the installed framework docs first. Never guess Laravel for Rust APIs from Laravel PHP or other Rust frameworks—use the `writing-laravel-rust-apps` skill to locate and read the exact Markdown docs for the installed `laravel-rust` version.
 - Check sibling files before adding new code and match the application's existing patterns. Be disciplined about creating new folders—organize cleanly by domain, keep a model's factory and policy in the same file as the model, and group small sets of events or listeners together rather than splitting every type into its own file.
 - Keep handlers lean and resource-oriented, using standard CRUD actions (`index`, `show`, `create`, `store`, `edit`, `update`, `destroy`). When an operation doesn't fit those verbs, create a focused sub-resource handler module rather than adding custom verb functions to an existing resource.

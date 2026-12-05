@@ -2,7 +2,7 @@ export type TaskStatus = 'inbox' | 'next_action' | 'waiting_on' | 'someday' | 'c
 export type TaskPriority = 'low' | 'medium' | 'high' | 'urgent';
 export type TaskBand = 'overdue' | 'today' | 'week' | 'later' | 'nodate';
 
-/** A task as a list row shows it (`TaskRow` in src/services/tasks.rs). */
+/** A task as a list row shows it (`TaskRow` in src/actions/tasks.rs). */
 export type Task = {
     id: string;
     /** What a write from the row names (ADR 0095). */
@@ -18,10 +18,10 @@ export type Task = {
     subtasks?: { done: number; total: number };
 };
 
-/** One line of a record's checklist (`Subtask` in src/services/tasks/subtasks.rs). */
+/** One line of a record's checklist (`Subtask` in src/actions/tasks/subtasks.rs). */
 export type Subtask = Omit<Task, 'subtasks'> & { deleted_op_id: string | null };
 
-/** A task as its record shows it (`TaskDetail` in src/services/tasks.rs). */
+/** A task as its record shows it (`TaskDetail` in src/actions/tasks.rs). */
 export type TaskRecord = Omit<Task, 'subtasks'> & {
     /** Its checklist, in order; for a task in the trash, the subtasks that went with it. */
     subtasks: Subtask[];
@@ -33,12 +33,12 @@ export type TaskRecord = Omit<Task, 'subtasks'> & {
     deleted_op_id: string | null;
 };
 
-/** What a save may carry (`EditTask` in src/services/tasks.rs), without the revision. */
+/** What a save may carry (`EditTask` in src/actions/tasks.rs), without the revision. */
 export type TaskPatch = Partial<Pick<Task, 'title' | 'description' | 'status' | 'priority' | 'due_date'>>;
 
 export const openStatuses: TaskStatus[] = ['inbox', 'next_action', 'waiting_on', 'someday'];
 
-/** What the create form posts (`NewTask` in src/services/tasks.rs). */
+/** What the create form posts (`NewTask` in src/actions/tasks.rs). */
 export type NewTask = {
     title: string;
     description: string | null;

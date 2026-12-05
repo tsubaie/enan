@@ -1,8 +1,8 @@
 use laravel::inertia::{self, Props, props};
 use laravel::prelude::*;
 
+use crate::actions;
 use crate::models::User;
-use crate::services::tasks::TaskService;
 use crate::support::locale::Locale;
 
 pub struct HandleInertiaRequests;
@@ -18,7 +18,7 @@ async fn nav(signed_in: bool) -> laravel::Result<Option<Nav>> {
         return Ok(None);
     }
 
-    let tasks = laravel::resolve::<dyn TaskService>().await?.open_count().await?;
+    let tasks = actions::tasks::open_count().await?;
 
     Ok(Some(Nav { tasks }))
 }
