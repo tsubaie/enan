@@ -41,6 +41,9 @@ const record: TaskRecord = {
     updated_at: '2026-12-02T09:30:00Z',
     deleted_at: null,
     activity: [],
+    comments: [],
+    can_comment: true,
+    max_pinned_comments: 1,
     subtasks: [line('a', 'Book the room'), line('b', 'Send the agenda', { status: 'completed' }), line('c', 'Print')],
     deleted_subtasks: [line('d', 'Order lunch', { revision: 3, deleted_op_id: 'op-d' })],
 };

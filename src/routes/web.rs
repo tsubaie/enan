@@ -3,8 +3,9 @@ use laravel::http::middleware::{PreventRequestForgery, Throttle};
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    code_logins, home, locale, login_codes, sessions, task_completions, task_deletions, task_groups, task_promotions,
-    task_reopenings, task_restorations, task_subtask_orders, tasks,
+    code_logins, home, locale, login_codes, sessions, task_comment_likes, task_comment_pins, task_comments,
+    task_completions, task_deletions, task_groups, task_promotions, task_reopenings, task_restorations,
+    task_subtask_orders, tasks,
 };
 
 pub fn routes(route: &mut Router) {
@@ -31,6 +32,11 @@ pub fn routes(route: &mut Router) {
         route.patch("/tasks/{task}", tasks::update);
         route.delete("/tasks/{task}", tasks::destroy);
         route.post("/tasks/{task}/restoration", task_restorations::store);
+        route.post("/tasks/{task}/comments", task_comments::store);
+        route.post("/tasks/{task}/comments/{comment}/like", task_comment_likes::store);
+        route.delete("/tasks/{task}/comments/{comment}/like", task_comment_likes::destroy);
+        route.post("/tasks/{task}/comments/{comment}/pin", task_comment_pins::store);
+        route.delete("/tasks/{task}/comments/{comment}/pin", task_comment_pins::destroy);
         route.post("/tasks/{task}/completion", task_completions::store);
         route.delete("/tasks/{task}/completion", task_completions::destroy);
         route.post("/tasks/{task}/reopening", task_reopenings::store);

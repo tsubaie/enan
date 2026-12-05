@@ -4,6 +4,9 @@ import { Property, PropertySheet } from '@/components/Property';
 import { RecordSection } from '@/components/RecordSection';
 import { RecordTextField } from '@/components/RecordTextField';
 import { RecordTitleField, recordTitle } from '@/components/RecordTitleField';
+import { useNotice } from '@/components/Toast';
+import { useAction } from '@/entity/adapter/useAction';
+import { EntityComments } from '@/entity/core/EntityComments';
 import type { RecordApi } from '@/entity/core/types';
 import { cn } from '@/lib/cn';
 
@@ -12,14 +15,27 @@ import { DueDateField, PrioritySelect, StatusSelect } from './TaskPickers';
 import { TaskToggle } from './TaskToggle';
 import type { TaskPatch, TaskRecord } from './types';
 
-type Props = { task: TaskRecord; today: string; api: RecordApi<TaskPatch> };
+type Props = {
+    task: TaskRecord;
+    today: string;
+    api: RecordApi<TaskPatch>;
+    /** The signed-in member's name. */ me?: string | undefined;
+};
 
 // The record reads as a record (EP-B25): the title is its heading and the place it is edited, the
 // properties are facts that become controls on contact, and each change saves on its own.
-export function TaskDetail({ task, today, api }: Props) {
+export function TaskDetail({ task, today, api, me }: Props) {
     const t = useTranslations('tasks');
     const common = useTranslations('common');
+    const act = useAction('tasks');
+    const notice = useNotice();
     const deleted = task.deleted_at !== null;
+    // A write to a comment that fails is said once, here; the part that asked keeps its state.
+    const told = (write: Promise<void>) =>
+        write.catch((error: unknown) => {
+            notice(common('error'));
+            throw error;
+        });
     const completed = task.status === 'completed';
     // A task in the trash or already completed is read, not edited.
     const locked = deleted || completed;
@@ -89,6 +105,17 @@ export function TaskDetail({ task, today, api }: Props) {
                 </RecordSection>
             </fieldset>
             <Subtasks task={task} />
+            <EntityComments
+                comments={task.comments}
+                canComment={task.can_comment}
+                maxPinned={task.max_pinned_comments}
+                me={me}
+                submit={(body) => told(act('post', `/tasks/${task.id}/comments`, { body }))}
+                like={(comment, on) =>
+                    told(act(on ? 'post' : 'delete', `/tasks/${task.id}/comments/${comment.id}/like`))
+                }
+                pin={(comment, on) => told(act(on ? 'post' : 'delete', `/tasks/${task.id}/comments/${comment.id}/pin`))}
+            />
         </div>
     );
 }

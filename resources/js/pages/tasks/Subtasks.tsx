@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { Button } from '@/components/Button';
+import { FoldMore } from '@/components/FoldMore';
 import { Input } from '@/components/Input';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/Menu';
 import { RecordSection } from '@/components/RecordSection';
@@ -114,10 +115,12 @@ export function Subtasks({ task }: { task: TaskRecord }) {
                 <span className="flex shrink-0 items-center opacity-0 transition-opacity group-focus-within/subtask:opacity-100 group-hover/subtask:opacity-100 has-[[data-popup-open]]:opacity-100 pointer-coarse:opacity-100">
                     {place !== null && open.length > 1 && (
                         // Dragging is the pointer's shortcut; the menu moves a line by keyboard or one press.
+                        // On touch there is no grip: a drag there fights the sheet's own scroll, and it
+                        // would stand on every line. The menu's "Move up" and "Move down" do it.
                         <span
                             aria-hidden={true}
                             title={common('dragToReorder')}
-                            className="flex size-8 cursor-grab touch-none items-center justify-center rounded-full text-text-muted hover:bg-muted active:cursor-grabbing"
+                            className="flex size-8 cursor-grab touch-none items-center justify-center rounded-full text-text-muted hover:bg-muted active:cursor-grabbing pointer-coarse:hidden"
                             {...drag.grip(subtask.id)}
                         >
                             <GripVertical className="size-4" />
@@ -209,22 +212,18 @@ export function Subtasks({ task }: { task: TaskRecord }) {
                 />
             )}
             {/* What is left is the work. Of what is done the first line shows; the next is only a
-                picture of itself, dissolving into the panel under the words "Show more", and the two
-                are one button: a press anywhere on it opens the rest. */}
+                picture of itself, inside the button that opens the rest (FoldMore). */}
             {completed.length > 0 && (
                 <>
                     <ul className="record-lines grid min-w-0">
                         {(showDone || !folds ? completed : completed.slice(0, 1)).map((subtask) => line(subtask, null))}
                     </ul>
                     {folds && (
-                        <button
-                            type="button"
-                            aria-expanded={showDone}
-                            className="group/more grid min-w-0 rounded-lg text-start outline-none hover:bg-text/5 focus-visible:ring-3 focus-visible:ring-ring/50"
-                            onClick={() => setShowDone(!showDone)}
-                        >
-                            {!showDone && (
-                                <span aria-hidden={true} className="record-more-peek flex min-h-8 min-w-0 items-center">
+                        <FoldMore
+                            open={showDone}
+                            toggle={() => setShowDone(!showDone)}
+                            peek={
+                                <span className="flex min-h-8 min-w-0 items-center">
                                     <span className="flex w-11 shrink-0 justify-center">
                                         <span className="flex size-4 items-center justify-center rounded-full bg-accent text-background">
                                             <Check className="size-[11px]" strokeWidth={3} />
@@ -234,16 +233,8 @@ export function Subtasks({ task }: { task: TaskRecord }) {
                                         {completed[1]?.title}
                                     </bdi>
                                 </span>
-                            )}
-                            <span
-                                className={cn(
-                                    'justify-self-center px-3 text-xs text-text-muted group-hover/more:text-text',
-                                    showDone ? 'py-2' : '-mt-2.5 pb-1.5',
-                                )}
-                            >
-                                {showDone ? common('less') : common('more')}
-                            </span>
-                        </button>
+                            }
+                        />
                     )}
                 </>
             )}
