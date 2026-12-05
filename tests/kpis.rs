@@ -493,13 +493,15 @@ async fn kpis_b07_attention_orders_inside_each_objective_and_change_puts_the_lar
     let user = User::factory().create().await?;
     let growth = Objective::factory().named("Growth").placed(0).create().await?;
     let quality = Objective::factory().named("Quality").placed(1).create().await?;
-    let on = Kpi::factory().named("On").serving(&growth).create().await?;
-    let off = Kpi::factory().named("Off").serving(&growth).create().await?;
-    Kpi::factory().named("Empty").serving(&quality).create().await?;
+    // Named so that the order by name is the opposite of the one asserted.
+    let on = Kpi::factory().named("A on").serving(&growth).create().await?;
+    let off = Kpi::factory().named("B off").serving(&growth).create().await?;
+    Kpi::factory().named("C empty").serving(&quality).create().await?;
 
-    read(&on, date(2026, 5, 20), "50").await?;
+    read(&on, date(2026, 5, 20), "80").await?;
     read(&on, date(2026, 8, 1), "100").await?;
     aim(&on, 2026, 3, "100").await?;
+    read(&off, date(2026, 5, 20), "5").await?;
     read(&off, date(2026, 8, 1), "10").await?;
     aim(&off, 2026, 3, "100").await?;
 
@@ -508,16 +510,19 @@ async fn kpis_b07_attention_orders_inside_each_objective_and_change_puts_the_lar
         .acting_as(&user)
         .await
         .assert_inertia()
-        .equals("kpis.data.0.name", "Off")
-        .equals("kpis.data.1.name", "On")
-        .equals("kpis.data.2.name", "Empty");
-    // Only "On" has a period before to move from; a measure with no change is listed after it.
+        .equals("kpis.data.0.name", "B off")
+        .equals("kpis.data.1.name", "A on")
+        .equals("kpis.data.2.name", "C empty");
+    // The largest move first, and a measure with no period before to move from last.
     app.get(list("sort=change")?)
         .acting_as(&user)
         .await
         .assert_inertia()
-        .equals("kpis.data.0.name", "On")
-        .equals("kpis.data.0.meta.percent_change", 1.0);
+        .equals("kpis.data.0.name", "B off")
+        .equals("kpis.data.0.meta.percent_change", 1.0)
+        .equals("kpis.data.1.name", "A on")
+        .equals("kpis.data.1.meta.percent_change", 0.25)
+        .equals("kpis.data.2.name", "C empty");
 
     Ok(())
 }
