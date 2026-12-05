@@ -846,12 +846,14 @@ main:has(.home-page)::-webkit-scrollbar {
 }
 /* Below 1024 px a record is a sheet risen from the bottom, the way iOS presents one: the page
    stays in view above it, dimmed, and the sheet's top corners round into the screen's. It covers
-   the bottom bar: while a record is open, the record is the task. */
+   the bottom bar: while a record is open, the record is the task. The sheet is as tall as what it
+   holds, so a short form leaves no empty ground under it, and it scrolls once it reaches the top. */
 @media (max-width: 1023.98px) {
     .entity-detail {
         position: fixed;
         inset-inline: 0;
-        inset-block: max(3.5rem, calc(env(safe-area-inset-top) + 2.75rem)) 0;
+        inset-block: auto 0;
+        max-height: calc(100dvh - max(3.5rem, env(safe-area-inset-top) + 2.75rem));
         z-index: 40;
         border-top-width: 1px;
         border-radius: 28px 28px 0 0;
