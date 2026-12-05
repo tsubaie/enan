@@ -1,0 +1,8 @@
+.git
+target
+node_modules
+storage
+public/build
+public/hot
+.env
+.cargo/config.local.toml

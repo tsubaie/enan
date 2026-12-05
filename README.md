@@ -18,6 +18,18 @@ npm run dev            # the server, the queue worker and Vite together
 
 The queue worker must be running for sign-in codes to be emailed. With `MAIL_MAILER=log`, emails are written to the log.
 
+### In Docker
+
+To run a release build in one container, with its SQLite database kept in a volume:
+
+```sh
+docker build -t enan-rust:local .
+docker run -d --name enan-rust -p 127.0.0.1:8000:8000 \
+    -v "$PWD/.env:/app/.env:ro" -v enan-rust-storage:/app/storage enan-rust:local
+```
+
+The container migrates on every start, seeds a new database once, and runs the queue worker beside the server at <http://localhost:8000>.
+
 ## Checks
 
 These are the checks CI runs:
