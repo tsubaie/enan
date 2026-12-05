@@ -2,9 +2,9 @@ use laravel::prelude::Enum;
 use laravel::time::ToSpan;
 use laravel::time::civil::Date;
 use serde::{Deserialize, Serialize};
-use unicode_normalization::UnicodeNormalization;
 
 use crate::config::workspace::Workspace;
+pub use crate::support::search::normalize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -68,17 +68,4 @@ pub fn search_text(title: &str, description: Option<&str>) -> String {
         normalize(title),
         description.map(normalize).unwrap_or_default()
     )
-}
-
-pub fn normalize(text: &str) -> String {
-    // NFKC first: presentation forms and full-width letters become the letters people type...
-    text.nfkc()
-        .flat_map(char::to_lowercase)
-        .filter(|letter| !matches!(letter, '\u{064b}'..='\u{0670}' | '\u{0640}'))
-        .map(|letter| match letter {
-            'أ' | 'إ' | 'آ' | 'ٱ' => 'ا',
-            'ى' => 'ي',
-            other => other,
-        })
-        .collect()
 }

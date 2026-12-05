@@ -1,26 +1,34 @@
-import { ArrowDown, ArrowUp, Check, CornerLeftUp, Ellipsis, GripVertical, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, CornerLeftUp, Ellipsis, Eye, GripVertical, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslations } from 'use-intl';
 
+import { Avatar } from '@/components/Avatar';
 import { Button } from '@/components/Button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/Dialog';
 import { FoldMore } from '@/components/FoldMore';
 import { Input } from '@/components/Input';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/Menu';
+import { Property, PropertySheet } from '@/components/Property';
 import { RecordSection } from '@/components/RecordSection';
 import { useNotice, useUndoToast } from '@/components/Toast';
 import { SaveError, useAction } from '@/entity/adapter/useAction';
 import { useDragOrder } from '@/entity/core/use-drag-order';
 import { cn } from '@/lib/cn';
 
+import { useDueLabel } from './due-label';
+import { DueDateField, OwnerSelect } from './TaskPickers';
 import { TaskToggle } from './TaskToggle';
-import type { Subtask, TaskRecord } from './types';
+import type { Assignee, Subtask, TaskPatch, TaskRecord } from './types';
+
+const dueInk = { danger: 'text-danger', accent: 'text-accent', muted: 'text-text-muted' };
 
 // TASKS-B08: the record's checklist. Each line is a task of its own, so its toggle, its title, its
 // place, "Make a task" and the trash each write that one subtask, and the record is asked for
 // again. A line is dragged to a new place by its grip; the menu's "Move up" and "Move down" do the
 // same by keyboard or one press, so dragging is never the only way. Open lines are all shown;
-// of the completed ones the first shows, and the rest open on a press.
-export function Subtasks({ task }: { task: TaskRecord }) {
+// of the completed ones the first shows, and the rest open on a press. A subtask can be given to a
+// person and a day (TASKS-B10): the eye on an open line opens those two facts, and the line shows them.
+export function Subtasks({ task, today, people }: { task: TaskRecord; today: string; people: Assignee[] }) {
     const t = useTranslations('tasks');
     const common = useTranslations('common');
     const errors = useTranslations('errors');
@@ -29,6 +37,8 @@ export function Subtasks({ task }: { task: TaskRecord }) {
     const notice = useNotice();
     const [pending, setPending] = useState(false);
     const [showDone, setShowDone] = useState(false);
+    const [detailsOf, setDetailsOf] = useState<string | null>(null);
+    const dueLabel = useDueLabel(today);
     const subtasks = task.subtasks;
     const open = subtasks.filter((subtask) => subtask.status !== 'completed');
     const completed = subtasks.filter((subtask) => subtask.status === 'completed');
@@ -68,6 +78,9 @@ export function Subtasks({ task }: { task: TaskRecord }) {
 
         return moved ? saveOrder([...ids.slice(0, index + by), moved, ...ids.slice(index + by)]) : undefined;
     };
+
+    const convert = (subtask: Subtask) =>
+        run(() => act('post', `/tasks/${subtask.id}/promotion`, { revision: subtask.revision }));
 
     const trash = (subtask: Subtask) =>
         run(async () => {
@@ -109,6 +122,7 @@ export function Subtasks({ task }: { task: TaskRecord }) {
                 readOnly={readOnly}
                 save={(title) => run(() => act('patch', `/tasks/${subtask.id}`, { revision: subtask.revision, title }))}
             />
+            {place !== null && <SubtaskFacts subtask={subtask} due={dueLabel(subtask)} />}
             {!readOnly && (
                 // At rest the line is its text. The controls arrive with the pointer or the
                 // keyboard, and stay where nothing hovers.
@@ -155,14 +169,7 @@ export function Subtasks({ task }: { task: TaskRecord }) {
                                     </MenuItem>
                                 </>
                             )}
-                            <MenuItem
-                                disabled={pending}
-                                onClick={() =>
-                                    void run(() =>
-                                        act('post', `/tasks/${subtask.id}/promotion`, { revision: subtask.revision }),
-                                    )
-                                }
-                            >
+                            <MenuItem disabled={pending} onClick={() => void convert(subtask)}>
                                 <CornerLeftUp className="rtl:-scale-x-100" aria-hidden={true} />
                                 {t('convert')}
                             </MenuItem>
@@ -174,8 +181,21 @@ export function Subtasks({ task }: { task: TaskRecord }) {
                     </Menu>
                 </span>
             )}
+            {!readOnly && place !== null && (
+                <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    className="shrink-0 rounded-full text-text-muted pointer-coarse:size-10"
+                    aria-label={`${t('subtaskDetails')}: ${subtask.title}`}
+                    onClick={() => setDetailsOf(subtask.id)}
+                >
+                    <Eye className="size-4" />
+                </Button>
+            )}
         </li>
     );
+    // Read from the checklist each time, so the dialog shows what was saved and leaves with its line.
+    const detailed = open.find((subtask) => subtask.id === detailsOf);
 
     return (
         <RecordSection
@@ -238,6 +258,27 @@ export function Subtasks({ task }: { task: TaskRecord }) {
                     )}
                 </>
             )}
+            {detailed && (
+                <SubtaskDetails
+                    subtask={detailed}
+                    today={today}
+                    people={people}
+                    pending={pending}
+                    save={(patch) =>
+                        run(() => act('patch', `/tasks/${detailed.id}`, { revision: detailed.revision, ...patch }))
+                    }
+                    // The dialog is done with a line it sends away: an Undo brings the line back, not the dialog.
+                    convert={() => {
+                        setDetailsOf(null);
+                        void convert(detailed);
+                    }}
+                    trash={() => {
+                        setDetailsOf(null);
+                        void trash(detailed);
+                    }}
+                    close={() => setDetailsOf(null)}
+                />
+            )}
             {task.deleted_subtasks.length > 0 && (
                 <ul className="grid min-w-0 text-text-muted">
                     {task.deleted_subtasks.map((subtask) => (
@@ -265,6 +306,89 @@ export function Subtasks({ task }: { task: TaskRecord }) {
                 </ul>
             )}
         </RecordSection>
+    );
+}
+
+// What the line says of itself at rest: when it is due and whose it is.
+function SubtaskFacts({ subtask, due }: { subtask: Subtask; due: ReturnType<ReturnType<typeof useDueLabel>> }) {
+    return (
+        <>
+            {due && (
+                <span title={due.absolute} className={cn('shrink-0 px-1 text-xs', dueInk[due.tone])}>
+                    {due.label}
+                </span>
+            )}
+            {subtask.owner && (
+                <span title={subtask.owner.name} className="shrink-0 px-1">
+                    <Avatar
+                        name={subtask.owner.full_name}
+                        hue={subtask.owner.color_hue}
+                        letters={subtask.owner.initials}
+                        size="xs"
+                    />
+                    <span className="sr-only">{subtask.owner.name}</span>
+                </span>
+            )}
+        </>
+    );
+}
+
+type DetailsProps = {
+    subtask: Subtask;
+    today: string;
+    people: Assignee[];
+    pending: boolean;
+    save: (patch: Pick<TaskPatch, 'owner_id' | 'due_date'>) => Promise<void>;
+    convert: () => void;
+    trash: () => void;
+    close: () => void;
+};
+
+function SubtaskDetails({ subtask, today, people, pending, save, convert, trash, close }: DetailsProps) {
+    const t = useTranslations('tasks');
+    const common = useTranslations('common');
+
+    return (
+        <Dialog open={true} onOpenChange={(open) => !open && close()}>
+            <DialogContent sheet={true} closeLabel={common('close')} className="gap-6 p-6 lg:max-w-xl">
+                <div className="grid gap-1.5">
+                    <DialogTitle className="text-lg">
+                        <bdi>{subtask.title}</bdi>
+                    </DialogTitle>
+                    <DialogDescription className="mt-0">{t('subtaskDetailsDescription')}</DialogDescription>
+                </div>
+                <fieldset disabled={pending} className="min-w-0">
+                    <PropertySheet layout="strip">
+                        <Property label={t('owner')} quiet={true} empty={!subtask.owner}>
+                            <OwnerSelect
+                                value={subtask.owner?.id ?? ''}
+                                owner={subtask.owner}
+                                people={people}
+                                onChange={(owner) => void save({ owner_id: owner || null })}
+                            />
+                        </Property>
+                        <Property label={t('dueDate')} quiet={true} empty={!subtask.due_date}>
+                            <DueDateField
+                                value={subtask.due_date}
+                                today={today}
+                                onChange={(due_date) => void save({ due_date })}
+                            />
+                        </Property>
+                    </PropertySheet>
+                </fieldset>
+                {/* The × closes the dialog; the foot holds only what acts on the subtask, the trash apart at the far end. */}
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+                    <Button variant="outline" disabled={pending} onClick={convert}>
+                        <CornerLeftUp className="rtl:-scale-x-100" aria-hidden={true} />
+                        {t('convert')}
+                    </Button>
+                    <Button variant="ghost" className="text-danger" disabled={pending} onClick={trash}>
+                        <Trash2 aria-hidden={true} />
+                        {common('delete')}
+                    </Button>
+                </div>
+            </DialogContent>
+        </Dialog>
     );
 }
 

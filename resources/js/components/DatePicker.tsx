@@ -66,7 +66,8 @@ export function DatePicker({
                             variant="outline"
                             size={size === 'sm' ? 'sm' : 'default'}
                             className={cn(
-                                'w-full justify-start gap-2 rounded-lg font-normal',
+                                // It may be narrower than its words: the date is cut before anything runs under the ×.
+                                'w-full min-w-0 shrink justify-start gap-2 rounded-lg font-normal',
                                 size === 'sm' && 'min-h-7 text-xs',
                                 !value && 'text-text-muted',
                                 value && tone === 'danger' && 'text-danger',
@@ -79,7 +80,11 @@ export function DatePicker({
                 >
                     <CalendarDays className="size-4 shrink-0" />
                     <span className="truncate">{value ? plainDate(value) : t('noDate')}</span>
-                    {value && note && <span className="shrink-0 text-xs font-medium">· {note}</span>}
+                    {value && note && (
+                        <span data-date-note={true} className="shrink-0 text-xs font-medium">
+                            · {note}
+                        </span>
+                    )}
                 </PopoverTrigger>
                 {clearable && value && (
                     <Button

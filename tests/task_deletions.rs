@@ -69,6 +69,15 @@ async fn ep_b21_a_bulk_delete_trashes_the_chosen_tasks_under_one_operation(app: 
     assert!(reloaded(&kept).await?.deleted_at.is_none());
     assert_eq!(audited("task.deleted").await?, 2);
 
+    // The same request arriving twice audits nothing more.
+    app.post(route!(task_deletions::store)?)
+        .acting_as(&user)
+        .json(json!({"op": OP, "reason": "Duplicates", "ids": [first.id, second.id]}))
+        .await
+        .assert_redirect();
+
+    assert_eq!(audited("task.deleted").await?, 2);
+
     Ok(())
 }
 

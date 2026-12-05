@@ -1491,6 +1491,22 @@ main:has(.home-page)::-webkit-scrollbar {
 .property-strip .property :is([data-slot='select-trigger'], [data-slot='popover-trigger']) {
     font-weight: 500;
 }
+/* A date's word ("Overdue") beside it says what its colour means (EP-B25). Where the fact is too
+   narrow for both, the word leaves the eye but stays for a screen reader, so the date itself is
+   never cut or run under its ×. */
+.property-strip .property {
+    container-type: inline-size;
+}
+@container (max-width: 13rem) {
+    .property-strip [data-date-note] {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+}
 @media (max-width: 30rem) {
     .property-strip .property {
         padding-inline: 1rem 0.5rem;
@@ -1526,6 +1542,10 @@ main:has(.home-page)::-webkit-scrollbar {
     .property-strip .property > span:first-child {
         padding-inline: 0.625rem;
         font-size: 0.75rem;
+    }
+    /* A capsule of choices has its own outline, so it stands off the label above it and the cell's edge. */
+    .property-strip .property [role='radiogroup'] {
+        margin: 0.375rem 0.5rem 0.25rem;
     }
 }
 /* A record's lines (a checklist): no rules between them, which would make a table of a list.

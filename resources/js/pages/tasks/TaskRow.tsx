@@ -1,3 +1,4 @@
+import { Avatar } from '@/components/Avatar';
 import { CalendarDays, ListChecks } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 
@@ -38,6 +39,20 @@ export function TaskRow({ task, today }: { task: Task; today: string }) {
                     </time>
                 )}
                 {status && <span className={cardFact}>{t(task.status)}</span>}
+                {task.owner && (
+                    <span className={cardFact}>
+                        {/* PEOPLE-B15: the owner's own mark, so whose task it is reads by colour down the list. */}
+                        <Avatar
+                            name={task.owner.full_name}
+                            hue={task.owner.color_hue}
+                            letters={task.owner.initials}
+                            size="xs"
+                        />
+                        <bdi className="truncate">
+                            {task.owner.deleted ? t('ownerInTrash', { name: task.owner.name }) : task.owner.name}
+                        </bdi>
+                    </span>
+                )}
                 {task.subtasks && (
                     <span className={cn(cardFact, 'tabular-nums')} title={t('progress', task.subtasks)}>
                         <ListChecks className={cardFactIcon} aria-hidden={true} />

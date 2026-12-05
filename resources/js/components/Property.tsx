@@ -11,7 +11,8 @@ type Props = {
     empty?: boolean;
 };
 
-const controls = 'button, input, textarea, select, a[href]';
+// A checkbox is a span with a hidden input behind it: named here so a press on it is not sent on to that input.
+const controls = '[role="checkbox"], button, input, textarea, select, a[href]';
 
 // Ported from Enan's Property (EP-B25): a record is a record before it is a form. A property reads
 // label, then value, on one line; the control keeps its own accessible label.

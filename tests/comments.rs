@@ -1,10 +1,14 @@
-use app::http::handlers::{sessions, task_comment_likes, task_comment_pins, task_comments, tasks};
-use app::models::{Comment, CommentLike, Task, User};
+use app::http::handlers::{comment_likes, comment_pins, comments, people, sessions, tasks};
+use app::models::{Comment, CommentLike, Person, Task, User};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 
 fn record(task: &Task) -> laravel::Result<String> {
     Ok(format!("{}?view=all&panel={}", route!(tasks::index)?, task.id))
+}
+
+fn said(task: &Task, body: &str) -> serde_json::Value {
+    json!({"entity_type": "task", "entity_id": task.id, "body": body})
 }
 
 async fn comments_on(task: &Task) -> laravel::Result<u64> {
@@ -15,7 +19,7 @@ async fn comments_on(task: &Task) -> laravel::Result<u64> {
 async fn a_guest_cannot_comment(app: Application) -> laravel::Result<()> {
     let task = Task::factory().create().await?;
 
-    app.post(route!(task_comments::store, &task)?)
+    app.post(route!(comments::store)?)
         .await
         .assert_redirect_to(route!(sessions::create)?);
 
@@ -33,10 +37,10 @@ async fn tasks_b20_a_record_lists_its_comments_newest_first_with_their_authors(
     let other = Task::factory().create().await?;
 
     for body in ["Waiting for the bank", "  The bank answered  "] {
-        app.post(route!(task_comments::store, &task)?)
+        app.post(route!(comments::store)?)
             .acting_as(&user)
             .from(&record(&task)?)
-            .json(json!({"body": body}))
+            .json(said(&task, body))
             .await
             .assert_redirect_back_without_errors();
     }
@@ -70,23 +74,23 @@ async fn tasks_b20_an_empty_or_overlong_comment_and_a_comment_on_a_trashed_task_
     let task = Task::factory().create().await?;
     let trashed = Task::factory().trashed().create().await?;
 
-    app.post(route!(task_comments::store, &task)?)
+    app.post(route!(comments::store)?)
         .acting_as(&user)
         .from(&record(&task)?)
-        .json(json!({"body": "   "}))
+        .json(said(&task, "   "))
         .await
         .assert_invalid(&["body"]);
 
-    app.post(route!(task_comments::store, &task)?)
+    app.post(route!(comments::store)?)
         .acting_as(&user)
         .from(&record(&task)?)
-        .json(json!({"body": "م".repeat(1001)}))
+        .json(said(&task, &"م".repeat(1001)))
         .await
         .assert_invalid(&["body"]);
 
-    app.post(route!(task_comments::store, &trashed)?)
+    app.post(route!(comments::store)?)
         .acting_as(&user)
-        .json(json!({"body": "Too late"}))
+        .json(said(&trashed, "Too late"))
         .await
         .assert_status(403);
 
@@ -112,7 +116,7 @@ async fn tasks_b21_a_member_likes_a_comment_once_and_takes_it_back(app: Applicat
     let comment = comment_on(&task, "Agreed").await?;
 
     for member in [&user, &user, &other] {
-        app.post(route!(task_comment_likes::store, &task, &comment)?)
+        app.post(route!(comment_likes::store, &comment)?)
             .acting_as(member)
             .from(&record(&task)?)
             .await
@@ -126,7 +130,7 @@ async fn tasks_b21_a_member_likes_a_comment_once_and_takes_it_back(app: Applicat
         .equals("detail.comments.0.likes", 2)
         .equals("detail.comments.0.liked", true);
 
-    app.delete(route!(task_comment_likes::destroy, &task, &comment)?)
+    app.delete(route!(comment_likes::destroy, &comment)?)
         .acting_as(&user)
         .from(&record(&task)?)
         .await
@@ -152,7 +156,7 @@ async fn tasks_b21_a_pinned_comment_leads_the_list_and_a_new_pin_takes_its_place
 
     comment_on(&task, "Thanks").await?;
 
-    app.post(route!(task_comment_pins::store, &task, &first)?)
+    app.post(route!(comment_pins::store, &first)?)
         .acting_as(&user)
         .from(&record(&task)?)
         .await
@@ -172,7 +176,7 @@ async fn tasks_b21_a_pinned_comment_leads_the_list_and_a_new_pin_takes_its_place
         .first_or_fail()
         .await?;
 
-    app.post(route!(task_comment_pins::store, &task, &second)?)
+    app.post(route!(comment_pins::store, &second)?)
         .acting_as(&user)
         .from(&record(&task)?)
         .await
@@ -186,7 +190,7 @@ async fn tasks_b21_a_pinned_comment_leads_the_list_and_a_new_pin_takes_its_place
         .equals("detail.comments.0.pinned", true)
         .equals("detail.comments.1.pinned", false);
 
-    app.delete(route!(task_comment_pins::destroy, &task, &second)?)
+    app.delete(route!(comment_pins::destroy, &second)?)
         .acting_as(&user)
         .from(&record(&task)?)
         .await
@@ -203,33 +207,103 @@ async fn tasks_b21_a_pinned_comment_leads_the_list_and_a_new_pin_takes_its_place
 }
 
 #[laravel::test]
-async fn tasks_b21_a_comment_is_liked_or_pinned_only_through_its_own_live_task(
-    app: Application,
-) -> laravel::Result<()> {
+async fn tasks_b21_a_comment_on_a_trashed_task_is_not_liked_or_pinned(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
     let task = Task::factory().create().await?;
-    let stranger = Task::factory().create().await?;
     let trashed = Task::factory().trashed().create().await?;
     let comment = comment_on(&task, "Agreed").await?;
     let buried = comment_on(&trashed, "Too late").await?;
 
-    app.post(route!(task_comment_likes::store, &stranger, &comment)?)
-        .acting_as(&user)
-        .await
-        .assert_status(404);
-    app.post(route!(task_comment_pins::store, &stranger, &comment)?)
-        .acting_as(&user)
-        .await
-        .assert_status(404);
-    app.post(route!(task_comment_likes::store, &trashed, &buried)?)
+    app.post(route!(comment_likes::store, &buried)?)
         .acting_as(&user)
         .await
         .assert_status(403);
-    app.post(route!(task_comment_likes::store, &task, &comment)?)
+    app.post(route!(comment_pins::store, &buried)?)
+        .acting_as(&user)
+        .await
+        .assert_status(403);
+    app.post(route!(comment_likes::store, &comment)?)
+        .await
+        .assert_redirect_to(route!(sessions::create)?);
+    app.post(route!(comment_pins::store, &comment)?)
         .await
         .assert_redirect_to(route!(sessions::create)?);
 
     assert_eq!(CommentLike::query().count().await?, 0);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn ep_b53_a_comment_names_a_record_that_exists_and_takes_comments(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let task = Task::factory().create().await?;
+
+    app.post(route!(comments::store)?)
+        .acting_as(&user)
+        .json(json!({"entity_type": "invoice", "entity_id": task.id, "body": "Hello"}))
+        .await
+        .assert_status(404);
+    app.post(route!(comments::store)?)
+        .acting_as(&user)
+        .json(json!({"entity_type": "person", "entity_id": task.id, "body": "Hello"}))
+        .await
+        .assert_status(404);
+    app.post(route!(comments::store)?)
+        .acting_as(&user)
+        .json(json!({"body": "Hello"}))
+        .await
+        .assert_invalid(&["entity_type", "entity_id"]);
+
+    assert_eq!(Comment::query().count().await?, 0);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn people_b14_a_person_takes_comments_likes_and_a_pin_until_trashed(app: Application) -> laravel::Result<()> {
+    let user = create!(User::factory() { name: "Noura" }).await?;
+    let person = Person::factory().create().await?;
+    let trashed = Person::factory().trashed().create().await?;
+    let record = format!("{}?panel={}", route!(people::index)?, person.id);
+    let about = |person: &Person| json!({"entity_type": "person", "entity_id": person.id, "body": "Met at the summit"});
+
+    app.post(route!(comments::store)?)
+        .acting_as(&user)
+        .from(&record)
+        .json(about(&person))
+        .await
+        .assert_redirect_back_without_errors();
+    app.post(route!(comments::store)?)
+        .acting_as(&user)
+        .json(about(&trashed))
+        .await
+        .assert_status(403);
+
+    let comment = Comment::query().first_or_fail().await?;
+
+    assert_eq!(comment.entity_type, "person");
+    app.post(route!(comment_likes::store, &comment)?)
+        .acting_as(&user)
+        .from(&record)
+        .await
+        .assert_redirect_back_without_errors();
+    app.post(route!(comment_pins::store, &comment)?)
+        .acting_as(&user)
+        .from(&record)
+        .await
+        .assert_redirect_back_without_errors();
+
+    app.get(&record)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .has_count("detail.comments", 1)
+        .equals("detail.can_comment", true)
+        .equals("detail.comments.0.body", "Met at the summit")
+        .equals("detail.comments.0.author.name", "Noura")
+        .equals("detail.comments.0.likes", 1)
+        .equals("detail.comments.0.pinned", true);
 
     Ok(())
 }
@@ -248,7 +322,7 @@ async fn tasks_b21_a_record_that_holds_two_pins_lets_the_oldest_go_for_a_third(
     for body in ["First", "Second", "Third"] {
         let comment = comment_on(&task, body).await?;
 
-        app.post(route!(task_comment_pins::store, &task, &comment)?)
+        app.post(route!(comment_pins::store, &comment)?)
             .acting_as(&user)
             .from(&record(&task)?)
             .await

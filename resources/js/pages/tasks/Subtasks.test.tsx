@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import { ToastHost } from '@/components/Toast';
@@ -28,6 +28,7 @@ const line = (id: string, title: string, extra: Partial<Subtask> = {}): Subtask 
     title,
     description: null,
     status: 'inbox',
+    owner: null,
     priority: null,
     due_date: null,
     band: 'nodate',
@@ -48,10 +49,12 @@ const record: TaskRecord = {
     deleted_subtasks: [line('d', 'Order lunch', { revision: 3, deleted_op_id: 'op-d' })],
 };
 
+const amal = { id: 'amal', name: 'Amal', full_name: 'Amal Hassan', color_hue: null, initials: null };
+
 const mount = (task: TaskRecord = record) =>
     renderWithMessages(
         <ToastHost label="Notifications" closeLabel="Close">
-            <Subtasks task={task} />
+            <Subtasks task={task} today="2026-12-05" people={[amal]} />
         </ToastHost>,
     );
 
@@ -202,6 +205,49 @@ describe('Subtasks', () => {
 
         await click('Undo');
         expect(mocks.act).toHaveBeenLastCalledWith('delete', `/tasks/deletions/${String(data?.op)}`);
+    });
+
+    it("TASKS-B10: the eye opens an open line's owner and due date, a change saves that subtask, and the trash closes it", async () => {
+        mount({
+            ...record,
+            subtasks: [
+                line('a', 'Book the room', {
+                    owner: { ...amal, deleted: false },
+                    due_date: '2026-12-01',
+                    band: 'overdue',
+                }),
+            ],
+        });
+
+        expect(screen.getByText('Amal')).toBeTruthy();
+
+        await click('Subtask details: Book the room');
+
+        const dialog = screen.getByRole('dialog', { name: 'Book the room' });
+
+        await act(async () => {
+            fireEvent.click(within(dialog).getByRole('combobox', { name: 'Assignee' }));
+        });
+        await act(async () => {
+            const option = screen.getByRole('option', { name: 'Unassigned' });
+
+            // The list picks what the pointer is on: it has to arrive before it presses.
+            fireEvent.pointerMove(option, { pointerType: 'mouse' });
+            fireEvent.mouseMove(option);
+            fireEvent.pointerDown(option, { pointerType: 'mouse' });
+            fireEvent.mouseUp(option);
+            fireEvent.click(option);
+        });
+
+        expect(mocks.act).toHaveBeenCalledExactlyOnceWith('patch', '/tasks/a', { revision: 2, owner_id: null });
+
+        await act(async () => {
+            fireEvent.click(within(dialog).getByRole('button', { name: 'Move to trash' }));
+        });
+
+        expect(mocks.act).toHaveBeenLastCalledWith('delete', '/tasks/a', expect.objectContaining({ revision: 2 }));
+        // The dialog is done with the line it sent away, so an Undo cannot bring the dialog back.
+        expect(screen.queryByRole('dialog', { name: 'Book the room' })).toBeNull();
     });
 
     it('TASKS-I04: a subtask trashed on its own is restored by its operation', async () => {

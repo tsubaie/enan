@@ -11,18 +11,19 @@ import { EntityCreateForm } from '@/entity/adapter/EntityCreateForm';
 import type { CreateApi } from '@/entity/core/types';
 import { cn } from '@/lib/cn';
 
-import { DueDateField, PrioritySelect, StatusSelect } from './TaskPickers';
-import type { NewTask, TaskPriority, TaskStatus } from './types';
+import { DueDateField, OwnerSelect, PrioritySelect, StatusSelect } from './TaskPickers';
+import type { Assignee, NewTask, TaskPriority, TaskStatus } from './types';
 
 // TASKS-B01: a task needs only a title; the rest can be set now or on the record. The form is the
 // record before it exists: the same title, facts strip and description, in the same places. Each
 // field is named for `NewTask`, and a picker carries its value in a hidden input.
-export function CreateTask({ api, today }: { api: CreateApi; today: string }) {
+export function CreateTask({ api, today, people }: { api: CreateApi; today: string; people: Assignee[] }) {
     const t = useTranslations('tasks');
     const errors = useTranslations('errors');
     const [status, setStatus] = useState<TaskStatus>('inbox');
     const [priority, setPriority] = useState<TaskPriority | ''>('');
     const [dueDate, setDueDate] = useState<string | null>(null);
+    const [owner, setOwner] = useState('');
 
     return (
         <EntityCreateForm title={t('newTask')} action={api.action} cancel={api.cancel}>
@@ -48,7 +49,7 @@ export function CreateTask({ api, today }: { api: CreateApi; today: string }) {
                             )}
                         </div>
                         {/* A picker only offers values the server takes, so a refusal here has no field to sit under. */}
-                        {(error('status') ?? error('priority') ?? error('due_date')) && (
+                        {(error('status') ?? error('priority') ?? error('due_date') ?? error('owner_id')) && (
                             <ErrorPanel>{errors('validation_failed')}</ErrorPanel>
                         )}
                         <PropertySheet layout="strip">
@@ -57,6 +58,9 @@ export function CreateTask({ api, today }: { api: CreateApi; today: string }) {
                             </Property>
                             <Property label={t('priority')} quiet={true} empty={!priority}>
                                 <PrioritySelect name="priority" value={priority} onChange={setPriority} />
+                            </Property>
+                            <Property label={t('owner')} quiet={true} empty={!owner}>
+                                <OwnerSelect name="owner_id" value={owner} onChange={setOwner} people={people} />
                             </Property>
                             <Property label={t('dueDate')} quiet={true} empty={!dueDate}>
                                 <DueDateField name="due_date" value={dueDate} onChange={setDueDate} today={today} />

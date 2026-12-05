@@ -2,14 +2,14 @@ use std::sync::atomic::{AtomicI64, Ordering};
 
 use laravel::auth::policy;
 use laravel::db::Condition;
-use laravel::model::{Faker, HasMany, IntoCreate, create, factory, model};
+use laravel::model::{BelongsTo, Faker, HasMany, IntoCreate, create, factory, model};
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::civil::Date;
 use laravel::time::{Timestamp, ToSpan};
 use serde::{Deserialize, Serialize};
 
-use crate::models::User;
+use crate::models::{Person, User};
 use crate::support::tasks::search_text;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
@@ -45,6 +45,7 @@ pub struct Task {
     pub due_date: Option<Date>,
     pub completed_at: Option<Timestamp>,
     pub parent_id: Option<Uuid>,
+    pub owner_id: Option<Uuid>,
     #[default]
     pub sort_order: i64,
     #[default]
@@ -57,6 +58,8 @@ pub struct Task {
     pub updated_at: Timestamp,
     pub deleted_at: Option<Timestamp>,
 
+    #[belongs_to(foreign_key = "owner_id")]
+    pub owner: BelongsTo<Option<Person>>,
     #[has_many(foreign_key = "parent_id", filter = Task::deleted_at.is_null())]
     pub subtasks: HasMany<Task>,
     #[has_many(
@@ -145,6 +148,12 @@ impl TaskFactory {
 
     pub fn due(self, date: Date) -> Self {
         self.state(move |task, _| task.due_date(date))
+    }
+
+    pub fn owned_by(self, owner: &Person) -> Self {
+        let owner = owner.id;
+
+        self.state(move |task, _| task.owner_id(owner))
     }
 
     pub fn completed(self) -> Self {

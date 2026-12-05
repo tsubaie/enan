@@ -14,7 +14,7 @@ import { useTranslations } from 'use-intl';
 
 import type { Facet, Group, SortOption, View } from '@/entity/core/types';
 
-import { priorities, type Task, type TaskBand } from './types';
+import { priorities, type Assignee, type Task, type TaskBand } from './types';
 
 /** TASKS-B04, in the order the rail lists them. */
 export function useTaskViews(): View[] {
@@ -34,8 +34,8 @@ export function useTaskViews(): View[] {
     ];
 }
 
-/** TASKS-B05: the list narrows by priority and by one due day, on top of the view and the search. */
-export function useTaskFacets(today: string): Facet[] {
+/** TASKS-B05: the list narrows by priority, by owner and by one due day, on top of the view and the search. */
+export function useTaskFacets(today: string, people: Assignee[]): Facet[] {
     const t = useTranslations('tasks');
     const common = useTranslations('common');
 
@@ -46,6 +46,14 @@ export function useTaskFacets(today: string): Facet[] {
             options: [
                 { value: '', label: common('all') },
                 ...priorities.map((priority) => ({ value: priority, label: t(priority) })),
+            ],
+        },
+        {
+            key: 'owner',
+            label: t('owner'),
+            options: [
+                { value: '', label: common('all') },
+                ...people.map((person) => ({ value: person.id, label: person.name })),
             ],
         },
         // EP-B42: one day, picked the way every other date is picked.

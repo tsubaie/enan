@@ -1,11 +1,14 @@
 pub mod code_logins;
+pub mod comment_likes;
+pub mod comment_pins;
+pub mod comments;
 pub mod home;
 pub mod locale;
 pub mod login_codes;
+pub mod people;
+pub mod person_deletions;
+pub mod person_restorations;
 pub mod sessions;
-pub mod task_comment_likes;
-pub mod task_comment_pins;
-pub mod task_comments;
 pub mod task_completions;
 pub mod task_deletions;
 pub mod task_groups;

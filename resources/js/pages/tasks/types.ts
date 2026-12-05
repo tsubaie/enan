@@ -16,6 +16,15 @@ export type Task = {
     /** A calendar day, `YYYY-MM-DD`. */
     due_date: string | null;
     band: TaskBand | null;
+    /** Who it is given to (TASKS-B10). A person in the trash still owns it (PEOPLE-I05). */
+    owner: {
+        id: string;
+        name: string;
+        full_name: string;
+        color_hue: number | null;
+        initials: string | null;
+        deleted: boolean;
+    } | null;
     /** How far its checklist is, when it has one. */
     subtasks?: { done: number; total: number };
 };
@@ -47,7 +56,19 @@ export type TaskRecord = Omit<Task, 'subtasks'> & {
 };
 
 /** What a save may carry (`EditTask` in src/actions/tasks.rs), without the revision. */
-export type TaskPatch = Partial<Pick<Task, 'title' | 'description' | 'status' | 'priority' | 'due_date'>>;
+export type TaskPatch = Partial<Pick<Task, 'title' | 'description' | 'status' | 'priority' | 'due_date'>> & {
+    owner_id?: string | null;
+};
+
+/** Someone a task can be given to (`Assignee` in src/actions/people.rs). */
+export type Assignee = {
+    id: string;
+    name: string;
+    /** PEOPLE-B15: what their mark is drawn from. */
+    full_name: string;
+    color_hue: number | null;
+    initials: string | null;
+};
 
 export const openStatuses: TaskStatus[] = ['inbox', 'next_action', 'waiting_on', 'someday'];
 
@@ -59,6 +80,7 @@ export type NewTask = {
     status: TaskStatus;
     priority: TaskPriority | null;
     due_date: string | null;
+    owner_id: string | null;
 };
 
 export const priorities: TaskPriority[] = ['low', 'medium', 'high', 'urgent'];

@@ -9,7 +9,7 @@ use laravel::validation::Sometimes;
 use serde::Serialize;
 
 use crate::actions::{audit, comments};
-use crate::models::{Task, TaskPolicy, TaskPriority, TaskStatus, User};
+use crate::models::{Person, Task, TaskPolicy, TaskPriority, TaskStatus, User};
 use crate::support::tasks::{Band, TaskSort, TaskView, band_of, normalize, search_text, today};
 
 mod completion;
@@ -29,6 +29,7 @@ pub struct TaskQuery {
     pub sort: Option<TaskSort>,
     pub priority: Option<TaskPriority>,
     pub due: Option<Date>,
+    pub owner: Option<Uuid>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -73,6 +74,9 @@ pub struct NewTask {
     pub priority: Option<TaskPriority>,
     pub due_date: Option<Date>,
     pub parent_id: Option<Uuid>,
+    /// TASKS-B10: only someone who can be given tasks.
+    #[validate(exists(Person::id, filter = Person::assignable()))]
+    pub owner_id: Option<Uuid>,
 }
 
 #[laravel::input]
@@ -87,6 +91,8 @@ pub struct EditTask {
     pub status: Sometimes<TaskStatus>,
     pub priority: Sometimes<Option<TaskPriority>>,
     pub due_date: Sometimes<Option<Date>>,
+    #[validate(exists(Person::id, filter = Person::assignable()))]
+    pub owner_id: Sometimes<Option<Uuid>>,
 }
 
 #[laravel::input]
@@ -155,8 +161,21 @@ pub struct TaskRow {
     pub priority: Option<TaskPriority>,
     pub due_date: Option<Date>,
     pub band: Option<Band>,
+    pub owner: Option<Owner>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub subtasks: Option<Progress>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Owner {
+    pub id: Uuid,
+    pub name: String,
+    /// PEOPLE-B15: what the owner's mark is drawn from: the name its letters and default hue come from, and a chosen hue.
+    pub full_name: String,
+    pub color_hue: Option<i64>,
+    pub initials: Option<String>,
+    /// PEOPLE-I05: a person in the trash still owns their tasks.
+    pub deleted: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -179,6 +198,14 @@ impl TaskRow {
     fn of(task: Task, today: Date) -> Self {
         Self {
             band: band_of(task.status == TaskStatus::Completed, task.due_date, today),
+            owner: task.owner.try_loaded().and_then(Option::as_ref).map(|owner| Owner {
+                id: owner.id,
+                name: owner.name().to_owned(),
+                full_name: owner.full_name.clone(),
+                color_hue: owner.color_hue,
+                initials: owner.initials.clone(),
+                deleted: owner.deleted_at.is_some(),
+            }),
             id: task.id,
             revision: task.revision,
             title: task.title,
@@ -197,6 +224,7 @@ pub async fn list(query: &TaskQuery) -> laravel::Result<Paginator<TaskRow>> {
     let rows = narrowed(query).filter(in_view(query.view, today));
 
     let page = ordered(rows, query.view, query.sort)
+        .with(Task::owner)
         .with_count((Task::subtasks, Task::done_subtasks))
         .paginate(PAGE)
         .await?;
@@ -253,8 +281,9 @@ pub async fn default_view() -> laravel::Result<TaskView> {
     Ok(if due { TaskView::Today } else { TaskView::Next })
 }
 
-pub async fn detail(task: Task, viewer: &User, can_comment: bool) -> laravel::Result<TaskDetail> {
+pub async fn detail(mut task: Task, viewer: &User, can_comment: bool) -> laravel::Result<TaskDetail> {
     let today = today()?;
+    task.load(Task::owner).await?;
     let (subtasks, deleted_subtasks) = subtasks::checklist(&task, today).await?;
     // The trashed ones too: when a subtask went to the trash is part of the record's history.
     let parts = Task::query()
@@ -355,6 +384,10 @@ pub async fn update(user: &User, task: &Task, input: EditTask) -> laravel::Resul
         save = save.due_date(*due_date);
         changed.extend((*due_date != task.due_date).then_some("task.due_date_changed"));
     }
+    if let Some(owner_id) = input.owner_id.present() {
+        save = save.owner_id(*owner_id);
+        changed.extend((*owner_id != task.owner_id).then_some("task.owner_changed"));
+    }
     if changed.is_empty() {
         changed.push("task.updated");
     }
@@ -433,6 +466,11 @@ pub async fn delete_many(user: &User, input: DeleteTasks) -> laravel::Result<u64
 
     db::transaction(async |_| {
         let deleted = delete.await?;
+
+        // A request that arrives twice has nothing left to delete, and must not audit the first one's rows again.
+        if deleted == 0 {
+            return Ok(0);
+        }
 
         for task in of_operation(input.op).get().await? {
             audit::record(user, "task.deleted", task.id, input.reason.clone()).await?;
@@ -528,6 +566,16 @@ fn narrowed(query: &TaskQuery) -> Builder<Task> {
         .filter(matching(query.search.as_deref()))
         .filter(query.priority.map(|priority| Task::priority.eq(priority)))
         .filter(query.due.map(|day| Task::due_date.eq(day)))
+        .filter(query.owner.map(of_owner))
+}
+
+/// TASKS-B05: what a person has: the tasks given to them, and the tasks holding an open subtask of theirs.
+fn of_owner(owner: Uuid) -> Condition {
+    let holding = Task::query()
+        .select_column(Task::parent_id)
+        .filter(Task::owner_id.eq(owner) & Task::live() & Task::status.ne(TaskStatus::Completed));
+
+    Task::owner_id.eq(owner) | Task::id.is_in(holding)
 }
 
 fn tally(view: TaskView, today: Date, name: &str) -> db::Selection {

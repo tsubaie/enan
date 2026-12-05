@@ -1,3 +1,4 @@
+import { Avatar } from '@/components/Avatar';
 import { CheckCircle2, Clock, Flag, Inbox, Moon, Play, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
@@ -7,7 +8,7 @@ import { DatePicker } from '@/components/DatePicker';
 import { cn } from '@/lib/cn';
 
 import { useDueLabel } from './due-label';
-import { openStatuses, priorities, type TaskPriority, type TaskStatus } from './types';
+import { openStatuses, priorities, type Assignee, type Task, type TaskPriority, type TaskStatus } from './types';
 
 type Size = 'sm' | 'default';
 
@@ -101,6 +102,53 @@ export function PrioritySelect({ value, onChange, name, id, size }: PickerProps<
             items={items}
             value={value}
             label={t('priority')}
+            name={name}
+            id={id}
+            size={size}
+            onChange={onChange}
+        />
+    );
+}
+
+// TASKS-B10: the people a task can be given to. An owner who can no longer be chosen (in the trash, or
+// no longer assignable) is still listed while they hold the task, so the record says who has it.
+export function OwnerSelect({
+    value,
+    onChange,
+    people,
+    owner = null,
+    name,
+    id,
+    size,
+}: PickerProps<string> & { people: Assignee[]; owner?: Task['owner'] }) {
+    const t = useTranslations('tasks');
+    const held = owner && !people.some((person) => person.id === owner.id);
+    const items: Choice[] = [
+        { value: '', text: t('unassigned'), label: <Option>{t('unassigned')}</Option> },
+        ...(held ? [{ ...owner, name: owner.deleted ? t('ownerInTrash', { name: owner.name }) : owner.name }] : []),
+        ...people,
+    ].map((item) =>
+        'id' in item
+            ? {
+                  value: item.id,
+                  text: item.name,
+                  // PEOPLE-B15: each person with their own mark, in the list and in the fact it fills.
+                  label: (
+                      <Option
+                          icon={<Avatar name={item.full_name} hue={item.color_hue} letters={item.initials} size="xs" />}
+                      >
+                          {item.name}
+                      </Option>
+                  ),
+              }
+            : item,
+    );
+
+    return (
+        <ChoiceSelect
+            items={items}
+            value={value}
+            label={t('owner')}
             name={name}
             id={id}
             size={size}

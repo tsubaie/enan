@@ -21,7 +21,7 @@ export function EntityViews({ views, counts, current, choose }: Props) {
     const count = useCount();
 
     return (
-        <div className="grid gap-0.5">
+        <div className="grid grid-cols-1 gap-0.5">
             {views.map((view) => {
                 const active = current === view.id;
                 const Icon = view.icon;

@@ -1,5 +1,5 @@
 import { Link, router, usePage } from '@inertiajs/react';
-import { House, ListTodo, LogOut, type LucideIcon } from 'lucide-react';
+import { House, ListTodo, LogOut, UsersRound, type LucideIcon } from 'lucide-react';
 import { createContext, use, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { IntlProvider, useTranslations } from 'use-intl';
@@ -17,11 +17,12 @@ import type { SharedProps } from '@/types/shared';
 // Ported from Enan's AppShell (ADR 0086): one persistent shell around every page. From 1024 px the
 // menu and the page are two panels inset from the window; below it the page fills the screen under
 // a header and over a floating bottom bar. Only the destinations that exist yet are listed.
-type Destination = { href: string; key: 'home' | 'tasks'; icon: LucideIcon };
+type Destination = { href: string; key: 'home' | 'tasks' | 'people'; icon: LucideIcon };
 
 const destinations: Destination[] = [
     { href: '/', key: 'home', icon: House },
     { href: '/tasks', key: 'tasks', icon: ListTodo },
+    { href: '/people', key: 'people', icon: UsersRound },
 ];
 
 // EP-B07: a page's title sits in the shell's header. The header owns the place and the page fills it.

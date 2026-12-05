@@ -19,6 +19,7 @@ pub struct TaskFilters {
     sort: Option<TaskSort>,
     priority: Option<TaskPriority>,
     due: Option<Date>,
+    owner: Option<Uuid>,
     panel: Option<Uuid>,
 }
 
@@ -29,6 +30,7 @@ struct Applied {
     sort: Option<TaskSort>,
     priority: Option<TaskPriority>,
     due: Option<Date>,
+    owner: Option<Uuid>,
     default_view: TaskView,
 }
 
@@ -46,6 +48,7 @@ pub async fn index(
         sort: filters.sort,
         priority: filters.priority,
         due: filters.due,
+        owner: filters.owner,
     };
     let applied = Applied {
         view: query.view,
@@ -53,6 +56,7 @@ pub async fn index(
         sort: query.sort,
         priority: query.priority,
         due: query.due,
+        owner: query.owner,
         default_view,
     };
     let counted = query.clone();
@@ -65,6 +69,7 @@ pub async fn index(
             filters => applied,
             detail => inertia::lazy(async move || open_record(&user, filters.panel).await),
             today => today()?,
+            assignees => inertia::lazy(actions::people::assignable),
             messages => Locale::of(&request).messages(&["common", "tasks", "errors"]),
         },
     ))
