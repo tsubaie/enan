@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { ToastHost } from '@/components/Toast';
 import type { BulkAction } from '@/entity/core/types';
 import { SaveError } from '@/entity/core/save-queue';
+import { posted, server } from '@/testing/inertia';
 import { renderWithMessages } from '@/testing/render';
 
 import { useGroupAction } from './GroupTasks';
@@ -12,31 +13,14 @@ import type { Subtask, Task, TaskRecord } from './types';
 
 type Write = (method: string, url: string, data?: Record<string, unknown>) => Promise<void>;
 
-const mocks = vi.hoisted(() => ({
-    act: vi.fn<Write>(),
-    submit: vi.fn<(url: string, data: Record<string, unknown>) => void>(),
-    // What the server answered the form with: nothing, or a refusal.
-    refusal: { errors: {}, detail: {} } as { errors: Record<string, string>; detail: Record<string, unknown> },
-}));
+const mocks = vi.hoisted(() => ({ act: vi.fn<Write>() }));
 
 vi.mock('@/entity/adapter/useAction', async () => ({
     SaveError: (await import('@/entity/core/save-queue')).SaveError,
     useAction: () => mocks.act,
 }));
 
-vi.mock('@/entity/adapter/useSubmitForm', () => ({
-    useSubmitForm: (url: string, options: { onSuccess?: () => void }) => ({
-        ...mocks.refusal,
-        pending: false,
-        submit: (fields: Record<string, unknown>) => {
-            mocks.submit(url, fields);
-
-            if (Object.keys(mocks.refusal.errors).length === 0) {
-                options.onSuccess?.();
-            }
-        },
-    }),
-}));
+vi.mock('@inertiajs/react', () => import('@/testing/inertia'));
 
 const line = (id: string, title: string, extra: Partial<Subtask> = {}): Subtask => ({
     id,
@@ -75,8 +59,9 @@ const click = async (name: string) => {
 
 beforeEach(() => {
     mocks.act.mockReset().mockResolvedValue();
-    mocks.submit.mockReset();
-    mocks.refusal = { errors: {}, detail: {} };
+    posted.mockReset();
+    server.errors = {};
+    server.flash = {};
 });
 afterEach(cleanup);
 
@@ -102,7 +87,7 @@ describe('Subtasks', () => {
 
         fireEvent.change(field, { target: { value: '  Invite the board  ' } });
         await act(async () => {
-            fireEvent.submit(field.closest('form') as HTMLFormElement);
+            fireEvent.keyDown(field, { key: 'Enter' });
         });
 
         expect(mocks.act).toHaveBeenCalledExactlyOnceWith('post', '/tasks', {
@@ -219,13 +204,13 @@ describe('useGroupAction', () => {
         expect(document.querySelector('output')?.textContent).toBe('true');
 
         await click('Create');
-        expect(mocks.submit).not.toHaveBeenCalled();
+        expect(posted).not.toHaveBeenCalled();
         expect(screen.getByRole('alert').textContent).toBe('Enter a title before leaving this field.');
 
         fireEvent.change(screen.getByRole('textbox', { name: 'Task title' }), { target: { value: ' Board meeting ' } });
         await click('Create');
 
-        expect(mocks.submit).toHaveBeenCalledExactlyOnceWith('/tasks/groups', {
+        expect(posted).toHaveBeenCalledExactlyOnceWith('/tasks/groups', {
             title: 'Board meeting',
             ids: ['b', 'a'],
         });
@@ -235,7 +220,8 @@ describe('useGroupAction', () => {
     it('TASKS-B09: a refusal names the tasks that stopped it and keeps the selection', async () => {
         const finish = vi.fn<(clear: boolean) => void>();
 
-        mocks.refusal = { errors: { ids: 'rule_violation' }, detail: { refused: ['Has a checklist'] } };
+        server.errors = { ids: 'rule_violation' };
+        server.flash = { refused: ['Has a checklist'] };
         renderWithMessages(<Harness tasks={[task('a'), task('b')]} finish={finish} />);
 
         fireEvent.change(screen.getByRole('textbox', { name: 'Task title' }), { target: { value: 'Board meeting' } });

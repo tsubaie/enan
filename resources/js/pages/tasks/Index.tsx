@@ -11,7 +11,7 @@ import { useGroupAction } from './GroupTasks';
 import { TaskDetail } from './TaskDetail';
 import { TaskRow } from './TaskRow';
 import { TaskToggle } from './TaskToggle';
-import type { NewTask, Task, TaskPatch, TaskRecord } from './types';
+import type { Task, TaskPatch, TaskRecord } from './types';
 import { useTaskFacets, useTaskGroup, useTaskSorts, useTaskViews } from './views';
 
 type Props = {
@@ -35,7 +35,7 @@ export default function Index({ tasks, counts, filters, detail, today }: Props) 
     const groupTasks = useGroupAction();
 
     return (
-        <EntityPage<Task, TaskRecord, NewTask, TaskPatch>
+        <EntityPage<Task, TaskRecord, TaskPatch>
             module="tasks"
             title={t('common.tasks')}
             listProp="tasks"

@@ -39,17 +39,16 @@ import type {
 } from '../core/types';
 import { panelKey } from '../core/url-state';
 import { useSelection } from '../core/use-selection';
-import { markListStale, useStaleList } from './stale-list';
+import { useStaleList } from './stale-list';
 import { useBreakpoint } from './useBreakpoint';
 import { useBulkRemove } from './useBulkRemove';
 import { useLayout } from './useLayout';
 import { useListState, type AppliedFilters } from './useListState';
 import { useNeighbours } from './useNeighbours';
-import { useSubmitForm } from './useSubmitForm';
 import { usePanelState } from './usePanelState';
 import { useRecord, type Leave } from './useRecord';
 
-type Props<T extends Entity, D extends Revised, C, P> = {
+type Props<T extends Entity, D extends Revised, P> = {
     /** Names the module where the reader's layout choice is remembered. */
     module: string;
     title: string;
@@ -89,14 +88,12 @@ type Props<T extends Entity, D extends Revised, C, P> = {
     /** The module's own bulk actions. */
     bulkActions?: BulkAction<T>[];
     record: (record: D, api: RecordApi<P>) => ReactNode;
-    createForm: (api: CreateApi<C>) => ReactNode;
+    createForm: (api: CreateApi) => ReactNode;
 };
 
 // The one place a module's list + detail page meets Inertia. A module's page hands over its props
 // and renderers and writes no address, breakpoint or visit code of its own (EP-A01).
-export function EntityPage<T extends Entity, D extends Revised, C extends Record<string, unknown>, P extends object>(
-    props: Props<T, D, C, P>,
-) {
+export function EntityPage<T extends Entity, D extends Revised, P extends object>(props: Props<T, D, P>) {
     const t = useTranslations('common');
     const desktop = useBreakpoint();
     const moves = usePanelState('detail');
@@ -132,7 +129,7 @@ export function EntityPage<T extends Entity, D extends Revised, C extends Record
         clear: guarded(fresh(lists.clear)),
         showAll: guarded(lists.showAll),
     };
-    const create = useCreate<C>(props.storeUrl, moves.close);
+    const create = { action: props.storeUrl, cancel: moves.close };
 
     useStaleList(props.listProp);
     useRefresh(props.listProp, props.items.length <= (props.pageSize ?? 0));
@@ -338,7 +335,7 @@ export function EntityPage<T extends Entity, D extends Revised, C extends Record
 
 // The bar's actions: the module's own, then the framework's "Move to trash" where the module offers it.
 function useBulkActions<T extends Entity>(
-    props: Pick<Props<T, Revised, unknown, unknown>, 'bulkRemove' | 'bulkActions' | 'listProp'>,
+    props: Pick<Props<T, Revised, unknown>, 'bulkRemove' | 'bulkActions' | 'listProp'>,
 ): BulkAction<T>[] {
     const t = useTranslations('common');
     const remove = useBulkRemove({
@@ -369,15 +366,6 @@ function useRefresh(listProp: string, firstPageOnly: boolean) {
     usePoll(60_000, () =>
         firstPageOnly ? { only: [listProp, 'counts', 'nav'], reset: [listProp] } : { only: ['counts', 'nav'] },
     );
-}
-
-// Posting a new record: the server redirects to the list with the new record open. The visit
-// replaces the create form's history entry, so closing the record goes back to the list, whose
-// rows are then fetched again.
-function useCreate<C extends Record<string, unknown>>(storeUrl: string, cancel: () => void): CreateApi<C> {
-    const form = useSubmitForm<C>(storeUrl, { replace: true, onSuccess: markListStale });
-
-    return { ...form, cancel };
 }
 
 type RecordProps<D extends Revised, P extends object> = {
