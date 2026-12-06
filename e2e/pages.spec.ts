@@ -10,7 +10,6 @@ const modules = [
 ];
 
 const pages = [
-    ['/', 'Your office, at a glance'],
     ['/tasks', 'Tasks'],
     ['/notes', 'Notes'],
     ['/people', 'People'],
@@ -43,6 +42,9 @@ test('a record of every module is made and its panel opens', async ({ page }) =>
 });
 
 test('every page opens, with the records above in it', async ({ page }) => {
+    // Home's headline is the reader's day in words (HOME-B07), so only that it is there.
+    await page.goto('/');
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     for (const [path, heading] of pages) {
         await page.goto(path);
         await expect(page.getByRole('heading', { name: heading, level: 1 }), path).toBeVisible();
