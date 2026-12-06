@@ -717,20 +717,26 @@ async fn changed(
 async fn put_back(user: &User, removed: Builder<Note>) -> laravel::Result<u64> {
     let notes = removed.filter(Note::trashed()).get().await?;
 
-    for note in &notes {
-        Note::query()
-            .filter(Note::id.eq(note.id))
-            .update()
-            .increment(Note::revision, 1)
-            .deleted_at(None::<Timestamp>)
-            .deleted_op_id(None::<Uuid>)
-            .updated_by(user.id)
-            .await?;
-
-        audit::record(user, "note.restored", note.id, None).await?;
+    if notes.is_empty() {
+        return Ok(0);
     }
 
-    Ok(notes.len() as u64)
+    let ids: Vec<Uuid> = notes.iter().map(|note| note.id).collect();
+
+    Note::query()
+        .filter(Note::id.is_in(&ids))
+        .update()
+        .increment(Note::revision, 1)
+        .deleted_at(None::<Timestamp>)
+        .deleted_op_id(None::<Uuid>)
+        .updated_by(user.id)
+        .await?;
+
+    for id in &ids {
+        audit::record(user, "note.restored", *id, None).await?;
+    }
+
+    Ok(ids.len() as u64)
 }
 
 fn at_revision(note: &Note, revision: i64) -> Builder<Note> {

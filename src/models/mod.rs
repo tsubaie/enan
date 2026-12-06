@@ -34,6 +34,6 @@ pub use user::{Role, User, UserFactory, UserPolicy};
 pub use backup::{Backup, BackupFile, BackupPolicy};
 pub use job::{FailedJob, JobPolicy, QueuedJob};
 pub use mail_settings::{MailSettings, MailSettingsPolicy};
-pub use session::LoginSession;
+pub use session::{LoginSession, LoginSessionFactory};
 pub use setting::{Setting, SettingPolicy};
 pub use workspace_setup::{RecoveryToken, WorkspaceSetup};

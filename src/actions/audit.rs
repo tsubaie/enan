@@ -405,25 +405,22 @@ pub async fn entries(filter: &EntryFilter, zone: &str) -> laravel::Result<(Vec<E
         .order_by(AuditEntry::created_at.desc())
         .order_by(AuditEntry::id.desc())
         .limit(limit + 1)
+        .with(AuditEntry::actor)
         .get()
         .await?;
     let more = entries.len() as u64 > limit;
 
     entries.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
-    let actors: Vec<Uuid> = entries.iter().filter_map(|entry| entry.actor_id).collect();
-    let names: HashMap<Uuid, String> = User::query()
-        .filter(User::id.is_in(&actors))
-        .get()
-        .await?
-        .into_iter()
-        .map(|user| (user.id, user.name))
-        .collect();
 
     let entries = entries
         .into_iter()
         .map(|entry| Entry {
             id: entry.id,
-            actor: entry.actor_id.and_then(|id| names.get(&id).cloned()),
+            actor: entry
+                .actor
+                .try_loaded()
+                .and_then(Option::as_ref)
+                .map(|user| user.name.clone()),
             action: entry.action,
             at: entry.created_at,
             reason: entry.reason,

@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use laravel::db::{self, Condition};
 use laravel::model::create;
 use laravel::str::Uuid;
@@ -165,38 +163,29 @@ pub async fn list(entity_type: &str, entity_id: Uuid, viewer: &User) -> laravel:
         .order_by(db::raw!("pinned_at is null"))
         .order_by(Comment::id.desc())
         .limit(100)
+        .with((Comment::likes, Comment::author))
         .get()
         .await?;
-
-    let ids: Vec<Uuid> = comments.iter().map(|comment| comment.id).collect();
-    let likes = CommentLike::query()
-        .filter(CommentLike::comment_id.is_in(&ids))
-        .get()
-        .await?;
-    let authors: Vec<Uuid> = comments.iter().filter_map(|comment| comment.created_by).collect();
-    let names: HashMap<Uuid, String> = User::query()
-        .filter(User::id.is_in(&authors))
-        .get()
-        .await?
-        .into_iter()
-        .map(|user| (user.id, user.name))
-        .collect();
 
     Ok(comments
         .into_iter()
-        .map(|comment| Posted {
-            id: comment.id,
-            can_delete: comment.deletable_by(viewer),
-            author: comment
-                .created_by
-                .and_then(|id| names.get(&id).map(|name| Author { id, name: name.clone() })),
-            body: comment.body,
-            created_at: comment.created_at,
-            pinned: comment.pinned_at.is_some(),
-            likes: likes.iter().filter(|like| like.comment_id == comment.id).count(),
-            liked: likes
-                .iter()
-                .any(|like| like.comment_id == comment.id && like.user_id == viewer.id),
+        .map(|comment| {
+            let likes = comment.likes.try_loaded().unwrap_or_default();
+            let author = comment.author.try_loaded().and_then(Option::as_ref).map(|user| Author {
+                id: user.id,
+                name: user.name.clone(),
+            });
+
+            Posted {
+                id: comment.id,
+                can_delete: comment.deletable_by(viewer),
+                author,
+                body: comment.body,
+                created_at: comment.created_at,
+                pinned: comment.pinned_at.is_some(),
+                likes: likes.len(),
+                liked: likes.iter().any(|like| like.user_id == viewer.id),
+            }
         })
         .collect())
 }

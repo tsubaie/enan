@@ -366,8 +366,13 @@ async fn admin_b09_the_scorecard_reads_the_saved_thresholds(_app: Application) -
     let read = app::actions::kpis::thresholds().await?;
 
     assert_eq!(
-        (read.higher.on, read.higher.near, read.lower.on, read.lower.near),
-        (0.9, 0.7, 1.1, 1.3)
+        (
+            read.higher.on.to_string(),
+            read.higher.near.to_string(),
+            read.lower.on.to_string(),
+            read.lower.near.to_string(),
+        ),
+        ("0.9".to_owned(), "0.7".to_owned(), "1.1".to_owned(), "1.3".to_owned(),)
     );
 
     Ok(())

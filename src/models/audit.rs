@@ -1,5 +1,5 @@
 use laravel::auth::policy;
-use laravel::model::model;
+use laravel::model::{BelongsTo, model};
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
 
@@ -16,6 +16,9 @@ pub struct AuditEntry {
     pub details: Option<serde_json::Value>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+
+    #[belongs_to(foreign_key = "actor_id")]
+    pub actor: BelongsTo<Option<User>>,
 }
 
 impl AuditEntry {

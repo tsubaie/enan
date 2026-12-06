@@ -1,9 +1,12 @@
+use std::collections::HashMap;
+
+use laravel::str::Uuid;
 use laravel::time::civil::Date;
 use laravel::time::{Timestamp, ToSpan};
 
-use crate::actions::notifications::{emit, reminded_since};
+use crate::actions::notifications::emit;
 use crate::actions::settings;
-use crate::models::{Kpi, KpiReading, NotificationKind, NotificationSubject, Task};
+use crate::models::{Kpi, KpiReading, Notification, NotificationKind, NotificationSubject, Person, Task};
 use crate::support::kpis::Period;
 use crate::support::settings::TIMEZONE;
 
@@ -31,18 +34,57 @@ pub async fn tasks() -> laravel::Result<()> {
         .get()
         .await?;
 
+    if owned.is_empty() {
+        return Ok(());
+    }
+
+    let owner_ids: Vec<Uuid> = owned.iter().filter_map(|task| task.owner_id).collect();
+    let task_ids: Vec<Uuid> = owned.iter().map(|task| task.id).collect();
+    let owner_users = owner_user_map(&owner_ids).await?;
+    let user_ids: Vec<Uuid> = owner_users.values().copied().collect();
+
+    let mut latest_reminded: HashMap<(NotificationKind, Uuid, Uuid), Timestamp> = HashMap::new();
+    if !user_ids.is_empty() {
+        let earliest = midnight(from, &zone)?;
+        let existing = Notification::query()
+            .filter(
+                Notification::kind.is_in([NotificationKind::TaskDueToday, NotificationKind::TaskOverdue])
+                    & Notification::subject_id.is_in(&task_ids)
+                    & Notification::user_id.is_in(&user_ids)
+                    & Notification::created_at.ge(earliest),
+            )
+            .get()
+            .await?;
+
+        for row in existing {
+            latest_reminded
+                .entry((row.kind, row.subject_id, row.user_id))
+                .and_modify(|at| *at = (*at).max(row.created_at))
+                .or_insert(row.created_at);
+        }
+    }
+
     for task in owned {
         let (Some(owner), Some(due)) = (task.owner_id, task.due_date) else {
+            continue;
+        };
+        let Some(&user_id) = owner_users.get(&owner) else {
             continue;
         };
         let (kind, since) = match due == today {
             true => (NotificationKind::TaskDueToday, today),
             false => (NotificationKind::TaskOverdue, from),
         };
+        let cutoff = midnight(since, &zone)?;
 
-        if !reminded_since(kind, task.id, owner, midnight(since, &zone)?).await? {
-            emit(None, kind, (NotificationSubject::Task, task.id), &[owner]).await?;
+        if latest_reminded
+            .get(&(kind, task.id, user_id))
+            .is_some_and(|at| *at >= cutoff)
+        {
+            continue;
         }
+
+        emit(None, kind, (NotificationSubject::Task, task.id), &[owner]).await?;
     }
 
     Ok(())
@@ -59,25 +101,79 @@ pub async fn kpis() -> laravel::Result<()> {
         .get()
         .await?;
 
-    for kpi in reminding {
-        let Some(owner) = kpi.owner_id else { continue };
-        let months = 12 / kpi.frequency.periods_per_year();
-        let period = Period::of(today, kpi.frequency);
-        let Ok(month) = i8::try_from((period.period - 1) * months + 1) else {
+    if reminding.is_empty() {
+        return Ok(());
+    }
+
+    let candidates: Vec<(Kpi, Uuid, Date)> = reminding
+        .into_iter()
+        .filter_map(|kpi| {
+            let owner = kpi.owner_id?;
+            let months = 12 / kpi.frequency.periods_per_year();
+            let period = Period::of(today, kpi.frequency);
+            let month = i8::try_from((period.period - 1) * months + 1).ok()?;
+            let opens = today.first_of_year().saturating_add(i64::from(month - 1).months());
+
+            Some((kpi, owner, opens))
+        })
+        .collect();
+
+    let Some(min_opens) = candidates.iter().map(|(_, _, opens)| *opens).min() else {
+        return Ok(());
+    };
+
+    let kpi_ids: Vec<Uuid> = candidates.iter().map(|(kpi, _, _)| kpi.id).collect();
+    let owner_ids: Vec<Uuid> = candidates.iter().map(|(_, owner, _)| *owner).collect();
+    let owner_users = owner_user_map(&owner_ids).await?;
+    let user_ids: Vec<Uuid> = owner_users.values().copied().collect();
+
+    let mut latest_reading: HashMap<Uuid, Date> = HashMap::new();
+    for reading in KpiReading::query()
+        .filter(
+            KpiReading::kpi_id.is_in(&kpi_ids)
+                & KpiReading::live()
+                & KpiReading::reading_date.ge(min_opens)
+                & KpiReading::reading_date.le(today),
+        )
+        .get()
+        .await?
+    {
+        latest_reading
+            .entry(reading.kpi_id)
+            .and_modify(|date| *date = (*date).max(reading.reading_date))
+            .or_insert(reading.reading_date);
+    }
+
+    let mut latest_reminded: HashMap<(Uuid, Uuid), Timestamp> = HashMap::new();
+    if !user_ids.is_empty() {
+        let earliest = midnight(min_opens, &zone)?;
+        let existing = Notification::query()
+            .filter(
+                Notification::kind.eq(NotificationKind::KpiReadingDue)
+                    & Notification::subject_id.is_in(&kpi_ids)
+                    & Notification::user_id.is_in(&user_ids)
+                    & Notification::created_at.ge(earliest),
+            )
+            .get()
+            .await?;
+
+        for row in existing {
+            latest_reminded
+                .entry((row.subject_id, row.user_id))
+                .and_modify(|at| *at = (*at).max(row.created_at))
+                .or_insert(row.created_at);
+        }
+    }
+
+    for (kpi, owner, opens) in candidates {
+        let Some(&user_id) = owner_users.get(&owner) else {
             continue;
         };
-        let opens = today.first_of_year().saturating_add(i64::from(month - 1).months());
+        let read = latest_reading.get(&kpi.id).is_some_and(|date| *date >= opens);
+        let cutoff = midnight(opens, &zone)?;
+        let reminded = latest_reminded.get(&(kpi.id, user_id)).is_some_and(|at| *at >= cutoff);
 
-        let read = KpiReading::query()
-            .filter(
-                KpiReading::kpi_id.eq(kpi.id)
-                    & KpiReading::live()
-                    & KpiReading::reading_date.ge(opens)
-                    & KpiReading::reading_date.le(today),
-            )
-            .exists()
-            .await?;
-        if read || reminded_since(NotificationKind::KpiReadingDue, kpi.id, owner, midnight(opens, &zone)?).await? {
+        if read || reminded {
             continue;
         }
 
@@ -91,6 +187,16 @@ pub async fn kpis() -> laravel::Result<()> {
     }
 
     Ok(())
+}
+
+async fn owner_user_map(owner_ids: &[Uuid]) -> laravel::Result<HashMap<Uuid, Uuid>> {
+    Ok(Person::query()
+        .filter(Person::id.is_in(owner_ids) & Person::user_id.is_not_null())
+        .get()
+        .await?
+        .into_iter()
+        .filter_map(|person| person.user_id.map(|user_id| (person.id, user_id)))
+        .collect())
 }
 
 /// ADMIN-B07: a job carries no request, so the workspace's time zone is read from its setting.

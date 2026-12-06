@@ -1,18 +1,11 @@
 use app::http::handlers::{sessions, user_password_resets, user_people, users};
-use app::models::{AuditEntry, Person, Role, User};
+use app::models::{AuditEntry, LoginSession, Person, Role, User};
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 
 /// A session of the member's kept by the database store, as another browser would have left it.
 async fn session_elsewhere(owner: &User) -> laravel::Result<()> {
-    let (owner, now) = (owner.id, laravel::now());
-
-    laravel::db::query!(
-        "INSERT INTO sessions (id, user_id, ip_address, user_agent, payload, last_activity)
-         VALUES ('elsewhere', {owner}, '10.0.0.1', 'Firefox', '', {now})"
-    )
-    .insert()
-    .await?;
+    LoginSession::factory().named("elsewhere").of(owner).create().await?;
 
     Ok(())
 }

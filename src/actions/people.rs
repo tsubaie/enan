@@ -663,20 +663,26 @@ async fn has_namesake(name: &str) -> laravel::Result<bool> {
 async fn put_back(user: &User, removed: Builder<Person>) -> laravel::Result<u64> {
     let people = removed.filter(Person::trashed()).get().await?;
 
-    for person in &people {
-        Person::query()
-            .filter(Person::id.eq(person.id))
-            .update()
-            .increment(Person::revision, 1)
-            .deleted_at(None::<Timestamp>)
-            .deleted_op_id(None::<Uuid>)
-            .updated_by(user.id)
-            .await?;
-
-        audit::record(user, "person.restored", person.id, None).await?;
+    if people.is_empty() {
+        return Ok(0);
     }
 
-    Ok(people.len() as u64)
+    let ids: Vec<Uuid> = people.iter().map(|person| person.id).collect();
+
+    Person::query()
+        .filter(Person::id.is_in(&ids))
+        .update()
+        .increment(Person::revision, 1)
+        .deleted_at(None::<Timestamp>)
+        .deleted_op_id(None::<Uuid>)
+        .updated_by(user.id)
+        .await?;
+
+    for id in &ids {
+        audit::record(user, "person.restored", *id, None).await?;
+    }
+
+    Ok(ids.len() as u64)
 }
 
 /// The first spelling of each tag, compared without case.
