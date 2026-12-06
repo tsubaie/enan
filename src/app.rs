@@ -23,6 +23,8 @@ pub fn configure() -> ApplicationBuilder {
             app.mail().extend(WORKSPACE_MAILER, async |_, _| Ok(SmtpTransport));
         })
         .with_middleware(|middleware, _| {
+            // Production is reached through one reverse proxy on the same host, on a port bound to loopback...
+            middleware.trust_proxies(["*"]);
             middleware.web(|web| {
                 web.append(apply_workspace_settings);
                 web.append(inertia::middleware(HandleInertiaRequests));

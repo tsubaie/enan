@@ -53,6 +53,7 @@ pub mod audit_entries;
 pub mod backup_downloads;
 pub mod backups;
 pub mod exports;
+pub mod fonts;
 pub mod google_sign_ins;
 pub mod job_retries;
 pub mod jobs;

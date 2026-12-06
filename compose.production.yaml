@@ -1,0 +1,41 @@
+# Production: the app (server, queue worker and scheduler in one container) and its database.
+# `compose.yaml` is the development database only.
+services:
+    app:
+        # No default tag: `latest` and `edge` are still the Next.js app until the cutover.
+        image: ghcr.io/tsubaie/enan:${ENAN_TAG:?set ENAN_TAG to an image of the Rust app}
+        env_file: .env
+        environment:
+            DATABASE_URL: postgres://enan:${POSTGRES_PASSWORD:?}@postgres/enan
+            BACKUP_DIR: /app/storage/app/backups
+        ports:
+            # Loopback only: the reverse proxy on this host is the one caller (src/app.rs trusts it).
+            - '127.0.0.1:${ENAN_PORT:-3000}:8000'
+        volumes:
+            - storage:/app/storage
+            # ADMIN-B51: the install's own Arabic faces. An empty folder means Noto Sans Arabic.
+            - ./fonts:/app/storage/app/fonts:ro
+        depends_on:
+            postgres:
+                condition: service_healthy
+        restart: unless-stopped
+        stop_grace_period: 35s
+
+    postgres:
+        image: postgres:19
+        environment:
+            POSTGRES_USER: enan
+            POSTGRES_DB: enan
+            POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+        volumes:
+            - postgres:/var/lib/postgresql
+        healthcheck:
+            test: ['CMD-SHELL', 'pg_isready -U enan -d enan']
+            interval: 5s
+            timeout: 5s
+            retries: 30
+        restart: unless-stopped
+
+volumes:
+    storage:
+    postgres:

@@ -24,6 +24,9 @@ pub struct Operations {
     /// Where backups are written, beside the database by default.
     #[env("BACKUP_DIR", default = "storage/app/backups")]
     pub backup_dir: String,
+    /// ADMIN-B51: the install's own Arabic faces. Empty or missing means Noto Sans Arabic.
+    #[env("FONTS_DIR", default = "storage/app/fonts")]
+    pub fonts_dir: String,
 }
 
 // The sections hold secrets, so their debug output names them without their values...
