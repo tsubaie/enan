@@ -2,7 +2,8 @@ import { expect, test } from './test';
 
 test('Arabic turns the page right to left', async ({ page }) => {
     await page.goto('/tasks');
-    await page.getByRole('banner').getByRole('radio', { name: 'العربية' }).click();
+    await page.getByRole('banner').getByRole('button', { name: /Account/ }).click();
+    await page.getByRole('radio', { name: 'العربية' }).click();
 
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
     await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
