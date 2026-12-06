@@ -1,12 +1,9 @@
 use std::fs;
 use std::path::PathBuf;
 
-use app::actions::backups::{self, Restored};
+use app::actions::backups;
 use app::http::handlers::{backup_downloads, backups as handler, exports, sessions};
-use app::jobs::CreateBackup;
 use app::models::{AuditEntry, User};
-use laravel::config::database::ConnectionConfig;
-use laravel::db::{self, DatabaseManager};
 use laravel::queue;
 use laravel::testing::prelude::*;
 
@@ -70,7 +67,7 @@ async fn admin_b12_backups_and_export_are_an_administrators(app: Application) ->
 }
 
 #[laravel::test]
-async fn admin_b12_create_backup_queues_the_job(app: Application) -> laravel::Result<()> {
+async fn admin_b12_create_backup_says_it_is_unavailable_and_queues_nothing(app: Application) -> laravel::Result<()> {
     let admin = User::factory().admin().create().await?;
     let queue = queue::fake();
 
@@ -84,9 +81,10 @@ async fn admin_b12_create_backup_queues_the_job(app: Application) -> laravel::Re
         .from("/")
         .acting_as(&admin)
         .await
-        .assert_redirect_back_without_errors();
+        .assert_redirect_back_without_errors()
+        .assert_session_has("status", "backup-unavailable");
 
-    queue.assert_pushed_where::<CreateBackup>(|job| job.requested_by == Some(admin.id));
+    queue.assert_nothing_pushed();
 
     Ok(())
 }
@@ -183,103 +181,6 @@ async fn admin_b12_deleting_removes_the_folder_and_a_stranger_folder_is_not_foun
         .acting_as(&admin)
         .await
         .assert_not_found();
-
-    Ok(())
-}
-
-#[ignore = "SQLite file backup; rebuilt on pg_dump and pg_restore"]
-#[laravel::test]
-async fn admin_b13_restore_replaces_a_database_file_only_from_a_verified_backup(
-    _app: Application,
-) -> laravel::Result<()> {
-    let dir = scratch("restore");
-    let target = scratch("restore-target").join("database.sqlite");
-    let id = fake_backup(&dir, "the backed up database");
-
-    fs::write(&target, "the live database")?;
-    fs::write(target.with_extension("sqlite-wal"), "an old journal")?;
-
-    assert_eq!(backups::restore(&dir, &id, &target, false)?, Restored::Done);
-    assert_eq!(fs::read_to_string(&target)?, "the backed up database");
-    assert!(!target.with_extension("sqlite-wal").exists());
-    // The database that was replaced is kept beside the restored one, with its journal.
-    assert_eq!(
-        fs::read_to_string(target.with_extension("sqlite.replaced"))?,
-        "the live database"
-    );
-    assert_eq!(
-        fs::read_to_string(target.with_extension("sqlite.replaced-wal"))?,
-        "an old journal"
-    );
-
-    // The next restore replaces a database with no journal: the earlier one's is not left beside
-    // the copy kept of it, where SQLite would replay it.
-    assert_eq!(backups::restore(&dir, &id, &target, false)?, Restored::Done);
-    assert!(target.with_extension("sqlite.replaced").exists());
-    assert!(!target.with_extension("sqlite.replaced-wal").exists());
-
-    // ADMIN-B32: a backup whose content no longer matches its checksum changes nothing.
-    fs::write(dir.join(&id).join("db.sqlite"), "THE BACKED UP DATABASE")?;
-    fs::write(&target, "the live database")?;
-    assert_eq!(backups::restore(&dir, &id, &target, false)?, Restored::NotABackup);
-    assert_eq!(fs::read_to_string(&target)?, "the live database");
-
-    Ok(())
-}
-
-#[ignore = "SQLite file backup; rebuilt on pg_dump and pg_restore"]
-#[laravel::test]
-async fn admin_b13_restore_refuses_a_database_that_is_open_unless_forced(_app: Application) -> laravel::Result<()> {
-    let dir = scratch("restore-open");
-    let target = scratch("restore-open-target").join("database.sqlite");
-    let id = fake_backup(&dir, "the backed up database");
-
-    fs::write(&target, "the live database")?;
-    // SQLite keeps this file while any connection is open.
-    fs::write(target.with_extension("sqlite-shm"), "shared memory")?;
-
-    assert_eq!(backups::restore(&dir, &id, &target, false)?, Restored::InUse);
-    assert_eq!(fs::read_to_string(&target)?, "the live database");
-    assert!(!target.with_extension("sqlite.replaced").exists());
-
-    assert_eq!(backups::restore(&dir, &id, &target, true)?, Restored::Done);
-    assert_eq!(fs::read_to_string(&target)?, "the backed up database");
-    assert!(!target.with_extension("sqlite-shm").exists());
-
-    Ok(())
-}
-
-// The test's own database is inside a transaction, where SQLite refuses VACUUM, so the snapshot is
-// taken of a database file of the test's own.
-#[ignore = "SQLite file backup; rebuilt on pg_dump and pg_restore"]
-#[laravel::test]
-async fn admin_b33_the_snapshot_is_a_database_that_opens_with_the_rows(app: Application) -> laravel::Result<()> {
-    let dir = scratch("snapshot");
-    let database = app.resolve::<DatabaseManager>().await;
-    let open = |file: &str| {
-        database.connect(ConnectionConfig::new(format!(
-            "sqlite://{}?mode=rwc",
-            dir.join(file).display()
-        )))
-    };
-    let source = open("source.sqlite")?;
-
-    db::query!(source.clone(), "CREATE TABLE things (name TEXT)")
-        .statement()
-        .await?;
-    db::query!(source.clone(), "INSERT INTO things (name) VALUES ('kept')")
-        .insert()
-        .await?;
-
-    backups::snapshot(source, &dir.join("db.sqlite")).await?;
-
-    let backup = backups::seal(&dir, "snapshot")?;
-    let names = db::query!(open("db.sqlite")?, "SELECT name FROM things")
-        .select_as::<String>()
-        .await?;
-
-    assert_eq!(names, ["kept"]);
-    assert!(backup.files["db.sqlite"].bytes > 0);
 
     Ok(())
 }

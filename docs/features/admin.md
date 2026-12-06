@@ -37,7 +37,7 @@ The registry of settings is `src/support/settings.rs`: `workspace.name`, `worksp
 
 A backup is a folder under `BACKUP_DIR` (default `storage/app/backups`) holding the database's copy and `manifest.json` (time, size, SHA-256).
 
-**Backup and restore are off since the move to PostgreSQL.** Creating a backup fails with a message, the nightly backup is not scheduled, and `backup:restore` refuses. Both return rebuilt on `pg_dump` and `pg_restore`; listing, download and delete of existing folders still work.
+**Backup and restore are off since the move to PostgreSQL.** Create backup answers that backups are unavailable and queues nothing, the nightly backup is not scheduled, and `backup:restore` refuses. Both return rebuilt on `pg_dump` and `pg_restore`; listing, download and delete of existing folders still work.
 
 ## Behaviours
 

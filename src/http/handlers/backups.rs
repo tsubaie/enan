@@ -2,7 +2,6 @@ use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 
 use crate::actions::backups;
-use crate::jobs::CreateBackup;
 use crate::models::{BackupPolicy, User};
 use crate::support::locale::Locale;
 
@@ -23,13 +22,8 @@ pub async fn index(user: Authenticated<User>, request: Request) -> laravel::Resu
 pub async fn store(user: Authenticated<User>) -> laravel::Result<Redirect> {
     user.authorize(BackupPolicy::create, ()).await?;
 
-    CreateBackup {
-        requested_by: Some(user.id),
-    }
-    .dispatch()
-    .await?;
-
-    Ok(Redirect::back().with("status", "backup-started"))
+    // shortcut: the job cannot write a backup on PostgreSQL yet, so the page says so; dispatch `CreateBackup` again with the rework.
+    Ok(Redirect::back().with("status", "backup-unavailable"))
 }
 
 pub async fn destroy(user: Authenticated<User>, Params(backup): Params<String>) -> laravel::Result<Redirect> {
