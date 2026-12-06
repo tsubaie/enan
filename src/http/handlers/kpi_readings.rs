@@ -1,10 +1,16 @@
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::validation::invalid;
+use serde::Deserialize;
 
 use crate::actions;
 use crate::actions::kpis::{EditReading, NewReading, ReadingWrite};
 use crate::models::{Kpi, KpiPolicy, KpiReading, User};
+
+#[derive(Deserialize)]
+pub struct ReadingParams {
+    reading: Uuid,
+}
 
 pub async fn store(user: Authenticated<User>, kpi: Kpi, Valid(input): Valid<NewReading>) -> laravel::Result<Redirect> {
     user.authorize(KpiPolicy::update, &kpi).await?;
@@ -14,36 +20,35 @@ pub async fn store(user: Authenticated<User>, kpi: Kpi, Valid(input): Valid<NewR
 
 pub async fn update(
     user: Authenticated<User>,
-    Params((kpi, reading)): Params<(Uuid, Uuid)>,
+    kpi: Kpi,
+    Params(params): Params<ReadingParams>,
     Valid(input): Valid<EditReading>,
 ) -> laravel::Result<Redirect> {
-    let (kpi, reading) = held(&user, kpi, reading).await?;
+    let reading = held(&user, &kpi, params.reading).await?;
 
     answer(actions::kpis::edit_reading(&user, &kpi, &reading, input).await?)
 }
 
 pub async fn destroy(
     user: Authenticated<User>,
-    Params((kpi, reading)): Params<(Uuid, Uuid)>,
+    kpi: Kpi,
+    Params(params): Params<ReadingParams>,
 ) -> laravel::Result<Redirect> {
-    let (kpi, reading) = held(&user, kpi, reading).await?;
+    let reading = held(&user, &kpi, params.reading).await?;
 
     actions::kpis::remove_reading(&user, &kpi, &reading).await?;
 
     Ok(Redirect::back())
 }
 
-/// The KPI and its reading: a reading is only ever reached through the KPI it belongs to.
-async fn held(user: &User, kpi: Uuid, reading: Uuid) -> laravel::Result<(Kpi, KpiReading)> {
-    let kpi = Kpi::find_or_fail(kpi).await?;
-    user.authorize(KpiPolicy::update, &kpi).await?;
+/// The KPI's reading: a reading is only ever reached through the KPI it belongs to.
+async fn held(user: &User, kpi: &Kpi, reading: Uuid) -> laravel::Result<KpiReading> {
+    user.authorize(KpiPolicy::update, kpi).await?;
 
-    let reading = KpiReading::query()
+    KpiReading::query()
         .filter(KpiReading::id.eq(reading) & KpiReading::kpi_id.eq(kpi.id))
         .first_or_fail()
-        .await?;
-
-    Ok((kpi, reading))
+        .await
 }
 
 fn answer(write: ReadingWrite) -> laravel::Result<Redirect> {

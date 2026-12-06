@@ -60,5 +60,5 @@ pub async fn store(form: ValidRequest<RequestLoginCode>) -> laravel::Result<Redi
     .dispatch()
     .await?;
 
-    Ok(Redirect::back().with("status", "login-code-sent"))
+    Ok(Redirect::back())
 }

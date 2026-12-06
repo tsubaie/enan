@@ -3,11 +3,11 @@ use app::models::{AuditEntry, Frequency, Kpi, KpiReading, KpiTarget, User};
 use laravel::testing::prelude::*;
 
 fn readings(kpi: &Kpi) -> String {
-    format!("/kpis/{}/readings", kpi.id)
+    route!(kpi_readings::store, kpi).expect("kpi_readings::store route")
 }
 
 fn reading(kpi: &Kpi, reading: &KpiReading) -> String {
-    format!("/kpis/{}/readings/{}", kpi.id, reading.id)
+    route!(kpi_readings::update, kpi, reading).expect("kpi_readings::update route")
 }
 
 async fn live(kpi: &Kpi) -> laravel::Result<Vec<KpiReading>> {
@@ -52,13 +52,15 @@ async fn audited(kpi: &Kpi) -> laravel::Result<Vec<String>> {
 async fn a_guest_cannot_write_readings_or_targets(app: Application) -> laravel::Result<()> {
     let kpi = Kpi::factory().create().await?;
 
+    let missing = "0195c1f0-0000-7000-8000-000000000001";
+
     app.post(route!(kpi_readings::store, &kpi)?)
         .await
         .assert_redirect_to(route!(sessions::create)?);
-    app.patch(format!("{}/0195c1f0-0000-7000-8000-000000000001", readings(&kpi)))
+    app.patch(route!(kpi_readings::update, &kpi, missing)?)
         .await
         .assert_redirect_to(route!(sessions::create)?);
-    app.delete(format!("{}/0195c1f0-0000-7000-8000-000000000001", readings(&kpi)))
+    app.delete(route!(kpi_readings::destroy, &kpi, missing)?)
         .await
         .assert_redirect_to(route!(sessions::create)?);
     app.put(route!(kpi_targets::update, &kpi)?)
@@ -178,7 +180,8 @@ async fn kpis_b09_a_reading_is_corrected_in_place_and_removed(app: Application) 
 async fn kpis_b08_a_years_targets_are_set_changed_and_taken_back_in_one_write(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
     let kpi = Kpi::factory().frequency(Frequency::Quarterly).create().await?;
-    let put = |body| app.put(format!("/kpis/{}/targets", kpi.id)).acting_as(&user).json(body);
+    let targets_url = route!(kpi_targets::update, &kpi)?;
+    let put = |body| app.put(&targets_url).acting_as(&user).json(body);
 
     put(json!({"items": []})).await.assert_invalid(&["items"]);
     put(json!({"items": [{"year": 2026, "period": 0, "target_value": 1}]}))
@@ -250,7 +253,7 @@ async fn kpis_i03_a_kpi_in_the_trash_takes_no_reading_and_no_target(app: Applica
         .acting_as(&user)
         .await
         .assert_forbidden();
-    app.put(format!("/kpis/{}/targets", kpi.id))
+    app.put(route!(kpi_targets::update, &kpi)?)
         .acting_as(&user)
         .json(json!({"items": [{"year": 2026, "period": 1, "target_value": 1}]}))
         .await

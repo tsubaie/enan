@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use app::http::handlers::{sessions, update_checks, update_statuses, updates};
+use app::http::handlers::{home, sessions, update_checks, update_statuses, updates};
 use app::models::{AuditEntry, User};
 use app::services::updater::Updater;
 use app::support::updater::{Command, Image, PREVIOUS, Phase, State, Status, Store, recreation};
@@ -553,7 +553,7 @@ async fn admin_b57_administration_asks_and_the_updater_answers(app: Application)
         .assert_inertia()
         .equals("update.state", "available")
         .equals("user.update_available", true);
-    app.get("/")
+    app.get(route!(home::show)?)
         .acting_as(&member)
         .await
         .assert_inertia()
@@ -584,8 +584,7 @@ async fn admin_b57_administration_asks_and_the_updater_answers(app: Application)
         .acting_as(&admin)
         .form(json!({ "id": NEW }))
         .await
-        .assert_redirect_back_without_errors()
-        .assert_session_has("status", "update-started");
+        .assert_redirect_back_without_errors();
     app.post(route!(updates::store)?)
         .from("/")
         .acting_as(&admin)

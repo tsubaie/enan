@@ -38,5 +38,7 @@ pub async fn store(input: ValidRequest<Recovery>) -> laravel::Result<Redirect> {
         invalid!(token => reason);
     }
 
-    Ok(redirect!(sessions::create).with("status", "recovered"))
+    inertia::flash("status", "recovered")?;
+
+    Ok(redirect!(sessions::create))
 }

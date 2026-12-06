@@ -1,5 +1,6 @@
 use laravel::auth::Auth;
 use laravel::auth::social::{self, Provider};
+use laravel::inertia;
 use laravel::prelude::*;
 
 use crate::actions::sign_in_methods;
@@ -31,8 +32,9 @@ pub async fn show(auth: Auth<User>) -> laravel::Result<Redirect> {
         let tried = profile.verified_email().unwrap_or_default();
 
         sign_in_methods::record_failure(tried, "google").await?;
+        inertia::flash("status", "google-no-account")?;
 
-        return Ok(redirect!(sessions::create).with("status", "google-no-account"));
+        return Ok(redirect!(sessions::create));
     };
 
     sign_in_methods::record(&user, "google").await?;

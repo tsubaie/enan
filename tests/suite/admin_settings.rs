@@ -1,5 +1,7 @@
 use app::actions::settings;
-use app::http::handlers::{home, note_settings, objectives, sessions, settings as handler, task_settings, tasks};
+use app::http::handlers::{
+    account, account_preferences, home, note_settings, objectives, sessions, settings as handler, task_settings, tasks,
+};
 use app::models::{AuditEntry, Person, Setting, User};
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
@@ -426,8 +428,8 @@ async fn admin_b07_numerals_setting_is_shared_and_overridable_per_member(app: Ap
         .assert_inertia()
         .equals("numerals", "arabic");
 
-    app.put("/account/preferences")
-        .from("/account")
+    app.put(route!(account_preferences::update)?)
+        .from(&route!(account::show)?)
         .acting_as(&admin)
         .json(json!({ "key": "user.numerals", "value": "western" }))
         .await

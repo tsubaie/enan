@@ -35,19 +35,6 @@ pub enum NotificationSubject {
     Person,
 }
 
-impl NotificationSubject {
-    /// NOTIF-B05: where a line takes its reader.
-    pub fn href(self, id: Uuid) -> String {
-        match self {
-            // The tasks list opens on a view that may not hold the task; All holds every open one.
-            Self::Task => format!("/tasks?view=all&panel={id}"),
-            Self::Note => format!("/notes?panel={id}"),
-            Self::Kpi => format!("/kpis?panel={id}"),
-            Self::Person => format!("/people?panel={id}"),
-        }
-    }
-}
-
 /// NOTIF-I01: one line for one member. `created_at` is when it last happened; `read_at` empty is unread.
 #[model]
 pub struct Notification {

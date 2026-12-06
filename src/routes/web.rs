@@ -108,11 +108,6 @@ pub fn routes(route: &mut Router) {
         route.patch("/kpis/{kpi}/readings/{reading}", kpi_readings::update);
         route.delete("/kpis/{kpi}/readings/{reading}", kpi_readings::destroy);
         route.put("/kpis/{kpi}/targets", kpi_targets::update);
-        route.get("/admin/objectives", objectives::index);
-        route.post("/admin/objectives", objectives::store);
-        route.put("/admin/objectives/order", objective_orders::update);
-        route.patch("/admin/objectives/{objective}", objectives::update);
-        route.delete("/admin/objectives/{objective}", objectives::destroy);
         route.post("/comments", comments::store);
         route.delete("/comments/{comment}", comments::destroy);
         route.post("/comments/{comment}/like", comment_likes::store);
@@ -123,11 +118,9 @@ pub fn routes(route: &mut Router) {
         route.post("/notifications/read-all", notification_read_all::store);
         route.post("/notifications/{notification}/read", notification_reads::store);
         route.delete("/logout", sessions::destroy);
-    });
 
-    // The member's own account, and Administration: one area in the shell, each page its own
-    // resource, each guarded by its own administrator-only policy.
-    route.middleware((Authenticate, ensure_active)).group(|route| {
+        // The member's own account, and Administration: one area in the shell, each page its own
+        // resource, each guarded by its own administrator-only policy.
         route.get("/account", account::show);
         route.patch("/account", account::update);
         route.put("/account/email", account_emails::update);
@@ -136,35 +129,42 @@ pub fn routes(route: &mut Router) {
         route.delete("/account/sessions", account_other_sessions::destroy);
         route.delete("/account/sessions/{session}", account_sessions::destroy);
 
-        route.get("/admin", admin_overview::show);
-        route.get("/admin/users", users::index);
-        route.post("/admin/users", users::store);
-        route.patch("/admin/users/{user}", users::update);
-        route.post("/admin/users/{user}/password-reset", user_password_resets::store);
-        route.put("/admin/users/{user}/person", user_people::update);
-        route.get("/admin/settings", settings::index);
-        route.patch("/admin/settings", settings::update);
-        route.get("/admin/tasks", task_settings::show);
-        route.get("/admin/notes", note_settings::show);
-        route.get("/admin/signin", sign_in_methods::show);
-        route.put("/admin/signin", sign_in_methods::update);
-        route.get("/admin/mail", mail_settings::show);
-        route.put("/admin/mail", mail_settings::update);
-        route.delete("/admin/mail", mail_settings::destroy);
-        route.post("/admin/mail/test", mail_tests::store);
-        route.get("/admin/backups", backups::index);
-        route.post("/admin/backups", backups::store);
-        route.delete("/admin/backups/{backup}", backups::destroy);
-        route.get("/admin/backups/{backup}/download", backup_downloads::show);
-        route.get("/admin/export", exports::show);
-        route.get("/admin/jobs", jobs::index);
-        route.delete("/admin/jobs/{job}", jobs::destroy);
-        route.post("/admin/jobs/{job}/retry", job_retries::store);
-        route.get("/admin/audit", audit_entries::index);
-        route.get("/admin/updates", updates::index);
-        route.post("/admin/updates", updates::store);
-        route.get("/admin/updates/status", update_statuses::show);
-        route.post("/admin/updates/check", update_checks::store);
+        route.prefix("/admin").group(|route| {
+            route.get("/", admin_overview::show);
+            route.get("/objectives", objectives::index);
+            route.post("/objectives", objectives::store);
+            route.put("/objectives/order", objective_orders::update);
+            route.patch("/objectives/{objective}", objectives::update);
+            route.delete("/objectives/{objective}", objectives::destroy);
+            route.get("/users", users::index);
+            route.post("/users", users::store);
+            route.patch("/users/{user}", users::update);
+            route.post("/users/{user}/password-reset", user_password_resets::store);
+            route.put("/users/{user}/person", user_people::update);
+            route.get("/settings", settings::index);
+            route.patch("/settings", settings::update);
+            route.get("/tasks", task_settings::show);
+            route.get("/notes", note_settings::show);
+            route.get("/signin", sign_in_methods::show);
+            route.put("/signin", sign_in_methods::update);
+            route.get("/mail", mail_settings::show);
+            route.put("/mail", mail_settings::update);
+            route.delete("/mail", mail_settings::destroy);
+            route.post("/mail/test", mail_tests::store);
+            route.get("/backups", backups::index);
+            route.post("/backups", backups::store);
+            route.delete("/backups/{backup}", backups::destroy);
+            route.get("/backups/{backup}/download", backup_downloads::show);
+            route.get("/export", exports::show);
+            route.get("/jobs", jobs::index);
+            route.delete("/jobs/{job}", jobs::destroy);
+            route.post("/jobs/{job}/retry", job_retries::store);
+            route.get("/audit", audit_entries::index);
+            route.get("/updates", updates::index);
+            route.post("/updates", updates::store);
+            route.get("/updates/status", update_statuses::show);
+            route.post("/updates/check", update_checks::store);
+        });
     });
 
     route

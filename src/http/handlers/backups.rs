@@ -31,7 +31,9 @@ pub async fn store(user: Authenticated<User>) -> laravel::Result<Redirect> {
     })
     .await?;
 
-    Ok(Redirect::back().with("status", "backup-started"))
+    inertia::flash("status", "backup-started")?;
+
+    Ok(Redirect::back())
 }
 
 pub async fn destroy(user: Authenticated<User>, Params(backup): Params<String>) -> laravel::Result<Redirect> {

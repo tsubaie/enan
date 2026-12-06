@@ -56,7 +56,6 @@ impl inertia::Middleware for HandleInertiaRequests {
             // ADMIN-B42: every page carries the workspace's wallpaper on <html>.
             wallpaper => setting(WALLPAPER, "jade"),
             numerals => numerals,
-            status => request.session().ok().and_then(|session| session.get::<String>("status")),
             locale => locale.code(),
             dir => locale.dir(),
             messages => locale.messages(&["common", "home", "errors"]),
