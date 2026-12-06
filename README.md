@@ -1,8 +1,19 @@
 # Enan
 
-Enan, a clear view of your office, ported to [Laravel for Rust](https://laravel.com/rust/docs) with an Inertia, React, TypeScript and Tailwind frontend. The interface is in English and Arabic.
+Enan is a clear view of your office: tasks, meeting notes, people, committees and KPIs for one executive office, in English and Arabic. It is written in [Laravel for Rust](https://laravel.com/rust/docs) with an Inertia, React, TypeScript and Tailwind frontend, and stores its data in PostgreSQL.
 
-So far the app has the app shell, the home page, sign-in with a password or an emailed one-time code, and the first slices of Tasks: a list with views, counts, search and sort, a record that saves as you edit it, a create form, delete with Undo and a trash, completing with Undo, subtasks as a checklist, grouping tasks under a new parent, keyboard navigation, row selection with bulk actions, and a table layout. `docs/features/` holds the numbered requirements.
+This is the second Enan. The first was a Next.js app, now kept at [enan-old](https://github.com/tsubaie/enan-old); this one replaced it in December 2026 and follows its behaviour and look.
+
+## What it does
+
+- **Tasks:** views with counts, search and sort, a record that saves as you edit it, subtasks as a checklist, grouping under a parent, completing and deleting with Undo, a trash, keyboard navigation, bulk actions, and card or table layouts.
+- **Notes:** meeting notes in Markdown with types, tags, mentions of people, tasks made from a note, archive, and export to PDF and Word.
+- **People and committees:** who the office works with, and the work that belongs to each committee.
+- **KPIs:** a scorecard by objective with readings, targets per period, and status against thresholds.
+- **Comments, activity and notifications:** comments with mentions on any record, a history of what changed, a notification feed, and reminders for due tasks and KPI readings.
+- **Account and administration:** sign-in with a password, an emailed one-time code or Google; users, workspace settings, the mail server, backups and restore, the audit log and the job queue.
+
+Every module is still in progress. `docs/features/` holds the numbered requirements and says which are delivered.
 
 ## Getting started
 
@@ -22,7 +33,7 @@ Sign in with the seeded member's password. Sign-in by emailed code is offered on
 
 ### In Docker
 
-To run a release build in one container. It needs a PostgreSQL server it can reach: set `DATABASE_URL` in `.env` to it (the `postgres` service in `compose.yaml` is the development one).
+A release build runs in one container. It needs a PostgreSQL server it can reach: set `DATABASE_URL` in `.env` to it (the `postgres` service in `compose.yaml` is the development one).
 
 ```sh
 docker build -t enan-rust:local .
@@ -50,11 +61,11 @@ npm run build
 
 ## Architecture
 
-This application's engineering standards and architecture decisions live in the private [enan-architecture](https://github.com/tsubaie/enan-architecture) repository, which is the source of truth for:
+This application's engineering standards and architecture decisions live in the [enan-architecture](https://github.com/tsubaie/enan-architecture) repository, which is private. It is the source of truth for:
 
 - [Rules in brief](https://github.com/tsubaie/enan-architecture/blob/main/AGENTS.md): Rust best practices, error handling, clippy, Tokio, Serde, and module size.
 - [Architecture Decision Records](https://github.com/tsubaie/enan-architecture/blob/main/adrs/README.md): the full ADR index, including compilation and caching (incremental builds, sccache, CI caching, LTO).
 
 ## License
 
-See [LICENSE.md](LICENSE.md).
+MIT; see [LICENSE.md](LICENSE.md). The project started from the Laravel for Rust application skeleton, which is MIT-licensed by Laravel Holdings Inc. The first Enan, [enan-old](https://github.com/tsubaie/enan-old), is under Apache-2.0.
