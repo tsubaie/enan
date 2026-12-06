@@ -40,7 +40,7 @@ export function EntityDetailSkeleton() {
     const t = useTranslations('common');
 
     return (
-        <div role="status" className="animate-pulse p-4 lg:p-8">
+        <div role="status" className="motion-safe:animate-pulse p-4 lg:p-8">
             <span className="sr-only">{t('loading')}</span>
             <div aria-hidden={true} className="grid gap-4">
                 <span className="h-6 w-3/4 rounded bg-surface-raised" />
@@ -63,7 +63,7 @@ export function EntityListSkeleton() {
     const t = useTranslations('common');
 
     return (
-        <div role="status" className="animate-pulse pt-1">
+        <div role="status" className="motion-safe:animate-pulse pt-1">
             <span className="sr-only">{t('loading')}</span>
             <div aria-hidden={true}>
                 {['a', 'b', 'c', 'd', 'e', 'f'].map((row) => (

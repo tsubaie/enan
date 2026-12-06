@@ -9,6 +9,7 @@ import { EmptyState } from '@/components/EmptyState';
 import { NotificationList, type Notice } from '@/components/NotificationList';
 import { Segmented } from '@/components/Segmented';
 import { ShowMore } from '@/components/ShowMore';
+import { Skeleton, SkeletonRows } from '@/components/Skeleton';
 import { AppShell, ShellTitle } from '@/layouts/AppShell';
 
 type Kind = 'all' | 'tasks' | 'notes' | 'kpis' | 'comments';
@@ -40,13 +41,20 @@ export default function Index({ feed, filters }: Props) {
     const shared = useTranslations('common.notifications');
     const common = useTranslations('common');
     const [shown, setShown] = useState(PAGE);
+    const [pending, setPending] = useState(false);
     const visible = feed.items.slice(0, shown);
 
     function show(next: Props['filters']) {
         router.get(
             '/notifications',
             { ...(next.unread && { unread: 'true' }), ...(next.kind !== 'all' && { kind: next.kind }) },
-            { preserveState: true, preserveScroll: true, replace: true },
+            {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+                onStart: () => setPending(true),
+                onFinish: () => setPending(false),
+            },
         );
     }
 
@@ -96,7 +104,15 @@ export default function Index({ feed, filters }: Props) {
                         </Form>
                     )}
                 </div>
-                {visible.length === 0 ? (
+                {pending ? (
+                    // NOTIF-B20: a changed filter shows the feed's shape until the lines arrive.
+                    <Skeleton
+                        label={common('loading')}
+                        className="entity-glass glass-static max-w-3xl rounded-2xl border border-border/60 bg-bg/50 p-1.5"
+                    >
+                        <SkeletonRows count={6} mark={true} />
+                    </Skeleton>
+                ) : visible.length === 0 ? (
                     <EmptyState
                         icon={Bell}
                         around={[ListChecks, NotebookPen, Target, MessageSquare]}
