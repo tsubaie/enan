@@ -137,7 +137,13 @@ impl Store {
     pub fn ask(&self, command: &Command) -> io::Result<()> {
         let commands = Store { dir: self.commands() };
 
-        commands.write(&format!("{}.json", laravel::str::uuid7()), command)
+        // Named by the clock to the nanosecond, so requests are read in the order they were made.
+        let at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+
+        commands.write(&format!("{at:020}-{}.json", laravel::str::uuid7()), command)
     }
 
     /// The requests waiting, oldest first, each removed as it is read.
