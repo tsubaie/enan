@@ -1,0 +1,161 @@
+name: Release
+# ADMIN-B54: pushing a tag `vYYYY.M.N` on a commit of main publishes that commit's image under the
+# release's tags and creates the GitHub Release. The linux/amd64 image is not rebuilt: it is the one
+# CI built and smoke-tested for that commit. A linux/arm64 image is added, built here from the same
+# commit on an ARM runner and smoke-tested on it before anything is tagged. prepare-release.yml
+# pushes the tag.
+on:
+    push:
+        tags: ['v*']
+
+concurrency:
+    group: release
+    cancel-in-progress: false
+
+env:
+    TAG: ${{ github.ref_name }}
+    SHA: ${{ github.sha }}
+    IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+    check:
+        name: The tag names a checked commit of main
+        runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
+        timeout-minutes: 10
+        permissions:
+            contents: read
+            checks: read
+        env:
+            GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  fetch-depth: 0
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24
+            - name: The tag names a checked commit of main
+              run: |
+                  set -eu
+                  version=${TAG#v}
+                  node scripts/build/release-version.mjs check "$TAG" || { echo "::error::$TAG is not vYYYY.M.N"; exit 1; }
+                  package=$(node -p "require('./package.json').version")
+                  [ "$package" = "$version" ] \
+                    || { echo "::error::package.json says $package but the tag says $version; set it on main first"; exit 1; }
+                  # A stable tag moves `latest`, so it must be the highest stable version: an older
+                  # one would downgrade every install that follows it.
+                  case "$version" in
+                    *-*) ;;
+                    *)
+                      highest=$(git tag -l 'v*' | sed 's/^v//' | grep -v -e - | sort -V | tail -1)
+                      [ "$highest" = "$version" ] \
+                        || { echo "::error::$TAG is below the released $highest; it would move latest backwards"; exit 1; }
+                      ;;
+                  esac
+                  git fetch -q origin main
+                  git merge-base --is-ancestor "$SHA" origin/main \
+                    || { echo "::error::$SHA is not on main"; exit 1; }
+                  passed=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?check_name=Gate" \
+                    --jq '[.check_runs[] | select(.conclusion == "success")] | length')
+                  [ "$passed" -gt 0 ] \
+                    || { echo "::error::the Gate has not passed for $SHA; wait for CI on main, then push the tag again"; exit 1; }
+
+    # The linux/arm64 image, built natively and pushed by digest only. Nothing is tagged until the
+    # release job below, so an image that fails here never reaches a channel.
+    arm64:
+        name: linux/arm64 image
+        needs: check
+        runs-on: ${{ fromJSON(vars.CI_RUNS_ON_ARM || '"ubuntu-24.04-arm"') }}
+        timeout-minutes: 90
+        permissions:
+            contents: read
+            packages: write
+        outputs:
+            app: ${{ steps.app.outputs.digest }}
+        steps:
+            - uses: actions/checkout@v7
+            - uses: docker/setup-buildx-action@v3
+            - uses: docker/login-action@v3
+              with:
+                  registry: ghcr.io
+                  username: ${{ github.actor }}
+                  password: ${{ secrets.GITHUB_TOKEN }}
+            # The same version CI gave the linux/amd64 image of this commit: package.json's, which the check job matched to the tag.
+            - name: Image identity
+              id: identity
+              run: echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+            - name: Build the image
+              uses: docker/build-push-action@v6
+              with:
+                  context: .
+                  platforms: linux/arm64
+                  build-args: &args |
+                      ENAN_VERSION=${{ steps.identity.outputs.version }}
+                      ENAN_REVISION=${{ github.sha }}
+                  labels: &labels |
+                      org.opencontainers.image.source=https://github.com/${{ github.repository }}
+                      org.opencontainers.image.version=${{ steps.identity.outputs.version }}
+                      org.opencontainers.image.revision=${{ github.sha }}
+                  load: true
+                  tags: enan-release:arm64
+            - name: Smoke-test the image
+              run: scripts/build/smoke-image.sh enan-release:arm64 linux/arm64 "$SHA"
+            # The same build again, from the layers above, pushed under its digest alone.
+            - name: Push the image
+              id: app
+              uses: docker/build-push-action@v6
+              with:
+                  context: .
+                  platforms: linux/arm64
+                  build-args: *args
+                  labels: *labels
+                  outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+                  provenance: false
+
+    release:
+        name: Release
+        needs: arm64
+        runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
+        timeout-minutes: 10
+        permissions:
+            contents: write
+            packages: write
+        env:
+            GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+            ARM_APP: ${{ needs.arm64.outputs.app }}
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  fetch-depth: 0
+            - uses: docker/setup-buildx-action@v3
+            - uses: docker/login-action@v3
+              with:
+                  registry: ghcr.io
+                  username: ${{ github.actor }}
+                  password: ${{ secrets.GITHUB_TOKEN }}
+            - name: Tag the images
+              run: |
+                  set -eu
+                  version=${TAG#v}
+                  tags="--tag $IMAGE:$version"
+                  # A pre-release (2026.12.0-rc.1) gets its own tag only; it never moves a channel.
+                  case "$version" in
+                    *-*) ;;
+                    *) tags="$tags --tag $IMAGE:${version%.*} --tag $IMAGE:${version%%.*} --tag $IMAGE:latest" ;;
+                  esac
+                  # CI's linux/amd64 image of this commit and the linux/arm64 one built above, as one index.
+                  # $tags is several --tag arguments, split on purpose.
+                  # shellcheck disable=SC2086
+                  docker buildx imagetools create $tags "$IMAGE:$SHA" "$IMAGE@$ARM_APP"
+                  docker buildx imagetools inspect "$IMAGE:$version"
+            - name: Publish the release
+              run: |
+                  set -eu
+                  # GitHub can deliver one tag push twice; the second run finds the release made and stops.
+                  if gh release view "$TAG" >/dev/null 2>&1; then
+                    echo "::notice::the release $TAG already exists"
+                    exit 0
+                  fi
+                  prerelease=""
+                  case "$TAG" in *-*) prerelease="--prerelease" ;; esac
+                  gh release create "$TAG" --verify-tag --generate-notes $prerelease

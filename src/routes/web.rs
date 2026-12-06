@@ -4,9 +4,9 @@ use laravel::prelude::*;
 
 use crate::http::handlers::{
     account, account_emails, account_other_sessions, account_passwords, account_preferences, account_sessions,
-    admin_overview, audit_entries, backup_downloads, backups, exports, fonts, google_sign_ins, job_retries, jobs,
-    mail_settings, mail_tests, note_settings, recovery, settings, sign_in_methods, task_settings, user_password_resets,
-    user_people, users, workspace_setup,
+    admin_overview, audit_entries, backup_downloads, backups, exports, fonts, google_sign_ins, health, job_retries,
+    jobs, mail_settings, mail_tests, note_settings, recovery, settings, sign_in_methods, task_settings,
+    user_password_resets, user_people, users, workspace_setup,
 };
 use crate::http::handlers::{
     code_logins, comment_likes, comment_pins, comments, committee_orders, committee_restorations, committee_tasks,
@@ -24,6 +24,7 @@ use crate::http::middleware::ensure_active;
 pub fn routes(route: &mut Router) {
     route.put("/locale", locale::update);
     route.get("/fonts/{file}", fonts::show);
+    route.get("/health", health::show);
 
     route.middleware(RedirectIfAuthenticated).group(|route| {
         route.get("/login", sessions::create);

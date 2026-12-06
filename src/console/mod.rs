@@ -18,6 +18,24 @@ fn schedule(schedule: &mut Schedule) {
     schedule.job(SendKpiReminders).hourly().when(reminders::is_due);
 }
 
+/// Write a backup now, as the nightly schedule does, and print its ID as JSON.
+#[command("backup:create")]
+pub async fn create_backup(console: &mut Console) -> laravel::Result<u8> {
+    if let Err(error) = (CreateBackup { requested_by: None }).handle().await {
+        console.error(error.to_string());
+        return Ok(1);
+    }
+
+    // The job audits the backup but does not say which one it wrote: the newest is it.
+    match backups::list(&backups::dir()).first() {
+        Some(backup) => {
+            console.line(serde_json::json!({ "id": backup.id }).to_string());
+            Ok(0)
+        }
+        None => Ok(1),
+    }
+}
+
 /// Restore a verified PostgreSQL backup by ID using `pg_restore`.
 #[command("backup:restore")]
 pub async fn restore_backup(

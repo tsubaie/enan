@@ -29,6 +29,9 @@ COPY --from=server /enan-rust ./enan-rust
 COPY --from=assets /app/public ./public
 COPY resources/views ./resources/views
 ENV SERVER_HOST=0.0.0.0 SERVER_PORT=8000
+# ADMIN-B54: what /health reports. They change on every commit, so they come after every file layer.
+ARG ENAN_VERSION= ENAN_REVISION=
+ENV ENAN_VERSION=$ENAN_VERSION ENAN_REVISION=$ENAN_REVISION
 EXPOSE 8000
 USER app
 VOLUME /app/storage
