@@ -5,13 +5,21 @@ RUN npm ci
 COPY . .
 RUN npm run build
 
-FROM rust:1.99-slim-trixie AS server
+FROM rust:1.99-slim-trixie AS chef
+RUN cargo install cargo-chef --locked
 WORKDIR /app
+
+FROM chef AS planner
 COPY . .
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/root/.cache/cargo \
-    --mount=type=cache,target=/app/target \
-    cargo build --release && cp target/release/enan-rust /enan-rust
+RUN cargo chef prepare --recipe-path recipe.json
+
+# The dependencies are built in a layer of their own, which the CI layer cache keeps until
+# Cargo.toml or Cargo.lock change; only the application itself is compiled on each commit.
+FROM chef AS server
+COPY --from=planner /app/recipe.json recipe.json
+RUN cargo chef cook --release --recipe-path recipe.json
+COPY . .
+RUN cargo build --release && cp target/release/enan-rust /enan-rust
 
 FROM debian:trixie-slim
 WORKDIR /app
