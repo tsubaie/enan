@@ -31,7 +31,7 @@ typst-as-lib = "0.18"
 typst-layout = "0.15"
 typst-pdf = "0.15"
 unicode-normalization = "=0.1.26"
-zip = { version = "8", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 tracing = "0.1"
 
 # Line tables keep panic and backtrace locations while making builds faster and binaries smaller.
