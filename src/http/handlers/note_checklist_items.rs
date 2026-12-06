@@ -1,9 +1,9 @@
 use laravel::prelude::*;
 use serde::Deserialize;
 
+use super::notes::AtRevision;
 use super::people::saved;
 use crate::actions;
-use crate::actions::notes::AtRevision;
 use crate::models::{Note, NotePolicy, User};
 
 #[derive(Deserialize)]
@@ -19,7 +19,7 @@ pub async fn update(
 ) -> laravel::Result<Redirect> {
     user.authorize(NotePolicy::update, &note).await?;
 
-    match actions::notes::toggle_item(&user, &note, params.index, input).await? {
+    match actions::notes::toggle_item(&user, &note, params.index, input.revision).await? {
         Some(toggled) => saved(toggled),
         None => Err(laravel::abort(404)),
     }

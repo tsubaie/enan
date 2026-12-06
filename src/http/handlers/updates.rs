@@ -1,10 +1,18 @@
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 
-use crate::actions::updater::{self, InstallUpdate};
+use crate::actions::updater;
 use crate::models::{UpdatePolicy, User};
 use crate::support::locale::Locale;
 use crate::support::updater::Command;
+
+/// ADMIN-B57: Install now names the image the administrator saw.
+#[laravel::input]
+#[validate(authenticated)]
+pub struct InstallUpdate {
+    #[validate(required, max_length(200))]
+    pub id: String,
+}
 
 /// ADMIN-B56: what the updater last reported: the running release, a new one, or an update under way.
 pub async fn index(user: Authenticated<User>, request: Request) -> laravel::Result<Page> {

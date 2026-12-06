@@ -2,8 +2,14 @@ use laravel::prelude::*;
 
 use super::tasks::answer;
 use crate::actions;
-use crate::actions::tasks::PromoteTask;
 use crate::models::{Task, TaskPolicy, User};
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct PromoteTask {
+    #[validate(required)]
+    pub revision: i64,
+}
 
 pub async fn store(
     user: Authenticated<User>,

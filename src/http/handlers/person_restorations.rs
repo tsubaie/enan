@@ -1,8 +1,7 @@
 use laravel::prelude::*;
 
-use super::people::saved;
+use super::people::{DeletePerson, saved};
 use crate::actions;
-use crate::actions::people::DeletePerson;
 use crate::models::{Person, PersonPolicy, User};
 
 pub async fn store(
@@ -12,5 +11,5 @@ pub async fn store(
 ) -> laravel::Result<Redirect> {
     user.authorize(PersonPolicy::restore, &person).await?;
 
-    saved(actions::people::restore(&user, &person, input).await?)
+    saved(actions::people::restore(&user, &person, input.revision, input.op).await?)
 }

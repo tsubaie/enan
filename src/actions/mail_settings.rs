@@ -7,7 +7,7 @@ use crate::actions::{audit, settings};
 use crate::config::mail::WORKSPACE_MAILER;
 use crate::config::services::MailServer;
 use crate::mail::{MailFailure, TestMessage};
-use crate::models::{AuditEntry, MailSettings, MailSettingsPolicy, User};
+use crate::models::{AuditEntry, MailSettings, User};
 use crate::support::locale::Locale;
 
 /// ADMIN-B60: what the page shows. Never the password, saved or not: only whether there is one.
@@ -27,28 +27,6 @@ pub struct Server {
     pub port: i64,
     pub username: String,
     pub password: Option<String>,
-    pub from_address: String,
-}
-
-#[laravel::input]
-#[validate(authorize(MailSettingsPolicy::update))]
-pub struct SaveMailSettings {
-    // A host name: no scheme, port or path.
-    #[transform(lowercase)]
-    #[validate(
-        required,
-        max_length(253),
-        regex(r"\A[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*\z")
-    )]
-    pub host: String,
-    #[validate(required, min_value(1), max_value(65535))]
-    pub port: i64,
-    #[validate(max_length(320))]
-    pub username: Option<String>,
-    /// Left empty, the saved password is kept.
-    #[validate(max_length(1024))]
-    pub password: Option<String>,
-    #[validate(required, email, max_length(320))]
     pub from_address: String,
 }
 
@@ -145,8 +123,8 @@ pub async fn server() -> laravel::Result<Option<Server>> {
 /// ADMIN-B60: a password left empty keeps the saved one while the host and user stay the same, so
 /// a password is never offered to another server; with nothing saved yet it keeps the server's
 /// `SMTP_PASSWORD` on the same condition.
-pub async fn save(actor: &User, input: SaveMailSettings) -> laravel::Result<()> {
-    let username = input.username.unwrap_or_default();
+pub async fn save(actor: &User, input: Server) -> laravel::Result<()> {
+    let username = input.username;
 
     db::transaction(async |_| {
         let previous = match saved().await? {

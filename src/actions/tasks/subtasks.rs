@@ -36,29 +36,6 @@ pub struct Subtask {
     pub deleted_op_id: Option<Uuid>,
 }
 
-#[laravel::input]
-#[validate(authenticated)]
-pub struct PromoteTask {
-    #[validate(required)]
-    pub revision: i64,
-}
-
-#[laravel::input]
-#[validate(authenticated)]
-pub struct OrderSubtasks {
-    #[validate(required, min_items(1), max_items(200))]
-    pub ids: Vec<Uuid>,
-}
-
-#[laravel::input]
-#[validate(authenticated)]
-pub struct GroupTasks {
-    #[validate(required, max_length(500))]
-    pub title: String,
-    #[validate(required, min_items(2), max_items(200))]
-    pub ids: Vec<Uuid>,
-}
-
 #[derive(Debug)]
 pub enum Grouping {
     Done(Uuid),
@@ -220,10 +197,10 @@ pub async fn reorder(user: &User, parent: &Task, ids: &[Uuid]) -> laravel::Resul
     .await
 }
 
-pub async fn group(user: &User, input: GroupTasks) -> laravel::Result<Grouping> {
-    let chosen = Task::query().filter(Task::id.is_in(&input.ids)).get().await?;
+pub async fn group(user: &User, title: String, ids: &[Uuid]) -> laravel::Result<Grouping> {
+    let chosen = Task::query().filter(Task::id.is_in(ids)).get().await?;
     let parents: HashSet<Uuid> = Task::query()
-        .filter(Task::parent_id.is_in(&input.ids) & Task::live())
+        .filter(Task::parent_id.is_in(ids) & Task::live())
         .get()
         .await?
         .iter()
@@ -236,9 +213,9 @@ pub async fn group(user: &User, input: GroupTasks) -> laravel::Result<Grouping> 
         .map(|task| task.title.clone())
         .collect();
 
-    let distinct: HashSet<Uuid> = input.ids.iter().copied().collect();
+    let distinct: HashSet<Uuid> = ids.iter().copied().collect();
 
-    if !refused.is_empty() || chosen.len() != input.ids.len() || distinct.len() != input.ids.len() {
+    if !refused.is_empty() || chosen.len() != ids.len() || distinct.len() != ids.len() {
         return Ok(Grouping::Refused(refused));
     }
 
@@ -251,15 +228,15 @@ pub async fn group(user: &User, input: GroupTasks) -> laravel::Result<Grouping> 
     db::transaction(async |_| {
         let parent = create!(Task {
             sort_order: next_order(None).await?,
-            search_text: search_text(&input.title, None),
-            title: input.title,
+            search_text: search_text(&title, None),
+            title: title,
             committee_id,
             created_by: user.id,
             updated_by: user.id,
         })
         .await?;
 
-        for (position, id) in (0_i64..).zip(&input.ids) {
+        for (position, id) in (0_i64..).zip(ids) {
             Task::query()
                 .filter(Task::id.eq(*id))
                 .update()

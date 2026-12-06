@@ -304,7 +304,7 @@ pub struct Entry {
 }
 
 /// ADMIN-B16, ADMIN-B73: what the log is narrowed to. The narrowings combine.
-#[laravel::query]
+#[derive(Default)]
 pub struct EntryFilter {
     /// One of `KINDS`' names; without it everything but sign-ins is shown.
     pub kind: Option<String>,

@@ -1,8 +1,8 @@
 use laravel::prelude::*;
 
+use super::notes::DeleteNote;
 use super::people::saved;
 use crate::actions;
-use crate::actions::notes::DeleteNote;
 use crate::models::{Note, NotePolicy, User};
 
 pub async fn store(
@@ -12,5 +12,5 @@ pub async fn store(
 ) -> laravel::Result<Redirect> {
     user.authorize(NotePolicy::restore, &note).await?;
 
-    saved(actions::notes::restore(&user, &note, input).await?)
+    saved(actions::notes::restore(&user, &note, input.revision, input.op).await?)
 }

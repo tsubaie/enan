@@ -3,9 +3,17 @@ use laravel::prelude::*;
 use laravel::validation::invalid;
 
 use crate::actions;
-use crate::actions::account::SetPreference;
 use crate::models::User;
 use crate::support::locale::Locale;
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct SetPreference {
+    #[validate(required, max_length(64))]
+    pub key: String,
+    /// Empty for "use the workspace default" (ACCT-I03).
+    pub value: Option<String>,
+}
 
 /// ACCT-B04: one preference of the member's own; an empty value hands it back to the workspace.
 pub async fn update(user: Authenticated<User>, Valid(input): Valid<SetPreference>) -> laravel::Result<Redirect> {

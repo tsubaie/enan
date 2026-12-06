@@ -3,9 +3,17 @@ use laravel::prelude::*;
 use laravel::validation::invalid;
 
 use crate::actions;
-use crate::actions::account::UpdateAccount;
 use crate::models::User;
 use crate::support::locale::Locale;
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct UpdateAccount {
+    #[validate(required)]
+    pub revision: i64,
+    #[validate(required, max_length(200))]
+    pub name: String,
+}
 
 /// ACCT-B08: the member's own page. No route of the account takes a user id (ACCT-I01).
 pub async fn show(user: Authenticated<User>, request: Request) -> laravel::Result<Page> {
@@ -29,7 +37,7 @@ pub async fn show(user: Authenticated<User>, request: Request) -> laravel::Resul
 }
 
 pub async fn update(user: Authenticated<User>, Valid(input): Valid<UpdateAccount>) -> laravel::Result<Redirect> {
-    if !actions::account::rename(&user, &input).await? {
+    if !actions::account::rename(&user, input.revision, &input.name).await? {
         invalid!(revision => "conflict");
     }
 

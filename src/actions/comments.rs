@@ -9,18 +9,6 @@ use crate::events::CommentMentioned;
 use crate::models::{Comment, CommentLike, NotificationSubject, Person, User};
 use crate::support::notes::mentioned;
 
-#[laravel::input]
-#[validate(authenticated)]
-pub struct NewComment {
-    /// The kind of record the comment sits on, as the comments table names it: `task`, `person`, `kpi`.
-    #[validate(required, max_length(50))]
-    pub entity_type: String,
-    #[validate(required)]
-    pub entity_id: Uuid,
-    #[validate(required, max_length(1000))]
-    pub body: String,
-}
-
 #[derive(Debug, Serialize)]
 pub struct Author {
     pub id: Uuid,
@@ -40,13 +28,13 @@ pub struct Posted {
     pub can_delete: bool,
 }
 
-pub async fn add(user: &User, input: NewComment) -> laravel::Result<()> {
-    let mentions = mentions(&input).await?;
+pub async fn add(user: &User, entity_type: String, entity_id: Uuid, body: String) -> laravel::Result<()> {
+    let mentions = mentions(&entity_type, &body).await?;
 
     create!(Comment {
-        entity_type: input.entity_type,
-        entity_id: input.entity_id,
-        body: input.body,
+        entity_type,
+        entity_id,
+        body,
         created_by: user.id,
     })
     .await?;
@@ -54,7 +42,7 @@ pub async fn add(user: &User, input: NewComment) -> laravel::Result<()> {
     if let Some((subject_type, person_ids)) = mentions {
         CommentMentioned {
             subject_type,
-            subject_id: input.entity_id,
+            subject_id: entity_id,
             person_ids,
             actor_id: user.id,
         }
@@ -66,19 +54,19 @@ pub async fn add(user: &User, input: NewComment) -> laravel::Result<()> {
 }
 
 /// EP-B54: the people a comment names, read the way a note's mentions are (NOTES-B08).
-async fn mentions(input: &NewComment) -> laravel::Result<Option<(NotificationSubject, Vec<Uuid>)>> {
-    let subject = match input.entity_type.as_str() {
+async fn mentions(entity_type: &str, body: &str) -> laravel::Result<Option<(NotificationSubject, Vec<Uuid>)>> {
+    let subject = match entity_type {
         "task" => NotificationSubject::Task,
         "person" => NotificationSubject::Person,
         "kpi" => NotificationSubject::Kpi,
         _ => return Ok(None),
     };
-    if !input.body.contains('@') {
+    if !body.contains('@') {
         return Ok(None);
     }
 
     let people = Person::query().filter(Person::live()).get().await?;
-    let named = mentioned(&input.body, &people);
+    let named = mentioned(body, &people);
 
     Ok((!named.is_empty()).then_some((subject, named)))
 }

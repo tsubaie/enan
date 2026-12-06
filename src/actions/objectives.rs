@@ -1,42 +1,10 @@
 use laravel::db;
 use laravel::model::create;
 use laravel::str::Uuid;
-use laravel::validation::Sometimes;
 use serde::Serialize;
 
 use crate::actions::audit;
-use crate::models::{Objective, ObjectivePolicy, User};
-
-#[laravel::input(fills = Objective)]
-#[validate(authorize(ObjectivePolicy::manage))]
-pub struct NewObjective {
-    #[validate(required, max_length(500))]
-    pub name: String,
-}
-
-#[laravel::input(fills = Objective)]
-#[validate(authorize(ObjectivePolicy::manage))]
-pub struct EditObjective {
-    #[fill(skip)]
-    #[validate(required)]
-    pub revision: i64,
-    #[validate(required, max_length(500))]
-    pub name: Sometimes<String>,
-}
-
-#[laravel::input]
-#[validate(authorize(ObjectivePolicy::manage))]
-pub struct DeleteObjective {
-    #[validate(required)]
-    pub revision: i64,
-}
-
-#[laravel::input]
-#[validate(authorize(ObjectivePolicy::manage))]
-pub struct OrderObjectives {
-    #[validate(required, min_items(1), max_items(200), distinct)]
-    pub ids: Vec<Uuid>,
-}
+use crate::models::{Objective, User};
 
 #[derive(Debug, Serialize)]
 pub struct ObjectiveRow {
@@ -80,7 +48,7 @@ pub async fn options() -> laravel::Result<Vec<ObjectiveOption>> {
         .collect())
 }
 
-pub async fn create(user: &User, input: NewObjective) -> laravel::Result<Objective> {
+pub async fn create(user: &User, name: String) -> laravel::Result<Objective> {
     db::transaction(async |_| {
         let last: Option<i64> = Objective::query()
             .filter(Objective::live())
@@ -88,10 +56,10 @@ pub async fn create(user: &User, input: NewObjective) -> laravel::Result<Objecti
             .await?;
 
         let objective = create!(Objective {
+            name: name,
             sort_order: last.map_or(0, |order| order + 1),
             created_by: user.id,
             updated_by: user.id,
-            ..input
         })
         .await?;
 
@@ -111,27 +79,29 @@ pub async fn create(user: &User, input: NewObjective) -> laravel::Result<Objecti
 }
 
 /// Whether the edit was saved: `false` means the objective has changed since the reader loaded it.
-pub async fn update(user: &User, objective: &Objective, input: EditObjective) -> laravel::Result<bool> {
-    let save = Objective::query()
-        .filter(Objective::id.eq(objective.id) & Objective::revision.eq(input.revision) & Objective::live())
+pub async fn update(user: &User, objective: &Objective, revision: i64, name: Option<&str>) -> laravel::Result<bool> {
+    let mut save = Objective::query()
+        .filter(Objective::id.eq(objective.id) & Objective::revision.eq(revision) & Objective::live())
         .update()
-        .fill(&input)
         .increment(Objective::revision, 1)
         .updated_by(user.id);
+    if let Some(name) = name {
+        save = save.name(name);
+    }
 
     db::transaction(async |_| {
         if save.await? == 0 {
             return Ok(false);
         }
 
-        let next = input.name.present().unwrap_or(&objective.name);
+        let next = name.unwrap_or(&objective.name);
         audit::record_diff(
             user,
             "objective.updated",
             objective.id,
             audit::Changes::new()
                 .named(next)
-                .diff("name", Some(objective.name.clone()), Some(next.clone())),
+                .diff("name", Some(objective.name.clone()), Some(next.to_owned())),
         )
         .await?;
 
@@ -141,9 +111,9 @@ pub async fn update(user: &User, objective: &Objective, input: EditObjective) ->
 }
 
 /// KPIS-B06: its KPIs keep naming it, so the scorecard shows them under it as archived.
-pub async fn delete(user: &User, objective: &Objective, input: DeleteObjective) -> laravel::Result<bool> {
+pub async fn delete(user: &User, objective: &Objective, revision: i64) -> laravel::Result<bool> {
     let delete = Objective::query()
-        .filter(Objective::id.eq(objective.id) & Objective::revision.eq(input.revision) & Objective::live())
+        .filter(Objective::id.eq(objective.id) & Objective::revision.eq(revision) & Objective::live())
         .update()
         .increment(Objective::revision, 1)
         .deleted_at(laravel::now())

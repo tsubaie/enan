@@ -190,13 +190,10 @@ async fn admin_b02_recovery_does_not_exist_unless_the_operator_set_a_token(app: 
 #[laravel::test]
 async fn admin_b02_the_action_recovers_nothing_without_a_token(_app: Application) -> laravel::Result<()> {
     // The action's own rule: with no token configured there is nothing to recover with.
-    let input = recovery::Recovery {
-        token: "t".to_owned(),
-        email: "a@example.com".to_owned(),
-        password: PASSWORD.into(),
-    };
-
-    assert_eq!(recovery::recover(&input).await?, Err("not_found"));
+    assert_eq!(
+        recovery::recover("t", "a@example.com", &PASSWORD.into()).await?,
+        Err("not_found")
+    );
     assert_eq!(RecoveryToken::query().count().await?, 0);
 
     Ok(())
@@ -209,14 +206,6 @@ fn with_recovery_token() -> Application {
     app::testing::configure()
         .with_env("RECOVERY_TOKEN", RECOVERY_TOKEN)
         .create()
-}
-
-fn recovery_input(token: &str, email: &str) -> recovery::Recovery {
-    recovery::Recovery {
-        token: token.to_owned(),
-        email: email.to_owned(),
-        password: PASSWORD.into(),
-    }
 }
 
 #[laravel::test(app = with_recovery_token)]
@@ -245,13 +234,14 @@ async fn admin_b02_recovery_resets_an_active_administrator_once(app: Application
     settings::write(None, "auth.sign_in_methods", &serde_json::json!(["code"])).await?;
 
     // A wrong token, a member and a deactivated administrator recover nothing.
+    let password = PASSWORD.into();
     assert_eq!(
-        recovery::recover(&recovery_input("a-wrong-token", &admin.email)).await?,
+        recovery::recover("a-wrong-token", &admin.email, &password).await?,
         Err("forbidden")
     );
     for email in [&member.email, &inactive.email] {
         assert_eq!(
-            recovery::recover(&recovery_input(RECOVERY_TOKEN, email)).await?,
+            recovery::recover(RECOVERY_TOKEN, email, &password).await?,
             Err("not_found")
         );
     }
@@ -281,7 +271,7 @@ async fn admin_b02_recovery_resets_an_active_administrator_once(app: Application
     // The token worked once: only its hash was kept, and it is refused from then on.
     assert_eq!(RecoveryToken::query().count().await?, 1);
     assert_eq!(
-        recovery::recover(&recovery_input(RECOVERY_TOKEN, &admin.email)).await?,
+        recovery::recover(RECOVERY_TOKEN, &admin.email, &password).await?,
         Err("state")
     );
 

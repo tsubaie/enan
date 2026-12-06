@@ -114,61 +114,9 @@ pub struct EditKpi {
     pub reminders_enabled: Sometimes<bool>,
 }
 
-#[laravel::input]
-#[validate(authenticated)]
-pub struct DeleteKpi {
-    #[validate(required)]
-    pub revision: i64,
-    #[validate(required)]
-    pub op: Uuid,
-}
-
-#[laravel::input]
-#[validate(authenticated)]
-pub struct OrderKpis {
-    /// KPIS-B27: the measures that changed places, in their new order.
-    #[validate(required, min_items(1), max_items(200), distinct)]
-    pub ids: Vec<Uuid>,
-}
-
-#[laravel::input]
-#[validate(authenticated)]
-pub struct NewReading {
-    #[validate(required)]
-    pub reading_date: Date,
-    #[validate(required, min_value(-9999999999_i64), max_value(9999999999_i64))]
-    pub value: Decimal,
-    #[validate(max_length(2000))]
-    pub note: Option<String>,
-    /// KPIS-B09: the reader has seen that the date has a reading and wants this one in its place.
-    #[serde(default)]
-    pub overwrite: bool,
-}
-
-#[laravel::input]
-#[validate(authenticated)]
-pub struct EditReading {
-    #[validate(required)]
-    pub revision: i64,
-    #[validate(max_length(2000))]
-    pub note: Sometimes<Option<String>>,
-}
-
-#[laravel::input]
-#[validate(authenticated)]
-pub struct SetTargets {
-    #[validate(required, min_items(1), max_items(40))]
-    pub items: Vec<PeriodTarget>,
-}
-
-#[laravel::input]
-pub struct PeriodTarget {
-    #[validate(required, min_value(1900), max_value(2999))]
+pub struct TargetChange {
     pub year: i32,
-    #[validate(required, min_value(1), max_value(12))]
     pub period: i32,
-    /// Empty takes the period's target back.
-    #[validate(min_value(-9999999999_i64), max_value(9999999999_i64))]
     pub target_value: Option<Decimal>,
 }
 
@@ -428,14 +376,14 @@ pub async fn update(user: &User, kpi: &Kpi, input: EditKpi) -> laravel::Result<b
     .await
 }
 
-pub async fn delete(user: &User, kpi: &Kpi, input: DeleteKpi) -> laravel::Result<bool> {
+pub async fn delete(user: &User, kpi: &Kpi, revision: i64, op: Uuid) -> laravel::Result<bool> {
     let now = laravel::now();
-    let delete = at_revision(kpi, input.revision)
+    let delete = at_revision(kpi, revision)
         .filter(Kpi::live())
         .update()
         .increment(Kpi::revision, 1)
         .deleted_at(now.clone())
-        .deleted_op_id(input.op)
+        .deleted_op_id(op)
         .updated_by(user.id);
 
     db::transaction(async |_| {
@@ -449,13 +397,13 @@ pub async fn delete(user: &User, kpi: &Kpi, input: DeleteKpi) -> laravel::Result
             .filter(KpiReading::kpi_id.eq(kpi.id) & KpiReading::live())
             .update()
             .deleted_at(now.clone())
-            .deleted_op_id(input.op)
+            .deleted_op_id(op)
             .await?;
         KpiTarget::query()
             .filter(KpiTarget::kpi_id.eq(kpi.id) & KpiTarget::live())
             .update()
             .deleted_at(now.clone())
-            .deleted_op_id(input.op)
+            .deleted_op_id(op)
             .await?;
 
         audit::record_diff(
@@ -473,9 +421,9 @@ pub async fn delete(user: &User, kpi: &Kpi, input: DeleteKpi) -> laravel::Result
     .await
 }
 
-pub async fn restore(user: &User, kpi: &Kpi, input: DeleteKpi) -> laravel::Result<bool> {
-    let restore = at_revision(kpi, input.revision)
-        .filter(Kpi::trashed() & Kpi::deleted_op_id.eq(input.op))
+pub async fn restore(user: &User, kpi: &Kpi, revision: i64, op: Uuid) -> laravel::Result<bool> {
+    let restore = at_revision(kpi, revision)
+        .filter(Kpi::trashed() & Kpi::deleted_op_id.eq(op))
         .update()
         .increment(Kpi::revision, 1)
         .deleted_at(None::<Timestamp>)
@@ -488,13 +436,13 @@ pub async fn restore(user: &User, kpi: &Kpi, input: DeleteKpi) -> laravel::Resul
         }
 
         KpiReading::query()
-            .filter(KpiReading::kpi_id.eq(kpi.id) & KpiReading::deleted_op_id.eq(input.op))
+            .filter(KpiReading::kpi_id.eq(kpi.id) & KpiReading::deleted_op_id.eq(op))
             .update()
             .deleted_at(None::<Timestamp>)
             .deleted_op_id(None::<Uuid>)
             .await?;
         KpiTarget::query()
-            .filter(KpiTarget::kpi_id.eq(kpi.id) & KpiTarget::deleted_op_id.eq(input.op))
+            .filter(KpiTarget::kpi_id.eq(kpi.id) & KpiTarget::deleted_op_id.eq(op))
             .update()
             .deleted_at(None::<Timestamp>)
             .deleted_op_id(None::<Uuid>)
@@ -535,28 +483,33 @@ pub async fn reorder(user: &User, ids: &[Uuid]) -> laravel::Result<bool> {
 }
 
 /// KPIS-B09.
-pub async fn add_reading(user: &User, kpi: &Kpi, input: NewReading) -> laravel::Result<ReadingWrite> {
-    let value = input.value.round(4);
+pub async fn add_reading(
+    user: &User,
+    kpi: &Kpi,
+    reading_date: Date,
+    value: Decimal,
+    note: Option<String>,
+    overwrite: bool,
+) -> laravel::Result<ReadingWrite> {
+    let value = value.round(4);
 
     // KPIS-I01: read and written in one transaction, so two readings of one date cannot both miss the other.
     db::transaction(async |_| {
         let before = status(kpi).await?;
         let existing = KpiReading::query()
-            .filter(
-                KpiReading::kpi_id.eq(kpi.id) & KpiReading::reading_date.eq(input.reading_date) & KpiReading::live(),
-            )
+            .filter(KpiReading::kpi_id.eq(kpi.id) & KpiReading::reading_date.eq(reading_date) & KpiReading::live())
             .first()
             .await?;
 
         match existing {
-            Some(_) if !input.overwrite => return Ok(ReadingWrite::Duplicate),
+            Some(_) if !overwrite => return Ok(ReadingWrite::Duplicate),
             Some(reading) => {
                 KpiReading::query()
                     .filter(KpiReading::id.eq(reading.id))
                     .update()
                     .increment(KpiReading::revision, 1)
                     .value(value)
-                    .note(input.note)
+                    .note(note)
                     .updated_by(user.id)
                     .await?;
                 audit::record(user, "kpi.reading_changed", kpi.id, None).await?;
@@ -564,9 +517,9 @@ pub async fn add_reading(user: &User, kpi: &Kpi, input: NewReading) -> laravel::
             None => {
                 create!(KpiReading {
                     kpi_id: kpi.id,
-                    reading_date: input.reading_date,
+                    reading_date: reading_date,
                     value: value,
-                    note: input.note,
+                    note: note,
                     created_by: user.id,
                     updated_by: user.id,
                 })
@@ -587,16 +540,17 @@ pub async fn edit_reading(
     user: &User,
     kpi: &Kpi,
     reading: &KpiReading,
-    input: EditReading,
+    revision: i64,
+    note: Option<Option<String>>,
 ) -> laravel::Result<ReadingWrite> {
     let mut save = KpiReading::query()
-        .filter(KpiReading::id.eq(reading.id) & KpiReading::revision.eq(input.revision) & KpiReading::live())
+        .filter(KpiReading::id.eq(reading.id) & KpiReading::revision.eq(revision) & KpiReading::live())
         .update()
         .increment(KpiReading::revision, 1)
         .updated_by(user.id);
 
-    if let Some(note) = input.note.present() {
-        save = save.note(note.clone());
+    if let Some(note) = note {
+        save = save.note(note);
     }
 
     db::transaction(async |_| {
@@ -635,18 +589,18 @@ pub async fn remove_reading(user: &User, kpi: &Kpi, reading: &KpiReading) -> lar
 }
 
 /// KPIS-B08: a year's targets in one write. A figure sets its period's target; an empty one takes it back.
-pub async fn set_targets(user: &User, kpi: &Kpi, input: SetTargets) -> laravel::Result<TargetsWrite> {
+pub async fn set_targets(user: &User, kpi: &Kpi, items: Vec<TargetChange>) -> laravel::Result<TargetsWrite> {
     let size = kpi.frequency.periods_per_year();
 
-    if input.items.iter().any(|item| item.period > size) {
+    if items.iter().any(|item| item.period > size) {
         return Ok(TargetsWrite::OutsideCadence);
     }
 
-    let mut named: Vec<(i32, i32)> = input.items.iter().map(|item| (item.year, item.period)).collect();
+    let mut named: Vec<(i32, i32)> = items.iter().map(|item| (item.year, item.period)).collect();
     named.sort_unstable();
     named.dedup();
 
-    if named.len() != input.items.len() {
+    if named.len() != items.len() {
         return Ok(TargetsWrite::Repeated);
     }
 
@@ -654,7 +608,7 @@ pub async fn set_targets(user: &User, kpi: &Kpi, input: SetTargets) -> laravel::
         let before = status(kpi).await?;
         let mut changed = false;
 
-        for item in input.items {
+        for item in items {
             let held = || {
                 KpiTarget::query().filter(
                     KpiTarget::kpi_id.eq(kpi.id)

@@ -8,18 +8,6 @@ use crate::config::services::Operations;
 use crate::models::{RecoveryToken, User};
 use crate::support::digest::sha256;
 
-#[laravel::input]
-#[validate(anyone)]
-pub struct Recovery {
-    #[validate(required, max_length(256))]
-    pub token: String,
-    #[transform(lowercase)]
-    #[validate(required, email, max_length(320))]
-    pub email: String,
-    #[validate(required, min_length(12), max_length(256))]
-    pub password: Password,
-}
-
 /// ADMIN-B02: recovery exists only while the server's operator set `RECOVERY_TOKEN`.
 pub fn is_offered() -> bool {
     laravel::config().section::<Operations>().recovery_token.is_some()
@@ -27,14 +15,14 @@ pub fn is_offered() -> bool {
 
 /// ADMIN-B02: sets a new password for an active administrator. The token works once: after that
 /// the operator must set another. `Err` is the word the page shows.
-pub async fn recover(input: &Recovery) -> laravel::Result<Result<(), &'static str>> {
+pub async fn recover(token: &str, email: &str, password: &Password) -> laravel::Result<Result<(), &'static str>> {
     let config = laravel::config();
     let Some(configured) = &config.section::<Operations>().recovery_token else {
         return Ok(Err("not_found"));
     };
     let digest = sha256(configured);
 
-    if sha256(&input.token) != digest {
+    if sha256(token) != digest {
         return Ok(Err("forbidden"));
     }
 
@@ -46,14 +34,11 @@ pub async fn recover(input: &Recovery) -> laravel::Result<Result<(), &'static st
         {
             return Ok(Err("state"));
         }
-        let Some(mut user) = User::first_where(User::email.eq(&input.email) & User::active_admins()).await? else {
+        let Some(mut user) = User::first_where(User::email.eq(email) & User::active_admins()).await? else {
             return Ok(Err("not_found"));
         };
 
-        update!(user {
-            password: &input.password,
-        })
-        .await?;
+        update!(user { password }).await?;
         users::end_sessions(user.id).await?;
         create!(RecoveryToken { token_hash: &digest }).await?;
         audit::record_change(Some(&user), "user.recovered", user.id, json!({})).await?;

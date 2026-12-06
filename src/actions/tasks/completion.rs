@@ -3,7 +3,7 @@ use laravel::model::create;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
 
-use super::{CompleteTask, Completion, Write, at_revision};
+use super::{Completion, Write, at_revision};
 use crate::actions::audit;
 use crate::models::{Task, TaskCompletion, TaskCompletionItem, TaskStatus, User};
 
@@ -33,13 +33,13 @@ async fn complete_row(user: &User, task: &Task, revision: i64, alone: bool) -> l
     Ok(completed > 0)
 }
 
-pub async fn complete(user: &User, task: &Task, input: CompleteTask) -> laravel::Result<Completion> {
+pub async fn complete(user: &User, task: &Task, revision: i64, op: Uuid, force: bool) -> laravel::Result<Completion> {
     db::transaction(async |_| {
-        if !complete_row(user, task, input.revision, !input.force).await? {
+        if !complete_row(user, task, revision, !force).await? {
             let open = open_subtasks(task).count().await?;
 
             return Ok(match usize::try_from(open) {
-                Ok(open) if open > 0 && !input.force => Completion::OpenSubtasks(open),
+                Ok(open) if open > 0 && !force => Completion::OpenSubtasks(open),
                 _ => Completion::Stale,
             });
         }
@@ -48,13 +48,13 @@ pub async fn complete(user: &User, task: &Task, input: CompleteTask) -> laravel:
         let subtasks = open_subtasks(task).get().await?;
 
         create!(TaskCompletion {
-            id: input.op,
+            id: op,
             root_task_id: task.id,
             actor_id: user.id,
         })
         .await?;
 
-        let mut changed = vec![(task, input.revision)];
+        let mut changed = vec![(task, revision)];
 
         for subtask in &subtasks {
             if complete_row(user, subtask, subtask.revision, false).await? {
@@ -64,7 +64,7 @@ pub async fn complete(user: &User, task: &Task, input: CompleteTask) -> laravel:
 
         for (row, revision) in changed {
             create!(TaskCompletionItem {
-                completion_id: input.op,
+                completion_id: op,
                 task_id: row.id,
                 previous_status: row.status,
                 completed_revision: revision + 1,

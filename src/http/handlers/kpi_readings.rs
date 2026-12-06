@@ -1,10 +1,12 @@
+use laravel::numeric::Decimal;
 use laravel::prelude::*;
 use laravel::str::Uuid;
-use laravel::validation::invalid;
+use laravel::time::civil::Date;
+use laravel::validation::{Sometimes, invalid};
 use serde::Deserialize;
 
 use crate::actions;
-use crate::actions::kpis::{EditReading, NewReading, ReadingWrite};
+use crate::actions::kpis::ReadingWrite;
 use crate::models::{Kpi, KpiPolicy, KpiReading, User};
 
 #[derive(Deserialize)]
@@ -12,10 +14,43 @@ pub struct ReadingParams {
     reading: Uuid,
 }
 
+#[laravel::input]
+#[validate(authenticated)]
+pub struct NewReading {
+    #[validate(required)]
+    pub reading_date: Date,
+    #[validate(required, min_value(-9999999999_i64), max_value(9999999999_i64))]
+    pub value: Decimal,
+    #[validate(max_length(2000))]
+    pub note: Option<String>,
+    /// KPIS-B09: the reader has seen that the date has a reading and wants this one in its place.
+    #[serde(default)]
+    pub overwrite: bool,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct EditReading {
+    #[validate(required)]
+    pub revision: i64,
+    #[validate(max_length(2000))]
+    pub note: Sometimes<Option<String>>,
+}
+
 pub async fn store(user: Authenticated<User>, kpi: Kpi, Valid(input): Valid<NewReading>) -> laravel::Result<Redirect> {
     user.authorize(KpiPolicy::update, &kpi).await?;
 
-    answer(actions::kpis::add_reading(&user, &kpi, input).await?)
+    answer(
+        actions::kpis::add_reading(
+            &user,
+            &kpi,
+            input.reading_date,
+            input.value,
+            input.note,
+            input.overwrite,
+        )
+        .await?,
+    )
 }
 
 pub async fn update(
@@ -26,7 +61,7 @@ pub async fn update(
 ) -> laravel::Result<Redirect> {
     let reading = held(&user, &kpi, params.reading).await?;
 
-    answer(actions::kpis::edit_reading(&user, &kpi, &reading, input).await?)
+    answer(actions::kpis::edit_reading(&user, &kpi, &reading, input.revision, input.note.present().cloned()).await?)
 }
 
 pub async fn destroy(

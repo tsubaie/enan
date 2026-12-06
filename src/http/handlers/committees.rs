@@ -5,13 +5,20 @@ use laravel::validation::invalid;
 use serde::Serialize;
 
 use crate::actions;
-use crate::actions::committees::{
-    CommitteeDetail, CommitteeQuery, DeleteCommittee, EditCommittee, NewCommittee, Write,
-};
+use crate::actions::committees::{CommitteeDetail, CommitteeQuery, EditCommittee, NewCommittee, Write};
 use crate::models::{Committee, CommitteePolicy, CommitteeScope, User};
 use crate::support::committees::{CommitteeSort, CommitteeView};
 use crate::support::locale::Locale;
 use crate::support::tasks::today;
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct DeleteCommittee {
+    #[validate(required)]
+    pub revision: i64,
+    #[validate(required)]
+    pub op: Uuid,
+}
 
 #[laravel::query]
 pub struct CommitteeFilters {
@@ -107,7 +114,7 @@ pub async fn destroy(
 ) -> laravel::Result<Redirect> {
     user.authorize(CommitteePolicy::delete, &committee).await?;
 
-    super::people::saved(actions::committees::delete(&user, &committee, input).await?)
+    super::people::saved(actions::committees::delete(&user, &committee, input.revision, input.op).await?)
 }
 
 pub fn answer(write: Write) -> laravel::Result<Redirect> {
