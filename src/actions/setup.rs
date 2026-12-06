@@ -13,24 +13,14 @@ use crate::support::people::search_text;
 /// ADMIN-B01: how long the same submission may be sent again and get the same answer.
 const REPLAY_MINUTES: i64 = 15;
 
-#[laravel::input]
-#[validate(anyone)]
 pub struct Setup {
-    #[validate(required, max_length(128))]
     pub setup_token: String,
-    #[validate(required, max_length(200))]
     pub name: String,
-    #[validate(required, max_length(200))]
     pub workspace_name: String,
-    #[validate(required, max_length(64))]
     pub timezone: String,
     pub locale: Locale,
-    #[validate(max_length(200))]
     pub principal_name: Option<String>,
-    #[transform(lowercase)]
-    #[validate(required, email, max_length(320))]
     pub email: String,
-    #[validate(required, min_length(12), max_length(256))]
     pub password: Password,
 }
 

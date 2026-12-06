@@ -3,9 +3,33 @@ use laravel::prelude::*;
 use laravel::validation::invalid;
 
 use crate::actions;
-use crate::actions::users::{EditUser, NewUser, Refused};
-use crate::models::{User, UserPolicy};
+use crate::actions::users::Refused;
+use crate::models::{Role, User, UserPolicy};
 use crate::support::locale::Locale;
+
+#[laravel::input]
+#[validate(authorize(UserPolicy::create))]
+pub struct NewUser {
+    #[validate(required, max_length(200))]
+    pub name: String,
+    // An address another account holds, in any case, is refused on its field.
+    #[transform(lowercase)]
+    #[validate(required, email, max_length(320), unique(User::email).message("email_taken"))]
+    pub email: String,
+    #[serde(default)]
+    pub role: Role,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct EditUser {
+    #[validate(required)]
+    pub revision: i64,
+    #[validate(required, max_length(200))]
+    pub name: String,
+    pub role: Role,
+    pub is_active: bool,
+}
 
 pub async fn index(user: Authenticated<User>, request: Request) -> laravel::Result<Page> {
     user.authorize(UserPolicy::view_any, ()).await?;
@@ -21,7 +45,7 @@ pub async fn index(user: Authenticated<User>, request: Request) -> laravel::Resu
 }
 
 pub async fn store(user: Authenticated<User>, Valid(input): Valid<NewUser>) -> laravel::Result<Redirect> {
-    let (_, password) = actions::users::create(&user, input).await?;
+    let (_, password) = actions::users::create(&user, &input.name, &input.email, input.role).await?;
 
     // ADMIN-B03: the temporary password is shown once, and is never stored where a page could read it again.
     inertia::flash("temporary_password", password)?;
@@ -36,7 +60,7 @@ pub async fn update(
 ) -> laravel::Result<Redirect> {
     user.authorize(UserPolicy::update, &member).await?;
 
-    refused(actions::users::update(&user, &member, input).await?)
+    refused(actions::users::update(&user, &member, input.revision, &input.name, input.role, input.is_active).await?)
 }
 
 pub fn refused(outcome: Result<(), Refused>) -> laravel::Result<Redirect> {

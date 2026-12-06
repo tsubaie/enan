@@ -6,10 +6,21 @@ use laravel::validation::invalid;
 use serde::Serialize;
 
 use crate::actions;
-use crate::actions::tasks::{DeleteTask, EditTask, NewTask, TaskDetail, TaskQuery, Write};
+use crate::actions::tasks::{EditTask, NewTask, TaskDetail, TaskQuery, Write};
 use crate::models::{Task, TaskPolicy, TaskPriority, User};
 use crate::support::locale::Locale;
 use crate::support::tasks::{TaskSort, TaskView, today};
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct DeleteTask {
+    #[validate(required)]
+    pub revision: i64,
+    #[validate(required)]
+    pub op: Uuid,
+    #[validate(max_length(1000))]
+    pub reason: Option<String>,
+}
 
 #[laravel::query]
 pub struct TaskFilters {
@@ -131,7 +142,7 @@ pub async fn destroy(
 ) -> laravel::Result<Redirect> {
     user.authorize(TaskPolicy::delete, &task).await?;
 
-    answer(actions::tasks::delete(&user, &task, input).await?)
+    answer(actions::tasks::delete(&user, &task, input.revision, input.op, input.reason).await?)
 }
 
 pub fn answer(write: Write) -> laravel::Result<Redirect> {

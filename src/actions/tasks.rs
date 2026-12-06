@@ -20,7 +20,7 @@ mod subtasks;
 
 pub use completion::{complete, reopen, undo as undo_completion};
 pub use home::{TaskHome, home};
-pub use subtasks::{GroupTasks, Grouping, OrderSubtasks, Progress, PromoteTask, Subtask, group, promote, reorder};
+pub use subtasks::{Grouping, Progress, Subtask, group, promote, reorder};
 
 const PAGE: u64 = 20;
 
@@ -106,62 +106,6 @@ pub struct EditTask {
     pub owner_id: Sometimes<Option<Uuid>>,
     #[validate(exists(Committee::id))]
     pub committee_id: Sometimes<Option<Uuid>>,
-}
-
-#[laravel::input]
-#[validate(authenticated)]
-pub struct DeleteTask {
-    #[validate(required)]
-    pub revision: i64,
-    #[validate(required)]
-    pub op: Uuid,
-    #[validate(max_length(1000))]
-    pub reason: Option<String>,
-}
-
-#[laravel::input]
-#[validate(authenticated)]
-pub struct CompleteTask {
-    #[validate(required)]
-    pub revision: i64,
-    #[validate(required)]
-    pub op: Uuid,
-    #[serde(default)]
-    pub force: bool,
-}
-
-#[laravel::input]
-#[validate(authenticated)]
-pub struct UndoCompletion {
-    #[validate(required)]
-    pub op: Uuid,
-}
-
-#[laravel::input]
-#[validate(authenticated)]
-pub struct ReopenTask {
-    #[validate(required)]
-    pub revision: i64,
-}
-
-#[laravel::input]
-#[validate(authenticated)]
-pub struct DeleteTasks {
-    #[validate(required)]
-    pub op: Uuid,
-    #[validate(max_length(1000))]
-    pub reason: Option<String>,
-    #[validate(required, min_items(1), max_items(200))]
-    pub ids: Vec<Uuid>,
-}
-
-#[laravel::input]
-#[validate(authenticated)]
-pub struct RestoreTask {
-    #[validate(required)]
-    pub revision: i64,
-    #[validate(required)]
-    pub op: Uuid,
 }
 
 #[derive(Debug, Serialize)]
@@ -538,13 +482,19 @@ pub async fn update(user: &User, task: &Task, input: EditTask) -> laravel::Resul
     .await
 }
 
-pub async fn delete(user: &User, task: &Task, input: DeleteTask) -> laravel::Result<Write> {
-    let delete = at_revision(task, input.revision)
+pub async fn delete(
+    user: &User,
+    task: &Task,
+    revision: i64,
+    op: Uuid,
+    reason: Option<String>,
+) -> laravel::Result<Write> {
+    let delete = at_revision(task, revision)
         .filter(Task::live())
         .update()
         .increment(Task::revision, 1)
         .deleted_at(laravel::now())
-        .deleted_op_id(input.op)
+        .deleted_op_id(op)
         .updated_by(user.id);
 
     db::transaction(async |_| {
@@ -552,13 +502,13 @@ pub async fn delete(user: &User, task: &Task, input: DeleteTask) -> laravel::Res
             return Ok(Write::Stale);
         }
 
-        subtasks::trash_under(user, &[task.id], input.op).await?;
+        subtasks::trash_under(user, &[task.id], op).await?;
 
         audit::record_diff_with_reason(
             user,
             "task.deleted",
             task.id,
-            input.reason,
+            reason,
             audit::Changes::new()
                 .named(&task.title)
                 .removed("title", Some(task.title.clone())),
@@ -570,10 +520,10 @@ pub async fn delete(user: &User, task: &Task, input: DeleteTask) -> laravel::Res
     .await
 }
 
-pub async fn restore(user: &User, task: &Task, input: RestoreTask) -> laravel::Result<Write> {
+pub async fn restore(user: &User, task: &Task, revision: i64, op: Uuid) -> laravel::Result<Write> {
     db::transaction(async |_| {
-        let removed = at_revision(task, input.revision)
-            .filter(Task::deleted_op_id.eq(input.op))
+        let removed = at_revision(task, revision)
+            .filter(Task::deleted_op_id.eq(op))
             .exists()
             .await?;
 
@@ -581,7 +531,7 @@ pub async fn restore(user: &User, task: &Task, input: RestoreTask) -> laravel::R
             return Ok(Write::Stale);
         }
 
-        let rows = of_operation(input.op)
+        let rows = of_operation(op)
             .filter(Task::id.eq(task.id) | Task::parent_id.eq(task.id))
             .get()
             .await?;
@@ -595,14 +545,14 @@ pub async fn restore(user: &User, task: &Task, input: RestoreTask) -> laravel::R
     .await
 }
 
-pub async fn delete_many(user: &User, input: DeleteTasks) -> laravel::Result<u64> {
+pub async fn delete_many(user: &User, op: Uuid, ids: &[Uuid], reason: Option<String>) -> laravel::Result<u64> {
     // A delete loses nothing a reader wrote and can be undone, so it does not name revisions...
     let delete = Task::query()
-        .filter(Task::id.is_in(&input.ids) & Task::live())
+        .filter(Task::id.is_in(ids) & Task::live())
         .update()
         .increment(Task::revision, 1)
         .deleted_at(laravel::now())
-        .deleted_op_id(input.op)
+        .deleted_op_id(op)
         .updated_by(user.id);
 
     db::transaction(async |_| {
@@ -613,11 +563,11 @@ pub async fn delete_many(user: &User, input: DeleteTasks) -> laravel::Result<u64
             return Ok(0);
         }
 
-        for task in of_operation(input.op).get().await? {
-            audit::record(user, "task.deleted", task.id, input.reason.clone()).await?;
+        for task in of_operation(op).get().await? {
+            audit::record(user, "task.deleted", task.id, reason.clone()).await?;
         }
 
-        subtasks::trash_under(user, &input.ids, input.op).await?;
+        subtasks::trash_under(user, ids, op).await?;
 
         Ok(deleted)
     })

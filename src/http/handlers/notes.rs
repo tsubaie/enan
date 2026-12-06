@@ -6,11 +6,27 @@ use serde::Serialize;
 
 use super::people::saved;
 use crate::actions;
-use crate::actions::notes::{DeleteNote, EditNote, NewNote, NoteDetail, NoteQuery};
+use crate::actions::notes::{EditNote, NewNote, NoteDetail, NoteQuery};
 use crate::models::{Note, NotePolicy, NoteType, User};
 use crate::support::locale::Locale;
 use crate::support::notes::{NoteSort, NoteView};
 use crate::support::tasks::today;
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct AtRevision {
+    #[validate(required)]
+    pub revision: i64,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct DeleteNote {
+    #[validate(required)]
+    pub revision: i64,
+    #[validate(required)]
+    pub op: Uuid,
+}
 
 #[laravel::query]
 pub struct NoteFilters {
@@ -126,5 +142,5 @@ pub async fn destroy(
 ) -> laravel::Result<Redirect> {
     user.authorize(NotePolicy::delete, &note).await?;
 
-    saved(actions::notes::delete(&user, &note, input).await?)
+    saved(actions::notes::delete(&user, &note, input.revision, input.op).await?)
 }

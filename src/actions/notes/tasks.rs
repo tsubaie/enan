@@ -8,13 +8,6 @@ use crate::models::{Note, Task, TaskStatus, User};
 
 const ATTACHABLE: u64 = 50;
 
-#[laravel::input]
-#[validate(authenticated)]
-pub struct NewNoteTask {
-    #[validate(required, max_length(500))]
-    pub title: String,
-}
-
 /// NOTES-B09: a task as the note it came out of lists it.
 #[derive(Debug, Serialize)]
 pub struct NoteTask {
@@ -72,7 +65,7 @@ pub async fn attachable() -> laravel::Result<Vec<Attachable>> {
 }
 
 /// NOTES-B09: a new task that names this note. `None` when the note is in the trash.
-pub async fn add(user: &User, note: &Note, input: NewNoteTask) -> laravel::Result<Option<Task>> {
+pub async fn add(user: &User, note: &Note, title: String) -> laravel::Result<Option<Task>> {
     if note.deleted_at.is_some() {
         return Ok(None);
     }
@@ -80,7 +73,7 @@ pub async fn add(user: &User, note: &Note, input: NewNoteTask) -> laravel::Resul
     tasks::create(
         user,
         NewTask {
-            title: input.title,
+            title,
             description: None,
             status: TaskStatus::default(),
             priority: None,

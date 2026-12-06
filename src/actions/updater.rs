@@ -23,14 +23,6 @@ pub fn announced() -> bool {
     status().is_some_and(|status| status.state == "available")
 }
 
-/// ADMIN-B57: Install now names the image the administrator saw.
-#[laravel::input]
-#[validate(authenticated)]
-pub struct InstallUpdate {
-    #[validate(required, max_length(200))]
-    pub id: String,
-}
-
 /// ADMIN-B57: leaves Check now or Install now for the updater, and records who asked.
 pub async fn ask(actor: &User, command: Command) -> laravel::Result<()> {
     let action = match &command {

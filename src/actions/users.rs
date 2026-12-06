@@ -7,7 +7,7 @@ use serde::Serialize;
 use serde_json::json;
 
 use crate::actions::audit;
-use crate::models::{LoginSession, Person, Role, User, UserPolicy};
+use crate::models::{LoginSession, Person, Role, User};
 
 const TEMPORARY_PASSWORD_LENGTH: usize = 24;
 
@@ -28,37 +28,6 @@ pub struct Member {
 pub struct LinkedPerson {
     pub id: Uuid,
     pub name: String,
-}
-
-#[laravel::input]
-#[validate(authorize(UserPolicy::create))]
-pub struct NewUser {
-    #[validate(required, max_length(200))]
-    pub name: String,
-    // An address another account holds, in any case, is refused on its field.
-    #[transform(lowercase)]
-    #[validate(required, email, max_length(320), unique(User::email).message("email_taken"))]
-    pub email: String,
-    #[serde(default)]
-    pub role: Role,
-}
-
-#[laravel::input]
-#[validate(authenticated)]
-pub struct EditUser {
-    #[validate(required)]
-    pub revision: i64,
-    #[validate(required, max_length(200))]
-    pub name: String,
-    pub role: Role,
-    pub is_active: bool,
-}
-
-#[laravel::input]
-#[validate(authenticated)]
-pub struct LinkPerson {
-    /// Empty to unlink.
-    pub person_id: Option<Uuid>,
 }
 
 /// Why a change to a member was refused.
@@ -107,14 +76,14 @@ pub async fn list() -> laravel::Result<Vec<Member>> {
 }
 
 /// ADMIN-B03: the new member and the temporary password, which is shown once and stored only hashed.
-pub async fn create(actor: &User, input: NewUser) -> laravel::Result<(User, String)> {
+pub async fn create(actor: &User, name: &str, email: &str, role: Role) -> laravel::Result<(User, String)> {
     let password = str::random(TEMPORARY_PASSWORD_LENGTH);
 
     let user = db::transaction(async |_| {
         let user = create!(User {
-            name: &input.name,
-            email: &input.email,
-            role: input.role,
+            name: name,
+            email: email,
+            role: role,
             password: password.as_str(),
             email_verified_at: laravel::now(),
         })
@@ -143,23 +112,30 @@ pub async fn create(actor: &User, input: NewUser) -> laravel::Result<(User, Stri
     Ok((user, password))
 }
 
-pub async fn update(actor: &User, member: &User, input: EditUser) -> laravel::Result<Result<(), Refused>> {
+pub async fn update(
+    actor: &User,
+    member: &User,
+    revision: i64,
+    name: &str,
+    role: Role,
+    is_active: bool,
+) -> laravel::Result<Result<(), Refused>> {
     db::transaction(async |_| {
-        let leaving = member.is_admin() && (input.role != Role::Admin || !input.is_active);
+        let leaving = member.is_admin() && (role != Role::Admin || !is_active);
 
         if leaving && User::query().filter(User::active_admins()).count().await? <= 1 {
             return Ok(Err(Refused::LastAdmin));
         }
-        if !input.is_active && member.id == actor.id {
+        if !is_active && member.id == actor.id {
             return Ok(Err(Refused::OwnAccount));
         }
 
         let saved = User::query()
-            .filter(User::id.eq(member.id) & User::revision.eq(input.revision))
+            .filter(User::id.eq(member.id) & User::revision.eq(revision))
             .update()
-            .name(&input.name)
-            .role(input.role)
-            .is_active(input.is_active)
+            .name(name)
+            .role(role)
+            .is_active(is_active)
             .increment(User::revision, 1)
             .await?;
 
@@ -167,7 +143,7 @@ pub async fn update(actor: &User, member: &User, input: EditUser) -> laravel::Re
             return Ok(Err(Refused::Conflict));
         }
         // ADMIN-B03: deactivating ends every session of that member.
-        if !input.is_active {
+        if !is_active {
             end_sessions(member.id).await?;
         }
 
@@ -175,7 +151,7 @@ pub async fn update(actor: &User, member: &User, input: EditUser) -> laravel::Re
             Some(actor),
             "user.updated",
             member.id,
-            json!({ "name": input.name, "role": input.role, "is_active": input.is_active, "_name": member.name }),
+            json!({ "name": name, "role": role, "is_active": is_active, "_name": member.name }),
         )
         .await?;
 
@@ -210,9 +186,9 @@ pub async fn reset_password(actor: &User, member: &User) -> laravel::Result<Stri
 }
 
 /// ADMIN-B06: one person a member, and one member a person.
-pub async fn link_person(actor: &User, member: &User, input: LinkPerson) -> laravel::Result<Result<(), Refused>> {
+pub async fn link_person(actor: &User, member: &User, person_id: Option<Uuid>) -> laravel::Result<Result<(), Refused>> {
     db::transaction(async |_| {
-        if let Some(id) = input.person_id {
+        if let Some(id) = person_id {
             let free = Person::query()
                 .filter(Person::live() & Person::id.eq(id))
                 .filter(Person::user_id.is_null() | Person::user_id.eq(member.id))
@@ -230,7 +206,7 @@ pub async fn link_person(actor: &User, member: &User, input: LinkPerson) -> lara
             .user_id(None::<Uuid>)
             .await?;
 
-        if let Some(id) = input.person_id {
+        if let Some(id) = person_id {
             Person::query()
                 .filter(Person::id.eq(id))
                 .update()
@@ -242,7 +218,7 @@ pub async fn link_person(actor: &User, member: &User, input: LinkPerson) -> lara
             Some(actor),
             "user.person_linked",
             member.id,
-            json!({ "person_id": input.person_id, "_name": member.name }),
+            json!({ "person_id": person_id, "_name": member.name }),
         )
         .await?;
 

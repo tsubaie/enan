@@ -2,8 +2,14 @@ use laravel::prelude::*;
 use laravel::validation::invalid;
 
 use crate::actions;
-use crate::actions::notes::tasks::NewNoteTask;
 use crate::models::{Note, NotePolicy, Task, TaskPolicy, User};
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct NewNoteTask {
+    #[validate(required, max_length(500))]
+    pub title: String,
+}
 
 pub async fn store(
     user: Authenticated<User>,
@@ -13,7 +19,7 @@ pub async fn store(
     user.authorize(NotePolicy::update, &note).await?;
     user.authorize(TaskPolicy::create, ()).await?;
 
-    if actions::notes::tasks::add(&user, &note, input).await?.is_none() {
+    if actions::notes::tasks::add(&user, &note, input.title).await?.is_none() {
         invalid!(title => "rule_violation");
     }
 

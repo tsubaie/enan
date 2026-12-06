@@ -89,47 +89,6 @@ pub struct EditNote {
     pub tags: Sometimes<Vec<String>>,
 }
 
-#[laravel::input]
-#[validate(authenticated)]
-pub struct AtRevision {
-    #[validate(required)]
-    pub revision: i64,
-}
-
-#[laravel::input]
-#[validate(authenticated)]
-pub struct DeleteNote {
-    #[validate(required)]
-    pub revision: i64,
-    #[validate(required)]
-    pub op: Uuid,
-}
-
-#[laravel::input]
-#[validate(authenticated)]
-pub struct DeleteNotes {
-    #[validate(required)]
-    pub op: Uuid,
-    #[validate(required, min_items(1), max_items(200))]
-    pub ids: Vec<Uuid>,
-}
-
-#[laravel::input]
-#[validate(authenticated)]
-pub struct ArchiveNotes {
-    #[validate(required, min_items(1), max_items(200))]
-    pub ids: Vec<Uuid>,
-}
-
-#[laravel::input]
-#[validate(authenticated)]
-pub struct TagNotes {
-    #[validate(required, min_items(1), max_items(200))]
-    pub ids: Vec<Uuid>,
-    #[validate(required, max_length(50))]
-    pub tag: String,
-}
-
 #[derive(Debug, Serialize)]
 pub struct NoteRow {
     pub id: Uuid,
@@ -509,12 +468,12 @@ async fn changes(note: &Note, input: &EditNote, title: &str) -> laravel::Result<
 }
 
 /// NOTES-B25: flips one checklist box of the content. `None` when the content has no such box.
-pub async fn toggle_item(user: &User, note: &Note, index: usize, input: AtRevision) -> laravel::Result<Option<bool>> {
+pub async fn toggle_item(user: &User, note: &Note, index: usize, revision: i64) -> laravel::Result<Option<bool>> {
     let Some(content) = markdown::toggle_task(note.content.as_deref().unwrap_or_default(), index) else {
         return Ok(None);
     };
 
-    let save = at_revision(note, input.revision)
+    let save = at_revision(note, revision)
         .filter(Note::live())
         .update()
         .increment(Note::revision, 1)
@@ -525,8 +484,8 @@ pub async fn toggle_item(user: &User, note: &Note, index: usize, input: AtRevisi
 }
 
 /// NOTES-B10.
-pub async fn archive(user: &User, note: &Note, input: AtRevision) -> laravel::Result<bool> {
-    let save = at_revision(note, input.revision)
+pub async fn archive(user: &User, note: &Note, revision: i64) -> laravel::Result<bool> {
+    let save = at_revision(note, revision)
         .filter(Note::live() & !Note::archived())
         .update()
         .increment(Note::revision, 1)
@@ -536,8 +495,8 @@ pub async fn archive(user: &User, note: &Note, input: AtRevision) -> laravel::Re
     changed(user, note, "note.archived", save).await
 }
 
-pub async fn unarchive(user: &User, note: &Note, input: AtRevision) -> laravel::Result<bool> {
-    let save = at_revision(note, input.revision)
+pub async fn unarchive(user: &User, note: &Note, revision: i64) -> laravel::Result<bool> {
+    let save = at_revision(note, revision)
         .filter(Note::live() & Note::archived())
         .update()
         .increment(Note::revision, 1)
@@ -548,35 +507,35 @@ pub async fn unarchive(user: &User, note: &Note, input: AtRevision) -> laravel::
 }
 
 /// NOTES-B11, NOTES-I07: the trash leaves `archived_at` as it was.
-pub async fn delete(user: &User, note: &Note, input: DeleteNote) -> laravel::Result<bool> {
-    let save = at_revision(note, input.revision)
+pub async fn delete(user: &User, note: &Note, revision: i64, op: Uuid) -> laravel::Result<bool> {
+    let save = at_revision(note, revision)
         .filter(Note::live())
         .update()
         .increment(Note::revision, 1)
         .deleted_at(laravel::now())
-        .deleted_op_id(input.op)
+        .deleted_op_id(op)
         .updated_by(user.id);
 
     changed(user, note, "note.deleted", save).await
 }
 
-pub async fn restore(user: &User, note: &Note, input: DeleteNote) -> laravel::Result<bool> {
+pub async fn restore(user: &User, note: &Note, revision: i64, op: Uuid) -> laravel::Result<bool> {
     db::transaction(async |_| {
-        let removed = at_revision(note, input.revision).filter(Note::deleted_op_id.eq(input.op));
+        let removed = at_revision(note, revision).filter(Note::deleted_op_id.eq(op));
 
         Ok(put_back(user, removed).await? == 1)
     })
     .await
 }
 
-pub async fn delete_many(user: &User, input: DeleteNotes) -> laravel::Result<u64> {
+pub async fn delete_many(user: &User, op: Uuid, ids: &[Uuid]) -> laravel::Result<u64> {
     // A delete loses nothing a reader wrote and can be undone, so it does not name revisions.
     let delete = Note::query()
-        .filter(Note::id.is_in(&input.ids) & Note::live())
+        .filter(Note::id.is_in(ids) & Note::live())
         .update()
         .increment(Note::revision, 1)
         .deleted_at(laravel::now())
-        .deleted_op_id(input.op)
+        .deleted_op_id(op)
         .updated_by(user.id);
 
     db::transaction(async |_| {
@@ -587,7 +546,7 @@ pub async fn delete_many(user: &User, input: DeleteNotes) -> laravel::Result<u64
             return Ok(0);
         }
 
-        for note in of_operation(input.op).get().await? {
+        for note in of_operation(op).get().await? {
             audit::record_diff(
                 user,
                 "note.deleted",
@@ -609,10 +568,10 @@ pub async fn restore_operation(user: &User, op: Uuid) -> laravel::Result<u64> {
 }
 
 /// NOTES-B12: a note that is already archived is left as it is.
-pub async fn archive_many(user: &User, input: ArchiveNotes) -> laravel::Result<()> {
+pub async fn archive_many(user: &User, ids: &[Uuid]) -> laravel::Result<()> {
     db::transaction(async |_| {
         let notes = Note::query()
-            .filter(Note::id.is_in(&input.ids) & Note::live() & !Note::archived())
+            .filter(Note::id.is_in(ids) & Note::live() & !Note::archived())
             .get()
             .await?;
 
@@ -633,14 +592,11 @@ pub async fn archive_many(user: &User, input: ArchiveNotes) -> laravel::Result<(
 }
 
 /// NOTES-B12: a note that has the tag is left as it is; one that is full stops the whole request.
-pub async fn tag_many(user: &User, input: TagNotes) -> laravel::Result<Tagging> {
-    let tag = input.tag.trim();
+pub async fn tag_many(user: &User, ids: &[Uuid], tag: &str) -> laravel::Result<Tagging> {
+    let tag = tag.trim();
 
     db::transaction(async |_| {
-        let notes = Note::query()
-            .filter(Note::id.is_in(&input.ids) & Note::live())
-            .get()
-            .await?;
+        let notes = Note::query().filter(Note::id.is_in(ids) & Note::live()).get().await?;
         let untagged: Vec<Note> = notes
             .into_iter()
             .filter(|note| {

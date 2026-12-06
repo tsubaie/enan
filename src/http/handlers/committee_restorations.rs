@@ -1,8 +1,7 @@
 use laravel::prelude::*;
 
-use super::committees::answer;
+use super::committees::{DeleteCommittee, answer};
 use crate::actions;
-use crate::actions::committees::DeleteCommittee;
 use crate::models::{Committee, CommitteePolicy, User};
 
 pub async fn store(
@@ -12,5 +11,5 @@ pub async fn store(
 ) -> laravel::Result<Redirect> {
     user.authorize(CommitteePolicy::restore, &committee).await?;
 
-    answer(actions::committees::restore(&user, &committee, input).await?)
+    answer(actions::committees::restore(&user, &committee, input.revision, input.op).await?)
 }

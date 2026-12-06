@@ -1,5 +1,4 @@
 use laravel::db;
-use laravel::hash::Password;
 use laravel::model::update;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
@@ -9,43 +8,6 @@ use serde_json::{Value, json};
 use crate::actions::{audit, settings};
 use crate::models::{LoginSession, Person, User};
 use crate::support::settings::USER_KEYS;
-
-#[laravel::input]
-#[validate(authenticated)]
-pub struct UpdateAccount {
-    #[validate(required)]
-    pub revision: i64,
-    #[validate(required, max_length(200))]
-    pub name: String,
-}
-
-#[laravel::input]
-#[validate(authenticated)]
-pub struct ChangeEmail {
-    #[transform(lowercase)]
-    #[validate(required, email, max_length(320))]
-    pub email: String,
-    #[validate(required)]
-    pub current: Password,
-}
-
-#[laravel::input]
-#[validate(authenticated)]
-pub struct ChangePassword {
-    #[validate(required)]
-    pub current: Password,
-    #[validate(required, min_length(12), max_length(256))]
-    pub password: Password,
-}
-
-#[laravel::input]
-#[validate(authenticated)]
-pub struct SetPreference {
-    #[validate(required, max_length(64))]
-    pub key: String,
-    /// Empty for "use the workspace default" (ACCT-I03).
-    pub value: Option<String>,
-}
 
 /// ACCT-B05: the person this member is in the directory: shown, not edited.
 #[derive(Debug, Serialize)]
@@ -140,11 +102,11 @@ pub async fn preference(user: &User, key: &str) -> laravel::Result<Value> {
 }
 
 /// ACCT-B01: `false` when the account changed since the page loaded it.
-pub async fn rename(user: &User, input: &UpdateAccount) -> laravel::Result<bool> {
+pub async fn rename(user: &User, revision: i64, name: &str) -> laravel::Result<bool> {
     let saved = User::query()
-        .filter(User::id.eq(user.id) & User::revision.eq(input.revision))
+        .filter(User::id.eq(user.id) & User::revision.eq(revision))
         .update()
-        .name(&input.name)
+        .name(name)
         .increment(User::revision, 1)
         .await?;
 

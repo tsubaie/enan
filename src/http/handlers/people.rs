@@ -5,11 +5,20 @@ use laravel::validation::invalid;
 use serde::Serialize;
 
 use crate::actions;
-use crate::actions::people::{DeletePerson, EditPerson, NewPerson, PersonDetail, PersonQuery};
+use crate::actions::people::{EditPerson, NewPerson, PersonDetail, PersonQuery};
 use crate::models::{Person, PersonPolicy, User};
 use crate::support::locale::Locale;
 use crate::support::people::PersonView;
 use crate::support::tasks::today;
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct DeletePerson {
+    #[validate(required)]
+    pub revision: i64,
+    #[validate(required)]
+    pub op: Uuid,
+}
 
 #[laravel::query]
 pub struct PersonFilters {
@@ -112,7 +121,7 @@ pub async fn destroy(
 ) -> laravel::Result<Redirect> {
     user.authorize(PersonPolicy::delete, &person).await?;
 
-    saved(actions::people::delete(&user, &person, input).await?)
+    saved(actions::people::delete(&user, &person, input.revision, input.op).await?)
 }
 
 /// A write that found the record changed since the reader loaded it is a conflict on its revision.

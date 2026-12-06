@@ -72,22 +72,6 @@ pub struct EditCommittee {
     pub status: Sometimes<CommitteeStatus>,
 }
 
-#[laravel::input]
-#[validate(authenticated)]
-pub struct DeleteCommittee {
-    #[validate(required)]
-    pub revision: i64,
-    #[validate(required)]
-    pub op: Uuid,
-}
-
-#[laravel::input]
-#[validate(authenticated)]
-pub struct OrderCommittees {
-    #[validate(required, min_items(1), max_items(200))]
-    pub ids: Vec<Uuid>,
-}
-
 /// What became of a write that names a committee.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Write {
@@ -410,14 +394,14 @@ fn changes(committee: &Committee, input: &EditCommittee, name: &str) -> Vec<(&'s
     out
 }
 
-pub async fn delete(user: &User, committee: &Committee, input: DeleteCommittee) -> laravel::Result<bool> {
+pub async fn delete(user: &User, committee: &Committee, revision: i64, op: Uuid) -> laravel::Result<bool> {
     // COMM-I03: the tasks and notes of the committee keep naming it, so a restore puts everything back.
-    let delete = at_revision(committee, input.revision)
+    let delete = at_revision(committee, revision)
         .filter(Committee::live())
         .update()
         .increment(Committee::revision, 1)
         .deleted_at(laravel::now())
-        .deleted_op_id(input.op)
+        .deleted_op_id(op)
         .updated_by(user.id);
 
     db::transaction(async |_| {
@@ -440,9 +424,9 @@ pub async fn delete(user: &User, committee: &Committee, input: DeleteCommittee) 
     .await
 }
 
-pub async fn restore(user: &User, committee: &Committee, input: DeleteCommittee) -> laravel::Result<Write> {
-    let restore = at_revision(committee, input.revision)
-        .filter(Committee::trashed() & Committee::deleted_op_id.eq(input.op))
+pub async fn restore(user: &User, committee: &Committee, revision: i64, op: Uuid) -> laravel::Result<Write> {
+    let restore = at_revision(committee, revision)
+        .filter(Committee::trashed() & Committee::deleted_op_id.eq(op))
         .update()
         .increment(Committee::revision, 1)
         .deleted_at(None::<Timestamp>)

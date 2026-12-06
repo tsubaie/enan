@@ -5,11 +5,20 @@ use serde::Serialize;
 
 use super::people::saved;
 use crate::actions;
-use crate::actions::kpis::{DeleteKpi, EditKpi, KpiDetail, KpiQuery, Named, NewKpi};
+use crate::actions::kpis::{EditKpi, KpiDetail, KpiQuery, Named, NewKpi};
 use crate::models::{Kpi, KpiPolicy, ObjectivePolicy, User};
 use crate::support::kpis::{Compare, KpiSort, KpiView};
 use crate::support::locale::Locale;
 use crate::support::tasks::today;
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct DeleteKpi {
+    #[validate(required)]
+    pub revision: i64,
+    #[validate(required)]
+    pub op: Uuid,
+}
 
 #[laravel::query]
 pub struct KpiFilters {
@@ -120,5 +129,5 @@ pub async fn update(user: Authenticated<User>, kpi: Kpi, Valid(input): Valid<Edi
 pub async fn destroy(user: Authenticated<User>, kpi: Kpi, Valid(input): Valid<DeleteKpi>) -> laravel::Result<Redirect> {
     user.authorize(KpiPolicy::delete, &kpi).await?;
 
-    saved(actions::kpis::delete(&user, &kpi, input).await?)
+    saved(actions::kpis::delete(&user, &kpi, input.revision, input.op).await?)
 }

@@ -85,24 +85,6 @@ pub struct EditPerson {
     pub initials: Sometimes<Option<String>>,
 }
 
-#[laravel::input]
-#[validate(authenticated)]
-pub struct DeletePerson {
-    #[validate(required)]
-    pub revision: i64,
-    #[validate(required)]
-    pub op: Uuid,
-}
-
-#[laravel::input]
-#[validate(authenticated)]
-pub struct DeletePeople {
-    #[validate(required)]
-    pub op: Uuid,
-    #[validate(required, min_items(1), max_items(200))]
-    pub ids: Vec<Uuid>,
-}
-
 #[derive(Debug, Serialize)]
 pub struct PersonRow {
     pub id: Uuid,
@@ -525,14 +507,14 @@ fn changes(person: &Person, input: &EditPerson, name: &str) -> Vec<(&'static str
     out
 }
 
-pub async fn delete(user: &User, person: &Person, input: DeletePerson) -> laravel::Result<bool> {
+pub async fn delete(user: &User, person: &Person, revision: i64, op: Uuid) -> laravel::Result<bool> {
     // PEOPLE-I05: the tasks this person owns keep their owner, so a restore puts everything back.
-    let delete = at_revision(person, input.revision)
+    let delete = at_revision(person, revision)
         .filter(Person::live())
         .update()
         .increment(Person::revision, 1)
         .deleted_at(laravel::now())
-        .deleted_op_id(input.op)
+        .deleted_op_id(op)
         .updated_by(user.id);
 
     db::transaction(async |_| {
@@ -555,23 +537,23 @@ pub async fn delete(user: &User, person: &Person, input: DeletePerson) -> larave
     .await
 }
 
-pub async fn restore(user: &User, person: &Person, input: DeletePerson) -> laravel::Result<bool> {
+pub async fn restore(user: &User, person: &Person, revision: i64, op: Uuid) -> laravel::Result<bool> {
     db::transaction(async |_| {
-        let removed = at_revision(person, input.revision).filter(Person::deleted_op_id.eq(input.op));
+        let removed = at_revision(person, revision).filter(Person::deleted_op_id.eq(op));
 
         Ok(put_back(user, removed).await? == 1)
     })
     .await
 }
 
-pub async fn delete_many(user: &User, input: DeletePeople) -> laravel::Result<u64> {
+pub async fn delete_many(user: &User, op: Uuid, ids: &[Uuid]) -> laravel::Result<u64> {
     // A delete loses nothing a reader wrote and can be undone, so it does not name revisions...
     let delete = Person::query()
-        .filter(Person::id.is_in(&input.ids) & Person::live())
+        .filter(Person::id.is_in(ids) & Person::live())
         .update()
         .increment(Person::revision, 1)
         .deleted_at(laravel::now())
-        .deleted_op_id(input.op)
+        .deleted_op_id(op)
         .updated_by(user.id);
 
     db::transaction(async |_| {
@@ -582,7 +564,7 @@ pub async fn delete_many(user: &User, input: DeletePeople) -> laravel::Result<u6
             return Ok(0);
         }
 
-        for person in of_operation(input.op).get().await? {
+        for person in of_operation(op).get().await? {
             audit::record_diff(
                 user,
                 "person.deleted",

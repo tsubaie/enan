@@ -7,8 +7,16 @@ use laravel::time::ToSpan;
 use laravel::validation::{ValidRequest, invalid};
 
 use crate::actions;
-use crate::actions::account::ChangePassword;
 use crate::models::User;
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct ChangePassword {
+    #[validate(required)]
+    pub current: Password,
+    #[validate(required, min_length(12), max_length(256))]
+    pub password: Password,
+}
 
 /// ACCT-B02: five wrong current passwords in fifteen minutes close the check, so a stolen session
 /// cannot guess its way to a new password.
