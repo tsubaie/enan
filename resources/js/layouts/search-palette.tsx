@@ -1,0 +1,260 @@
+import { router } from '@inertiajs/react';
+import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+
+import { MIN_SEARCH_LENGTH, SearchPalette, type SearchHit, type SearchScope } from '@/components/SearchPalette';
+
+type SearchApi = {
+    open: (initialQuery?: string) => void;
+    close: () => void;
+    setScope: (scope: SearchScope | null) => void;
+};
+
+const SearchContext = createContext<SearchApi | null>(null);
+
+export function useGlobalSearch() {
+    return use(SearchContext);
+}
+
+// SEARCH-B12: an entity list registers itself while mounted so the palette offers to filter it in place.
+export function useSearchScope(label: string, onSearch: (query: string) => void) {
+    const api = useGlobalSearch();
+    const latest = useRef(onSearch);
+    latest.current = onSearch;
+
+    useEffect(() => {
+        if (!api) {
+            return;
+        }
+        api.setScope({ label, search: (query) => latest.current(query) });
+
+        return () => api.setScope(null);
+    }, [api, label]);
+}
+
+type ResponseState = {
+    hits: SearchHit[];
+    unavailable: string[];
+};
+
+const EMPTY: ResponseState = { hits: [], unavailable: [] };
+const RECENT_LIMIT = 5;
+
+function recentKey(userKey: string) {
+    return `enan.search.recent.${userKey}`;
+}
+
+function isValidHit(value: unknown): value is SearchHit {
+    if (typeof value !== 'object' || value === null) {
+        return false;
+    }
+    const candidate = value as Record<string, unknown>;
+    return (
+        typeof candidate.module === 'string' &&
+        typeof candidate.id === 'string' &&
+        typeof candidate.title === 'string' &&
+        (candidate.subtitle === null || typeof candidate.subtitle === 'string') &&
+        typeof candidate.href === 'string' &&
+        candidate.href.startsWith('/') &&
+        (candidate.rank === 0 || candidate.rank === 1)
+    );
+}
+
+function readRecent(userKey: string | null): SearchHit[] {
+    if (!userKey || typeof window === 'undefined') {
+        return [];
+    }
+    try {
+        const raw = window.localStorage.getItem(recentKey(userKey));
+        if (!raw) {
+            return [];
+        }
+        const parsed: unknown = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed.filter(isValidHit).slice(0, RECENT_LIMIT) : [];
+    } catch {
+        return [];
+    }
+}
+
+function writeRecent(userKey: string | null, items: SearchHit[]) {
+    if (!userKey || typeof window === 'undefined') {
+        return;
+    }
+    try {
+        if (items.length === 0) {
+            window.localStorage.removeItem(recentKey(userKey));
+        } else {
+            window.localStorage.setItem(recentKey(userKey), JSON.stringify(items.slice(0, RECENT_LIMIT)));
+        }
+    } catch {
+        // Storage can be unavailable in private browsing; recent hits are optional convenience.
+    }
+}
+
+export function SearchPaletteProvider({
+    enabled,
+    userKey = null,
+    children,
+}: {
+    enabled: boolean;
+    userKey?: string | null;
+    children: ReactNode;
+}) {
+    const [open, setOpen] = useState(false);
+    const [query, setQuery] = useState('');
+    const [scope, setScope] = useState<SearchScope | null>(null);
+    const [pending, setPending] = useState(false);
+    const [response, setResponse] = useState<ResponseState>(EMPTY);
+    const [recent, setRecent] = useState<SearchHit[]>(() => readRecent(userKey));
+
+    useEffect(() => {
+        setRecent(readRecent(userKey));
+    }, [userKey]);
+
+    const openPalette = useCallback((initialQuery = '') => {
+        setQuery(initialQuery);
+        setOpen(true);
+    }, []);
+
+    const closePalette = useCallback(() => {
+        setOpen(false);
+        setQuery('');
+        setResponse(EMPTY);
+        setPending(false);
+    }, []);
+
+    const handleOpenChange = useCallback(
+        (next: boolean) => {
+            if (next) {
+                setOpen(true);
+            } else {
+                closePalette();
+            }
+        },
+        [closePalette],
+    );
+
+    // SEARCH-B08: ⌘K / Ctrl+K opens or closes the palette without changing the URL.
+    // Match `event.code === 'KeyK'` as well as `event.key` so it works on Arabic keyboard layouts,
+    // and listen in the capture phase so it fires even when focus is inside an input or dialog.
+    useEffect(() => {
+        if (!enabled) {
+            return;
+        }
+
+        function onKeyDown(event: KeyboardEvent) {
+            if (
+                (event.metaKey || event.ctrlKey) &&
+                !event.altKey &&
+                !event.shiftKey &&
+                (event.code === 'KeyK' || event.key.toLowerCase() === 'k')
+            ) {
+                event.preventDefault();
+                event.stopPropagation();
+                if (open) {
+                    closePalette();
+                } else {
+                    setOpen(true);
+                }
+            }
+        }
+
+        window.addEventListener('keydown', onKeyDown, true);
+
+        return () => window.removeEventListener('keydown', onKeyDown, true);
+    }, [enabled, open, closePalette]);
+
+    // SEARCH-B09: debounce 200 ms and cancel superseded requests via AbortController.
+    useEffect(() => {
+        if (!open || !enabled) {
+            return;
+        }
+
+        const trimmed = query.trim();
+        if (trimmed.length < MIN_SEARCH_LENGTH) {
+            setResponse(EMPTY);
+            setPending(false);
+            return;
+        }
+
+        const controller = new AbortController();
+        setPending(true);
+
+        const timer = setTimeout(() => {
+            fetch(`/search?q=${encodeURIComponent(trimmed)}`, {
+                headers: { Accept: 'application/json' },
+                signal: controller.signal,
+            })
+                .then((res) => (res.ok ? (res.json() as Promise<ResponseState>) : Promise.reject(new Error())))
+                .then((data) => {
+                    setResponse({
+                        hits: Array.isArray(data.hits) ? data.hits : [],
+                        unavailable: Array.isArray(data.unavailable) ? data.unavailable : [],
+                    });
+                    setPending(false);
+                })
+                .catch((error: unknown) => {
+                    if (error instanceof DOMException && error.name === 'AbortError') {
+                        return;
+                    }
+                    setResponse(EMPTY);
+                    setPending(false);
+                });
+        }, 200);
+
+        return () => {
+            clearTimeout(timer);
+            controller.abort();
+        };
+    }, [open, enabled, query]);
+
+    const openHit = useCallback(
+        (hit: SearchHit) => {
+            setRecent((prev) => {
+                const next = [hit, ...prev.filter((item) => item.id !== hit.id || item.module !== hit.module)].slice(
+                    0,
+                    RECENT_LIMIT,
+                );
+                writeRecent(userKey, next);
+                return next;
+            });
+            closePalette();
+            router.visit(hit.href);
+        },
+        [closePalette, userKey],
+    );
+
+    const clearRecent = useCallback(() => {
+        setRecent([]);
+        writeRecent(userKey, []);
+    }, [userKey]);
+
+    const handOver = useCallback(() => {
+        const phrase = query.trim();
+        closePalette();
+        scope?.search(phrase);
+    }, [query, closePalette, scope]);
+
+    const api = useMemo(() => ({ open: openPalette, close: closePalette, setScope }), [openPalette, closePalette]);
+
+    return (
+        <SearchContext value={api}>
+            {children}
+            {enabled && (
+                <SearchPalette
+                    open={open}
+                    query={query}
+                    pending={pending}
+                    hits={response.hits}
+                    recent={recent}
+                    unavailable={response.unavailable}
+                    scope={scope}
+                    onOpenChange={handleOpenChange}
+                    onQueryChange={setQuery}
+                    onOpenHit={openHit}
+                    onClearRecent={clearRecent}
+                    onScope={handOver}
+                />
+            )}
+        </SearchContext>
+    );
+}

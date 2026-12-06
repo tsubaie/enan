@@ -1,0 +1,128 @@
+import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
+
+import { renderWithMessages } from '@/testing/render';
+
+import { SearchPalette, type SearchHit } from './SearchPalette';
+
+const taskHit: SearchHit = {
+    module: 'tasks',
+    id: '11111111-1111-1111-1111-111111111111',
+    title: 'Budget review',
+    subtitle: 'Finance Committee',
+    href: '/tasks?panel=11111111-1111-1111-1111-111111111111',
+    rank: 0,
+};
+
+const noteHit: SearchHit = {
+    module: 'notes',
+    id: '22222222-2222-2222-2222-222222222222',
+    title: 'Q4 budget notes',
+    subtitle: '2026-12-06',
+    href: '/notes?panel=22222222-2222-2222-2222-222222222222',
+    rank: 1,
+};
+
+afterEach(cleanup);
+
+describe('SearchPalette', () => {
+    it('SEARCH-B02: shows the minimum-length hint for queries under two characters', () => {
+        renderWithMessages(
+            <SearchPalette
+                open={true}
+                query="b"
+                pending={false}
+                hits={[]}
+                unavailable={[]}
+                scope={null}
+                onOpenChange={() => {}}
+                onQueryChange={() => {}}
+                onOpenHit={() => {}}
+                onScope={() => {}}
+            />,
+        );
+
+        expect(screen.getByText('Type at least two characters to search.')).toBeTruthy();
+    });
+
+    it('SEARCH-B03, B04: groups hits by module, formats date subtitles, and names unavailable modules', () => {
+        renderWithMessages(
+            <SearchPalette
+                open={true}
+                query="budget"
+                pending={false}
+                hits={[taskHit, noteHit]}
+                unavailable={['kpis']}
+                scope={null}
+                onOpenChange={() => {}}
+                onQueryChange={() => {}}
+                onOpenHit={() => {}}
+                onScope={() => {}}
+            />,
+        );
+
+        expect(screen.getByRole('status').textContent).toContain('KPIs');
+        expect(screen.getByRole('heading', { name: 'Tasks' })).toBeTruthy();
+        expect(screen.getByRole('heading', { name: 'Notes' })).toBeTruthy();
+        expect(screen.getByText('Finance Committee')).toBeTruthy();
+        expect(screen.getByText('Dec 6, 2026')).toBeTruthy();
+    });
+
+    it('SEARCH-B08, B12: supports keyboard navigation across the scope row and hits', () => {
+        const onOpenHit = vi.fn();
+        const onScope = vi.fn();
+
+        renderWithMessages(
+            <SearchPalette
+                open={true}
+                query="budget"
+                pending={false}
+                hits={[taskHit, noteHit]}
+                unavailable={[]}
+                scope={{ label: 'Tasks', search: () => {} }}
+                onOpenChange={() => {}}
+                onQueryChange={() => {}}
+                onOpenHit={onOpenHit}
+                onScope={onScope}
+            />,
+        );
+
+        const input = screen.getByRole('searchbox');
+
+        // Row 0 is the list hand-off row.
+        fireEvent.keyDown(input, { key: 'Enter' });
+        expect(onScope).toHaveBeenCalledTimes(1);
+
+        // ArrowDown moves to taskHit, then to noteHit; Enter opens noteHit.
+        fireEvent.keyDown(input, { key: 'ArrowDown' });
+        fireEvent.keyDown(input, { key: 'ArrowDown' });
+        fireEvent.keyDown(input, { key: 'Enter' });
+        expect(onOpenHit).toHaveBeenCalledWith(noteHit);
+    });
+
+    it('SEARCH-B10: shows recent hits when the query is empty and lets the user clear them', () => {
+        const onClearRecent = vi.fn();
+
+        renderWithMessages(
+            <SearchPalette
+                open={true}
+                query=""
+                pending={false}
+                hits={[]}
+                recent={[taskHit]}
+                unavailable={[]}
+                scope={null}
+                onOpenChange={() => {}}
+                onQueryChange={() => {}}
+                onOpenHit={() => {}}
+                onClearRecent={onClearRecent}
+                onScope={() => {}}
+            />,
+        );
+
+        expect(screen.getByRole('heading', { name: 'Recent' })).toBeTruthy();
+        expect(screen.getByText('Budget review')).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+        expect(onClearRecent).toHaveBeenCalledTimes(1);
+    });
+});
