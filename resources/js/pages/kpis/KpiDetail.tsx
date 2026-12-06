@@ -180,8 +180,7 @@ function KpiHeadline({ kpi }: { kpi: KpiRecord }) {
     }
 
     return (
-        <div className="grid justify-items-center gap-3">
-            <PeriodReading kpi={kpi} view={view} />
+        <div className="grid justify-items-center gap-4">
             <Segmented
                 label={t('measuredAgainst')}
                 value={chosen}
@@ -192,6 +191,7 @@ function KpiHeadline({ kpi }: { kpi: KpiRecord }) {
                 onChange={setChosen}
                 className="justify-self-center"
             />
+            <PeriodReading kpi={kpi} view={view} />
         </div>
     );
 }
