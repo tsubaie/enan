@@ -1,4 +1,4 @@
-import type { Activity } from '@/entity/core/types';
+import type { Activity, Comment } from '@/entity/core/types';
 import type { Task } from '@/pages/tasks/types';
 
 import type { Frequency, Period } from './periods';
@@ -75,6 +75,9 @@ export type KpiRecord = Kpi & {
     targets: Target[];
     periods: PeriodView[];
     activity: Activity[];
+    comments: Comment[];
+    can_comment: boolean;
+    max_pinned_comments: number;
 };
 
 /** What a save may carry (`EditKpi` in src/actions/kpis.rs), without the revision. */

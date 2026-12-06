@@ -1,5 +1,5 @@
-use app::http::handlers::{comment_likes, comment_pins, comments, people, sessions, tasks};
-use app::models::{Comment, CommentLike, Person, Task, User};
+use app::http::handlers::{comment_likes, comment_pins, comments, kpis, people, sessions, tasks};
+use app::models::{Comment, CommentLike, Kpi, Person, Task, User};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 
@@ -304,6 +304,38 @@ async fn people_b14_a_person_takes_comments_likes_and_a_pin_until_trashed(app: A
         .equals("detail.comments.0.author.name", "Noura")
         .equals("detail.comments.0.likes", 1)
         .equals("detail.comments.0.pinned", true);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn kpis_b33_a_kpi_takes_comments_until_trashed(app: Application) -> laravel::Result<()> {
+    let user = create!(User::factory() { name: "Noura" }).await?;
+    let kpi = Kpi::factory().create().await?;
+    let trashed = Kpi::factory().trashed().create().await?;
+    let record = format!("{}?panel={}", route!(kpis::index)?, kpi.id);
+    let about = |kpi: &Kpi| json!({"entity_type": "kpi", "entity_id": kpi.id, "body": "Margins dipped in March"});
+
+    app.post(route!(comments::store)?)
+        .acting_as(&user)
+        .from(&record)
+        .json(about(&kpi))
+        .await
+        .assert_redirect_back_without_errors();
+    app.post(route!(comments::store)?)
+        .acting_as(&user)
+        .json(about(&trashed))
+        .await
+        .assert_status(403);
+
+    app.get(&record)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .has_count("detail.comments", 1)
+        .equals("detail.can_comment", true)
+        .equals("detail.comments.0.body", "Margins dipped in March")
+        .equals("detail.comments.0.author.name", "Noura");
 
     Ok(())
 }

@@ -177,6 +177,10 @@ impl KpiPolicy {
     pub fn reorder(_user: &User) -> bool {
         true
     }
+
+    pub fn comment(_user: &User, kpi: &Kpi) -> bool {
+        kpi.deleted_at.is_none()
+    }
 }
 
 #[factory(Kpi)]

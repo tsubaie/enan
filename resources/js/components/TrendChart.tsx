@@ -22,12 +22,17 @@ const fills: Record<Tone | 'series', string> = {
 };
 
 const VIEW = { width: 560, height: 240, top: 34, bottom: 26, side: 12 };
-const BAR = { wide: 56, narrow: 36, cap: 4 };
+const BAR = { widest: 64, cap: 4 };
 const figure = 'fill-text-muted text-[11px] tabular-nums';
+const onBar = 'fill-on-accent text-[11px] font-medium tabular-nums';
+// About what one character of a figure takes at this size: enough to tell whether it fits its bar.
+const CHARACTER = 6.2;
 
 // Ported from Enan's TrendChart (KPIS-B05): a bar a period for the reading, and the targets as a
 // line of dots over them, each mark carrying its own figure, so there is no value axis to read
-// across to. Drawn as plain SVG: the original's chart library is not a dependency of this
+// across to. A reading's figure sits inside its bar at the foot, clear of the target line; one too
+// long for the bar's width runs up the bar, and a bar too short for either carries it on top.
+// Drawn as plain SVG: the original's chart library is not a dependency of this
 // application, so a mark has no tooltip here; the figures and the table under it say the same.
 export function TrendChart({ series, labels, format, tone = 'series', rtl = false }: Props) {
     const hasTarget = series.some((point) => point.target !== null);
@@ -35,12 +40,19 @@ export function TrendChart({ series, labels, format, tone = 'series', rtl = fals
         Math.max(1, ...series.flatMap((point) => [Math.abs(point.value ?? 0), Math.abs(point.target ?? 0)])) * 1.25;
     const floor = VIEW.height - VIEW.bottom;
     const slot = (VIEW.width - VIEW.side * 2) / series.length;
-    const bar = Math.min(series.length < 4 ? BAR.wide : BAR.narrow, slot * 0.7);
+    const bar = Math.min(BAR.widest, slot * 0.7);
     const centre = (index: number) => VIEW.side + slot * ((rtl ? series.length - 1 - index : index) + 0.5);
     const height = (value: number) => (Math.abs(value) / top) * (floor - VIEW.top);
-    const targets = series.flatMap((point, index) =>
-        point.target === null ? [] : [{ x: centre(index), y: floor - height(point.target), point }],
-    );
+    const targets = series.flatMap((point, index) => {
+        if (point.target === null) {
+            return [];
+        }
+
+        const y = floor - height(point.target);
+
+        // The figure stands over the dot, and over the bar too when the bar is the taller.
+        return [{ x: centre(index), y, label: Math.min(y - 12, floor - height(point.value ?? 0) - 6), point }];
+    });
 
     return (
         <figure className="m-0 grid gap-2">
@@ -68,14 +80,12 @@ export function TrendChart({ series, labels, format, tone = 'series', rtl = fals
                                     rx={BAR.cap}
                                     className={fills[tone]}
                                 />
-                                <text
+                                <Reading
+                                    text={format(point.value)}
                                     x={centre(index)}
-                                    y={floor - height(point.value) - 6}
-                                    textAnchor="middle"
-                                    className={figure}
-                                >
-                                    {format(point.value)}
-                                </text>
+                                    floor={floor}
+                                    bar={{ width: bar, height: height(point.value) }}
+                                />
                             </>
                         )}
                         <text x={centre(index)} y={VIEW.height - 8} textAnchor="middle" className={figure}>
@@ -91,10 +101,10 @@ export function TrendChart({ series, labels, format, tone = 'series', rtl = fals
                         className="stroke-text-muted"
                     />
                 )}
-                {targets.map(({ x, y, point }) => (
+                {targets.map(({ x, y, label, point }) => (
                     <g key={point.key}>
                         <circle cx={x} cy={y} r={4} strokeWidth={2} className="fill-text-muted stroke-surface" />
-                        <text x={x} y={y - 20} textAnchor="middle" className={figure}>
+                        <text x={x} y={label} textAnchor="middle" className={figure}>
                             {format(point.target ?? 0)}
                         </text>
                     </g>
@@ -121,6 +131,52 @@ export function TrendChart({ series, labels, format, tone = 'series', rtl = fals
                 </tbody>
             </table>
         </figure>
+    );
+}
+
+function Reading({
+    text,
+    x,
+    floor,
+    bar,
+}: {
+    text: string;
+    x: number;
+    floor: number;
+    bar: { width: number; height: number };
+}) {
+    const wide = text.length * CHARACTER;
+
+    if (wide <= bar.width - 8 && bar.height >= 20) {
+        return (
+            <text x={x} y={floor - 8} textAnchor="middle" className={onBar}>
+                {text}
+            </text>
+        );
+    }
+
+    if (bar.height >= wide + 14) {
+        // Anchored at its middle, so it reads the same whichever way the page's text runs.
+        const middle = floor - 8 - wide / 2;
+
+        return (
+            <text
+                x={x}
+                y={middle}
+                textAnchor="middle"
+                dominantBaseline="central"
+                transform={`rotate(-90 ${x} ${middle})`}
+                className={onBar}
+            >
+                {text}
+            </text>
+        );
+    }
+
+    return (
+        <text x={x} y={floor - bar.height - 6} textAnchor="middle" className={figure}>
+            {text}
+        </text>
     );
 }
 

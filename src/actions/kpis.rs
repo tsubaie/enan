@@ -11,8 +11,8 @@ use laravel::time::civil::Date;
 use laravel::validation::Sometimes;
 use serde::Serialize;
 
-use crate::actions::audit;
 use crate::actions::tasks::Owner;
+use crate::actions::{audit, comments};
 use crate::models::{Direction, Frequency, Kpi, KpiPolicy, KpiReading, KpiTarget, Objective, Person, Unit, User};
 use crate::support::kpis::{
     Compare, Facts, KpiSort, KpiView, MeasuredAt, Meta, PeriodView, Point, Status, Target, needs_attention,
@@ -220,6 +220,10 @@ pub struct KpiDetail {
     /// KPIS-B03: the effective period with the one either side.
     pub periods: Vec<PeriodView>,
     pub activity: Vec<audit::Activity>,
+    pub comments: Vec<comments::Posted>,
+    pub can_comment: bool,
+    /// EP-B53: how many comments a record keeps pinned, for the page to say so.
+    pub max_pinned_comments: usize,
 }
 
 /// What became of a reading that was sent.
@@ -273,7 +277,7 @@ pub async fn counts(query: &KpiQuery) -> laravel::Result<HashMap<KpiView, usize>
         .collect())
 }
 
-pub async fn detail(mut kpi: Kpi) -> laravel::Result<KpiDetail> {
+pub async fn detail(mut kpi: Kpi, viewer: &User, can_comment: bool) -> laravel::Result<KpiDetail> {
     let at = measured_at(None).await?;
     kpi.load((Kpi::objective, Kpi::owner)).await?;
 
@@ -336,6 +340,9 @@ pub async fn detail(mut kpi: Kpi) -> laravel::Result<KpiDetail> {
             .collect(),
         periods,
         activity: audit::history(kpi.id, kpi.created_at, "", Vec::new()).await?,
+        comments: comments::list("kpi", kpi.id, viewer).await?,
+        can_comment,
+        max_pinned_comments: comments::max_pinned(),
         row: KpiRow::of(kpi, meta),
     })
 }

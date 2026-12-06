@@ -6,14 +6,16 @@ import { Button } from '@/components/Button';
 import { Checkbox } from '@/components/Checkbox';
 import { ChoiceSelect } from '@/components/ChoiceSelect';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/Dialog';
-import { Input } from '@/components/Input';
 import { Gauge } from '@/components/Meter';
 import { Property, PropertySheet } from '@/components/Property';
 import { RecordSection } from '@/components/RecordSection';
 import { RecordTextField } from '@/components/RecordTextField';
-import { RecordTitleField, recordField, recordTitle } from '@/components/RecordTitleField';
+import { RecordTitleField, recordTitle } from '@/components/RecordTitleField';
 import { Segmented } from '@/components/Segmented';
+import { TextValue } from '@/components/TextValue';
 import { TrendChart } from '@/components/TrendChart';
+import { useComments } from '@/entity/adapter/useComments';
+import { EntityComments } from '@/entity/core/EntityComments';
 import type { RecordApi } from '@/entity/core/types';
 import { cn } from '@/lib/cn';
 import { usePlainDate } from '@/lib/format';
@@ -41,6 +43,8 @@ type Props = {
     people: Assignee[];
     objectives: ObjectiveOption[];
     api: RecordApi<KpiPatch>;
+    /** The signed-in member's name, for the mark beside the comment being written. */
+    me?: string | undefined;
 };
 
 type Save = (patch: KpiPatch) => void;
@@ -50,10 +54,11 @@ type Save = (patch: KpiPatch) => void;
 // owner's own words on why it moved, who holds it, then the trend. What a KPI is maintained from
 // (its readings and its year of targets) opens in a dialog, and the definition, set once, folds
 // away at the end.
-export function KpiDetail({ kpi, today, people, objectives, api }: Props) {
+export function KpiDetail({ kpi, today, people, objectives, api, me }: Props) {
     const t = useTranslations('kpis');
     const common = useTranslations('common');
     const deleted = kpi.deleted_at !== null;
+    const comments = useComments('kpi', kpi.id, 'kpis');
 
     return (
         <div className="@container grid min-w-0 gap-7">
@@ -74,7 +79,7 @@ export function KpiDetail({ kpi, today, people, objectives, api }: Props) {
                 <KpiHeadline kpi={kpi} />
                 <LatestNote kpi={kpi} />
                 <fieldset disabled={deleted} data-autosave={true} className="grid min-w-0">
-                    <PropertySheet>
+                    <PropertySheet layout="strip">
                         <Property label={t('owner')} quiet={true} empty={!kpi.owner}>
                             <OwnerSelect
                                 value={kpi.owner?.id ?? ''}
@@ -109,6 +114,13 @@ export function KpiDetail({ kpi, today, people, objectives, api }: Props) {
                     </RecordSection>
                 </fieldset>
             </Fold>
+            <EntityComments
+                comments={kpi.comments}
+                canComment={kpi.can_comment}
+                maxPinned={kpi.max_pinned_comments}
+                me={me}
+                {...comments}
+            />
         </div>
     );
 }
@@ -268,18 +280,17 @@ function Reminder({ kpi, save }: { kpi: KpiRecord; save: Save }) {
     const t = useTranslations('kpis');
 
     return (
-        <span className="grid gap-1 px-2.5 py-1 text-sm font-light">
-            <span className="flex min-h-9 items-center gap-3">
-                <Checkbox
-                    aria-label={t('remindersEnabled')}
-                    checked={kpi.reminders_enabled}
-                    onCheckedChange={(reminders_enabled) => save({ reminders_enabled })}
-                />
-                {t('remindersEnabled')}
-            </span>
-            <span className="text-xs text-text-muted">
-                {kpi.owner ? t('reminderNoLogin', { name: kpi.owner.name }) : t('reminderNoOwner')}
-            </span>
+        // The cell says it in two words; the whole sentence is the box's name, and the hint is on hover.
+        <span
+            title={kpi.owner ? t('reminderNoLogin', { name: kpi.owner.name }) : t('reminderNoOwner')}
+            className="flex min-h-9 items-center gap-2 px-2.5 text-sm"
+        >
+            <Checkbox
+                aria-label={t('remindersEnabled')}
+                checked={kpi.reminders_enabled}
+                onCheckedChange={(reminders_enabled) => save({ reminders_enabled })}
+            />
+            {t('remindersValue')}
         </span>
     );
 }
@@ -416,8 +427,8 @@ function Definition({ kpi, save }: { kpi: KpiRecord; save: Save }) {
     const common = useTranslations('common');
 
     return (
-        <PropertySheet>
-            <Property label={t('direction')}>
+        <PropertySheet layout="strip">
+            <Property label={t('direction')} wide={true}>
                 <DirectionToggle value={kpi.direction} onChange={(direction) => save({ direction })} />
             </Property>
             <Property label={t('unit')} quiet={true}>
@@ -432,22 +443,12 @@ function Definition({ kpi, save }: { kpi: KpiRecord; save: Save }) {
                 />
             </Property>
             <Property label={t('category')} quiet={true} empty={!kpi.category}>
-                <Input
-                    // Re-based whenever the saved category changes.
-                    key={kpi.category ?? ''}
-                    defaultValue={kpi.category ?? ''}
-                    maxLength={100}
-                    autoComplete="off"
-                    aria-label={t('category')}
+                <TextValue
+                    value={kpi.category ?? ''}
+                    label={t('category')}
                     placeholder={common('addValue')}
-                    className={cn(recordField, 'px-2 rtl:text-right')}
-                    onBlur={(event) => {
-                        const category = event.target.value.trim();
-
-                        if (category !== (kpi.category ?? '')) {
-                            save({ category: category || null });
-                        }
-                    }}
+                    maxLength={100}
+                    save={(category) => save({ category })}
                 />
             </Property>
         </PropertySheet>

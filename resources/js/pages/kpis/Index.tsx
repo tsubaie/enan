@@ -12,6 +12,8 @@ import { useKpiColumns } from './columns';
 import { CreateKpi } from './CreateKpi';
 import { KpiCard } from './KpiCard';
 import { KpiDetail } from './KpiDetail';
+import type { SharedProps } from '@/types/shared';
+
 import { KpiMove } from './KpiMove';
 import type { Kpi, KpiPatch, KpiRecord, ObjectiveOption } from './types';
 import { useKpiFacets, useKpiGroup, useKpiMode, useKpiSorts, useKpiViews } from './views';
@@ -32,7 +34,7 @@ type Props = {
     manages_objectives: boolean;
     /** Today in the workspace's timezone, `YYYY-MM-DD`. */
     today: string;
-};
+} & Pick<SharedProps, 'user'>;
 
 export default function Index(props: Props) {
     const { kpis, filters, objectives, assignees, today } = props;
@@ -90,7 +92,14 @@ export default function Index(props: Props) {
             pageSize={kpis.per_page}
             readOnly={(kpi) => kpi.deleted_at !== null}
             record={(kpi, api) => (
-                <KpiDetail kpi={kpi} today={today} people={assignees} objectives={objectives} api={api} />
+                <KpiDetail
+                    kpi={kpi}
+                    today={today}
+                    people={assignees}
+                    objectives={objectives}
+                    api={api}
+                    me={props.user?.name}
+                />
             )}
             createForm={(api) => <CreateKpi api={api} people={assignees} objectives={objectives} />}
         />
