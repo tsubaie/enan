@@ -12,7 +12,7 @@ import { useKpiLabels } from './labels';
 import { periodOf, periodsPerYear } from './periods';
 import type { KpiRecord, Target } from './types';
 
-type Props = { kpi: KpiRecord; today: string; editable: boolean; saved: () => void };
+type Props = { kpi: KpiRecord; today: string; editable: boolean };
 
 const valuesFor = (targets: Target[], year: number, periods: number[]) =>
     periods.map((period) => {
@@ -37,8 +37,9 @@ export function targetItems(data: Record<string, unknown>, periods: number[]) {
 
 // Ported from Enan's KpiTargets (KPIS-B08): one year at a time, a field a period, saved together.
 // Clearing a field and saving removes that period's target.
-export function KpiTargets({ kpi, today, editable, saved }: Props) {
+export function KpiTargets({ kpi, today, editable }: Props) {
     const t = useTranslations('kpis');
+    const common = useTranslations('common');
     const errors = useTranslations('errors');
     const labels = useKpiLabels();
     const periods = Array.from({ length: periodsPerYear(kpi.frequency) }, (_, index) => index + 1);
@@ -57,24 +58,23 @@ export function KpiTargets({ kpi, today, editable, saved }: Props) {
         <Form
             action={`/kpis/${kpi.id}/targets`}
             method="put"
-            className="grid gap-3"
+            className="grid gap-3 px-2"
             options={{ preserveScroll: true, preserveState: true }}
             transform={(data) => targetItems(data, periods)}
-            onSuccess={saved}
         >
-            {({ errors: failed, processing }) => (
+            {({ errors: failed, processing, recentlySuccessful }) => (
                 <>
                     <input type="hidden" name="year" value={year} />
                     <div
                         role="group"
                         aria-label={t('year')}
-                        className="inline-flex items-center gap-0.5 justify-self-start rounded-lg border p-0.5"
+                        className="inline-flex items-center gap-0.5 justify-self-start rounded-full border p-0.5"
                     >
                         <Button
                             variant="ghost"
                             size="sm"
                             aria-label={t('previousYear')}
-                            className="size-7 px-0 text-text-muted"
+                            className="size-7 rounded-full px-0 text-text-muted"
                             onClick={() => pick(year - 1)}
                         >
                             <ChevronLeft className="size-4 rtl:rotate-180" aria-hidden={true} />
@@ -87,7 +87,7 @@ export function KpiTargets({ kpi, today, editable, saved }: Props) {
                             variant="ghost"
                             size="sm"
                             aria-label={t('nextYear')}
-                            className="size-7 px-0 text-text-muted"
+                            className="size-7 rounded-full px-0 text-text-muted"
                             onClick={() => pick(year + 1)}
                         >
                             <ChevronRight className="size-4 rtl:rotate-180" aria-hidden={true} />
@@ -114,14 +114,18 @@ export function KpiTargets({ kpi, today, editable, saved }: Props) {
                                 )}
                             </Field>
                         ))}
-                        <Button type="submit" disabled={processing}>
+                        <Button type="submit" variant="secondary" disabled={processing}>
                             {t('setYear')}
                         </Button>
+                        {/* The targets stay where they are once saved, so the save itself is said. */}
+                        <span role="status" className="self-center text-xs text-text-muted empty:hidden">
+                            {recentlySuccessful && common('saved')}
+                        </span>
                     </div>
                     <p className="text-xs text-text-muted">
                         {t('targetsHint', { unit: labels.unit(kpi.unit).toLocaleLowerCase() })}
                     </p>
-                    <div role="status">
+                    <div role="status" className="empty:hidden">
                         {Object.keys(failed).length > 0 && <ErrorPanel>{errors('validation_failed')}</ErrorPanel>}
                     </div>
                 </>
@@ -137,7 +141,7 @@ function TargetsRead({ kpi, periods }: { kpi: KpiRecord; periods: number[] }) {
     const years = [...new Set(kpi.targets.map((target) => target.year))].toSorted((a, b) => a - b);
 
     if (kpi.targets.length === 0) {
-        return <p className="text-sm text-text-muted">{t('noTargets')}</p>;
+        return <p className="px-2 text-sm text-text-muted">{t('noTargets')}</p>;
     }
 
     return (

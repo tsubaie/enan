@@ -1,11 +1,9 @@
-import { ChevronRight, ListOrdered, Target } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useLocale, useTranslations } from 'use-intl';
 
-import { Button } from '@/components/Button';
 import { Checkbox } from '@/components/Checkbox';
 import { ChoiceSelect } from '@/components/ChoiceSelect';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/Dialog';
 import { Gauge } from '@/components/Meter';
 import { Property, PropertySheet } from '@/components/Property';
 import { RecordSection } from '@/components/RecordSection';
@@ -101,7 +99,10 @@ export function KpiDetail({ kpi, today, people, objectives, api, me }: Props) {
             <section aria-label={t('trend')} className="min-w-0">
                 <KpiTrend kpi={kpi} today={today} />
             </section>
-            <Maintenance kpi={kpi} today={today} editable={!deleted} />
+            <KpiReadings kpi={kpi} today={today} editable={!deleted} />
+            <Fold title={t('targets')}>
+                <KpiTargets kpi={kpi} today={today} editable={!deleted} />
+            </Fold>
             <Fold title={t('definition')}>
                 <fieldset disabled={deleted} data-autosave={true} className="grid min-w-0 gap-6">
                     <Definition kpi={kpi} save={api.save} />
@@ -375,47 +376,6 @@ function KpiTrend({ kpi, today }: { kpi: KpiRecord; today: string }) {
 }
 
 // The two things a KPI is maintained from, each saying on its face how much sits behind it.
-function Maintenance({ kpi, today, editable }: { kpi: KpiRecord; today: string; editable: boolean }) {
-    const t = useTranslations('kpis');
-    const common = useTranslations('common');
-    const [task, setTask] = useState<'readings' | 'targets' | null>(null);
-
-    return (
-        <section className="flex flex-wrap gap-2">
-            <Button variant="secondary" size="sm" className="font-light" onClick={() => setTask('readings')}>
-                <ListOrdered className="size-4" aria-hidden={true} />
-                {t('readings')}
-                <span className="text-text-muted">· {t('readingCount', { count: kpi.readings.length })}</span>
-            </Button>
-            <Button variant="secondary" size="sm" className="font-light" onClick={() => setTask('targets')}>
-                <Target className="size-4" aria-hidden={true} />
-                {t('targets')}
-                <span className="text-text-muted">· {t('targetCount', { count: kpi.targets.length })}</span>
-            </Button>
-            <Dialog open={task !== null} onOpenChange={(open) => !open && setTask(null)}>
-                {/* Only the body scrolls, so a long history never scrolls its own way out of reach. */}
-                <DialogContent
-                    sheet={true}
-                    closeLabel={common('close')}
-                    className="max-h-[85dvh] grid-rows-[auto_auto_minmax(0,1fr)] lg:max-w-3xl"
-                >
-                    <DialogTitle>{t(task === 'targets' ? 'targets' : 'readings')}</DialogTitle>
-                    <DialogDescription dir="auto">
-                        {t(task === 'targets' ? 'targetsIntro' : 'readingsIntro', { name: kpi.name })}
-                    </DialogDescription>
-                    <div className="min-h-0 overflow-y-auto">
-                        {task === 'targets' ? (
-                            <KpiTargets kpi={kpi} today={today} editable={editable} saved={() => setTask(null)} />
-                        ) : (
-                            <KpiReadings kpi={kpi} today={today} editable={editable} />
-                        )}
-                    </div>
-                </DialogContent>
-            </Dialog>
-        </section>
-    );
-}
-
 // Native disclosure: keyboard-operable, and no state of its own. The chevron turns with it.
 function Fold({ title, children }: { title: string; children: ReactNode }) {
     return (
