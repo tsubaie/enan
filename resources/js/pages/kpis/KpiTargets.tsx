@@ -58,42 +58,63 @@ export function KpiTargets({ kpi, today, editable }: Props) {
         <Form
             action={`/kpis/${kpi.id}/targets`}
             method="put"
-            className="grid gap-3 px-2"
+            className="@container grid gap-4 rounded-2xl bg-text/[0.03] p-4 ring-1 ring-text/[0.08]"
             options={{ preserveScroll: true, preserveState: true }}
             transform={(data) => targetItems(data, periods)}
         >
             {({ errors: failed, processing, recentlySuccessful }) => (
                 <>
                     <input type="hidden" name="year" value={year} />
-                    <div
-                        role="group"
-                        aria-label={t('year')}
-                        className="inline-flex items-center gap-0.5 justify-self-start rounded-full border p-0.5"
-                    >
-                        <Button
-                            variant="ghost"
-                            size="sm"
-                            aria-label={t('previousYear')}
-                            className="size-7 rounded-full px-0 text-text-muted"
-                            onClick={() => pick(year - 1)}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div
+                            role="group"
+                            aria-label={t('year')}
+                            className="inline-flex items-center gap-0.5 rounded-full bg-text/[0.05] p-0.5 ring-1 ring-text/10"
                         >
-                            <ChevronLeft className="size-4 rtl:rotate-180" aria-hidden={true} />
-                        </Button>
-                        {/* The figure is what changes when an arrow is pressed, so it is what is announced. */}
-                        <span role="status" className="min-w-14 text-center text-sm font-medium tabular-nums">
-                            {labels.year(year)}
-                        </span>
-                        <Button
-                            variant="ghost"
-                            size="sm"
-                            aria-label={t('nextYear')}
-                            className="size-7 rounded-full px-0 text-text-muted"
-                            onClick={() => pick(year + 1)}
-                        >
-                            <ChevronRight className="size-4 rtl:rotate-180" aria-hidden={true} />
-                        </Button>
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                aria-label={t('previousYear')}
+                                className="size-7 rounded-full px-0 text-text-muted hover:text-text"
+                                onClick={() => pick(year - 1)}
+                            >
+                                <ChevronLeft className="size-4 rtl:rotate-180" aria-hidden={true} />
+                            </Button>
+                            {/* The figure is what changes when an arrow is pressed, so it is what is announced. */}
+                            <span role="status" className="min-w-14 text-center text-xs font-semibold tabular-nums">
+                                {labels.year(year)}
+                            </span>
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                aria-label={t('nextYear')}
+                                className="size-7 rounded-full px-0 text-text-muted hover:text-text"
+                                onClick={() => pick(year + 1)}
+                            >
+                                <ChevronRight className="size-4 rtl:rotate-180" aria-hidden={true} />
+                            </Button>
+                        </div>
+                        <div className="flex items-center gap-2.5">
+                            {/* The targets stay where they are once saved, so the save itself is said. */}
+                            <span role="status" className="text-xs text-text-muted empty:hidden">
+                                {recentlySuccessful && common('saved')}
+                            </span>
+                            <Button
+                                type="submit"
+                                variant="secondary"
+                                size="sm"
+                                disabled={processing}
+                                className="h-8 rounded-full px-4 text-xs font-medium"
+                            >
+                                {t('setYear')}
+                            </Button>
+                        </div>
                     </div>
-                    <div className="flex flex-wrap items-end gap-3">
+                    <div
+                        className={
+                            periods.length === 1 ? 'grid max-w-48 gap-3' : 'grid grid-cols-2 gap-3 @sm:grid-cols-4'
+                        }
+                    >
                         {periods.map((period) => (
                             <Field key={period} label={labels.periodShort(period, kpi.frequency)}>
                                 {(control) => (
@@ -101,7 +122,7 @@ export function KpiTargets({ kpi, today, editable }: Props) {
                                         {...control}
                                         name={`target_${period}`}
                                         unit={kpi.unit}
-                                        className="w-24"
+                                        className="w-full"
                                         value={draft[period - 1] ?? ''}
                                         onChange={(event) =>
                                             setDraft((values) =>
@@ -114,15 +135,8 @@ export function KpiTargets({ kpi, today, editable }: Props) {
                                 )}
                             </Field>
                         ))}
-                        <Button type="submit" variant="secondary" disabled={processing}>
-                            {t('setYear')}
-                        </Button>
-                        {/* The targets stay where they are once saved, so the save itself is said. */}
-                        <span role="status" className="self-center text-xs text-text-muted empty:hidden">
-                            {recentlySuccessful && common('saved')}
-                        </span>
                     </div>
-                    <p className="text-xs text-text-muted">
+                    <p className="text-[0.6875rem] text-text-muted/75">
                         {t('targetsHint', { unit: labels.unit(kpi.unit).toLocaleLowerCase() })}
                     </p>
                     <div role="status" className="empty:hidden">
@@ -145,36 +159,42 @@ function TargetsRead({ kpi, periods }: { kpi: KpiRecord; periods: number[] }) {
     }
 
     return (
-        <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+        <div className="overflow-x-auto rounded-2xl bg-text/[0.03] ring-1 ring-text/[0.08]">
+            <table className="w-full border-collapse text-sm">
                 <caption className="sr-only">{t('targetsCaption', { name: kpi.name })}</caption>
-                <thead className="text-xs text-text-muted">
+                <thead className="bg-text/[0.03] text-[0.6875rem] font-medium text-text-muted/80">
                     <tr>
-                        <th scope="col" className="px-2 py-2 text-start font-normal">
+                        <th scope="col" className="px-3.5 py-2.5 text-start font-medium">
                             {t('year')}
                         </th>
                         {periods.map((period) => (
-                            <th key={period} scope="col" className="px-2 py-2 text-end font-normal">
+                            <th key={period} scope="col" className="px-3.5 py-2.5 text-end font-medium">
                                 {labels.periodShort(period, kpi.frequency)}
                             </th>
                         ))}
                     </tr>
                 </thead>
-                <tbody>
+                <tbody className="divide-y divide-text/[0.06]">
                     {years.map((row) => (
-                        <tr key={row} className="border-t">
-                            <th scope="row" className="px-2 py-2 text-start font-normal tabular-nums">
+                        <tr key={row} className="transition-colors hover:bg-text/[0.04]">
+                            <th
+                                scope="row"
+                                className="px-3.5 py-2.5 text-start text-xs font-medium text-text-muted/90 tabular-nums"
+                            >
                                 {labels.year(row)}
                             </th>
                             {periods.map((period) => {
                                 const target = kpi.targets.find((item) => item.year === row && item.period === period);
 
                                 return (
-                                    <td key={period} className="px-2 py-2 text-end whitespace-nowrap tabular-nums">
+                                    <td
+                                        key={period}
+                                        className="px-3.5 py-2.5 text-end text-[0.8125rem] font-semibold whitespace-nowrap tabular-nums"
+                                    >
                                         {target ? (
                                             labels.value(target.target_value, kpi.unit)
                                         ) : (
-                                            <span className="text-text-muted">{t('unset')}</span>
+                                            <span className="font-normal text-text-muted">{t('unset')}</span>
                                         )}
                                     </td>
                                 );

@@ -1,4 +1,6 @@
-import type { ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
+
+import { cn } from '@/lib/cn';
 
 import type { Tone } from './Meter';
 
@@ -15,145 +17,255 @@ type Props = {
     series: TrendPoint[];
     labels: { period: string; value: string; target: string; caption: string };
     format: (value: number) => string;
+    /** Shorter form for labels drawn inside/beside bars; hover summary and table always use `format`. */
+    formatCompact?: (value: number) => string;
     tone?: Tone | 'series';
     /** The periods run from the right, the way the page is read. */
     rtl?: boolean;
 };
 
-const fills: Record<Tone | 'series', string> = {
-    positive: 'fill-status-good',
-    caution: 'fill-status-warn',
-    negative: 'fill-status-bad',
-    neutral: 'fill-text-muted',
-    series: 'fill-accent',
+const TONES: readonly (Tone | 'series')[] = ['positive', 'caution', 'negative', 'neutral', 'series'];
+
+const toneColors: Record<Tone | 'series', string> = {
+    positive: 'var(--color-status-good)',
+    caution: 'var(--color-status-warn)',
+    negative: 'var(--color-status-bad)',
+    neutral: 'var(--color-text-muted)',
+    series: 'var(--color-accent)',
 };
 
-const VIEW = { width: 560, height: 240, top: 34, bottom: 26, side: 12 };
-const BAR = { widest: 64, cap: 4 };
-const figure = 'fill-text-muted text-[11px] tabular-nums';
-const onBar = 'fill-on-accent text-[11px] font-medium tabular-nums';
+const VIEW = { width: 560, height: 188, top: 14, bottom: 26, side: 16 };
+const BAR = { widest: 50, cap: 8 };
+const GRID_STEPS = [0.25, 0.5, 0.75];
+const readingInk = 'fill-text text-[11px] font-medium tabular-nums';
+const readingAbove = 'fill-text text-[11px] font-semibold tabular-nums';
 // About what one character of a figure takes at this size: enough to tell whether it fits its bar.
 const CHARACTER = 6.2;
 
-// Ported from Enan's TrendChart (KPIS-B05): a bar a period for the reading, in the colour of what
-// that period's reading says, and each period's target as a tick across its own bar: a target is
-// a figure a period, not one line moving through time. Each mark carries its own figure, so there
-// is no value axis to read across to: the reading inside its bar at the foot, and the target at
-// the left end of its tick, or over the tick where the bars stand too close for that. A reading
-// too long for the bar's width runs up the bar, and a bar too short for it carries it on top.
-// Drawn as plain SVG: the original's chart library is not a dependency of this application, so a
-// mark has no tooltip here; the figures and the table under it say the same.
-export function TrendChart({ series, labels, format, tone = 'series', rtl = false }: Props) {
+// Ported from Enan's TrendChart (KPIS-B05): a luminous gradient bar per period for the reading, in
+// the colour of that period's status, and each period's target as a discrete fine dashed tick
+// across its column. Subtle horizontal hairlines anchor the vertical scale; hovering a period
+// softly focuses its column and surfaces its exact figures in the header.
+export function TrendChart({ series, labels, format, formatCompact, tone = 'series', rtl = false }: Props) {
+    const id = useId();
+    const [active, setActive] = useState<string | null>(null);
+    const compact = formatCompact ?? format;
     const hasTarget = series.some((point) => point.target !== null);
     const top =
-        Math.max(1, ...series.flatMap((point) => [Math.abs(point.value ?? 0), Math.abs(point.target ?? 0)])) * 1.25;
+        Math.max(1, ...series.flatMap((point) => [Math.abs(point.value ?? 0), Math.abs(point.target ?? 0)])) * 1.12;
     const floor = VIEW.height - VIEW.bottom;
-    const slot = (VIEW.width - VIEW.side * 2) / series.length;
-    const bar = Math.min(BAR.widest, slot * 0.7);
-    // A target's tick reaches a little past its bar on both sides.
-    const reach = bar / 2 + 7;
-    const centre = (index: number) => VIEW.side + slot * ((rtl ? series.length - 1 - index : index) + 0.5);
-    const height = (value: number) => (Math.abs(value) / top) * (floor - VIEW.top);
+    const plotHeight = floor - VIEW.top;
+    const plotStart = VIEW.side;
+    const plotEnd = VIEW.width - VIEW.side;
+    const slot = (plotEnd - plotStart) / series.length;
+    const bar = Math.min(BAR.widest, slot * 0.6);
+    const reach = bar / 2 + 8;
+    const centre = (index: number) => plotStart + slot * ((rtl ? series.length - 1 - index : index) + 0.5);
+    const height = (value: number) => (Math.abs(value) / top) * plotHeight;
     const marks = series.map((point, index) => {
         const tall = point.value === null ? 0 : height(point.value);
         const reading = point.value === null ? null : format(point.value);
+        const readingShort = point.value === null ? null : compact(point.value);
+        const resolvedTone = point.tone ?? tone;
 
         return {
             point,
+            resolvedTone,
             x: centre(index),
             tall,
             reading,
-            set: setting(reading ?? '', { width: bar, height: tall }),
-            aim: point.target === null ? null : { y: floor - height(point.target), text: format(point.target) },
+            readingShort,
+            set: setting(readingShort ?? '', { width: bar, height: tall }),
+            aim:
+                point.target === null
+                    ? null
+                    : { y: floor - height(point.target), text: format(point.target), short: compact(point.target) },
         };
     });
-    // A target's figure stands at the left end of its tick when every one of them has the room:
-    // between two ticks, and between the first tick and the drawing's edge.
     const room = Math.min(slot - reach * 2 - 8, VIEW.side + slot / 2 - reach - 5);
-    const beside = marks.every(({ aim }) => aim === null || aim.text.length * CHARACTER <= room);
+    const beside = marks.every(({ aim }) => aim === null || aim.short.length * CHARACTER <= room);
+    const hovered = marks.find((mark) => mark.point.key === active);
 
     return (
-        <figure className="m-0 grid gap-2">
-            {hasTarget && (
-                <figcaption className="flex flex-wrap items-center gap-4 text-xs text-text-muted">
-                    <Key label={labels.target}>
-                        <line
-                            x1={1}
-                            x2={13}
-                            y1={5}
-                            y2={5}
-                            strokeWidth={2}
-                            strokeLinecap="round"
-                            className="stroke-text"
-                        />
-                    </Key>
+        <figure className="m-0 grid gap-1">
+            {(hasTarget || hovered) && (
+                <figcaption className="flex min-h-5 flex-wrap items-center justify-between gap-x-4 gap-y-1 px-1 text-xs text-text-muted">
+                    {hasTarget ? (
+                        <Key label={labels.target}>
+                            <line
+                                x1={1}
+                                x2={15}
+                                y1={5}
+                                y2={5}
+                                strokeWidth={1.5}
+                                strokeDasharray="3 2.5"
+                                strokeLinecap="round"
+                                className="stroke-text/75"
+                            />
+                        </Key>
+                    ) : (
+                        <span />
+                    )}
+                    {hovered && (
+                        <span className="flex flex-wrap items-center gap-x-2 text-[0.75rem] tabular-nums">
+                            <span className="font-medium text-text">{hovered.point.label}</span>
+                            {hovered.reading !== null && (
+                                <>
+                                    <span aria-hidden={true} className="text-text-muted/40">
+                                        ·
+                                    </span>
+                                    <span>
+                                        {labels.value}:{' '}
+                                        <strong className="font-semibold text-text">{hovered.reading}</strong>
+                                    </span>
+                                </>
+                            )}
+                            {hovered.aim !== null && (
+                                <>
+                                    <span aria-hidden={true} className="text-text-muted/40">
+                                        ·
+                                    </span>
+                                    <span>
+                                        {labels.target}:{' '}
+                                        <strong className="font-medium text-text/90">{hovered.aim.text}</strong>
+                                    </span>
+                                </>
+                            )}
+                        </span>
+                    )}
                 </figcaption>
             )}
-            <svg viewBox={`0 0 ${VIEW.width} ${VIEW.height}`} aria-hidden={true} className="h-60 w-full">
-                <line x1={0} x2={VIEW.width} y1={floor} y2={floor} className="stroke-border" />
-                {marks.map(({ point, x, tall, reading, set, aim }) => (
-                    <g key={point.key}>
-                        {point.value !== null && (
+            <svg
+                viewBox={`0 0 ${VIEW.width} ${VIEW.height}`}
+                aria-hidden={true}
+                className="h-48 w-full select-none"
+                onMouseLeave={() => setActive(null)}
+            >
+                <defs>
+                    {TONES.map((name) => (
+                        <linearGradient key={name} id={`${id}-${name}`} x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stopColor={toneColors[name]} stopOpacity="0.82" />
+                            <stop offset="55%" stopColor={toneColors[name]} stopOpacity="0.46" />
+                            <stop offset="100%" stopColor={toneColors[name]} stopOpacity="0.14" />
+                        </linearGradient>
+                    ))}
+                </defs>
+                {GRID_STEPS.map((ratio) => {
+                    const y = floor - plotHeight * ratio;
+
+                    return (
+                        <line
+                            key={ratio}
+                            x1={plotStart}
+                            x2={plotEnd}
+                            y1={y}
+                            y2={y}
+                            strokeDasharray="3 4"
+                            className="stroke-text/[0.07]"
+                        />
+                    );
+                })}
+                <line x1={plotStart} x2={plotEnd} y1={floor} y2={floor} className="stroke-border/60" />
+                {marks.map(({ point, resolvedTone, x, tall, readingShort, set, aim }) => {
+                    const dimmed = active !== null && active !== point.key;
+                    const barX = x - bar / 2;
+                    const barY = floor - tall;
+                    const radius = Math.min(BAR.cap, bar / 2, tall);
+                    const avoidY = aim?.y ?? null;
+
+                    return (
+                        <g
+                            key={point.key}
+                            className={cn('transition-opacity duration-150', dimmed ? 'opacity-40' : 'opacity-100')}
+                            onMouseEnter={() => setActive(point.key)}
+                        >
+                            {/* Transparent column hit zone so hovering anywhere in the period focuses it smoothly. */}
                             <rect
-                                x={x - bar / 2}
-                                y={floor - tall}
-                                width={bar}
-                                height={tall}
-                                rx={BAR.cap}
-                                className={fills[point.tone ?? tone]}
+                                x={x - slot / 2}
+                                y={0}
+                                width={slot}
+                                height={VIEW.height}
+                                className="fill-transparent"
                             />
-                        )}
-                        {reading !== null && <Reading text={reading} set={set} x={x} floor={floor} tall={tall} />}
-                        {aim !== null && (
-                            <>
-                                {/* A rim in the surface's colour keeps the tick readable where it crosses its bar. */}
-                                <line
-                                    x1={x - reach}
-                                    x2={x + reach}
-                                    y1={aim.y}
-                                    y2={aim.y}
-                                    strokeWidth={5}
-                                    strokeLinecap="round"
-                                    className="stroke-surface"
+                            {point.value !== null && tall > 0 && (
+                                <>
+                                    <path
+                                        d={roundedTopBar(barX, barY, bar, tall, radius)}
+                                        fill={`url(#${id}-${resolvedTone})`}
+                                        data-bar={true}
+                                        data-tone={resolvedTone}
+                                    />
+                                    <path
+                                        d={roundedTopCap(barX, barY, bar, radius)}
+                                        fill="none"
+                                        stroke={toneColors[resolvedTone]}
+                                        strokeOpacity="0.85"
+                                        strokeWidth={1.25}
+                                        strokeLinecap="round"
+                                    />
+                                </>
+                            )}
+                            {readingShort !== null && (
+                                <Reading
+                                    text={readingShort}
+                                    set={set}
+                                    x={x}
+                                    floor={floor}
+                                    tall={tall}
+                                    avoidY={avoidY}
                                 />
-                                <line
-                                    x1={x - reach}
-                                    x2={x + reach}
-                                    y1={aim.y}
-                                    y2={aim.y}
-                                    strokeWidth={2}
-                                    strokeLinecap="round"
-                                    className="stroke-text"
-                                    data-target={true}
-                                />
-                                {beside ? (
-                                    <text
-                                        x={x - reach - 5}
-                                        y={aim.y}
-                                        // The figure's right edge meets the tick, whichever way the page's text runs.
-                                        textAnchor={rtl ? 'start' : 'end'}
-                                        dominantBaseline="central"
-                                        className={figure}
-                                    >
-                                        {aim.text}
-                                    </text>
-                                ) : (
-                                    <text
-                                        x={x}
-                                        y={Math.min(aim.y - 9, floor - tall - (set === 'above' ? 20 : 6))}
-                                        textAnchor="middle"
-                                        className={figure}
-                                    >
-                                        {aim.text}
-                                    </text>
+                            )}
+                            {aim !== null && (
+                                <>
+                                    <line
+                                        x1={x - reach}
+                                        x2={x + reach}
+                                        y1={aim.y}
+                                        y2={aim.y}
+                                        strokeWidth={1.5}
+                                        strokeDasharray="3 3"
+                                        strokeLinecap="round"
+                                        className="stroke-text/75"
+                                        data-target={true}
+                                    />
+                                    <circle cx={x - reach} cy={aim.y} r={1.75} className="fill-text/80" />
+                                    <circle cx={x + reach} cy={aim.y} r={1.75} className="fill-text/80" />
+                                    {beside ? (
+                                        <text
+                                            x={x - reach - 6}
+                                            y={aim.y}
+                                            textAnchor={rtl ? 'start' : 'end'}
+                                            dominantBaseline="central"
+                                            className="fill-text-muted/90 text-[10.5px] font-medium tabular-nums"
+                                        >
+                                            {aim.short}
+                                        </text>
+                                    ) : (
+                                        <text
+                                            x={x}
+                                            y={Math.min(aim.y - 8, floor - tall - (set === 'above' ? 22 : 8))}
+                                            textAnchor="middle"
+                                            className="fill-text-muted/90 text-[10.5px] font-medium tabular-nums"
+                                        >
+                                            {aim.short}
+                                        </text>
+                                    )}
+                                </>
+                            )}
+                            <text
+                                x={x}
+                                y={VIEW.height - 9}
+                                textAnchor="middle"
+                                className={cn(
+                                    'text-[11px] tabular-nums transition-colors',
+                                    active === point.key ? 'fill-text font-medium' : 'fill-text-muted',
                                 )}
-                            </>
-                        )}
-                        <text x={x} y={VIEW.height - 8} textAnchor="middle" className={figure}>
-                            {point.label}
-                        </text>
-                    </g>
-                ))}
+                            >
+                                {point.label}
+                            </text>
+                        </g>
+                    );
+                })}
             </svg>
             {/* The same figures as a table, for a reader who is not shown the drawing. */}
             <table className="sr-only">
@@ -179,17 +291,36 @@ export function TrendChart({ series, labels, format, tone = 'series', rtl = fals
     );
 }
 
-type Setting = 'across' | 'along' | 'above';
+/** A bar with rounded top corners and a flat foot resting cleanly on the baseline. */
+function roundedTopBar(x: number, y: number, width: number, height: number, r: number): string {
+    return [
+        `M ${x} ${y + height}`,
+        `V ${y + r}`,
+        `A ${r} ${r} 0 0 1 ${x + r} ${y}`,
+        `H ${x + width - r}`,
+        `A ${r} ${r} 0 0 1 ${x + width} ${y + r}`,
+        `V ${y + height}`,
+        'Z',
+    ].join(' ');
+}
 
-/** Where a bar's figure goes: across its foot, running up it, or on top of a bar too small for it. */
+/** A crisp luminous highlight tracing just the rounded top edge of a bar. */
+function roundedTopCap(x: number, y: number, width: number, r: number): string {
+    return [
+        `M ${x + 0.5} ${y + r}`,
+        `A ${r} ${r} 0 0 1 ${x + r} ${y + 0.5}`,
+        `H ${x + width - r}`,
+        `A ${r} ${r} 0 0 1 ${x + width - 0.5} ${y + r}`,
+    ].join(' ');
+}
+
+type Setting = 'across' | 'above';
+
+/** Where a bar's figure goes: horizontally across its foot, or on top when the bar is too small or narrow. */
 function setting(text: string, bar: { width: number; height: number }): Setting {
     const wide = text.length * CHARACTER;
 
-    if (wide <= bar.width - 8 && bar.height >= 20) {
-        return 'across';
-    }
-
-    return bar.height >= wide + 14 ? 'along' : 'above';
+    return wide <= bar.width - 4 && bar.height >= 22 ? 'across' : 'above';
 }
 
 function Reading({
@@ -198,41 +329,28 @@ function Reading({
     x,
     floor,
     tall,
+    avoidY,
 }: {
     text: string;
     set: Setting;
     x: number;
     floor: number;
     tall: number;
+    avoidY: number | null;
 }) {
     if (set === 'above') {
+        const baseY = floor - tall - 7;
+        const y = avoidY !== null && Math.abs(baseY - avoidY) < 12 ? Math.min(baseY, avoidY - 8) : baseY;
+
         return (
-            <text x={x} y={floor - tall - 6} textAnchor="middle" className={figure}>
+            <text x={x} y={y} textAnchor="middle" className={readingAbove}>
                 {text}
             </text>
         );
     }
-
-    if (set === 'across') {
-        return (
-            <text x={x} y={floor - 8} textAnchor="middle" className={onBar}>
-                {text}
-            </text>
-        );
-    }
-
-    // Anchored at its middle, so it reads the same whichever way the page's text runs.
-    const middle = floor - 8 - (text.length * CHARACTER) / 2;
 
     return (
-        <text
-            x={x}
-            y={middle}
-            textAnchor="middle"
-            dominantBaseline="central"
-            transform={`rotate(-90 ${x} ${middle})`}
-            className={onBar}
-        >
+        <text x={x} y={floor - 9} textAnchor="middle" className={readingInk}>
             {text}
         </text>
     );
@@ -241,7 +359,7 @@ function Reading({
 function Key({ label, children }: { label: string; children: ReactNode }) {
     return (
         <span className="inline-flex items-center gap-1.5">
-            <svg width={14} height={10} aria-hidden={true} className="shrink-0">
+            <svg width={16} height={10} aria-hidden={true} className="shrink-0">
                 {children}
             </svg>
             {label}

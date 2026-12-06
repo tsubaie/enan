@@ -63,20 +63,22 @@ export function KpiDetail({ kpi, today, people, objectives, api, me, mentionable
 
     return (
         <div className="@container grid min-w-0 gap-7">
-            {deleted ? (
-                <h2 tabIndex={-1} dir="auto" className={cn(recordTitle, 'plaintext px-2 outline-none')}>
-                    {kpi.name}
-                </h2>
-            ) : (
-                <RecordTitleField
-                    value={kpi.name}
-                    label={t('name')}
-                    required={common('nameRequired')}
-                    save={(name) => api.save({ name })}
-                />
-            )}
-            <div className="grid gap-6">
+            <div className="grid min-w-0 gap-1">
+                {deleted ? (
+                    <h2 tabIndex={-1} dir="auto" className={cn(recordTitle, 'plaintext px-2 outline-none')}>
+                        {kpi.name}
+                    </h2>
+                ) : (
+                    <RecordTitleField
+                        value={kpi.name}
+                        label={t('name')}
+                        required={common('nameRequired')}
+                        save={(name) => api.save({ name })}
+                    />
+                )}
                 <KpiSummary kpi={kpi} today={today} />
+            </div>
+            <div className="grid gap-6">
                 <KpiHeadline kpi={kpi} />
                 <LatestNote kpi={kpi} />
                 <fieldset disabled={deleted} data-autosave={true} className="grid min-w-0">
@@ -251,9 +253,16 @@ function PeriodReading({ kpi, view }: { kpi: KpiRecord; view: PeriodView }) {
 
 function Foot({ label, value, empty }: { label: string; value: string | null; empty: string }) {
     return (
-        <span className="grid gap-0.5">
+        <span className="grid justify-items-center gap-0.5 text-center">
             <span className="text-text-muted">{label}</span>
-            <span className={cn('text-sm font-medium', value === null && 'text-text-muted')}>{value ?? empty}</span>
+            <span
+                className={cn(
+                    'whitespace-nowrap text-sm font-medium tabular-nums',
+                    value === null && 'text-text-muted',
+                )}
+            >
+                {value ?? empty}
+            </span>
         </span>
     );
 }
@@ -375,6 +384,7 @@ function KpiTrend({ kpi, today }: { kpi: KpiRecord; today: string }) {
                 caption: t('trendCaption', { name: kpi.name }),
             }}
             format={(amount) => labels.value(amount, kpi.unit)}
+            formatCompact={(amount) => labels.compact(amount, kpi.unit)}
         />
     );
 }

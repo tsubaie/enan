@@ -12,6 +12,13 @@ const strokes: Record<Tone, string> = {
     neutral: 'stroke-text-muted',
 };
 
+const toneColors: Record<Tone, string> = {
+    positive: 'var(--color-status-good)',
+    caution: 'var(--color-status-warn)',
+    negative: 'var(--color-status-bad)',
+    neutral: 'var(--color-text-muted)',
+};
+
 const ARC = { sweep: 240, radius: 38, width: 9, centre: 50 };
 
 function arcPath(portion: number) {
@@ -66,100 +73,91 @@ type GaugeProps = {
     children: ReactNode;
 };
 
-const GAUGE = { centre: 104, radius: 83, width: 26, corner: 6 };
+const GAUGE = { cx: 112, cy: 110, radius: 88, width: 16 };
 
-// A closed band along the gauge from its first foot to `portion`, drawn `corner` inside the gauge's
-// own edges. Stroked that wide with round joins it is the gauge's shape with every corner rounded a
-// little, and each arc is masked by its own: a round line cap would be a full half circle instead.
-function gaugeBand(portion: number) {
-    const { centre: o, corner } = GAUGE;
-    const outer = GAUGE.radius + GAUGE.width / 2 - corner;
-    const inner = GAUGE.radius - GAUGE.width / 2 + corner;
-    // An end sits `corner` inside the gauge's own end, at either radius.
-    const inset = (radius: number) => Math.asin(corner / radius);
-    // The shortest band that still has two ends.
-    const end = Math.PI * (1 - Math.max(portion, 0.06));
-    const at = (radius: number, angle: number) =>
-        `${(o + radius * Math.cos(angle)).toFixed(2)} ${(o - radius * Math.sin(angle)).toFixed(2)}`;
+function gaugePoint(portion: number): [number, number] {
+    const angle = Math.PI * (1 - portion);
 
-    return [
-        `M ${at(outer, Math.PI - inset(outer))}`,
-        `A ${outer} ${outer} 0 0 1 ${at(outer, end + inset(outer))}`,
-        `L ${at(inner, end + inset(inner))}`,
-        `A ${inner} ${inner} 0 0 0 ${at(inner, Math.PI - inset(inner))}`,
-        'Z',
-    ].join(' ');
-}
-
-function GaugeMask({ id, portion }: { id: string; portion: number }) {
-    return (
-        <mask id={id} maskUnits="userSpaceOnUse" x={0} y={0} width={208} height={116}>
-            <path
-                d={gaugeBand(portion)}
-                fill="white"
-                stroke="white"
-                strokeWidth={GAUGE.corner * 2}
-                strokeLinejoin="round"
-            />
-        </mask>
-    );
+    return [GAUGE.cx + GAUGE.radius * Math.cos(angle), GAUGE.cy - GAUGE.radius * Math.sin(angle)];
 }
 
 function gaugePath(portion: number) {
-    const angle = Math.PI * (1 - portion);
-    const x = GAUGE.centre + GAUGE.radius * Math.cos(angle);
-    const y = GAUGE.centre - GAUGE.radius * Math.sin(angle);
+    const [x, y] = gaugePoint(portion);
 
-    return `M ${GAUGE.centre - GAUGE.radius} ${GAUGE.centre} A ${GAUGE.radius} ${GAUGE.radius} 0 0 1 ${x.toFixed(2)} ${y.toFixed(2)}`;
+    return `M ${GAUGE.cx - GAUGE.radius} ${GAUGE.cy} A ${GAUGE.radius} ${GAUGE.radius} 0 0 1 ${x.toFixed(2)} ${y.toFixed(2)}`;
 }
 
-// Ported from Enan's Gauge (KPIS-B03): a half circle spanning the two figures it compares, with
-// the answer inside it. Drawn here as two SVG paths: the original's chart library is not a
-// dependency of this application. It fills from the edge the reader starts at, so it mirrors in RTL.
+// Ported from Enan's Gauge (KPIS-B03): a luminous half-circle arc matching TrendChart's glass
+// gradient language, with a soft ambient glow and centered comparison figures underneath. It fills
+// from the edge the reader starts at, so it mirrors in RTL.
 export function Gauge({ achievement, tone, label, start, end, children }: GaugeProps) {
     const portion = portionOf(achievement);
-    const band = useId();
+    const id = useId();
+    const color = toneColors[tone];
+    const [tipX, tipY] = gaugePoint(portion);
 
     return (
-        <div className="grid justify-items-center gap-1.5">
+        <div className="grid w-full justify-items-center gap-2">
             <div className="relative grid justify-items-center">
                 <svg
-                    width={208}
-                    height={116}
-                    viewBox="0 0 208 116"
+                    width={224}
+                    height={124}
+                    viewBox="0 0 224 124"
                     role="img"
                     aria-label={label}
                     className="block rtl:-scale-x-100"
                 >
-                    <GaugeMask id={`${band}-track`} portion={1} />
+                    <defs>
+                        <linearGradient
+                            id={`${id}-grad`}
+                            gradientUnits="userSpaceOnUse"
+                            x1={GAUGE.cx - GAUGE.radius}
+                            y1={GAUGE.cy}
+                            x2={GAUGE.cx + GAUGE.radius}
+                            y2={GAUGE.cy}
+                        >
+                            <stop offset="0%" stopColor={color} stopOpacity="0.2" />
+                            <stop offset="55%" stopColor={color} stopOpacity="0.54" />
+                            <stop offset="100%" stopColor={color} stopOpacity="0.82" />
+                        </linearGradient>
+                    </defs>
                     <path
                         d={gaugePath(1)}
                         fill="none"
                         strokeWidth={GAUGE.width}
-                        mask={`url(#${band}-track)`}
-                        className="stroke-border"
+                        strokeLinecap="round"
+                        className="stroke-text/[0.08]"
                     />
                     {portion > 0 && (
                         <>
-                            <GaugeMask id={`${band}-fill`} portion={portion} />
                             <path
-                                // The arc travels between two readings in place; a new one draws itself.
                                 d={gaugePath(portion)}
                                 fill="none"
                                 pathLength={1}
+                                stroke={`url(#${id}-grad)`}
                                 strokeWidth={GAUGE.width}
-                                mask={`url(#${band}-fill)`}
-                                className={cn('meter-arc', strokes[tone])}
+                                strokeLinecap="round"
+                                className="meter-arc"
+                            />
+                            <circle
+                                cx={tipX}
+                                cy={tipY}
+                                r={3.5}
+                                fill="white"
+                                fillOpacity="0.88"
+                                stroke={color}
+                                strokeWidth={1.5}
                             />
                         </>
                     )}
                 </svg>
-                <div className="absolute inset-x-0 bottom-1 grid justify-items-center gap-1">{children}</div>
+                <div className="absolute inset-x-0 bottom-2 grid justify-items-center gap-1">{children}</div>
             </div>
             {(start || end) && (
-                <div className="flex w-52 items-start justify-between gap-3 text-xs">
-                    <span className="min-w-0 text-start">{start}</span>
-                    <span className="min-w-0 text-end">{end}</span>
+                // 352px = 4 * GAUGE.radius (88px), so each column's center sits directly beneath its arc foot.
+                <div className="grid w-[352px] max-w-full grid-cols-2 items-start justify-items-center text-center text-xs">
+                    <span className="min-w-0 px-2 text-center">{start}</span>
+                    <span className="min-w-0 px-2 text-center">{end}</span>
                 </div>
             )}
         </div>

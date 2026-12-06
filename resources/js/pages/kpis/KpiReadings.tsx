@@ -1,5 +1,5 @@
 import { Form } from '@inertiajs/react';
-import { ChevronRight, CirclePlus, Trash2 } from 'lucide-react';
+import { ChevronRight, Plus, Trash2 } from 'lucide-react';
 import { useId, useRef, useState, type ComponentProps } from 'react';
 import { flushSync } from 'react-dom';
 import { useTranslations } from 'use-intl';
@@ -14,7 +14,6 @@ import { cn } from '@/lib/cn';
 import { usePlainDate } from '@/lib/format';
 
 import { useKpiLabels } from './labels';
-import { periodOf, shiftPeriod } from './periods';
 import type { KpiRecord, Reading, Unit } from './types';
 
 type Props = { kpi: KpiRecord; today: string; editable: boolean };
@@ -61,8 +60,13 @@ export function KpiReadings({ kpi, today, editable }: Props) {
                     </button>
                 </h3>
                 {editable && !adding && (
-                    <Button variant="ghost" size="sm" onClick={() => setAdding(true)}>
-                        <CirclePlus className="size-4" aria-hidden={true} />
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 rounded-full px-2.5 text-xs text-text-muted hover:text-text"
+                        onClick={() => setAdding(true)}
+                    >
+                        <Plus className="size-3.5" aria-hidden={true} />
                         {t('addReadingOpen')}
                     </Button>
                 )}
@@ -73,48 +77,50 @@ export function KpiReadings({ kpi, today, editable }: Props) {
             </div>
             {open && kpi.readings.length === 0 && <p className="px-2 text-sm text-text-muted">{t('noReadings')}</p>}
             {open && kpi.readings.length > 0 && (
-                <table className="w-full text-sm">
-                    <caption className="sr-only">{t('readingsCaption', { name: kpi.name })}</caption>
-                    <thead className="text-xs text-text-muted">
-                        <tr>
-                            <th scope="col" className="px-2 py-2 text-start font-normal">
-                                {t('date')}
-                            </th>
-                            <th scope="col" className="px-2 py-2 text-end font-normal">
-                                {t('reading')}
-                            </th>
-                            <th scope="col" className="px-2 py-2 text-start font-normal">
-                                {t('note')}
-                            </th>
-                            {editable && (
-                                <th scope="col" className="sr-only">
-                                    {common('delete')}
+                <div className="overflow-hidden rounded-2xl bg-text/[0.03] ring-1 ring-text/[0.08]">
+                    <table className="w-full border-collapse text-sm">
+                        <caption className="sr-only">{t('readingsCaption', { name: kpi.name })}</caption>
+                        <thead className="bg-text/[0.03] text-[0.6875rem] font-medium text-text-muted/80">
+                            <tr>
+                                <th scope="col" className="px-3.5 py-2.5 text-start font-medium">
+                                    {t('date')}
                                 </th>
-                            )}
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {kpi.readings.map((reading) => (
-                            <ReadingRow
-                                // A save re-bases the note field, which is not controlled.
-                                key={`${reading.id}-${reading.revision}`}
-                                kpi={kpi}
-                                reading={reading}
-                                editable={editable}
-                                // KPIS-B09: a note is corrected in place, under the reading's own revision.
-                                note={(note) =>
-                                    write(
-                                        act('patch', `/kpis/${kpi.id}/readings/${reading.id}`, {
-                                            revision: reading.revision,
-                                            note,
-                                        }),
-                                    )
-                                }
-                                remove={() => write(act('delete', `/kpis/${kpi.id}/readings/${reading.id}`))}
-                            />
-                        ))}
-                    </tbody>
-                </table>
+                                <th scope="col" className="px-3.5 py-2.5 text-end font-medium">
+                                    {t('reading')}
+                                </th>
+                                <th scope="col" className="px-3.5 py-2.5 text-start font-medium">
+                                    {t('note')}
+                                </th>
+                                {editable && (
+                                    <th scope="col" className="w-10 sr-only">
+                                        {common('delete')}
+                                    </th>
+                                )}
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y divide-text/[0.06]">
+                            {kpi.readings.map((reading) => (
+                                <ReadingRow
+                                    // A save re-bases the note field, which is not controlled.
+                                    key={`${reading.id}-${reading.revision}`}
+                                    kpi={kpi}
+                                    reading={reading}
+                                    editable={editable}
+                                    // KPIS-B09: a note is corrected in place, under the reading's own revision.
+                                    note={(note) =>
+                                        write(
+                                            act('patch', `/kpis/${kpi.id}/readings/${reading.id}`, {
+                                                revision: reading.revision,
+                                                note,
+                                            }),
+                                        )
+                                    }
+                                    remove={() => write(act('delete', `/kpis/${kpi.id}/readings/${reading.id}`))}
+                                />
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
             )}
         </section>
     );
@@ -130,30 +136,33 @@ type RowProps = {
 
 function ReadingRow({ kpi, reading, editable, note, remove }: RowProps) {
     const t = useTranslations('kpis');
+    const common = useTranslations('common');
     const labels = useKpiLabels();
     const date = usePlainDate();
 
     return (
-        <tr className="hover-reveal border-t">
-            <td className="px-2 py-2 whitespace-nowrap">
+        <tr className="hover-reveal transition-colors hover:bg-text/[0.04]">
+            <td className="px-3.5 py-2.5 text-xs whitespace-nowrap text-text-muted/90">
                 <time dateTime={reading.reading_date}>{date(reading.reading_date)}</time>
                 {reading.future && (
-                    <span className="ms-2 rounded-full bg-surface-raised px-1.5 py-0.5 text-xs text-text-muted">
+                    <span className="ms-2 rounded-full bg-accent/14 px-2 py-0.5 text-[0.6875rem] font-medium text-accent">
                         {t('futureReading')}
                     </span>
                 )}
             </td>
-            <td className="px-2 py-2 text-end whitespace-nowrap tabular-nums">
+            <td className="px-3.5 py-2.5 text-end text-[0.8125rem] font-semibold whitespace-nowrap text-text tabular-nums">
                 {labels.value(reading.value, kpi.unit)}
             </td>
-            <td className="px-2 py-2">
+            <td className="px-2 py-1.5">
                 {editable ? (
-                    <span className="property-quiet">
+                    <span className="property-quiet block">
                         <Input
                             aria-label={t('note')}
+                            placeholder={common('addValue')}
                             autoComplete="off"
                             maxLength={2000}
                             defaultValue={reading.note ?? ''}
+                            className="h-8 text-[0.8125rem] placeholder:text-text-muted/35"
                             onBlur={(event) => {
                                 const next = event.target.value.trim();
 
@@ -164,21 +173,22 @@ function ReadingRow({ kpi, reading, editable, note, remove }: RowProps) {
                         />
                     </span>
                 ) : (
-                    <span dir="auto" className="text-text-muted">
-                        {reading.note}
+                    <span dir="auto" className="px-1.5 text-[0.8125rem] text-text-muted">
+                        {reading.note || '—'}
                     </span>
                 )}
             </td>
             {editable && (
-                <td className="px-2 py-2 text-end">
+                <td className="w-10 px-2 py-1.5 text-end">
                     <span className="hover-reveal-target">
                         <Button
                             variant="ghost"
-                            size="sm"
+                            size="icon-sm"
                             aria-label={t('deleteReading', { date: date(reading.reading_date) })}
+                            className="size-7 rounded-full text-text-muted hover:bg-danger-soft/50 hover:text-danger"
                             onClick={remove}
                         >
-                            <Trash2 className="size-4" aria-hidden={true} />
+                            <Trash2 className="size-3.5" aria-hidden={true} />
                         </Button>
                     </span>
                 </td>
@@ -199,7 +209,7 @@ function ReadingForm({ kpi, today, close }: { kpi: KpiRecord; today: string; clo
     const [overwrite, setOverwrite] = useState(false);
 
     return (
-        <div ref={form} className="grid gap-3 rounded-xl border px-3 py-3">
+        <div ref={form} className="grid gap-3 rounded-2xl bg-text/[0.04] p-3.5 ring-1 ring-text/10">
             <Form
                 action={`/kpis/${kpi.id}/readings`}
                 method="post"
@@ -274,8 +284,6 @@ function ReadingForm({ kpi, today, close }: { kpi: KpiRecord; today: string; clo
                     );
                 }}
             </Form>
-            <TargetDelta kpi={kpi} day={day} value={value} />
-            <TrailingStrip kpi={kpi} day={day} />
         </div>
     );
 }
@@ -307,74 +315,5 @@ export function AmountInput({
                 </span>
             )}
         </span>
-    );
-}
-
-const TRAILING = 3;
-
-// KPIS-B09: the three periods before the one being read, so a figure is typed beside what it follows.
-function TrailingStrip({ kpi, day }: { kpi: KpiRecord; day: string }) {
-    const t = useTranslations('kpis');
-    const labels = useKpiLabels();
-    const at = periodOf(day, kpi.frequency);
-    const periods = Array.from({ length: TRAILING }, (_, index) =>
-        shiftPeriod(at, index - TRAILING, kpi.frequency),
-    ).map((period) => {
-        // The readings arrive newest first, so the first one found in a period is its figure.
-        const reading = kpi.readings.find((row) => {
-            const of = periodOf(row.reading_date, kpi.frequency);
-
-            return of.year === period.year && of.period === period.period;
-        });
-
-        return { period, value: reading?.value ?? null };
-    });
-    const top = Math.max(...periods.map((row) => Math.abs(row.value ?? 0)), 1);
-
-    return (
-        <ol aria-label={t('trailingPeriods')} className="m-0 grid list-none grid-cols-3 gap-2 p-0">
-            {periods.map(({ period, value }) => (
-                <li key={`${period.year}-${period.period}`} className="grid gap-1 text-xs">
-                    <svg width={48} height={20} viewBox="0 0 48 20" aria-hidden={true}>
-                        <rect
-                            x={0}
-                            y={value === null ? 18 : 20 - (18 * Math.abs(value)) / top}
-                            width={48}
-                            height={value === null ? 2 : (18 * Math.abs(value)) / top}
-                            rx={2}
-                            className={value === null ? 'fill-border' : 'fill-accent'}
-                        />
-                    </svg>
-                    <span className="text-text-muted">{labels.period(period, kpi.frequency)}</span>
-                    <bdi dir="ltr" className={cn('font-medium tabular-nums', value === null && 'text-text-muted')}>
-                        {value === null ? t('notAvailable') : labels.value(value, kpi.unit)}
-                    </bdi>
-                </li>
-            ))}
-        </ol>
-    );
-}
-
-// KPIS-B09: how far the figure being typed is from its period's target, before it is saved.
-function TargetDelta({ kpi, day, value }: { kpi: KpiRecord; day: string; value: string }) {
-    const t = useTranslations('kpis');
-    const labels = useKpiLabels();
-    const at = periodOf(day, kpi.frequency);
-    const target = kpi.targets.find((row) => row.year === at.year && row.period === at.period);
-    const typed = Number(value);
-
-    if (!target || value.trim() === '' || !Number.isFinite(typed)) {
-        return null;
-    }
-
-    const delta = typed - target.target_value;
-
-    return (
-        <p role="status" className={cn('m-0 text-xs font-medium', labels.changeInk(delta, kpi.direction))}>
-            {t('targetDelta', {
-                delta: `${delta > 0 ? '+' : ''}${labels.value(delta, kpi.unit)}`,
-                target: labels.value(target.target_value, kpi.unit),
-            })}
-        </p>
     );
 }
