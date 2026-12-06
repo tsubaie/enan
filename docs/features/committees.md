@@ -19,7 +19,7 @@ Boards, councils and committees are standing bodies that generate notes and acti
 
 ## Data model
 
-Table `committees` (migration `2026_12_17_000000_create_committees_table`):
+Table `committees` (migration `2026_12_06_000002_create_committees_table`):
 
 | Column | Type | Notes |
 |---|---|---|
@@ -37,13 +37,13 @@ Table `committees` (migration `2026_12_17_000000_create_committees_table`):
 
 Indexes: `(status, deleted_at)`; unique on `lower(name)` where `deleted_at` is null.
 
-`tasks.committee_id` and `notes.committee_id` are nullable foreign keys to `committees`, each indexed (migration `2026_12_17_000001_add_committee_to_tasks_and_notes`).
+`tasks.committee_id` and `notes.committee_id` are nullable foreign keys to `committees`, each indexed.
 
 ## Invariants
 
 | Id | Rule |
 |---|---|
-| COMM-I01 | A name is unique among committees not in the trash, whatever its case (the case of the letters a to z: the database folds no others, and Arabic has none). A create, a rename or a restore that would break this is refused as an error on `name` (`duplicate`). The check and the write share a transaction; the unique index is the backstop. |
+| COMM-I01 | A name is unique among committees not in the trash, whatever its case (as PostgreSQL's `lower()` folds it, accented letters included; Arabic has no case). A create, a rename or a restore that would break this is refused as an error on `name` (`duplicate`). The check and the write share a transaction; the unique index is the backstop. |
 | COMM-I02 | Archiving writes to the committee alone: its tasks and notes keep their committee, their revision and everything else. |
 | COMM-I03 | The trash keeps `committee_id` on tasks and notes, which go on naming the committee with "(Trash)" after its name; a restore puts everything back. |
 

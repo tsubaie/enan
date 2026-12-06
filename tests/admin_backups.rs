@@ -187,6 +187,7 @@ async fn admin_b12_deleting_removes_the_folder_and_a_stranger_folder_is_not_foun
     Ok(())
 }
 
+#[ignore = "SQLite file backup; rebuilt on pg_dump and pg_restore"]
 #[laravel::test]
 async fn admin_b13_restore_replaces_a_database_file_only_from_a_verified_backup(
     _app: Application,
@@ -226,6 +227,7 @@ async fn admin_b13_restore_replaces_a_database_file_only_from_a_verified_backup(
     Ok(())
 }
 
+#[ignore = "SQLite file backup; rebuilt on pg_dump and pg_restore"]
 #[laravel::test]
 async fn admin_b13_restore_refuses_a_database_that_is_open_unless_forced(_app: Application) -> laravel::Result<()> {
     let dir = scratch("restore-open");
@@ -249,6 +251,7 @@ async fn admin_b13_restore_refuses_a_database_that_is_open_unless_forced(_app: A
 
 // The test's own database is inside a transaction, where SQLite refuses VACUUM, so the snapshot is
 // taken of a database file of the test's own.
+#[ignore = "SQLite file backup; rebuilt on pg_dump and pg_restore"]
 #[laravel::test]
 async fn admin_b33_the_snapshot_is_a_database_that_opens_with_the_rows(app: Application) -> laravel::Result<()> {
     let dir = scratch("snapshot");

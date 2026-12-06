@@ -14,9 +14,9 @@ pub fn configure() -> ApplicationBuilder {
             ("BCRYPT_ROUNDS", "4"),
             ("BROADCAST_CONNECTION", "discard"),
             ("CACHE_STORE", "memory"),
-            // Each test gets its own in-memory database, so parallel tests never wait on a shared file's lock...
-            ("DATABASE_URL", "sqlite::memory:"),
-            ("DB_CONNECTION", "sqlite"),
+            // Each test borrows a numbered copy of this database (`enan_test_1`, ...), so tests run in parallel...
+            ("DATABASE_URL", "postgres://enan@127.0.0.1/enan_test"),
+            ("DB_CONNECTION", "postgres"),
             ("FEATURE_STORE", "memory"),
             ("INERTIA_SSR", "false"),
             ("MAIL_MAILER", "log"),

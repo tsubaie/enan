@@ -15,7 +15,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 
 FROM debian:trixie-slim
 WORKDIR /app
-# The volume takes its owner from this directory, so the app can write its database without root.
+# The volume takes its owner from this directory, so the app can write its files without root.
 RUN useradd --system --uid 10001 app && mkdir -p storage/app storage/logs && chown -R app:app storage
 # The workspace's time zone (ADMIN-B07) is looked up in the system's zone database.
 RUN apt-get update && apt-get install -y --no-install-recommends tzdata && rm -rf /var/lib/apt/lists/*

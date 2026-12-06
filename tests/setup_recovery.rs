@@ -236,7 +236,7 @@ async fn admin_b02_recovery_resets_an_active_administrator_once(app: Application
     let admin = User::factory().admin().create().await?;
     let member = User::factory().create().await?;
     let inactive = User::factory().admin().inactive().create().await?;
-    let (owner, now) = (admin.id.to_string(), laravel::now().timestamp());
+    let (owner, now) = (admin.id, laravel::now());
 
     laravel::db::query!(
         "INSERT INTO sessions (id, user_id, ip_address, user_agent, payload, last_activity)

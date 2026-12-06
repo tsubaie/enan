@@ -1,4 +1,4 @@
-use laravel::db::{self, Builder, Condition, IntoExpr, Json};
+use laravel::db::{self, Builder, Condition, Json};
 use laravel::model::{Relation, create};
 use laravel::pagination::Paginator;
 use laravel::str::Uuid;
@@ -257,9 +257,18 @@ pub async fn counts(query: &PersonQuery) -> laravel::Result<PersonCounts> {
         (PersonView::External, "external"),
         (PersonView::Trash, "trash"),
     ];
-    let tally: Option<Tally> = narrowed(query)
+    // PostgreSQL does not add up booleans, so each view is counted by its own subquery, in one statement...
+    let tally: Option<Tally> = Person::query()
         .select_column(Person::id)
-        .select(views.map(|(view, name)| in_view(view).into_expr().sum().alias(name)))
+        .select(views.map(|(view, name)| {
+            db::expr(
+                narrowed(query)
+                    .filter(in_view(view))
+                    .select_column(Person::id)
+                    .select([db::col("*").count()]),
+            )
+            .alias(name)
+        }))
         .first()
         .await?;
     let tally = tally.unwrap_or_default();
@@ -511,11 +520,11 @@ pub async fn restore_operation(user: &User, op: Uuid) -> laravel::Result<u64> {
 }
 
 /// PEOPLE-B10: the tags in use on people not in the trash, most used first.
-// The query builder cannot read from `json_each`, so this one statement is SQL; it carries no input...
+// The query builder cannot read from `jsonb_array_elements_text`, so this one statement is SQL; it carries no input...
 pub async fn tags() -> laravel::Result<Vec<TagCount>> {
     db::query!(
         "SELECT tag.value AS tag, COUNT(*) AS count
-         FROM people, json_each(people.tags) AS tag
+         FROM people, jsonb_array_elements_text(people.tags) AS tag(value)
          WHERE people.deleted_at IS NULL
          GROUP BY tag.value
          ORDER BY COUNT(*) DESC, lower(tag.value), tag.value"

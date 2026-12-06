@@ -161,7 +161,7 @@ async fn acct_b02_changing_the_password_takes_the_current_one_and_keeps_this_ses
         .await?
         .assert_redirect_back_with_errors(&["password"]);
 
-    let (owner, now) = (user.id.to_string(), laravel::now().timestamp());
+    let (owner, now) = (user.id, laravel::now());
 
     laravel::db::query!(
         "INSERT INTO sessions (id, user_id, ip_address, user_agent, payload, last_activity)
@@ -224,7 +224,7 @@ async fn acct_b03_only_ones_own_other_sessions_can_be_ended(app: Application) ->
     let user = User::factory().create().await?;
     let other = User::factory().create().await?;
     let row = async |id: &str, owner: &User| -> laravel::Result<()> {
-        let (owner, now) = (owner.id.to_string(), laravel::now().timestamp());
+        let (owner, now) = (owner.id, laravel::now());
 
         laravel::db::query!(
             "INSERT INTO sessions (id, user_id, ip_address, user_agent, payload, last_activity)

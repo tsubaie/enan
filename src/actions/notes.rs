@@ -1,4 +1,4 @@
-use laravel::db::{self, Builder, Condition, IntoExpr, Json};
+use laravel::db::{self, Builder, Condition, Json};
 use laravel::model::{Relation, create};
 use laravel::pagination::Paginator;
 use laravel::str::Uuid;
@@ -246,9 +246,18 @@ pub async fn counts(query: &NoteQuery) -> laravel::Result<NoteCounts> {
         (NoteView::Archived, "archived"),
         (NoteView::Trash, "trash"),
     ];
-    let tally: Option<Tally> = narrowed(query)
+    // PostgreSQL does not add up booleans, so each view is counted by its own subquery, in one statement...
+    let tally: Option<Tally> = Note::query()
         .select_column(Note::id)
-        .select(views.map(|(view, name)| in_view(view, searching, today).into_expr().sum().alias(name)))
+        .select(views.map(|(view, name)| {
+            db::expr(
+                narrowed(query)
+                    .filter(in_view(view, searching, today))
+                    .select_column(Note::id)
+                    .select([db::col("*").count()]),
+            )
+            .alias(name)
+        }))
         .first()
         .await?;
     let tally = tally.unwrap_or_default();
@@ -613,11 +622,11 @@ pub async fn tag_many(user: &User, input: TagNotes) -> laravel::Result<Tagging> 
 }
 
 /// NOTES-B13: the tags in use on notes not in the trash, most used first.
-// The query builder cannot read from `json_each`, so this one statement is SQL; it carries no input.
+// The query builder cannot read from `jsonb_array_elements_text`, so this one statement is SQL; it carries no input.
 pub async fn tags() -> laravel::Result<Vec<TagCount>> {
     db::query!(
         "SELECT tag.value AS tag, COUNT(*) AS count
-         FROM notes, json_each(notes.tags) AS tag
+         FROM notes, jsonb_array_elements_text(notes.tags) AS tag(value)
          WHERE notes.deleted_at IS NULL
          GROUP BY tag.value
          ORDER BY COUNT(*) DESC, lower(tag.value), tag.value"

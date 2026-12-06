@@ -5,7 +5,7 @@ use laravel::testing::prelude::*;
 
 /// A session of the member's kept by the database store, as another browser would have left it.
 async fn session_elsewhere(owner: &User) -> laravel::Result<()> {
-    let (owner, now) = (owner.id.to_string(), laravel::now().timestamp());
+    let (owner, now) = (owner.id, laravel::now());
 
     laravel::db::query!(
         "INSERT INTO sessions (id, user_id, ip_address, user_agent, payload, last_activity)

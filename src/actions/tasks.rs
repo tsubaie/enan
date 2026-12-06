@@ -1,4 +1,4 @@
-use laravel::db::{self, Builder, Condition, IntoExpr};
+use laravel::db::{self, Builder, Condition};
 use laravel::model::create;
 use laravel::pagination::Paginator;
 use laravel::prelude::Dates;
@@ -307,9 +307,10 @@ pub async fn counts(query: &TaskQuery) -> laravel::Result<TaskCounts> {
         (TaskView::Completed, "completed"),
         (TaskView::Trash, "trash"),
     ];
-    let tally: Option<Tally> = narrowed(query)
+    // PostgreSQL does not add up booleans, so each view is counted by its own subquery, in one statement...
+    let tally: Option<Tally> = Task::query()
         .select_column(Task::id)
-        .select(views.map(|(view, name)| tally(view, today, name)))
+        .select(views.map(|(view, name)| tally(query, view, today, name)))
         .first()
         .await?;
     let tally = tally.unwrap_or_default();
@@ -599,7 +600,7 @@ fn matching(search: Option<&str>) -> Option<Condition> {
 }
 
 fn ordered(query: Builder<Task>, view: TaskView, sort: Option<TaskSort>) -> Builder<Task> {
-    // SQLite puts missing dates first, so a flag ahead of the date puts them last...
+    // A flag ahead of the date keeps the undated last in either direction...
     let undated_last = || db::raw!("due_date is null");
     let by_priority = [
         TaskPriority::Urgent,
@@ -644,8 +645,14 @@ fn of_owner(owner: Uuid) -> Condition {
     Task::owner_id.eq(owner) | Task::id.is_in(holding)
 }
 
-fn tally(view: TaskView, today: Date, name: &str) -> db::Selection {
-    in_view(view, today).into_expr().sum().alias(name)
+fn tally(query: &TaskQuery, view: TaskView, today: Date, name: &str) -> db::Selection {
+    db::expr(
+        narrowed(query)
+            .filter(in_view(view, today))
+            .select_column(Task::id)
+            .select([db::col("*").count()]),
+    )
+    .alias(name)
 }
 
 #[derive(db::FromRow, Default)]

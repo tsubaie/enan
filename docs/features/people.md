@@ -17,7 +17,7 @@ People are the single identity for humans in the workspace: task owners now, and
 
 ## Data model
 
-Table `people` (migration `2026_12_10_000000_create_people_table`):
+Table `people` (migration `2026_12_06_000001_create_people_table`):
 
 | Column | Type | Notes |
 |---|---|---|
@@ -27,17 +27,17 @@ Table `people` (migration `2026_12_10_000000_create_people_table`):
 | `display_name`, `honorific`, `organization`, `role_title`, `email`, `phone` | string(500) | nullable |
 | `kind` | string | `internal` or `external`, checked |
 | `notes` | text | nullable, plain text |
-| `tags` | json | an array of at most five names, default `[]` |
+| `tags` | jsonb | an array of at most five names, default `[]` |
 | `is_assignable` | boolean | default false |
-| `color_hue` | integer | nullable, 0 to 359; added by `2026_12_12_000000_add_color_hue_to_people` |
-| `initials` | string | at most two letters, nullable; added by `2026_12_13_000000_add_initials_to_people` |
+| `color_hue` | integer | nullable, 0 to 359 |
+| `initials` | string | at most two letters, nullable |
 | `search_text` | text | the folded name on the first line, then display name, organization, role title and email |
 | `created_by`, `updated_by` | uuid | users, null on delete |
 | `deleted_at`, `deleted_op_id` | | soft delete and the operation that did it |
 
-Indexes: `(deleted_at, kind)` and `(lower(full_name), id)`, the directory's order.
+Indexes: `(deleted_at, kind)`, `(lower(full_name), id)`, the directory's order, and a trigram index on `search_text` for search.
 
-Table `tasks` gains `owner_id`, a nullable foreign key to `people` that is set to null if the person's row is ever removed (migration `2026_12_11_000000_add_owner_to_tasks`). SQLite adds a foreign key by rebuilding the table, so that migration runs outside a transaction.
+Table `tasks` has `owner_id`, a nullable foreign key to `people` that is set to null if the person's row is ever removed.
 
 Invariants:
 
@@ -110,7 +110,7 @@ Comments use the shared routes in [entity-pages.md](entity-pages.md) (EP-B53) wi
 ## Audit items
 
 - The view conditions and the counts come from one definition (`in_view`).
-- One raw statement, the tag list, because the query builder cannot read from `json_each`. It carries no input. Everything else is the query builder with bound `db::raw!` expressions.
+- One raw statement, the tag list, because the query builder cannot read from `jsonb_array_elements_text`. It carries no input. Everything else is the query builder with bound `db::raw!` expressions.
 - A save is audited by what it changed, one action a field (`person.name_changed`, `person.kind_changed`, `person.tags_changed`, `person.mark_changed` and so on), so History names the edit; a save that changed nothing writes no entry.
 - The audit log is written only through `actions::audit::record`, inside the transaction of the change (ADR 0096).
 

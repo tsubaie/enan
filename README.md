@@ -6,11 +6,12 @@ So far the app has the app shell, the home page, sign-in with a password or an e
 
 ## Getting started
 
-You need Rust 1.99 or newer and Node 22.18 or newer.
+You need Rust 1.99 or newer, Node 22.18 or newer, and Docker for the PostgreSQL 19 database (or a server of your own: set `DATABASE_URL` in `.env`, and give its role `CREATEDB`, which the tests need).
 
 ```sh
 cp .env.example .env
 npm install
+npm run db:up          # PostgreSQL in Docker, on 127.0.0.1:5432
 cargo run -- migrate
 cargo run -- db:seed   # creates admin@example.local for local use only
 cargo run -- db:seed kpis   # optional: a sample scorecard of eight KPIs
@@ -21,7 +22,7 @@ Sign in with the seeded member's password. Sign-in by emailed code is offered on
 
 ### In Docker
 
-To run a release build in one container, with its SQLite database kept in a volume:
+To run a release build in one container. It needs a PostgreSQL server it can reach: set `DATABASE_URL` in `.env` to it (the `postgres` service in `compose.yaml` is the development one).
 
 ```sh
 docker build -t enan-rust:local .

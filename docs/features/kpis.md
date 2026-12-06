@@ -22,7 +22,7 @@ The scorecard the workspace is steered by: objectives, the measures that serve t
 
 ## Data model
 
-Four tables (migrations `2026_12_18_000001` to `2026_12_18_000004`). Every one has a uuid `id`, timestamps, `deleted_at` and `deleted_op_id`.
+Four tables (migration `2026_12_06_000005_create_kpis_table`). Every one has a uuid `id`, timestamps, `deleted_at` and `deleted_op_id`.
 
 | Table | Columns | Notes |
 |---|---|---|

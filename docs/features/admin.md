@@ -21,19 +21,23 @@ What an administrator sets up and looks after: who can sign in and how, the work
 
 ## Data model
 
-| Migration | What it adds |
+Everything but `users` and `people` is made by `2026_12_06_000000_create_workspace_tables`.
+
+| Where | What it holds |
 |---|---|
-| `2026_12_20_000000_add_role_to_users` | `users.role`, `is_active`, `revision`, `last_login_at`, `password_changed_at`, `google_id`. Every user that already exists becomes an administrator. `last_login_at` and `password_changed_at` are unused: the original shows neither, so nothing writes them; the audit log has each sign-in and password change. |
-| `2026_12_20_000001_create_settings_table` | `settings` (`key`, `owner`, `value` json, `updated_by`), one row a key and owner. |
-| `2026_12_20_000002_add_details_to_audit_log` | `audit_log.details` json, and an index on the time. |
-| `2026_12_20_000003_add_user_to_people` | `people.user_id`, unique. |
-| `2026_12_20_000004_create_workspace_setup_table` | `workspace_setup` (the setup token's hash, the completed submission) and `recovery_tokens` (hashes of used tokens). |
-| `2026_12_20_000005_create_mail_settings_table` | `mail_settings`, one row, the password encrypted. |
-| `2026_12_20_000006_create_ai_credentials_table` | `ai_credentials`, one row a provider, the key encrypted. |
+| `users` (in `0001_01_01_000000_create_users_table`) | `users.role`, `is_active`, `revision`, `last_login_at`, `password_changed_at`, `google_id`. `last_login_at` and `password_changed_at` are unused: the original shows neither, so nothing writes them; the audit log has each sign-in and password change. |
+| `settings` | `settings` (`key`, `owner`, `value` jsonb, `updated_by`), one row a key and owner. |
+| `audit_log` | `audit_log.details` jsonb, and an index on the time. |
+| `people` | `people.user_id`, unique. |
+| `workspace_setup`, `recovery_tokens` | `workspace_setup` (the setup token's hash, the completed submission) and `recovery_tokens` (hashes of used tokens). |
+| `mail_settings` | `mail_settings`, one row, the password encrypted. |
+| `ai_credentials` | `ai_credentials`, one row a provider, the key encrypted. |
 
 The registry of settings is `src/support/settings.rs`: `workspace.name`, `workspace.principal_person_id`, `workspace.default_locale`, `workspace.timezone`, `workspace.arabic_numerals`, `workspace.wallpaper`, `retention.trash_days`, `retention.backup_count`, `auth.sign_in_methods`, `ai.model.default`, `ai.model.fast`, `ai.model.transcription`, `ai.enabled_capabilities`, `ai.monthly_budget_micros`, `ai.fallbacks`, `notes.types`, `notes.default_type`, `notes.templates`, `kpis.status_thresholds`, `tasks.default_view`, and a member's own `user.locale`, `user.timezone`, `user.theme`, `user.numerals`.
 
-A backup is a folder under `BACKUP_DIR` (default `storage/app/backups`) holding `database.sqlite` and `manifest.json` (time, size, SHA-256).
+A backup is a folder under `BACKUP_DIR` (default `storage/app/backups`) holding the database's copy and `manifest.json` (time, size, SHA-256).
+
+**Backup and restore are off since the move to PostgreSQL.** Creating a backup fails with a message, the nightly backup is not scheduled, and `backup:restore` refuses. Both return rebuilt on `pg_dump` and `pg_restore`; listing, download and delete of existing folders still work.
 
 ## Behaviours
 

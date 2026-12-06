@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use laravel::db::{self, Builder, Condition, IntoExpr};
+use laravel::db::{self, Builder, Condition};
 use laravel::model::{Relation, create};
 use laravel::pagination::Paginator;
 use laravel::str::Uuid;
@@ -225,9 +225,18 @@ pub async fn counts(query: &CommitteeQuery) -> laravel::Result<CommitteeCounts> 
         (CommitteeView::Open, "open"),
         (CommitteeView::Completed, "completed"),
     ];
-    let tally: Option<Tally> = narrowed(query)
+    // PostgreSQL does not add up booleans, so each view is counted by its own subquery, in one statement...
+    let tally: Option<Tally> = Committee::query()
         .select_column(Committee::id)
-        .select(views.map(|(view, name)| in_view(view, today).into_expr().sum().alias(name)))
+        .select(views.map(|(view, name)| {
+            db::expr(
+                narrowed(query)
+                    .filter(in_view(view, today))
+                    .select_column(Committee::id)
+                    .select([db::col("*").count()]),
+            )
+            .alias(name)
+        }))
         .first()
         .await?;
     let tally = tally.unwrap_or_default();
@@ -503,7 +512,7 @@ pub async fn takes_work(sent: Option<&Option<Uuid>>, current: Option<Uuid>) -> l
 
 /// COMM-B03: the audit entries about the committee and about the tasks and notes that name it,
 /// with the making of each, which the audit log does not hold.
-// shortcut: the newest 50 only, where the original pages by cursor, and every task and note id is bound to the query (SQLite takes about 32,000); page when a committee outgrows either.
+// shortcut: the newest 50 only, where the original pages by cursor, and every task and note id is bound to the query (PostgreSQL takes 65,535); page when a committee outgrows either.
 async fn linked_activity(committee: &Committee) -> laravel::Result<Vec<LinkedActivity>> {
     // Only what an entry needs: a note's content can be 50,000 characters.
     let made_at = |table: &'static str| {
@@ -557,11 +566,11 @@ async fn linked_activity(committee: &Committee) -> laravel::Result<Vec<LinkedAct
 }
 
 async fn is_taken(name: &str, except: Option<Uuid>) -> laravel::Result<bool> {
-    // The letters a to z only, as the database's lower() and the unique index fold them.
-    let name = name.trim().to_ascii_lowercase();
+    // Folded by the database on both sides, so the check agrees with the unique index on every letter.
+    let name = name.trim();
 
     Committee::query()
-        .filter(Committee::live() & db::raw!("lower(name) = {name}"))
+        .filter(Committee::live() & db::raw!("lower(name) = lower({name})"))
         .filter(except.map(|id| Committee::id.ne(id)))
         .exists()
         .await

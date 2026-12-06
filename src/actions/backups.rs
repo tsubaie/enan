@@ -16,6 +16,8 @@ use crate::support::digest::sha256_file;
 
 const MANIFEST: &str = "manifest.json";
 const DATABASE: &str = "db.sqlite";
+/// What a backup or a restore says until both are rebuilt on PostgreSQL's own tools.
+pub const UNAVAILABLE: &str = "Backup and restore are not available on PostgreSQL yet.";
 const STAGING: &str = ".staging-";
 
 /// ADMIN-B12: a backup as the page lists it.
@@ -110,12 +112,9 @@ pub async fn create(dir: &Path) -> laravel::Result<Backup> {
 }
 
 /// ADMIN-B33: a consistent copy of the connection's database at `target`, while the application keeps running.
-pub async fn snapshot(connection: AnyConnection, target: &Path) -> laravel::Result<()> {
-    let target = target.to_string_lossy().into_owned();
-
-    db::query!(connection, "VACUUM INTO {target}").statement().await?;
-
-    Ok(())
+// shortcut: no snapshot on PostgreSQL yet, so a backup fails with this message; `pg_dump` replaces it in the backup rework.
+pub async fn snapshot(_connection: AnyConnection, _target: &Path) -> laravel::Result<()> {
+    Err(laravel::Error::msg(UNAVAILABLE))
 }
 
 /// A worker stopped in the middle of a backup leaves its staging folder: a whole copy of the database
