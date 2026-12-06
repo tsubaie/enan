@@ -115,6 +115,8 @@
      retimed from this single number. Both are theme-independent, so the dark block leaves them. */
     --ease-rise: cubic-bezier(0.22, 0.61, 0.36, 1);
     --step-rise: 70ms;
+    /* A move that settles: it passes its mark a little and comes back, like a light spring. */
+    --ease-spring: cubic-bezier(0.34, 1.26, 0.64, 1);
     /* Latin first in LTR; the Arabic face leads in RTL (below), the way the text stack does. */
     /* ADMIN-B51: an install's own Arabic faces, when it supplies them, stand in front of Noto. */
     --display-stack: 'Inter', var(--font-arabic-display-custom,) var(--font-arabic), sans-serif;
@@ -187,6 +189,26 @@
     --nav-hover: rgb(255 255 255 / 0.07);
     --nav-selected: rgb(255 255 255 / 0.13);
     color-scheme: dark;
+}
+/* The capsule under the chosen one of a few side-by-side choices (useGlide): it sits behind the
+   choices, is sized and placed by script, and slides to the next choice with a light spring. */
+.glide {
+    position: absolute;
+    z-index: -1;
+    inset-block: 0.125rem;
+    left: 0;
+    border-radius: 9999px;
+    pointer-events: none;
+}
+.glide[data-ready] {
+    transition:
+        transform 380ms var(--ease-spring),
+        width 380ms var(--ease-spring);
+}
+@media (prefers-reduced-motion: reduce) {
+    .glide[data-ready] {
+        transition: none;
+    }
 }
 /* ADR 0031: every control in the list bar is a capsule, like every button: the search field, the
    segmented groups and the sort trigger share the buttons' shape. */
