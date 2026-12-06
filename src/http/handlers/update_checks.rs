@@ -10,5 +10,5 @@ pub async fn store(user: Authenticated<User>) -> laravel::Result<Redirect> {
 
     updater::ask(&user, Command::Check).await?;
 
-    Ok(Redirect::back().with("status", "update-check-started"))
+    Ok(Redirect::back())
 }

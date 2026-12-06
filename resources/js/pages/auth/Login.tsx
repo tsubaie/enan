@@ -7,7 +7,6 @@ import { Button } from '@/components/Button';
 import { Field } from '@/components/Field';
 import { Input } from '@/components/Input';
 import { AuthFrame } from '@/layouts/AuthFrame';
-import type { SharedProps } from '@/types/shared';
 
 // Ported from Enan's password sign-in with its other ways in below it (OtherMethods). The server
 // answers a wrong email and a wrong password the same way.
@@ -17,7 +16,8 @@ type Props = { methods: Method[]; recovery: boolean };
 export default function Login({ methods, recovery }: Props) {
     const t = useTranslations('auth');
     const errors = useTranslations('errors');
-    const { status } = usePage<SharedProps>().props;
+    const flash = usePage().flash as { status?: unknown };
+    const status = typeof flash.status === 'string' ? flash.status : null;
     const password = methods.includes('password');
     const code = methods.includes('code');
     const google = methods.includes('google');

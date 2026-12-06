@@ -25,5 +25,5 @@ pub async fn store(user: Authenticated<User>, Valid(input): Valid<InstallUpdate>
 
     updater::ask(&user, Command::Install { id: input.id }).await?;
 
-    Ok(Redirect::back().with("status", "update-started"))
+    Ok(Redirect::back())
 }

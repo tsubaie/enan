@@ -1,4 +1,4 @@
-import { Head, router, usePage } from '@inertiajs/react';
+import { Head, router, usePage, usePoll } from '@inertiajs/react';
 import { CircleCheck, Download, LoaderCircle, ShieldCheck, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useFormatter, useTranslations } from 'use-intl';
@@ -9,7 +9,6 @@ import { ShowMore } from '@/components/ShowMore';
 import { adminLayout } from '@/layouts/AdminLayout';
 import { cn } from '@/lib/cn';
 import { useDateTime, useRelativeTime } from '@/lib/format';
-import type { SharedProps } from '@/types/shared';
 
 import { chipLink, panel } from './types';
 import { useWrite } from './write';
@@ -24,8 +23,14 @@ const PAGE = 5;
 // above the list the restore notice (ADMIN-B41), so it stays in one place however many there are.
 export default function Backups({ backups, in_progress = false }: Props) {
     const t = useTranslations('admin');
-    const { status } = usePage<SharedProps>().props;
+    const flash = usePage().flash as { status?: unknown };
+    const status = typeof flash.status === 'string' ? flash.status : null;
     const { send, pending } = useWrite();
+    const { start: startPolling, stop: stopPolling } = usePoll(
+        1200,
+        { only: ['backups', 'in_progress'] },
+        { autoStart: false },
+    );
     const [shown, setShown] = useState(PAGE);
     const [phase, setPhase] = useState<'idle' | 'running' | 'done'>(() => (in_progress ? 'running' : 'idle'));
     const [progress, setProgress] = useState(() => (in_progress ? 25 : 0));
@@ -61,22 +66,22 @@ export default function Backups({ backups, in_progress = false }: Props) {
     // Smoothly advance the bar and poll the server while the backup job is running.
     useEffect(() => {
         if (phase !== 'running') {
+            stopPolling();
+
             return;
         }
+
+        startPolling();
 
         const tick = window.setInterval(() => {
             setProgress((current) => (current < 88 ? Math.min(88, current + Math.max(2, (90 - current) * 0.16)) : 88));
         }, 350);
 
-        const poll = window.setInterval(() => {
-            router.reload({ only: ['backups', 'in_progress'] });
-        }, 1200);
-
         return () => {
             window.clearInterval(tick);
-            window.clearInterval(poll);
+            stopPolling();
         };
-    }, [phase]);
+    }, [phase, startPolling, stopPolling]);
 
     // Auto-dismiss the completed banner after a couple of seconds.
     useEffect(() => {

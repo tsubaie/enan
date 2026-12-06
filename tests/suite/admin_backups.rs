@@ -84,7 +84,7 @@ async fn admin_b12_create_backup_queues_the_job(app: Application) -> laravel::Re
         .acting_as(&admin)
         .await
         .assert_redirect_back_without_errors()
-        .assert_session_has("status", "backup-started");
+        .assert_session_has("inertia.flash_data.status", "backup-started");
 
     queue.assert_pushed::<CreateBackup>();
 

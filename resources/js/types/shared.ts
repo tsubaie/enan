@@ -6,7 +6,6 @@ import type { Notice } from '@/components/NotificationList';
 /** The props HandleInertiaRequests::share sends with every page. */
 export type SharedProps = {
     name: string;
-    status: string | null;
     user: { name: string; email: string; is_admin: boolean; update_available?: boolean } | null;
     /** ACCT-B04: the member's theme, dark until they choose. */
     theme: 'dark' | 'light';
