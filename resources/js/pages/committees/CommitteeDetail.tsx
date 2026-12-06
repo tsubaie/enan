@@ -5,7 +5,6 @@ import { useFormatter, useTranslations } from 'use-intl';
 
 import { ChoiceSelect } from '@/components/ChoiceSelect';
 import { Property, PropertySheet } from '@/components/Property';
-import { RecordSection } from '@/components/RecordSection';
 import { RecordTextField } from '@/components/RecordTextField';
 import { RecordTitleField, recordTitle } from '@/components/RecordTitleField';
 import { Segmented } from '@/components/Segmented';
@@ -63,7 +62,7 @@ export function CommitteeDetail({ committee, today, api }: Props) {
                 )}
             </div>
             <fieldset disabled={deleted} data-autosave={true} className="grid min-w-0 gap-7">
-                <PropertySheet layout="strip">
+                <PropertySheet>
                     <Property label={t('scope')} quiet={true}>
                         <ChoiceSelect
                             label={t('scope')}
@@ -88,15 +87,15 @@ export function CommitteeDetail({ committee, today, api }: Props) {
                             save={(ownership) => api.save({ ownership })}
                         />
                     </Property>
+                    <Property label={t('description')} quiet={true} empty={!committee.description}>
+                        <RecordTextField
+                            value={committee.description ?? ''}
+                            label={t('description')}
+                            placeholder={t('descriptionPlaceholder')}
+                            save={(description) => api.save({ description })}
+                        />
+                    </Property>
                 </PropertySheet>
-                <RecordSection title={t('description')} ruled={true}>
-                    <RecordTextField
-                        value={committee.description ?? ''}
-                        label={t('description')}
-                        placeholder={t('descriptionPlaceholder')}
-                        save={(description) => api.save({ description })}
-                    />
-                </RecordSection>
             </fieldset>
             <section aria-label={t('linkedWork')} className="grid min-w-0 gap-4 border-t border-border/60 pt-6">
                 <Segmented

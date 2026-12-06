@@ -3,7 +3,6 @@ import { NotebookPen } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 
 import { Property, PropertySheet } from '@/components/Property';
-import { RecordSection } from '@/components/RecordSection';
 import { RecordTextField } from '@/components/RecordTextField';
 import { RecordTitleField, recordTitle } from '@/components/RecordTitleField';
 import { useComments } from '@/entity/adapter/useComments';
@@ -88,7 +87,7 @@ export function TaskDetail({ task, today, people, committees, api, me, mentionab
                 </Link>
             )}
             <fieldset disabled={locked} data-autosave={true} className="grid min-w-0 gap-7">
-                <PropertySheet layout="strip">
+                <PropertySheet className="-mt-2">
                     <Property label={t('status')} quiet={true}>
                         <StatusSelect
                             value={task.status}
@@ -101,19 +100,19 @@ export function TaskDetail({ task, today, people, committees, api, me, mentionab
                             onChange={(priority) => api.save({ priority: priority || null })}
                         />
                     </Property>
+                    <Property label={t('dueDate')} quiet={true} empty={!task.due_date}>
+                        <DueDateField
+                            value={task.due_date}
+                            today={today}
+                            onChange={(due_date) => api.save({ due_date })}
+                        />
+                    </Property>
                     <Property label={t('owner')} quiet={true} empty={!task.owner}>
                         <OwnerSelect
                             value={task.owner?.id ?? ''}
                             owner={task.owner}
                             people={people}
                             onChange={(owner) => api.save({ owner_id: owner || null })}
-                        />
-                    </Property>
-                    <Property label={t('dueDate')} quiet={true} empty={!task.due_date}>
-                        <DueDateField
-                            value={task.due_date}
-                            today={today}
-                            onChange={(due_date) => api.save({ due_date })}
                         />
                     </Property>
                     <Property label={t('committeeColumn')} quiet={true} empty={!task.committee}>
@@ -124,15 +123,15 @@ export function TaskDetail({ task, today, people, committees, api, me, mentionab
                             onChange={(committee) => api.save({ committee_id: committee || null })}
                         />
                     </Property>
+                    <Property label={t('description')} quiet={true} empty={!task.description}>
+                        <RecordTextField
+                            value={task.description ?? ''}
+                            label={t('description')}
+                            placeholder={t('descriptionPlaceholder')}
+                            save={(description) => api.save({ description })}
+                        />
+                    </Property>
                 </PropertySheet>
-                <RecordSection title={t('description')} ruled={true}>
-                    <RecordTextField
-                        value={task.description ?? ''}
-                        label={t('description')}
-                        placeholder={t('descriptionPlaceholder')}
-                        save={(description) => api.save({ description })}
-                    />
-                </RecordSection>
             </fieldset>
             <Subtasks task={task} today={today} people={people} />
             <EntityComments

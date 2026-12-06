@@ -6,7 +6,6 @@ import { Checkbox } from '@/components/Checkbox';
 import { ChoiceSelect } from '@/components/ChoiceSelect';
 import { Gauge } from '@/components/Meter';
 import { Property, PropertySheet } from '@/components/Property';
-import { RecordSection } from '@/components/RecordSection';
 import { RecordTextField } from '@/components/RecordTextField';
 import { RecordTitleField, recordTitle } from '@/components/RecordTitleField';
 import { Segmented } from '@/components/Segmented';
@@ -109,16 +108,8 @@ export function KpiDetail({ kpi, today, people, objectives, api, me, mentionable
                 <KpiTargets kpi={kpi} today={today} editable={!deleted} />
             </Fold>
             <Fold title={t('definition')}>
-                <fieldset disabled={deleted} data-autosave={true} className="grid min-w-0 gap-6">
+                <fieldset disabled={deleted} data-autosave={true} className="grid min-w-0">
                     <Definition kpi={kpi} save={api.save} />
-                    <RecordSection title={t('notes')}>
-                        <RecordTextField
-                            value={kpi.notes ?? ''}
-                            label={t('notes')}
-                            placeholder={common('addValue')}
-                            save={(notes) => api.save({ notes })}
-                        />
-                    </RecordSection>
                 </fieldset>
             </Fold>
             <EntityComments
@@ -409,7 +400,7 @@ function Definition({ kpi, save }: { kpi: KpiRecord; save: Save }) {
     const common = useTranslations('common');
 
     return (
-        <PropertySheet layout="strip">
+        <PropertySheet>
             <Property label={t('direction')} wide={true}>
                 <DirectionToggle value={kpi.direction} onChange={(direction) => save({ direction })} />
             </Property>
@@ -431,6 +422,14 @@ function Definition({ kpi, save }: { kpi: KpiRecord; save: Save }) {
                     placeholder={common('addValue')}
                     maxLength={100}
                     save={(category) => save({ category })}
+                />
+            </Property>
+            <Property label={t('notes')} quiet={true} empty={!kpi.notes}>
+                <RecordTextField
+                    value={kpi.notes ?? ''}
+                    label={t('notes')}
+                    placeholder={common('addValue')}
+                    save={(notes) => save({ notes })}
                 />
             </Property>
         </PropertySheet>

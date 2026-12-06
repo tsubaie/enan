@@ -1651,6 +1651,65 @@ mark.mention-typed button:hover {
         margin: 0.375rem 0.5rem 0.25rem;
     }
 }
+/* EP-B52: the shared frosted property sheet used across every record detail and create form.
+   Each property is a quiet label-value row with a soft hover wash and full horizontal room so
+   dates, names, and descriptions never truncate. */
+.property-rows .property {
+    grid-template-columns: 7.5rem minmax(0, 1fr);
+    min-height: 2.5rem;
+    padding: 0.25rem 0.875rem;
+    border-radius: 0;
+    transition: background-color 120ms ease;
+}
+.property-rows .property:is(:hover, :focus-within) {
+    background: color-mix(in oklab, var(--color-text) 4%, transparent);
+}
+.property-rows .property > span:first-child {
+    font-size: 0.75rem;
+    font-weight: 500;
+}
+.property-rows .property :is([data-slot='select-trigger'], [data-slot='popover-trigger']) {
+    width: auto;
+    height: 2rem;
+    min-height: 2rem;
+    border-color: transparent;
+    background: transparent;
+    padding-inline-start: 0.5rem;
+    font-size: 0.8125rem;
+    font-weight: 500;
+}
+.property-rows .property [data-slot='select-trigger'] {
+    padding-inline-end: 0.5rem;
+}
+.property-rows .property > span.relative {
+    justify-self: start;
+}
+.property-rows .property :is([data-slot='input'], [data-slot='textarea']) {
+    font-size: 0.8125rem;
+}
+.property-rows .property:has(textarea) {
+    align-items: start;
+    padding-block: 0.5rem;
+}
+.property-rows .property:has(textarea) > span:first-child {
+    padding-top: 0.375rem;
+}
+.property-rows .property textarea {
+    min-height: 2rem;
+    border-color: transparent;
+    background: transparent;
+    padding: 0.3125rem 0.5rem;
+}
+.property-rows .property [role='radiogroup'] {
+    justify-self: start;
+    padding: 0.125rem;
+}
+.property-rows .property [role='radiogroup'] [role='radio'] {
+    height: 1.625rem;
+    min-height: 1.625rem;
+    padding-inline: 0.625rem;
+    font-size: 0.75rem;
+}
 /* A record's lines (a checklist): no rules between them, which would make a table of a list.
    Lines this close bind by nearness, the way a written list does: 32px with a pointer, 44px by
    touch. The line under the pointer or holding the caret takes a fill. */
