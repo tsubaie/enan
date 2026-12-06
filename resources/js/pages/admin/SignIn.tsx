@@ -34,46 +34,54 @@ export default function SignIn({ methods, google, google_redirect }: Props) {
     return (
         <>
             <Head title={t('signin')} />
-            <RecordSection title={t('signInMethods')}>
-                <p className="px-1 text-sm leading-relaxed font-light text-text-muted">{t('signInMethodsHelp')}</p>
-                <PropertySheet>
-                    {offered.map((method) => (
-                        <MethodRow
-                            key={method}
-                            method={method}
-                            status={methods}
-                            disabled={pending}
-                            onChange={(on) => toggle(method, on)}
-                        />
-                    ))}
-                </PropertySheet>
-                {Object.keys(failed).length > 0 && <ErrorPanel>{errors('rule_violation')}</ErrorPanel>}
-                {saved && !pending && (
-                    <p role="status" className="px-1 text-sm font-light text-success">
-                        {t('signInSaved')}
+            <div className="max-w-3xl">
+                <RecordSection title={t('signInMethods')}>
+                    <p className="px-1 text-xs leading-relaxed text-text-muted">{t('signInMethodsHelp')}</p>
+                    <PropertySheet>
+                        {offered.map((method) => (
+                            <MethodRow
+                                key={method}
+                                method={method}
+                                status={methods}
+                                disabled={pending}
+                                onChange={(on) => toggle(method, on)}
+                            />
+                        ))}
+                    </PropertySheet>
+                    {Object.keys(failed).length > 0 && <ErrorPanel>{errors('rule_violation')}</ErrorPanel>}
+                    {saved && !pending && (
+                        <p role="status" className="px-1 text-xs font-medium text-success">
+                            {t('signInSaved')}
+                        </p>
+                    )}
+                </RecordSection>
+                {/* ADMIN-B65: the Google client is the server's own; this page says whether one is set and where Google must send people back. */}
+                <RecordSection title={t('googleClient')}>
+                    <p className="px-1 text-xs leading-relaxed text-text-muted">
+                        {google ? t('googleFromEnv') : t('googleHelp')}
                     </p>
-                )}
-            </RecordSection>
-            {/* ADMIN-B65: the Google client is the server's own; this page says whether one is set and where Google must send people back. */}
-            <RecordSection title={t('googleClient')}>
-                <p className="px-1 text-sm leading-relaxed font-light text-text-muted">
-                    {google ? t('googleFromEnv') : t('googleHelp')}
-                </p>
-                <PropertySheet>
-                    <Property label={t('googleRedirect')} quiet>
-                        <code dir="ltr" className="text-xs break-all">
-                            {google_redirect}
-                        </code>
-                    </Property>
-                    {google && (
-                        <Property label={t('googleClientId')} quiet>
-                            <code dir="ltr" className="text-xs break-all">
-                                {google}
+                    <PropertySheet>
+                        <Property label={t('googleRedirect')} quiet>
+                            <code
+                                dir="ltr"
+                                className="inline-block rounded-lg bg-text/[0.06] px-2 py-1 font-mono text-xs break-all"
+                            >
+                                {google_redirect}
                             </code>
                         </Property>
-                    )}
-                </PropertySheet>
-            </RecordSection>
+                        {google && (
+                            <Property label={t('googleClientId')} quiet>
+                                <code
+                                    dir="ltr"
+                                    className="inline-block rounded-lg bg-text/[0.06] px-2 py-1 font-mono text-xs break-all"
+                                >
+                                    {google}
+                                </code>
+                            </Property>
+                        )}
+                    </PropertySheet>
+                </RecordSection>
+            </div>
         </>
     );
 }
@@ -97,14 +105,14 @@ export function MethodRow({
     const last = chosen && status.enabled.length === 1 && status.enabled.includes(method);
 
     return (
-        <div className="grid gap-1 px-3 py-3 text-sm">
-            <label className="flex items-center gap-3">
+        <div className="grid gap-1 px-4 py-3.5 text-sm transition-colors hover:bg-text/[0.02]">
+            <label className="flex cursor-pointer items-center gap-3">
                 <Checkbox
                     checked={chosen && available}
                     disabled={disabled || !available || last}
                     onCheckedChange={(checked) => onChange(checked)}
                 />
-                <span className="font-medium">{t(`signInMethod_${method}`)}</span>
+                <span className="font-medium text-text">{t(`signInMethod_${method}`)}</span>
             </label>
             <p className="ps-7 text-xs font-light text-text-muted">
                 {!available && method === 'google' ? (

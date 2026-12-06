@@ -39,18 +39,22 @@ export default function Jobs({ jobs }: Props) {
     return (
         <>
             <Head title={t('jobs')} />
-            {jobs.length === 0 ? (
-                <p className="text-sm text-text-muted">{t('noJobs')}</p>
-            ) : (
-                <ul className={panel}>
-                    {jobs.slice(0, shown).map((job) => (
-                        <JobRow key={`${job.state}:${job.id}`} job={job} />
-                    ))}
-                </ul>
-            )}
-            {jobs.length > shown && (
-                <ShowMore shown={shown} total={jobs.length} pending={false} onMore={() => setShown(shown + PAGE)} />
-            )}
+            <div className="max-w-3xl">
+                {jobs.length === 0 ? (
+                    <p className="entity-glass glass-static rounded-2xl border border-border/60 bg-bg/50 p-6 text-center text-sm font-light text-text-muted">
+                        {t('noJobs')}
+                    </p>
+                ) : (
+                    <ul className={panel}>
+                        {jobs.slice(0, shown).map((job) => (
+                            <JobRow key={`${job.state}:${job.id}`} job={job} />
+                        ))}
+                    </ul>
+                )}
+                {jobs.length > shown && (
+                    <ShowMore shown={shown} total={jobs.length} pending={false} onMore={() => setShown(shown + PAGE)} />
+                )}
+            </div>
         </>
     );
 }
@@ -65,19 +69,19 @@ export function JobRow({ job }: { job: Job }) {
     const { send, pending } = useWrite();
 
     return (
-        <li className="flex items-start gap-3 px-4 py-3">
-            <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-surface-raised text-accent">
+        <li className="flex items-start gap-3 px-4 py-3.5 transition-colors hover:bg-text/[0.02]">
+            <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-accent ring-1 ring-accent/15 ring-inset">
                 <Cog className="size-4" aria-hidden={true} />
             </span>
-            <span className="grid min-w-0 flex-1 gap-1">
-                <span className="text-sm">
+            <span className="grid min-w-0 flex-1 gap-0.5">
+                <span className="text-sm font-medium text-text">
                     <bdi dir="ltr">{kindInWords(job.kind)}</bdi>
                 </span>
                 <time dateTime={job.at} title={dateTime(job.at)} className="text-xs font-light text-text-muted">
                     {relative(job.at)}
                 </time>
                 {job.error && (
-                    <p className="text-sm font-light text-danger" dir="ltr">
+                    <p className="mt-1 rounded-lg bg-danger/10 px-2.5 py-1.5 text-xs font-light text-danger" dir="ltr">
                         {job.error}
                     </p>
                 )}
@@ -85,8 +89,8 @@ export function JobRow({ job }: { job: Job }) {
             {job.state === 'queued' && (
                 <Button
                     size="sm"
-                    variant="secondary"
-                    className="self-center"
+                    variant="outline"
+                    className="h-7 self-center rounded-full px-3 text-xs"
                     disabled={pending}
                     onClick={() => send({ url: `/admin/jobs/${job.id}`, method: 'delete' })}
                 >
@@ -96,15 +100,20 @@ export function JobRow({ job }: { job: Job }) {
             {job.state === 'failed' && (
                 <Button
                     size="sm"
-                    variant="secondary"
-                    className="self-center"
+                    variant="outline"
+                    className="h-7 self-center rounded-full px-3 text-xs"
                     disabled={pending}
                     onClick={() => send({ url: `/admin/jobs/${job.id}/retry`, method: 'post' })}
                 >
                     {c('retry')}
                 </Button>
             )}
-            <span className={cn('shrink-0 self-center rounded-full px-2 py-0.5 text-[11px]', stateTone[job.state])}>
+            <span
+                className={cn(
+                    'shrink-0 self-center rounded-full px-2.5 py-0.5 text-[11px] font-medium',
+                    stateTone[job.state],
+                )}
+            >
                 {t(`jobState_${job.state}`)}
             </span>
         </li>

@@ -12,7 +12,7 @@ import { write } from '@/entity/adapter/write';
 import { adminLayout } from '@/layouts/AdminLayout';
 
 import { KpiThresholds } from './KpiThresholds';
-import type { Setting } from './types';
+import { panel, type Setting } from './types';
 
 type Objective = { id: string; revision: number; name: string; kpi_count: number };
 
@@ -53,29 +53,42 @@ export default function Objectives({ objectives, settings }: Props) {
                 <Form
                     action="/admin/objectives"
                     method="post"
-                    className="grid gap-3"
+                    className="entity-glass glass-static grid gap-3 rounded-2xl border border-border/60 bg-bg/50 p-4"
                     options={{ preserveScroll: true, only: ['objectives'] }}
                     resetOnSuccess={true}
                 >
                     {({ errors, processing }) => (
                         <div className="flex flex-wrap items-end gap-3">
-                            <Field label={t('newObjective')} error={errors.name ? common('nameRequired') : undefined}>
-                                {(control) => <Input {...control} name="name" required={true} maxLength={500} />}
-                            </Field>
-                            <Button type="submit" disabled={processing}>
+                            <div className="min-w-0 flex-1">
+                                <Field
+                                    label={t('newObjective')}
+                                    error={errors.name ? common('nameRequired') : undefined}
+                                >
+                                    {(control) => <Input {...control} name="name" required={true} maxLength={500} />}
+                                </Field>
+                            </div>
+                            <Button
+                                type="submit"
+                                size="sm"
+                                className="h-9 rounded-full px-4 text-xs"
+                                disabled={processing}
+                            >
                                 {common('create')}
                             </Button>
                         </div>
                     )}
                 </Form>
                 {objectives.length === 0 && <p className="text-sm text-text-muted">{t('noObjectives')}</p>}
-                <ul className="divide-y divide-border/70 overflow-hidden rounded-xl border bg-bg/50 empty:hidden">
+                <ul className={`${panel} empty:hidden`}>
                     {objectives.map((row, index) => {
                         const before = objectives[index - 1];
                         const after = objectives[index + 1];
 
                         return (
-                            <li key={row.id} className="property-quiet flex items-center gap-2 px-3 py-1.5">
+                            <li
+                                key={row.id}
+                                className="property-quiet flex items-center gap-2 px-4 py-2 transition-colors hover:bg-text/[0.02]"
+                            >
                                 <Input
                                     // Re-based whenever the saved name changes.
                                     key={row.name}
@@ -91,7 +104,7 @@ export default function Objectives({ objectives, settings }: Props) {
                                         }
                                     }}
                                 />
-                                <span className="w-20 shrink-0 text-xs font-light text-text-muted">
+                                <span className="inline-flex h-6 shrink-0 items-center rounded-full bg-text/[0.06] px-2.5 text-xs text-text-muted tabular-nums">
                                     {t('kpiCount', { count: row.kpi_count })}
                                 </span>
                                 <Move

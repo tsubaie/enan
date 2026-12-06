@@ -10,7 +10,7 @@ import { adminLayout } from '@/layouts/AdminLayout';
 import { cn } from '@/lib/cn';
 
 import { NumberSetting, SettingRowFrame, TextSetting, useSaveSetting, type Save } from './setting-controls';
-import { settingOf, type Setting } from './types';
+import { chipLink, settingOf, type Setting } from './types';
 
 type Person = { id: string; full_name: string };
 type Props = { settings: Setting[]; people: Person[] };
@@ -28,7 +28,7 @@ export default function Settings({ settings, people }: Props) {
     return (
         <>
             <Head title={t('settings')} />
-            <div className="grid gap-2">
+            <div className="grid max-w-3xl gap-2">
                 <p className="text-sm font-light text-text-muted">{t('settingsDescription')}</p>
                 {refusal}
                 <WorkspaceSection settings={settings} people={people} save={save} />
@@ -40,14 +40,10 @@ export default function Settings({ settings, people }: Props) {
                     />
                 </div>
                 <RetentionSection settings={settings} save={save} />
-                <p className="mt-8 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm font-light text-text-muted">
+                <p className="mt-8 flex flex-wrap items-center gap-x-2.5 gap-y-2 text-xs text-text-muted">
                     {t('settingsElsewhere')}
                     {(['tasks', 'objectives', 'notes'] as const).map((page) => (
-                        <Link
-                            key={page}
-                            href={`/admin/${page}`}
-                            className="inline-flex h-7 items-center gap-1.5 rounded-full bg-secondary px-2.5 text-xs font-light text-secondary-foreground transition-colors hover:bg-secondary/80 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
-                        >
+                        <Link key={page} href={`/admin/${page}`} className={chipLink}>
                             {t(page)}
                             <ArrowUpRight aria-hidden={true} className="size-3 rtl:-scale-x-100" />
                         </Link>
@@ -163,12 +159,16 @@ function WallpaperPicker({ value, busy, save }: { value: string; busy: boolean; 
     const t = useTranslations('admin');
 
     return (
-        <section className="grid gap-2">
-            <div className="grid gap-1">
+        <section className="grid gap-3">
+            <div className="grid gap-0.5 px-1">
                 <h3 className="text-sm font-medium">{t('wallpaper')}</h3>
-                <p className="text-sm font-light text-text-muted">{t('wallpaperDescription')}</p>
+                <p className="text-xs font-light text-text-muted">{t('wallpaperDescription')}</p>
             </div>
-            <div role="radiogroup" aria-label={t('wallpaper')} className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div
+                role="radiogroup"
+                aria-label={t('wallpaper')}
+                className="entity-glass glass-static grid grid-cols-2 gap-3.5 rounded-2xl border border-border/60 bg-bg/50 p-4 sm:grid-cols-4"
+            >
                 {wallpapers.map((wallpaper) => {
                     const chosen = value === wallpaper;
 

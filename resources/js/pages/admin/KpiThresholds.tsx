@@ -72,7 +72,7 @@ export function KpiThresholds({ settings }: { settings: Setting[] }) {
     );
 
     return (
-        <div className="grid gap-2">
+        <div className="grid max-w-3xl gap-2">
             {refusal}
             <RecordSection
                 title={t('settingsKpis')}
@@ -158,7 +158,7 @@ function DirectionCard({
     };
 
     return (
-        <div className="grid content-start gap-3 rounded-xl border bg-bg/50 p-3">
+        <div className="entity-glass glass-static grid content-start gap-3 rounded-2xl border border-border/60 bg-bg/50 p-4">
             <h4 className="text-sm font-medium">{t(higher ? 'thresholdHigher' : 'thresholdLower')}</h4>
             <ul className="grid grid-cols-[minmax(3rem,auto)_auto_minmax(0,1fr)] gap-x-2 gap-y-3 sm:grid-cols-[10rem_minmax(3.5rem,auto)_auto_minmax(0,1fr)] sm:gap-x-3 sm:gap-y-2">
                 {rules.map(({ status, rule }) => (
@@ -174,7 +174,7 @@ function DirectionCard({
                 ))}
             </ul>
             {inOrder(direction, band) ? (
-                <p className="border-t pt-2 text-xs/5 font-light text-text-muted" role="status">
+                <p className="border-t border-text/[0.06] pt-2.5 text-xs/5 font-light text-text-muted" role="status">
                     {t(higher ? 'thresholdExampleHigher' : 'thresholdExampleLower', {
                         target: format.number(EXAMPLE_TARGET),
                         on: reading(band.on),
@@ -183,7 +183,7 @@ function DirectionCard({
                     })}
                 </p>
             ) : (
-                <p className="border-t pt-2 text-xs/5 text-status-bad-ink" role="alert">
+                <p className="border-t border-text/[0.06] pt-2.5 text-xs/5 text-status-bad-ink" role="alert">
                     {t(higher ? 'thresholdOrderHigher' : 'thresholdOrderLower', names)}
                 </p>
             )}

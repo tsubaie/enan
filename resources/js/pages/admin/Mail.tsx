@@ -33,8 +33,10 @@ export default function Mail({ mail }: { mail: Status }) {
     return (
         <>
             <Head title={t('mail')} />
-            <MailState status={mail} />
-            <MailServerForm key={JSON.stringify(mail)} status={mail} />
+            <div className="max-w-3xl">
+                <MailState status={mail} />
+                <MailServerForm key={JSON.stringify(mail)} status={mail} />
+            </div>
         </>
     );
 }
@@ -65,9 +67,9 @@ function MailState({ status }: { status: Status }) {
                             {t(sourceKey[status.source])}
                         </span>
                         <Button
-                            variant="secondary"
+                            variant="outline"
                             size="sm"
-                            className="ms-auto px-3 font-light"
+                            className="ms-auto h-7 rounded-full px-3 text-xs"
                             disabled={!ready || pending}
                             onClick={() => send({ url: '/admin/mail/test', method: 'post' })}
                         >
@@ -101,63 +103,73 @@ function MailServerForm({ status }: { status: Status }) {
 
     return (
         <RecordSection title={t('mailServer')}>
-            <p className="px-1 text-sm leading-relaxed font-light text-text-muted">
+            <p className="px-1 text-xs leading-relaxed text-text-muted">
                 {status.source === 'environment' ? t('mailServerFromEnv') : t('mailServerHelp')}
             </p>
             <Form
                 action="/admin/mail"
                 method="put"
-                className="grid gap-4 rounded-xl border bg-bg/50 p-4"
+                className="entity-glass glass-static grid gap-4 rounded-2xl border border-border/60 bg-bg/50 p-5"
                 options={{ preserveScroll: true }}
                 transform={(data) => ({ ...data, port: Number(data.port) })}
             >
                 {({ errors: failed, processing, wasSuccessful }) => (
                     <>
-                        <Field label={t('mailHost')} error={failed.host && t('mailHostInvalid')}>
-                            {(control) => (
-                                <Input name="host" dir="ltr" required defaultValue={status.host ?? ''} {...control} />
-                            )}
-                        </Field>
-                        <Field label={t('mailPort')} error={failed.port && t('mailPortHint')}>
-                            {(control) => (
-                                <>
+                        <div className="grid gap-1.5">
+                            <div className="grid items-start gap-4 sm:grid-cols-[minmax(0,1fr)_9rem]">
+                                <Field label={t('mailHost')} error={failed.host && t('mailHostInvalid')}>
+                                    {(control) => (
+                                        <Input
+                                            name="host"
+                                            dir="ltr"
+                                            required
+                                            defaultValue={status.host ?? ''}
+                                            {...control}
+                                        />
+                                    )}
+                                </Field>
+                                <Field label={t('mailPort')} error={failed.port && t('mailPortHint')}>
+                                    {(control) => (
+                                        <Input
+                                            name="port"
+                                            dir="ltr"
+                                            type="number"
+                                            required
+                                            defaultValue={status.port ?? 587}
+                                            {...control}
+                                        />
+                                    )}
+                                </Field>
+                            </div>
+                            {hint(t('mailPortHint'))}
+                        </div>
+                        <div className="grid gap-4 sm:grid-cols-2">
+                            <Field label={t('mailUsername')}>
+                                {(control) => (
                                     <Input
-                                        name="port"
+                                        name="username"
                                         dir="ltr"
-                                        type="number"
-                                        required
-                                        defaultValue={status.port ?? 587}
+                                        autoComplete="off"
+                                        defaultValue={status.username ?? ''}
                                         {...control}
                                     />
-                                    {hint(t('mailPortHint'))}
-                                </>
-                            )}
-                        </Field>
-                        <Field label={t('mailUsername')}>
-                            {(control) => (
-                                <Input
-                                    name="username"
-                                    dir="ltr"
-                                    autoComplete="off"
-                                    defaultValue={status.username ?? ''}
-                                    {...control}
-                                />
-                            )}
-                        </Field>
-                        <Field label={t('mailPassword')}>
-                            {(control) => (
-                                <>
-                                    <Input
-                                        name="password"
-                                        dir="ltr"
-                                        type="password"
-                                        autoComplete="new-password"
-                                        {...control}
-                                    />
-                                    {status.has_password && hint(t('mailPasswordKept'))}
-                                </>
-                            )}
-                        </Field>
+                                )}
+                            </Field>
+                            <Field label={t('mailPassword')}>
+                                {(control) => (
+                                    <>
+                                        <Input
+                                            name="password"
+                                            dir="ltr"
+                                            type="password"
+                                            autoComplete="new-password"
+                                            {...control}
+                                        />
+                                        {status.has_password && hint(t('mailPasswordKept'))}
+                                    </>
+                                )}
+                            </Field>
+                        </div>
                         <Field label={t('mailFrom')} error={failed.from_address && t('mailFromInvalid')}>
                             {(control) => (
                                 <Input
@@ -170,14 +182,20 @@ function MailServerForm({ status }: { status: Status }) {
                                 />
                             )}
                         </Field>
-                        <div className="flex flex-wrap items-center gap-2">
-                            <Button type="submit" disabled={processing}>
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                            <Button
+                                type="submit"
+                                size="sm"
+                                className="h-8 rounded-full px-4 text-xs"
+                                disabled={processing}
+                            >
                                 {processing ? c('saving') : c('save')}
                             </Button>
                             {status.source === 'saved' && (
                                 <Button
                                     variant="ghost"
-                                    className="text-danger hover:text-danger"
+                                    size="sm"
+                                    className="h-8 rounded-full px-3 text-xs text-danger hover:text-danger"
                                     disabled={remove.pending}
                                     onClick={() => remove.send({ url: '/admin/mail', method: 'delete' })}
                                 >
@@ -185,7 +203,7 @@ function MailServerForm({ status }: { status: Status }) {
                                 </Button>
                             )}
                             {wasSuccessful && (
-                                <p role="status" className="text-sm font-light text-success">
+                                <p role="status" className="text-xs font-medium text-success">
                                     {c('saved')}
                                 </p>
                             )}
