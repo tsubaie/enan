@@ -56,17 +56,20 @@ function AdminNav({ current }: { current: AdminPage | null }) {
     return (
         <nav
             aria-label={c('admin')}
-            className="entity-rail my-4 hidden w-[208px] shrink-0 overflow-y-auto rounded-2xl border bg-bg/50 p-2 lg:block"
+            className="entity-rail my-4 hidden w-[216px] shrink-0 overflow-y-auto rounded-2xl border border-border/60 bg-bg/50 p-2 lg:block"
         >
-            <div className="mb-3 grid">
+            <div className="grid">
                 <NavLink href="/admin" active={current === null} icon={LayoutGrid}>
                     {t('overview')}
                 </NavLink>
             </div>
-            <div className="space-y-3">
+            <div>
                 {adminSections.map((section) => (
-                    <div key={section.group}>
-                        <h2 id={`admin-nav-${section.group}`} className="mb-1 px-3 text-xs text-text-faint">
+                    <div key={section.group} className="mt-2.5 border-t border-border/50 pt-3">
+                        <h2
+                            id={`admin-nav-${section.group}`}
+                            className="mb-1 px-3 text-[11px] font-medium text-text-muted/60"
+                        >
                             {t(section.group)}
                         </h2>
                         <ul aria-labelledby={`admin-nav-${section.group}`} className="grid gap-0.5">
