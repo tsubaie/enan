@@ -29,7 +29,7 @@ pub async fn index(
             }),
             today => crate::support::tasks::today()?,
             timezone => zone,
-            messages => Locale::of(&request).messages(&["common", "admin", "errors"]),
+            messages => Locale::of(&request).messages(&["common", "admin", "errors", "tasks", "committees", "notes", "kpis"]),
         },
     ))
 }

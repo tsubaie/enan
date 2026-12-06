@@ -54,14 +54,14 @@ type Props<T extends Entity> = {
 // button paints nothing of its own on hover or press (the ghost variant's dark wash included), so
 // the whole card changes as one surface.
 const card =
-    'entity-card entity-glass mx-3 mb-2 overflow-hidden rounded-2xl border bg-bg/50 hover:border-accent/40 hover:bg-surface-raised/60 @lg:mx-0 @lg:me-6';
+    'entity-card entity-glass mx-3 mb-2 min-h-14 overflow-hidden rounded-2xl border border-border/60 bg-bg/55 hover:border-accent/35 hover:bg-surface-raised/65 @lg:mx-0 @lg:me-6';
 // EP-B27: a tile is the same glass as a card, taller, with its body filling it.
 const tile =
     'entity-card entity-glass entity-tile h-full items-stretch overflow-hidden rounded-[20px] border border-border/60 bg-surface-raised/30 hover:border-accent/40';
 const tileOpener =
     'entity-card-open h-auto min-h-11 min-w-0 flex-1 items-stretch justify-start rounded-xl p-4 text-start whitespace-normal hover:bg-transparent active:bg-transparent aria-expanded:bg-transparent dark:hover:bg-transparent';
 const opener =
-    'entity-card-open h-auto min-h-14 min-w-0 flex-1 justify-start rounded-none px-3 py-3.5 text-start whitespace-normal hover:bg-transparent active:bg-transparent aria-expanded:bg-transparent dark:hover:bg-transparent';
+    'entity-card-open h-auto min-h-14 min-w-0 flex-1 items-center justify-start rounded-none px-4 py-2.5 text-start whitespace-normal hover:bg-transparent active:bg-transparent aria-expanded:bg-transparent dark:hover:bg-transparent';
 
 export function EntityList<T extends Entity>(props: Props<T>) {
     const { items, current, row, lead, open, selection, tiles, corner } = props;
@@ -141,26 +141,26 @@ export function EntityList<T extends Entity>(props: Props<T>) {
                         {heading}
                         <div
                             className={cn(
-                                'entity-row group/row relative flex min-w-0 items-center transition-colors',
+                                'entity-row group/row relative flex min-w-0 items-center max-sm:items-start transition-colors',
                                 card,
                             )}
                             data-current={current === item.id ? '' : undefined}
                         >
                             {selection ? (
                                 <Checkbox
-                                    className="entity-check ms-3 shrink-0 self-center"
+                                    className="entity-check ms-3 shrink-0 self-center max-sm:mt-3.5 max-sm:self-start"
                                     aria-label={t('selectItem', { name: props.name?.(item) ?? '' })}
                                     checked={selection.selected.includes(item.id)}
                                     onCheckedChange={(checked) => selection.toggle(item.id, checked)}
                                 />
                             ) : (
-                                lead && <div className="ms-3 flex shrink-0 items-center">{lead(item)}</div>
+                                lead && <div className="ms-3 flex shrink-0 items-center max-sm:mt-3">{lead(item)}</div>
                             )}
                             <Button
                                 variant="ghost"
                                 data-row-id={leaving ? undefined : item.id}
                                 aria-current={current === item.id ? 'true' : undefined}
-                                className={opener}
+                                className={cn(opener, (selection || lead) && 'ps-2')}
                                 onClick={() => open(item.id)}
                             >
                                 {row(item)}

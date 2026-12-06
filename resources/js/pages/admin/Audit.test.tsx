@@ -85,3 +85,37 @@ test('ADMIN-B43: a run of reorders by one person is one line with its count', ()
     expect(screen.getAllByRole('listitem')).toHaveLength(1);
     expect(screen.getByText('Reordered task (2 items)')).toBeTruthy();
 });
+
+test('ADMIN-B71: before and after diffs render for added, edited, and deleted values', () => {
+    renderWithMessages(
+        <AuditList
+            today="2026-12-05"
+            timezone="UTC"
+            entries={[
+                {
+                    ...entry,
+                    id: '1',
+                    action: 'task.title_changed',
+                    details: { name: 'New title', changes: { title: { from: 'Old title', to: 'New title' } } },
+                },
+                {
+                    ...entry,
+                    id: '2',
+                    action: 'objective.created',
+                    details: { name: 'Growth', changes: { name: { to: 'Growth' } } },
+                },
+                {
+                    ...entry,
+                    id: '3',
+                    action: 'task.deleted',
+                    details: { name: 'Draft', changes: { title: { from: 'Draft' } } },
+                },
+            ]}
+        />,
+    );
+
+    expect(screen.getByText('Old title')).toBeTruthy();
+    expect(screen.getAllByText('New title').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('Growth').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('Draft').length).toBeGreaterThanOrEqual(1);
+});

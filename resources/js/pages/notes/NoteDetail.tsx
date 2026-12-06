@@ -101,7 +101,7 @@ export function NoteDetail({ note, today, tags, people, committees, attachable, 
                 )}
             </div>
             <fieldset disabled={deleted} data-autosave={true} className="grid min-w-0 gap-7">
-                <PropertySheet layout="strip">
+                <PropertySheet>
                     <Property label={t('type')} quiet={true} empty={!note.note_type}>
                         <TypeSelect
                             value={note.note_type ?? ''}
@@ -125,12 +125,12 @@ export function NoteDetail({ note, today, tags, people, committees, attachable, 
                             onChange={(committee) => api.save({ committee_id: committee || null })}
                         />
                     </Property>
+                    <Property label={t('tags')} quiet={true} empty={note.tags.length === 0}>
+                        <div className="px-2 py-1">
+                            <TagField tags={note.tags} suggestions={tags} save={(next) => api.save({ tags: next })} />
+                        </div>
+                    </Property>
                 </PropertySheet>
-                <RecordSection title={t('tags')}>
-                    <div className="px-2">
-                        <TagField tags={note.tags} suggestions={tags} save={(next) => api.save({ tags: next })} />
-                    </div>
-                </RecordSection>
                 <RecordSection
                     title={t('content')}
                     // NOTES-B27: an empty note can still start from a template.
@@ -205,6 +205,7 @@ export function NoteDetail({ note, today, tags, people, committees, attachable, 
                     </NoteWindow>
                 </RecordSection>
             </fieldset>
+            <NoteTasks note={note} attachable={attachable} />
             {note.participants.length > 0 && (
                 <RecordSection title={t('participants')} ruled={true}>
                     {/* NOTES-B08: there is no editor here; the people are the ones the content mentions. */}
@@ -228,7 +229,6 @@ export function NoteDetail({ note, today, tags, people, committees, attachable, 
                     </ul>
                 </RecordSection>
             )}
-            <NoteTasks note={note} attachable={attachable} />
         </div>
     );
 }

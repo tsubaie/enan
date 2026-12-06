@@ -1,28 +1,97 @@
 import { Head, Link } from '@inertiajs/react';
-import { ChevronRight, CircleAlert, CircleCheck } from 'lucide-react';
-import { useId, type ReactNode } from 'react';
+import {
+    ChevronRight,
+    CircleAlert,
+    CircleCheck,
+    Cog,
+    HardDrive,
+    Landmark,
+    ListTodo,
+    Mail,
+    NotebookPen,
+    Target,
+    Users,
+    type LucideIcon,
+} from 'lucide-react';
+import { useId } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { adminLayout } from '@/layouts/AdminLayout';
-import { adminSections, type AdminPage } from '@/layouts/admin-sections';
-import { useDateTime, useRelativeTime } from '@/lib/format';
+import type { AdminPage } from '@/layouts/admin-sections';
+import { cn } from '@/lib/cn';
+import { useCount, useDateTime, useRelativeTime } from '@/lib/format';
 
 import { attentionOf, type Attention, type Summary } from './summary';
-import { chipLink, panel } from './types';
 
-// ADMIN-B39, ported from Enan's AdminOverview: it reads what the administration pages already load
-// and says first whether anything needs the administrator, then lists the pages by group.
-export default function Overview(summary: Summary) {
+type DashboardProps = Summary & {
+    stats: {
+        open_tasks: number;
+        overdue_tasks: number;
+        live_notes: number;
+        archived_notes: number;
+        active_committees: number;
+        total_committees: number;
+        live_kpis: number;
+        objectives: number;
+        people: number;
+    };
+    backups_count: number;
+    mail_ready: boolean;
+};
+
+// ADMIN-B39: Admin Mission Control — alerts, live workspace metrics, and system health.
+export default function Overview(props: DashboardProps) {
     const c = useTranslations('common');
+    const t = useTranslations('admin');
+    const tasks = useTranslations('tasks');
+    const kpis = useTranslations('kpis');
+    const count = useCount();
+    const { stats } = props;
 
     return (
         <>
             <Head title={c('admin')} />
-            <div className="space-y-8">
-                <AttentionList items={attentionOf(summary)} summary={summary} />
-                {adminSections.map((section) => (
-                    <SectionIndex key={section.group} section={section} summary={summary} />
-                ))}
+            <div className="max-w-4xl space-y-6">
+                <AttentionBanner items={attentionOf(props)} summary={props} />
+
+                {/* Workspace pulse: 4 live metric tiles */}
+                <section aria-label={t('overview')} className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                    <StatTile
+                        href="/tasks"
+                        icon={ListTodo}
+                        label={c('tasks')}
+                        value={count(stats.open_tasks)}
+                        badge={
+                            stats.overdue_tasks > 0
+                                ? { text: `${count(stats.overdue_tasks)} ${tasks('overdue')}`, tone: 'danger' }
+                                : undefined
+                        }
+                    />
+                    <StatTile
+                        href="/notes"
+                        icon={NotebookPen}
+                        label={c('notes')}
+                        value={count(stats.live_notes)}
+                        sub={stats.archived_notes > 0 ? `${count(stats.archived_notes)} ${t('notes')}` : undefined}
+                    />
+                    <StatTile
+                        href="/committees"
+                        icon={Landmark}
+                        label={c('committees')}
+                        value={count(stats.active_committees)}
+                        sub={`${count(stats.total_committees)} ${c('all')}`}
+                    />
+                    <StatTile
+                        href="/kpis"
+                        icon={Target}
+                        label={c('kpis')}
+                        value={count(stats.live_kpis)}
+                        sub={`${count(stats.objectives)} ${kpis('objectives')}`}
+                    />
+                </section>
+
+                {/* System health grid */}
+                <SystemHealth props={props} />
             </div>
         </>
     );
@@ -36,13 +105,16 @@ const attentionTarget: Record<Attention, { page: AdminPage; action: 'reviewJobs'
     staleBackup: { page: 'backups', action: 'openBackups' },
 };
 
-function AttentionList({ items, summary }: { items: Attention[]; summary: Summary }) {
+function AttentionBanner({ items, summary }: { items: Attention[]; summary: Summary }) {
     const t = useTranslations('admin');
     const titleId = useId();
 
     if (!items.length) {
         return (
-            <p role="status" className="flex items-center gap-2 text-sm text-text-muted">
+            <p
+                role="status"
+                className="flex items-center gap-2.5 rounded-2xl border border-success/20 bg-success/[0.06] px-4 py-3 text-sm text-text-muted"
+            >
                 <CircleCheck className="size-4 shrink-0 text-success" aria-hidden={true} />
                 {t('attentionNone')}
             </p>
@@ -51,17 +123,17 @@ function AttentionList({ items, summary }: { items: Attention[]; summary: Summar
 
     return (
         <section aria-labelledby={titleId} className="grid gap-2">
-            <h2 id={titleId} className="text-sm font-medium text-warning">
+            <h2 id={titleId} className="px-1 text-xs font-semibold text-warning">
                 {t('attentionTitle')}
             </h2>
-            <ul className={panel}>
+            <ul className="divide-y divide-warning/15 overflow-hidden rounded-2xl border border-warning/25 bg-warning/[0.07]">
                 {items.map((item) => (
                     <li key={item} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
                         <span className="flex min-w-0 flex-1 items-center gap-3">
-                            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-warning-soft">
+                            <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-warning/15">
                                 <CircleAlert className="size-4 text-warning" aria-hidden={true} />
                             </span>
-                            <span className="text-sm">
+                            <span className="text-sm font-medium text-text">
                                 {item === 'failedJobs'
                                     ? t('attentionFailedJobs', { count: summary.failed_jobs })
                                     : item === 'noBackup'
@@ -69,7 +141,10 @@ function AttentionList({ items, summary }: { items: Attention[]; summary: Summar
                                       : t('attentionStaleBackup')}
                             </span>
                         </span>
-                        <Link href={`/admin/${attentionTarget[item].page}`} className={chipLink}>
+                        <Link
+                            href={`/admin/${attentionTarget[item].page}`}
+                            className="inline-flex h-8 shrink-0 items-center rounded-full bg-warning/15 px-3.5 text-xs font-medium text-warning ring-1 ring-warning/25 ring-inset transition-colors hover:bg-warning/25"
+                        >
                             {t(attentionTarget[item].action)}
                         </Link>
                     </li>
@@ -79,100 +154,147 @@ function AttentionList({ items, summary }: { items: Attention[]; summary: Summar
     );
 }
 
-function SectionIndex({ section, summary }: { section: (typeof adminSections)[number]; summary: Summary }) {
-    const t = useTranslations('admin');
-
+function StatTile({
+    href,
+    icon: Icon,
+    label,
+    value,
+    sub,
+    badge,
+}: {
+    href: string;
+    icon: LucideIcon;
+    label: string;
+    value: string;
+    sub?: string;
+    badge?: { text: string; tone: 'danger' | 'accent' };
+}) {
     return (
-        <section aria-labelledby={`admin-index-${section.group}`}>
-            <h2 id={`admin-index-${section.group}`} className="mb-2 text-sm font-medium">
-                {t(section.group)}
-            </h2>
-            <ul className={panel}>
-                {section.pages.map(({ page, icon: Icon }) => (
-                    <li key={page}>
-                        <Link
-                            href={`/admin/${page}`}
-                            className="flex min-h-16 items-center gap-3.5 px-4 py-3 transition-colors hover:bg-[var(--nav-hover)]"
-                        >
-                            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-surface-raised">
-                                <Icon className="size-[18px] text-accent" strokeWidth={1.75} aria-hidden={true} />
-                            </span>
-                            <span className="min-w-0 flex-1">
-                                <span className="block text-nav">{t(page)}</span>
-                                <Line>
-                                    <PageStatus page={page} summary={summary} />
-                                </Line>
-                            </span>
-                            <ChevronRight
-                                className="size-4 shrink-0 text-text-faint rtl:rotate-180"
-                                aria-hidden={true}
-                            />
-                        </Link>
-                    </li>
-                ))}
-            </ul>
-        </section>
+        <Link
+            href={href}
+            className="entity-card entity-glass group flex flex-col justify-between gap-3 rounded-2xl border border-border/60 bg-bg/55 p-4 transition-colors hover:border-accent/35"
+        >
+            <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-text-muted">{label}</span>
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-accent ring-1 ring-accent/15 ring-inset">
+                    <Icon className="size-4" strokeWidth={1.75} aria-hidden={true} />
+                </span>
+            </div>
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <span className="font-display text-2xl font-semibold text-text tabular-nums">{value}</span>
+                {badge ? (
+                    <span
+                        className={cn(
+                            'inline-flex h-5 items-center rounded-full px-2 text-[11px] font-medium tabular-nums',
+                            badge.tone === 'danger' ? 'bg-danger/12 text-danger' : 'bg-accent/12 text-accent',
+                        )}
+                    >
+                        {badge.text}
+                    </span>
+                ) : (
+                    sub && <span className="text-xs text-text-muted tabular-nums">{sub}</span>
+                )}
+            </div>
+        </Link>
     );
 }
 
-const described = {
-    settings: 'overviewSettings',
-    signin: 'overviewSignIn',
-    mail: 'overviewMail',
-    tasks: 'overviewTasks',
-    notes: 'overviewNotes',
-    objectives: 'overviewObjectives',
-} as const;
-
-function PageStatus({ page, summary }: { page: AdminPage; summary: Summary }) {
+function SystemHealth({ props }: { props: DashboardProps }) {
     const t = useTranslations('admin');
-
-    switch (page) {
-        case 'users':
-            return t('overviewMembers', summary.members);
-        case 'jobs':
-            return summary.failed_jobs
-                ? t('overviewJobsFailed', { count: summary.failed_jobs })
-                : summary.active_jobs
-                  ? t('overviewJobsActive', { count: summary.active_jobs })
-                  : t('overviewJobsClear');
-        case 'backups':
-            return <Since at={summary.last_backup} label="overviewLastBackup" empty="noBackups" />;
-        case 'audit':
-            return <Since at={summary.last_change} label="overviewLastChange" empty="noAudit" />;
-        default:
-            return t(described[page]);
-    }
-}
-
-// ADMIN-B39: the age of the last backup and of the last change is shown, not judged.
-function Since({
-    at,
-    label,
-    empty,
-}: {
-    at: string | null;
-    label: 'overviewLastBackup' | 'overviewLastChange';
-    empty: 'noBackups' | 'noAudit';
-}) {
-    const t = useTranslations('admin');
+    const c = useTranslations('common');
+    const count = useCount();
     const relative = useRelativeTime();
     const dateTime = useDateTime();
 
-    if (!at) {
-        return t(empty);
-    }
+    const rows: {
+        href: string;
+        icon: LucideIcon;
+        title: string;
+        detail: string;
+        tone: 'good' | 'warn' | 'bad' | 'neutral';
+    }[] = [
+        {
+            href: '/admin/users',
+            icon: Users,
+            title: t('users'),
+            detail: `${t('overviewMembers', props.members)} · ${count(props.stats.people)} ${c('people')}`,
+            tone: 'good',
+        },
+        {
+            href: '/admin/jobs',
+            icon: Cog,
+            title: t('jobs'),
+            detail: props.failed_jobs
+                ? t('overviewJobsFailed', { count: props.failed_jobs })
+                : props.active_jobs
+                  ? t('overviewJobsActive', { count: props.active_jobs })
+                  : t('overviewJobsClear'),
+            tone: props.failed_jobs ? 'bad' : props.active_jobs ? 'neutral' : 'good',
+        },
+        {
+            href: '/admin/backups',
+            icon: HardDrive,
+            title: t('backups'),
+            detail: props.last_backup
+                ? `${count(props.backups_count)} · ${relative(props.last_backup)}`
+                : t('noBackups'),
+            tone: props.last_backup ? 'good' : 'warn',
+        },
+        {
+            href: '/admin/mail',
+            icon: Mail,
+            title: t('mail'),
+            detail: props.mail_ready ? t('mailSaved') : t('mailNotSetUp'),
+            tone: props.mail_ready ? 'good' : 'neutral',
+        },
+    ];
 
-    return t.rich(label, {
-        ago: relative(at),
-        time: (chunks) => (
-            <time dateTime={at} title={dateTime(at)}>
-                {chunks}
-            </time>
-        ),
-    });
-}
+    return (
+        <section aria-label={t('maintenance')} className="grid gap-2.5">
+            <h2 className="px-1 text-xs font-semibold text-text-muted">{t('maintenance')}</h2>
+            <ul className="grid gap-3 sm:grid-cols-2">
+                {rows.map((row) => {
+                    const Icon = row.icon;
 
-function Line({ children }: { children: ReactNode }) {
-    return <span className="mt-0.5 block text-sm font-light text-text-muted">{children}</span>;
+                    return (
+                        <li key={row.href} className="min-w-0">
+                            <Link
+                                href={row.href}
+                                title={
+                                    row.href === '/admin/backups' && props.last_backup
+                                        ? dateTime(props.last_backup)
+                                        : undefined
+                                }
+                                className="entity-card entity-glass group flex h-full items-center gap-3.5 rounded-2xl border border-border/60 bg-bg/55 p-4 transition-colors hover:border-accent/35"
+                            >
+                                <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-text/[0.05] text-text-muted">
+                                    <Icon className="size-4" strokeWidth={1.75} aria-hidden={true} />
+                                </span>
+                                <span className="min-w-0 flex-1">
+                                    <span className="flex items-center gap-2 text-sm font-medium text-text">
+                                        {row.title}
+                                        <span
+                                            aria-hidden={true}
+                                            className={cn(
+                                                'size-1.5 rounded-full',
+                                                row.tone === 'good' && 'bg-success',
+                                                row.tone === 'warn' && 'bg-warning',
+                                                row.tone === 'bad' && 'bg-danger',
+                                                row.tone === 'neutral' && 'bg-text-muted/40',
+                                            )}
+                                        />
+                                    </span>
+                                    <span className="mt-0.5 block truncate text-xs text-text-muted">{row.detail}</span>
+                                </span>
+                                <ChevronRight
+                                    className="size-4 shrink-0 text-text-muted/40 transition-transform group-hover:translate-x-0.5 group-hover:text-text-muted rtl:rotate-180 rtl:group-hover:-translate-x-0.5"
+                                    aria-hidden={true}
+                                />
+                            </Link>
+                        </li>
+                    );
+                })}
+            </ul>
+        </section>
+    );
 }

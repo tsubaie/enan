@@ -61,6 +61,7 @@ export function useKpiLabels() {
     const common = useTranslations('common');
     const format = useFormatter();
     const decimal = (value: number) => format.number(value, { maximumFractionDigits: 2 });
+    const compactNumber = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 2 });
     // A year is an identifier, not a quantity: no thousands separator.
     const year = (value: number) => format.number(value, { useGrouping: false, maximumFractionDigits: 0 });
     const month = (period: Period, withYear: boolean) =>
@@ -72,6 +73,12 @@ export function useKpiLabels() {
         });
     // A unit belongs to its value, so the two are joined by the catalog rather than concatenated.
     const value = (amount: number, unit: Unit) => t(valueForms[unit], { value: decimal(amount) });
+    // Compact form for chart labels (e.g. 5.35M, 16.8%); full unit stays in the hover summary and table.
+    const compact = (amount: number, unit: Unit) => {
+        const short = compactNumber.format(amount);
+
+        return unit === 'percent' ? t(valueForms.percent, { value: short }) : short;
+    };
 
     return {
         status: (status: KpiStatus) => t(status),
@@ -81,6 +88,7 @@ export function useKpiLabels() {
         /** The unit's mark alone (%, SAR), for an entry field; a plain count has none. */
         symbol: (unit: Unit) => t(valueForms[unit], { value: '' }).trim(),
         value,
+        compact,
         year,
         percent: (ratio: number) => format.number(ratio, { style: 'percent', maximumFractionDigits: 0 }),
         change: (ratio: number) =>

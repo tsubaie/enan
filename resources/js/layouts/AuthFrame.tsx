@@ -5,6 +5,7 @@ import { IntlProvider, useTranslations } from 'use-intl';
 
 import { LanguageToggle } from '@/components/LanguageToggle';
 import { Logo } from '@/components/Logo';
+import { intlLocale } from '@/lib/format';
 import { useDocumentLanguage } from '@/lib/useDocumentLanguage';
 import { useLanguageChoice } from '@/lib/useLanguageChoice';
 import type { SharedProps } from '@/types/shared';
@@ -13,11 +14,11 @@ import type { SharedProps } from '@/types/shared';
 // frosted glass and the product's mark above it. The language toggle keeps the top corner, so the
 // language is chosen the same way before and after signing in.
 export function AuthFrame({ children }: { children: ReactNode }) {
-    const { locale, dir, messages } = usePage<SharedProps>().props;
+    const { locale, dir, messages, numerals } = usePage<SharedProps>().props;
     useDocumentLanguage(locale, dir);
 
     return (
-        <IntlProvider locale={locale} messages={messages} timeZone="UTC">
+        <IntlProvider locale={intlLocale(locale, numerals)} messages={messages} timeZone="UTC">
             <Frame>{children}</Frame>
         </IntlProvider>
     );

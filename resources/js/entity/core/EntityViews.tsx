@@ -22,13 +22,28 @@ export function EntityViews({ views, counts, current, choose }: Props) {
 
     return (
         <div className="grid grid-cols-1 gap-0.5">
-            {views.map((view) => {
+            {views.map((view, index) => {
                 const active = current === view.id;
                 const Icon = view.icon;
+                const total = counts[view.id] ?? 0;
+                const danger = view.tone === 'danger' && total > 0;
+                const prev = views[index - 1];
+                const heading = view.section && view.section !== prev?.section ? view.section : null;
 
                 return (
                     <Fragment key={view.id}>
-                        {view.separated && <hr className="mx-3 my-1.5 border-border" />}
+                        {heading ? (
+                            <p
+                                className={cn(
+                                    'px-3 pb-1 text-[11px] font-medium text-text-muted/60',
+                                    index > 0 ? 'mt-2.5 border-t border-border/50 pt-3' : 'pt-1',
+                                )}
+                            >
+                                {heading}
+                            </p>
+                        ) : (
+                            view.separated && <hr className="mx-3 my-1.5 border-border" />
+                        )}
                         <Button
                             variant="ghost"
                             aria-pressed={active}
@@ -40,14 +55,14 @@ export function EntityViews({ views, counts, current, choose }: Props) {
                         >
                             {Icon && (
                                 <Icon
-                                    className={cn('size-4 shrink-0', active && 'text-accent')}
+                                    className={cn('size-4 shrink-0', danger ? 'text-danger' : active && 'text-accent')}
                                     strokeWidth={1.75}
                                     aria-hidden={true}
                                 />
                             )}
                             <span className="min-w-0 flex-1 truncate text-start">{view.label}</span>
-                            <CountCircle key={counts[view.id] ?? 0} current={active}>
-                                {count(counts[view.id] ?? 0)}
+                            <CountCircle key={total} current={active} tone={danger ? 'danger' : undefined}>
+                                {count(total)}
                             </CountCircle>
                         </Button>
                     </Fragment>

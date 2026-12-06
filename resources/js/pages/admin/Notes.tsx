@@ -47,18 +47,22 @@ export default function Notes({ settings }: { settings: Setting[] }) {
     return (
         <>
             <Head title={t('notes')} />
-            <div className="grid gap-10">
+            <div className="grid max-w-4xl gap-10">
                 <div className="grid gap-3">
-                    <h2 className="text-nav font-medium">{t('noteTypesTitle')}</h2>
-                    <p className="text-sm font-light text-text-muted">{t('noteTypesDescription')}</p>
+                    <div className="px-1">
+                        <h2 className="text-sm font-semibold text-text">{t('noteTypesTitle')}</h2>
+                        <p className="mt-0.5 text-xs text-text-muted">{t('noteTypesDescription')}</p>
+                    </div>
                     <TypesForm
                         initial={saved(settingOf(settings, 'notes.types'), builtInTypes)}
                         initialDefault={typeof defaultType === 'string' ? defaultType : ''}
                     />
                 </div>
                 <div className="grid gap-3">
-                    <h2 className="text-nav font-medium">{t('noteTemplatesTitle')}</h2>
-                    <p className="text-sm font-light text-text-muted">{t('noteTemplatesDescription')}</p>
+                    <div className="px-1">
+                        <h2 className="text-sm font-semibold text-text">{t('noteTemplatesTitle')}</h2>
+                        <p className="mt-0.5 text-xs text-text-muted">{t('noteTemplatesDescription')}</p>
+                    </div>
                     <TemplatesForm
                         initial={saved(
                             settingOf(settings, 'notes.templates'),
@@ -100,11 +104,11 @@ function useListSave() {
         <>
             {Object.keys(failed).length > 0 && <ErrorPanel>{errors('validation_failed')}</ErrorPanel>}
             <div className="flex items-center gap-3">
-                <Button onClick={onSave} disabled={pending}>
+                <Button size="sm" className="h-8 rounded-full px-4 text-xs" onClick={onSave} disabled={pending}>
                     {label}
                 </Button>
                 {done && !pending && (
-                    <span role="status" className="text-xs text-success">
+                    <span role="status" className="text-xs font-medium text-success">
                         {c('saved')}
                     </span>
                 )}
@@ -128,56 +132,58 @@ function TypesForm({ initial, initialDefault }: { initial: NoteType[]; initialDe
 
     return (
         <div className="grid gap-4">
-            <table className="w-full overflow-hidden rounded-xl text-sm">
-                <thead className="text-start text-xs text-text-muted">
-                    <tr>
-                        <th className="py-2 pe-3 text-start">{t('typeId')}</th>
-                        <th className="py-2 pe-3 text-start">{t('labelEn')}</th>
-                        <th className="py-2 pe-3 text-start">{t('labelAr')}</th>
-                        <th className="py-2 pe-3 text-start">{t('enabled')}</th>
-                        <th className="py-2 text-start">{t('defaultType')}</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {types.map((type, index) => (
-                        <tr key={type.id} className="border-t">
-                            <td className="py-2 pe-3 font-mono text-xs">{type.id}</td>
-                            <td className="py-2 pe-3">
-                                <Input
-                                    aria-label={`${t('labelEn')} ${type.id}`}
-                                    value={type.labels.en ?? ''}
-                                    onChange={(event) => setLabel(index, type, 'en', event.target.value)}
-                                />
-                            </td>
-                            <td className="py-2 pe-3">
-                                <Input
-                                    dir="rtl"
-                                    aria-label={`${t('labelAr')} ${type.id}`}
-                                    value={type.labels.ar ?? ''}
-                                    onChange={(event) => setLabel(index, type, 'ar', event.target.value)}
-                                />
-                            </td>
-                            <td className="py-2 pe-3">
-                                <Checkbox
-                                    aria-label={`${t('enabled')} ${type.id}`}
-                                    checked={type.enabled}
-                                    onCheckedChange={(checked) => update(index, { enabled: checked })}
-                                />
-                            </td>
-                            <td className="py-2">
-                                <input
-                                    type="radio"
-                                    name="defaultType"
-                                    aria-label={`${t('defaultType')} ${type.id}`}
-                                    checked={defaultType === type.id}
-                                    disabled={!type.enabled}
-                                    onChange={() => setDefaultType(type.id)}
-                                />
-                            </td>
+            <div className="entity-glass glass-static overflow-x-auto rounded-2xl border border-border/60 bg-bg/50">
+                <table className="w-full text-sm">
+                    <thead className="border-b border-text/[0.06] bg-text/[0.02] text-start text-xs font-medium text-text-muted">
+                        <tr>
+                            <th className="px-4 py-2.5 text-start">{t('typeId')}</th>
+                            <th className="px-3 py-2.5 text-start">{t('labelEn')}</th>
+                            <th className="px-3 py-2.5 text-start">{t('labelAr')}</th>
+                            <th className="px-3 py-2.5 text-start">{t('enabled')}</th>
+                            <th className="px-4 py-2.5 text-start">{t('defaultType')}</th>
                         </tr>
-                    ))}
-                </tbody>
-            </table>
+                    </thead>
+                    <tbody className="divide-y divide-text/[0.06]">
+                        {types.map((type, index) => (
+                            <tr key={type.id} className="transition-colors hover:bg-text/[0.02]">
+                                <td className="px-4 py-2.5 font-mono text-xs text-text-muted">{type.id}</td>
+                                <td className="px-3 py-2">
+                                    <Input
+                                        aria-label={`${t('labelEn')} ${type.id}`}
+                                        value={type.labels.en ?? ''}
+                                        onChange={(event) => setLabel(index, type, 'en', event.target.value)}
+                                    />
+                                </td>
+                                <td className="px-3 py-2">
+                                    <Input
+                                        dir="rtl"
+                                        aria-label={`${t('labelAr')} ${type.id}`}
+                                        value={type.labels.ar ?? ''}
+                                        onChange={(event) => setLabel(index, type, 'ar', event.target.value)}
+                                    />
+                                </td>
+                                <td className="px-3 py-2">
+                                    <Checkbox
+                                        aria-label={`${t('enabled')} ${type.id}`}
+                                        checked={type.enabled}
+                                        onCheckedChange={(checked) => update(index, { enabled: checked })}
+                                    />
+                                </td>
+                                <td className="px-4 py-2">
+                                    <input
+                                        type="radio"
+                                        name="defaultType"
+                                        aria-label={`${t('defaultType')} ${type.id}`}
+                                        checked={defaultType === type.id}
+                                        disabled={!type.enabled}
+                                        onChange={() => setDefaultType(type.id)}
+                                    />
+                                </td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            </div>
             <AddEntryForm
                 names={{ id: t('typeId'), en: t('labelEn'), ar: t('labelAr'), add: t('addType') }}
                 taken={types.map((type) => type.id)}
@@ -215,10 +221,15 @@ function TemplatesForm({ initial }: { initial: NoteTemplate[] }) {
                         update(index, { [field]: { ...template[field], [locale]: value } });
 
                     return (
-                        <fieldset key={template.id} className="grid gap-2 rounded-lg border p-3">
-                            <div className="flex flex-wrap items-center gap-3">
-                                <legend className="font-mono text-xs">{template.id}</legend>
-                                <label className="flex items-center gap-2 text-sm">
+                        <fieldset
+                            key={template.id}
+                            className="entity-glass glass-static grid gap-3 rounded-2xl border border-border/60 bg-bg/50 p-4"
+                        >
+                            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-text/[0.06] pb-2.5">
+                                <legend className="rounded-full bg-text/[0.06] px-2.5 py-0.5 font-mono text-xs text-text-muted">
+                                    {template.id}
+                                </legend>
+                                <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-text-muted">
                                     <Checkbox
                                         aria-label={`${t('enabled')} ${template.id}`}
                                         checked={template.enabled}
@@ -291,7 +302,7 @@ export function AddEntryForm({
 
     return (
         <form
-            className="flex flex-wrap items-end gap-2"
+            className="flex flex-wrap items-end gap-2 rounded-2xl border border-dashed border-border/60 bg-text/[0.02] p-3"
             onSubmit={(event) => {
                 event.preventDefault();
 
@@ -327,8 +338,14 @@ export function AddEntryForm({
                 className="w-44"
                 onChange={(event) => setLabelAr(event.target.value)}
             />
-            <Button type="submit" variant="secondary" disabled={!valid}>
-                <Plus className="size-4" aria-hidden={true} />
+            <Button
+                type="submit"
+                size="sm"
+                variant="outline"
+                className="h-9 gap-1.5 rounded-full px-3.5 text-xs"
+                disabled={!valid}
+            >
+                <Plus className="size-3.5" aria-hidden={true} />
                 {names.add}
             </Button>
         </form>

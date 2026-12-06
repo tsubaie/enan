@@ -47,12 +47,12 @@ describe('CreateTask', () => {
         expect(screen.getByRole('alert').textContent).toBe('Check the entered values.');
     });
 
-    it('EP-B21: the form is laid out as the record it will make: its title, its facts strip, its description', () => {
+    it('EP-B21: the form is laid out as the record it will make: its title and shared property sheet', () => {
         mount();
 
         expect(screen.getByRole('heading', { name: 'New task' })).toBeTruthy();
-        expect(document.querySelectorAll('.property-sheet .property')).toHaveLength(5);
-        expect(document.querySelector('.property-strip')).not.toBeNull();
+        expect(document.querySelectorAll('.property-sheet .property')).toHaveLength(6);
+        expect(document.querySelector('.property-rows')).not.toBeNull();
         expect(screen.getByRole('textbox', { name: 'Description' })).toBeTruthy();
         expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
     });

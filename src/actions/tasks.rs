@@ -424,38 +424,80 @@ pub async fn update(user: &User, task: &Task, input: EditTask) -> laravel::Resul
         .updated_by(user.id)
         .search_text(search_text(title, description));
 
-    let mut changed = Vec::new();
+    let mut changed: Vec<(&'static str, audit::Changes)> = Vec::new();
+    let named = || audit::Changes::new().named(title);
 
-    if let Some(title) = input.title.present() {
-        save = save.title(title.clone());
-        changed.extend((*title != task.title).then_some("task.title_changed"));
+    if let Some(next) = input.title.present() {
+        save = save.title(next.clone());
+        if *next != task.title {
+            changed.push((
+                "task.title_changed",
+                named().diff("title", Some(task.title.clone()), Some(next.clone())),
+            ));
+        }
     }
-    if let Some(description) = input.description.present() {
-        save = save.description(description.clone());
-        changed.extend((*description != task.description).then_some("task.description_changed"));
+    if let Some(next) = input.description.present() {
+        save = save.description(next.clone());
+        if *next != task.description {
+            changed.push((
+                "task.description_changed",
+                named().diff("description", task.description.clone(), next.clone()),
+            ));
+        }
     }
-    if let Some(status) = input.status.present() {
-        save = save.status(*status);
-        changed.extend((*status != task.status).then_some("task.status_changed"));
+    if let Some(next) = input.status.present() {
+        save = save.status(*next);
+        if *next != task.status {
+            changed.push((
+                "task.status_changed",
+                named().diff("status", audit::label(&task.status), audit::label(next)),
+            ));
+        }
     }
-    if let Some(priority) = input.priority.present() {
-        save = save.priority(*priority);
-        changed.extend((*priority != task.priority).then_some("task.priority_changed"));
+    if let Some(next) = input.priority.present() {
+        save = save.priority(*next);
+        if *next != task.priority {
+            changed.push((
+                "task.priority_changed",
+                named().diff(
+                    "priority",
+                    task.priority.as_ref().and_then(audit::label),
+                    next.as_ref().and_then(audit::label),
+                ),
+            ));
+        }
     }
-    if let Some(due_date) = input.due_date.present() {
-        save = save.due_date(*due_date);
-        changed.extend((*due_date != task.due_date).then_some("task.due_date_changed"));
+    if let Some(next) = input.due_date.present() {
+        save = save.due_date(*next);
+        if *next != task.due_date {
+            changed.push((
+                "task.due_date_changed",
+                named().diff(
+                    "due_date",
+                    task.due_date.map(|d| d.to_string()),
+                    next.map(|d| d.to_string()),
+                ),
+            ));
+        }
     }
-    if let Some(owner_id) = input.owner_id.present() {
-        save = save.owner_id(*owner_id);
-        changed.extend((*owner_id != task.owner_id).then_some("task.owner_changed"));
+    if let Some(next) = input.owner_id.present() {
+        save = save.owner_id(*next);
+        if *next != task.owner_id {
+            let from = audit::person_name(task.owner_id).await?;
+            let to = audit::person_name(*next).await?;
+            changed.push(("task.owner_changed", named().diff("owner", from, to)));
+        }
     }
-    if let Some(committee_id) = input.committee_id.present() {
-        save = save.committee_id(*committee_id);
-        changed.extend((*committee_id != task.committee_id).then_some("task.committee_changed"));
+    if let Some(next) = input.committee_id.present() {
+        save = save.committee_id(*next);
+        if *next != task.committee_id {
+            let from = audit::committee_name(task.committee_id).await?;
+            let to = audit::committee_name(*next).await?;
+            changed.push(("task.committee_changed", named().diff("committee", from, to)));
+        }
     }
     if changed.is_empty() {
-        changed.push("task.updated");
+        changed.push(("task.updated", named()));
     }
 
     db::transaction(async |_| {
@@ -463,8 +505,8 @@ pub async fn update(user: &User, task: &Task, input: EditTask) -> laravel::Resul
             return Ok(Write::Stale);
         }
 
-        for action in changed {
-            audit::record(user, action, task.id, None).await?;
+        for (action, diff) in changed {
+            audit::record_diff(user, action, task.id, diff).await?;
         }
 
         Ok(Write::Done)
@@ -488,7 +530,16 @@ pub async fn delete(user: &User, task: &Task, input: DeleteTask) -> laravel::Res
 
         subtasks::trash_under(user, &[task.id], input.op).await?;
 
-        audit::record(user, "task.deleted", task.id, input.reason).await?;
+        audit::record_diff_with_reason(
+            user,
+            "task.deleted",
+            task.id,
+            input.reason,
+            audit::Changes::new()
+                .named(&task.title)
+                .removed("title", Some(task.title.clone())),
+        )
+        .await?;
 
         Ok(Write::Done)
     })

@@ -19,21 +19,25 @@ import type { CommitteeChoice } from '@/pages/committees/types';
 
 import { priorities, type Assignee, type Task, type TaskBand } from './types';
 
-/** TASKS-B04, in the order the rail lists them. */
+/** TASKS-B04, grouped by GTD workflow stage: Capture → Focus → Organize → Archive. */
 export function useTaskViews(): View[] {
     const t = useTranslations('tasks');
+    const capture = t('sectionCapture');
+    const focus = t('sectionFocus');
+    const organize = t('sectionOrganize');
+    const archive = t('sectionArchive');
 
     return [
-        { id: 'all', label: t('all'), icon: ListChecks },
-        { id: 'today', label: t('today'), icon: Sun },
-        { id: 'overdue', label: t('overdue'), icon: AlertCircle },
-        { id: 'upcoming', label: t('upcoming'), icon: CalendarDays },
-        { id: 'next', label: t('next'), icon: Play },
-        { id: 'waiting', label: t('waiting'), icon: Clock },
-        { id: 'inbox', label: t('inbox'), icon: Inbox },
-        { id: 'someday', label: t('someday'), icon: Moon },
-        { id: 'completed', label: t('completed'), icon: CheckCircle2, separated: true },
-        { id: 'trash', label: t('trash'), icon: Trash2 },
+        { id: 'inbox', label: t('inbox'), icon: Inbox, section: capture },
+        { id: 'today', label: t('today'), icon: Sun, section: focus },
+        { id: 'overdue', label: t('overdue'), icon: AlertCircle, section: focus, tone: 'danger' },
+        { id: 'upcoming', label: t('upcoming'), icon: CalendarDays, section: focus },
+        { id: 'next', label: t('next'), icon: Play, section: organize },
+        { id: 'waiting', label: t('waiting'), icon: Clock, section: organize },
+        { id: 'someday', label: t('someday'), icon: Moon, section: organize },
+        { id: 'all', label: t('all'), icon: ListChecks, section: organize },
+        { id: 'completed', label: t('completed'), icon: CheckCircle2, section: archive },
+        { id: 'trash', label: t('trash'), icon: Trash2, section: archive },
     ];
 }
 

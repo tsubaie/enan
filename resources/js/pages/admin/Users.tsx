@@ -1,7 +1,9 @@
 import { Form, Head, router, usePage } from '@inertiajs/react';
+import { Plus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'use-intl';
 
+import { Avatar } from '@/components/Avatar';
 import { Button } from '@/components/Button';
 import { ChoiceSelect } from '@/components/ChoiceSelect';
 import { Dialog, DialogContent, DialogTitle } from '@/components/Dialog';
@@ -9,6 +11,7 @@ import { ErrorPanel } from '@/components/ErrorPanel';
 import { Field } from '@/components/Field';
 import { Input } from '@/components/Input';
 import { adminLayout } from '@/layouts/AdminLayout';
+import { cn } from '@/lib/cn';
 import type { SharedProps } from '@/types/shared';
 
 import { panel } from './types';
@@ -44,32 +47,67 @@ export default function Users({ members, people }: Props) {
     return (
         <>
             <Head title={t('users')} />
-            <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-                <p className="text-sm text-text-muted">{t('usersDescription')}</p>
-                <Button onClick={() => setAdding(true)}>{t('addUser')}</Button>
+            <div className="max-w-3xl">
+                <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-sm font-light text-text-muted">{t('usersDescription')}</p>
+                    <Button
+                        size="sm"
+                        className="h-8 gap-1.5 rounded-full px-3.5 text-xs"
+                        onClick={() => setAdding(true)}
+                    >
+                        <Plus className="size-3.5" aria-hidden={true} />
+                        {t('addUser')}
+                    </Button>
+                </div>
+                <ul className={panel}>
+                    {members.map((one) => (
+                        <li
+                            key={one.id}
+                            className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 transition-colors hover:bg-text/[0.02]"
+                        >
+                            <div className="flex min-w-0 items-center gap-3">
+                                <Avatar name={one.name} size="sm" />
+                                <div className="min-w-0">
+                                    <p dir="auto" className="truncate text-sm font-medium text-text">
+                                        {one.name}
+                                    </p>
+                                    <p className="truncate text-start text-xs text-text-muted">
+                                        <bdi dir="ltr">{one.email}</bdi>
+                                    </p>
+                                </div>
+                            </div>
+                            <div className="flex w-full items-center gap-2 sm:w-auto sm:shrink-0">
+                                <span
+                                    className={cn(
+                                        'inline-flex h-6 items-center rounded-full px-2.5 text-xs font-medium',
+                                        one.role === 'admin'
+                                            ? 'bg-accent/12 text-accent'
+                                            : 'bg-text/[0.06] text-text-muted',
+                                    )}
+                                >
+                                    {t(one.role)}
+                                </span>
+                                <span
+                                    className={cn(
+                                        'inline-flex h-6 items-center rounded-full px-2.5 text-xs',
+                                        one.is_active ? 'bg-success/12 text-success' : 'bg-text/[0.06] text-text-muted',
+                                    )}
+                                >
+                                    {one.is_active ? c('active') : c('inactive')}
+                                </span>
+                                <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="ms-auto h-7 rounded-full px-3 text-xs sm:ms-0"
+                                    onClick={() => setSelected(one.id)}
+                                >
+                                    {c('edit')}
+                                </Button>
+                            </div>
+                        </li>
+                    ))}
+                </ul>
             </div>
-            <ul className={panel}>
-                {members.map((one) => (
-                    <li key={one.id} className="flex flex-wrap items-center justify-between gap-3 p-5">
-                        <div className="min-w-0">
-                            <p dir="auto" className="font-medium">
-                                {one.name}
-                            </p>
-                            <p className="mt-1 text-sm break-all text-text-muted">
-                                <bdi>{one.email}</bdi>
-                            </p>
-                        </div>
-                        <div className="flex items-center gap-3">
-                            <span className="text-xs text-text-muted">
-                                {t(one.role)} · {one.is_active ? c('active') : c('inactive')}
-                            </span>
-                            <Button variant="secondary" onClick={() => setSelected(one.id)}>
-                                {c('edit')}
-                            </Button>
-                        </div>
-                    </li>
-                ))}
-            </ul>
             <Dialog open={adding} onOpenChange={setAdding}>
                 <DialogContent closeLabel={c('close')}>
                     <DialogTitle>{t('addUser')}</DialogTitle>

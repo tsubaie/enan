@@ -5,7 +5,6 @@ import { Checkbox } from '@/components/Checkbox';
 import { ChoiceSelect } from '@/components/ChoiceSelect';
 import { Input } from '@/components/Input';
 import { Property, PropertySheet } from '@/components/Property';
-import { RecordSection } from '@/components/RecordSection';
 import { recordField, recordTitle } from '@/components/RecordTitleField';
 import { Textarea } from '@/components/Textarea';
 import { EntityCreateForm } from '@/entity/adapter/EntityCreateForm';
@@ -102,17 +101,17 @@ export function CreateKpi({ api, people, objectives }: Props) {
                                 onChange={setObjective}
                             />
                         </Property>
+                        <Property label={t('notes')}>
+                            <Textarea
+                                name="notes"
+                                rows={2}
+                                maxLength={50000}
+                                aria-label={t('notes')}
+                                placeholder={common('addValue')}
+                                className={cn(recordField, 'min-h-8 resize-none leading-relaxed')}
+                            />
+                        </Property>
                     </PropertySheet>
-                    <RecordSection title={t('notes')}>
-                        <Textarea
-                            name="notes"
-                            rows={2}
-                            maxLength={50000}
-                            aria-label={t('notes')}
-                            placeholder={common('addValue')}
-                            className={cn(recordField, 'min-h-9 resize-none px-2 leading-relaxed')}
-                        />
-                    </RecordSection>
                 </div>
             )}
         </EntityCreateForm>

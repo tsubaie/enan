@@ -23,7 +23,7 @@ export default function Tasks({ settings }: { settings: Setting[] }) {
     return (
         <>
             <Head title={t('tasks')} />
-            <div className="grid gap-2">
+            <div className="grid max-w-3xl gap-2">
                 {refusal}
                 <RecordSection title={t('settingsTasks')}>
                     <PropertySheet>

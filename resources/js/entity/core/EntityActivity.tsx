@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useFormatter, useTranslations } from 'use-intl';
 
+import { AuditDiff } from '@/components/AuditDiff';
 import { Button } from '@/components/Button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/Popover';
 
@@ -122,6 +123,7 @@ export function EntityActivity({ entries, createdAt }: Props) {
                                         <span className="font-medium">{label(entry, verb)}</span>
                                         {entry.about && <bdi className="min-w-0 text-text-muted">{entry.about}</bdi>}
                                     </span>
+                                    <AuditDiff changes={entry.changes} />
                                     <span className="flex flex-wrap gap-x-1.5 text-xs text-text-muted/70">
                                         {entry.actor && (
                                             <>

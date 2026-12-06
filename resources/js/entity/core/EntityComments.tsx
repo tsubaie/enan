@@ -1,4 +1,4 @@
-import { ArrowUp, Pin, ThumbsUp, Trash2 } from 'lucide-react';
+import { AtSign, Pin, Trash2 } from 'lucide-react';
 import { Fragment, useId, useRef, useState } from 'react';
 import { useFormatter, useTranslations } from 'use-intl';
 
@@ -20,7 +20,7 @@ type Props = {
     canComment: boolean;
     /** Posts the comment; the record is then asked for again. A rejection keeps what was written. */
     submit: (body: string) => Promise<void>;
-    /** The signed-in member's name, for the mark beside the box. */
+    /** The signed-in member's name, kept for callers that pass it. */
     me?: string | undefined;
     /** Gives the reader's thumbs-up to a comment, or takes it back. Offered where a comment may be written. */
     like?: Mark;
@@ -36,11 +36,10 @@ type Props = {
 
 type Mark = (comment: Comment, on: boolean) => Promise<void>;
 
-// A mark on a comment (thumbs-up, pin): what is set stays in view, and what is only offered waits
-// for the pointer or the keyboard, and stays where nothing hovers. On touch a mark keeps its size,
-// so the comment's lines stay where they are, and takes a 44px target from an invisible box.
-const mark =
-    'relative flex h-6 min-w-6 items-center justify-center gap-1 rounded-full px-1.5 text-[0.6875rem] font-medium outline-none transition-[opacity,color,background-color] after:absolute after:-inset-1 enabled:hover:bg-text/8 enabled:hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:after:-inset-2.5';
+// Quiet icon control on a comment (Pin, Delete), with an expanded hit area for comfortable
+// pointer and touch targeting without adding visual height.
+const iconAction =
+    'relative inline-flex size-5.5 items-center justify-center rounded-full outline-none transition-[opacity,color,background-color] after:absolute after:-inset-1.5 enabled:cursor-pointer enabled:hover:bg-text/8 enabled:hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:after:-inset-2.5';
 const waits =
     'opacity-0 group-focus-within/comment:opacity-100 group-hover/comment:opacity-100 pointer-coarse:opacity-100';
 
@@ -49,12 +48,11 @@ const SHOWN = 1;
 const LIMIT = 1000;
 const NEAR = 800;
 
-// EP-B53: the comments on a record, for every module. A comment is written in the capsule that
-// leads the part, beside the writer's own mark; the comments follow, newest first, a size smaller
-// than the capsule. Each is a soft panel of its own beside its author's mark, in the two columns
-// the capsule and the writer's mark set, so one comment is told from the next at a glance. More than two fold: the first shows, and
-// the second dissolves into "Show more" (FoldMore).
-export function EntityComments({ comments, canComment, submit, me, like, pin, remove, maxPinned = 1, people }: Props) {
+// EP-B53: the comments on a record, for every module. A single-line frosted composer leads the
+// section; the comments follow newest first as a compact, borderless thread inset from the start
+// edge, with an emoji thumbs-up reaction pill and quiet icon actions. More than two fold: the first
+// shows, and the second dissolves into "Show more" (FoldMore).
+export function EntityComments({ comments, canComment, submit, like, pin, remove, maxPinned = 1, people }: Props) {
     const t = useTranslations('common');
     const names = people?.map((person) => person.full_name) ?? [];
     const [open, setOpen] = useState(false);
@@ -73,15 +71,15 @@ export function EntityComments({ comments, canComment, submit, me, like, pin, re
             title={t('comments.title')}
             aside={
                 comments.length > 0 && (
-                    <span className="rounded-full bg-text/8 px-1.5 py-px text-[0.6875rem] font-medium tabular-nums">
+                    <span className="rounded-md bg-text/8 px-1.5 py-px text-[0.6875rem] font-medium tabular-nums">
                         {comments.length}
                     </span>
                 )
             }
         >
-            {canComment && <Composer submit={submit} me={me} people={people} />}
+            {canComment && <Composer submit={submit} people={people} />}
             {comments.length > 0 && (
-                <ul className="grid min-w-0 gap-2 px-2 pt-3">
+                <ul className="comment-mentions grid min-w-0 gap-6 ps-7 pe-2 pt-4">
                     {shown.map((comment) => (
                         <li key={comment.id} className="group/comment">
                             <Line
@@ -101,7 +99,7 @@ export function EntityComments({ comments, canComment, submit, me, like, pin, re
                     open={open}
                     toggle={() => setOpen(!open)}
                     peek={
-                        <span className="px-2">
+                        <span className="comment-mentions ps-7 pe-2 pt-2.5">
                             <Line comment={comments[SHOWN]!} names={names} brief={true} />
                         </span>
                     }
@@ -111,14 +109,11 @@ export function EntityComments({ comments, canComment, submit, me, like, pin, re
     );
 }
 
-function Initial({ name, small = false }: { name: string; small?: boolean }) {
+function Initial({ name }: { name: string }) {
     return (
         <span
             aria-hidden={true}
-            className={cn(
-                'flex shrink-0 items-center justify-center rounded-full bg-linear-to-b from-text/16 to-text/6 font-medium ring-1 ring-text/10',
-                small ? 'size-6 text-[0.6875rem]' : 'size-8 text-[0.8125rem]',
-            )}
+            className="flex size-7 shrink-0 items-center justify-center rounded-full bg-linear-to-b from-text/16 to-text/7 text-[0.6875rem] font-semibold text-text/90 ring-1 ring-text/10"
         >
             {String.fromCodePoint(name.trim().codePointAt(0) ?? 0x2022)}
         </span>
@@ -138,8 +133,8 @@ type LineProps = {
     names: string[];
 };
 
-// A comment is read, not operated: its mark, name and time are a size under the writer's own
-// capsule above.
+// A compact, borderless comment sitting directly on the frosted panel: avatar on the start side,
+// author name with muted timestamp and inline pin toggle, body text, and an emoji reaction pill.
 function Line({ comment, like, pin, remove, replaces = 0, brief = false, names }: LineProps) {
     const t = useTranslations('common');
     const [busy, setBusy] = useState(false);
@@ -154,170 +149,170 @@ function Line({ comment, like, pin, remove, replaces = 0, brief = false, names }
     const format = useFormatter();
     const when = new Date(comment.created_at);
     const name = comment.author?.name ?? t('comments.formerMember');
+    const hasFooter = !brief && Boolean(like || comment.likes > 0 || (remove && comment.can_delete));
 
     return (
-        <span className="flex min-w-0 items-start gap-3">
-            {/* Under the writer's own mark above, and a size smaller. */}
-            <span className="mt-1.5 flex w-8 shrink-0 justify-center">
-                <Initial name={name} small={true} />
+        <span className={cn('flex min-w-0 items-start gap-2.5', brief && 'pb-2')}>
+            <span className="mt-0.5 flex shrink-0">
+                <Initial name={name} />
             </span>
-            <span
-                className={cn(
-                    'grid min-w-0 flex-1 gap-0.5 rounded-2xl bg-text/5 px-3.5 pt-1.5 ring-1 ring-text/6',
-                    brief ? 'pb-4' : 'pb-2.5',
-                )}
-            >
-                <span className="flex min-h-6 flex-wrap items-center gap-x-1.5">
-                    <bdi className="text-[0.8125rem] font-medium">{name}</bdi>
-                    <span aria-hidden={true} className="text-xs text-text-muted/50">
+            <span className="grid min-w-0 flex-1 gap-0.5">
+                <span className="flex flex-wrap items-center gap-x-1.5">
+                    <bdi className="text-xs font-semibold text-text">{name}</bdi>
+                    <span aria-hidden={true} className="text-[0.6875rem] text-text-muted/40">
                         ·
                     </span>
                     <time
                         dateTime={comment.created_at}
                         title={format.dateTime(when, { dateStyle: 'medium', timeStyle: 'short' })}
-                        className="text-[0.6875rem] text-text-muted/70"
+                        className="text-[0.6875rem] text-text-muted/65"
                     >
                         {format.relativeTime(when, new Date())}
                     </time>
-                    {!brief && (
-                        <span className="ms-auto flex items-center gap-0.5 pointer-coarse:gap-5">
-                            {remove && comment.can_delete && (
-                                // EP-B55: a deleted comment does not come back, so the press asks first. It leads
-                                // the marks, so a thumbs-up or a pin that is set keeps the panel's edge.
-                                <Popover open={deleting} onOpenChange={setDeleting}>
-                                    <PopoverTrigger
-                                        render={
-                                            <button
-                                                type="button"
-                                                aria-label={t('comments.delete')}
-                                                title={t('comments.delete')}
-                                                disabled={busy}
-                                                className={cn(
-                                                    mark,
-                                                    'text-text-muted enabled:hover:text-danger',
-                                                    !deleting && waits,
-                                                )}
-                                            />
-                                        }
-                                    >
-                                        <Trash2 aria-hidden={true} className="size-3.5" />
-                                    </PopoverTrigger>
-                                    <PopoverContent side="bottom" align="end" className="grid w-64 gap-3 p-3.5">
-                                        <p className="text-[0.8125rem] leading-relaxed">
-                                            {t('comments.deleteConfirm')}
-                                        </p>
-                                        <div className="flex justify-end gap-2">
-                                            <Button variant="ghost" size="sm" onClick={() => setDeleting(false)}>
-                                                {t('cancel')}
-                                            </Button>
-                                            <Button
-                                                variant="secondary"
-                                                size="sm"
-                                                className="text-danger"
-                                                onClick={() => {
-                                                    setDeleting(false);
-                                                    run(remove(comment));
-                                                }}
-                                            >
-                                                {t('comments.delete')}
-                                            </Button>
-                                        </div>
-                                    </PopoverContent>
-                                </Popover>
-                            )}
-                            {(like || comment.likes > 0) && (
-                                <button
-                                    type="button"
-                                    aria-pressed={comment.liked}
-                                    aria-label={t('comments.like')}
-                                    title={t('comments.like')}
-                                    disabled={!like || busy}
-                                    className={cn(
-                                        mark,
-                                        comment.liked ? 'text-accent' : 'text-text-muted',
-                                        comment.likes === 0 && waits,
-                                    )}
-                                    onClick={() => like && run(like(comment, !comment.liked))}
-                                >
-                                    <ThumbsUp
-                                        aria-hidden={true}
-                                        className="size-3.5"
-                                        fill={comment.liked ? 'currentColor' : 'none'}
+                    {!brief && (pin || comment.pinned) && (
+                        // A pin that would push another one out is not taken on one press:
+                        // a small note beside the pin says so, and its button does it.
+                        <Popover
+                            open={asking}
+                            onOpenChange={(next) => {
+                                if (next && pin && (comment.pinned || replaces === 0)) {
+                                    run(pin(comment, !comment.pinned));
+                                } else {
+                                    setAsking(next);
+                                }
+                            }}
+                        >
+                            <PopoverTrigger
+                                render={
+                                    <button
+                                        type="button"
+                                        aria-pressed={comment.pinned}
+                                        aria-label={t('comments.pin')}
+                                        title={comment.pinned ? t('comments.unpin') : t('comments.pin')}
+                                        disabled={!pin || busy}
+                                        className={cn(
+                                            iconAction,
+                                            comment.pinned ? 'text-accent' : 'text-text-muted/65',
+                                            !comment.pinned && !asking && waits,
+                                        )}
                                     />
-                                    {comment.likes > 0 && <span className="tabular-nums">{comment.likes}</span>}
-                                </button>
-                            )}
-                            {(pin || comment.pinned) && (
-                                // A pin that would push another one out is not taken on one press:
-                                // a small note beside the pin says so, and its button does it.
-                                <Popover
-                                    open={asking}
-                                    onOpenChange={(next) => {
-                                        if (next && pin && (comment.pinned || replaces === 0)) {
-                                            run(pin(comment, !comment.pinned));
-                                        } else {
-                                            setAsking(next);
-                                        }
-                                    }}
-                                >
-                                    <PopoverTrigger
-                                        render={
-                                            <button
-                                                type="button"
-                                                aria-pressed={comment.pinned}
-                                                aria-label={t('comments.pin')}
-                                                title={comment.pinned ? t('comments.unpin') : t('comments.pin')}
-                                                disabled={!pin || busy}
-                                                className={cn(
-                                                    mark,
-                                                    comment.pinned ? 'text-text' : 'text-text-muted',
-                                                    !comment.pinned && !asking && waits,
-                                                )}
-                                            />
-                                        }
-                                    >
-                                        <Pin
-                                            aria-hidden={true}
-                                            className="size-3.5"
-                                            fill={comment.pinned ? 'currentColor' : 'none'}
-                                        />
-                                    </PopoverTrigger>
-                                    <PopoverContent side="bottom" align="end" className="grid w-64 gap-3 p-3.5">
-                                        <p className="text-[0.8125rem] leading-relaxed">
-                                            {t('comments.pinReplaces', { count: replaces })}
-                                        </p>
-                                        <div className="flex justify-end gap-2">
-                                            <Button variant="ghost" size="sm" onClick={() => setAsking(false)}>
-                                                {t('cancel')}
-                                            </Button>
-                                            <Button
-                                                size="sm"
-                                                onClick={() => {
-                                                    setAsking(false);
+                                }
+                            >
+                                <Pin
+                                    aria-hidden={true}
+                                    className="size-3"
+                                    fill={comment.pinned ? 'currentColor' : 'none'}
+                                />
+                            </PopoverTrigger>
+                            <PopoverContent side="bottom" align="start" className="grid w-64 gap-3 p-3.5">
+                                <p className="text-[0.8125rem] leading-relaxed">
+                                    {t('comments.pinReplaces', { count: replaces })}
+                                </p>
+                                <div className="flex justify-end gap-2">
+                                    <Button variant="ghost" size="sm" onClick={() => setAsking(false)}>
+                                        {t('cancel')}
+                                    </Button>
+                                    <Button
+                                        size="sm"
+                                        onClick={() => {
+                                            setAsking(false);
 
-                                                    if (pin) {
-                                                        run(pin(comment, true));
-                                                    }
-                                                }}
-                                            >
-                                                {t('comments.pinInstead')}
-                                            </Button>
-                                        </div>
-                                    </PopoverContent>
-                                </Popover>
-                            )}
-                        </span>
+                                            if (pin) {
+                                                run(pin(comment, true));
+                                            }
+                                        }}
+                                    >
+                                        {t('comments.pinInstead')}
+                                    </Button>
+                                </div>
+                            </PopoverContent>
+                        </Popover>
                     )}
                 </span>
                 <span
                     dir="auto"
                     className={cn(
-                        'text-[0.8125rem] leading-relaxed text-text/85',
+                        'text-[0.8125rem] leading-relaxed text-text/88',
                         brief ? 'truncate' : 'wrap-anywhere whitespace-pre-wrap',
                     )}
                 >
                     <Body text={comment.body} names={names} />
                 </span>
+                {hasFooter && (
+                    <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 pointer-coarse:gap-x-3">
+                        {(like || comment.likes > 0) && (
+                            <button
+                                type="button"
+                                aria-pressed={comment.liked}
+                                aria-label={t('comments.like')}
+                                title={t('comments.like')}
+                                disabled={!like || busy}
+                                className={cn(
+                                    'group/like relative inline-flex h-5.5 items-center gap-1 rounded-full text-[0.6875rem] font-medium outline-none transition-colors after:absolute after:-inset-1 enabled:cursor-pointer focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:after:-inset-2',
+                                    comment.likes > 0
+                                        ? comment.liked
+                                            ? 'bg-accent/16 px-2 text-accent ring-1 ring-accent/25'
+                                            : 'bg-text/[0.07] px-2 text-text/85 enabled:hover:bg-text/[0.11]'
+                                        : 'bg-text/[0.05] px-1.5 text-text-muted/75 enabled:hover:bg-text/[0.09] enabled:hover:text-text',
+                                )}
+                                onClick={() => like && run(like(comment, !comment.liked))}
+                            >
+                                <span
+                                    aria-hidden={true}
+                                    className={cn(
+                                        'text-xs leading-none transition-[opacity,filter]',
+                                        comment.likes === 0 &&
+                                            'opacity-70 grayscale-[0.35] group-hover/like:opacity-100 group-hover/like:grayscale-0',
+                                    )}
+                                >
+                                    👍
+                                </span>
+                                {comment.likes > 0 && <span className="tabular-nums">{comment.likes}</span>}
+                            </button>
+                        )}
+                        {remove && comment.can_delete && (
+                            // EP-B55: a deleted comment does not come back, so the press asks first.
+                            <Popover open={deleting} onOpenChange={setDeleting}>
+                                <PopoverTrigger
+                                    render={
+                                        <button
+                                            type="button"
+                                            aria-label={t('comments.delete')}
+                                            title={t('comments.delete')}
+                                            disabled={busy}
+                                            className={cn(
+                                                iconAction,
+                                                'text-text-muted/65 enabled:hover:text-danger',
+                                                !deleting && waits,
+                                            )}
+                                        />
+                                    }
+                                >
+                                    <Trash2 aria-hidden={true} className="size-3" />
+                                </PopoverTrigger>
+                                <PopoverContent side="bottom" align="start" className="grid w-64 gap-3 p-3.5">
+                                    <p className="text-[0.8125rem] leading-relaxed">{t('comments.deleteConfirm')}</p>
+                                    <div className="flex justify-end gap-2">
+                                        <Button variant="ghost" size="sm" onClick={() => setDeleting(false)}>
+                                            {t('cancel')}
+                                        </Button>
+                                        <Button
+                                            variant="secondary"
+                                            size="sm"
+                                            className="text-danger"
+                                            onClick={() => {
+                                                setDeleting(false);
+                                                run(remove(comment));
+                                            }}
+                                        >
+                                            {t('comments.delete')}
+                                        </Button>
+                                    </div>
+                                </PopoverContent>
+                            </Popover>
+                        )}
+                    </span>
+                )}
             </span>
         </span>
     );
@@ -343,7 +338,7 @@ function Body({ text, names }: { text: string; names: string[] }) {
     );
 }
 
-function Composer({ submit, me, people }: Pick<Props, 'submit' | 'me' | 'people'>) {
+function Composer({ submit, people }: Pick<Props, 'submit' | 'people'>) {
     const t = useTranslations('common');
     const box = useRef<HTMLTextAreaElement>(null);
     // The text as the box holds it: with the room after each mention (`ROOM`), which is not posted.
@@ -383,20 +378,38 @@ function Composer({ submit, me, people }: Pick<Props, 'submit' | 'me' | 'people'
         }
     }
 
+    function insertMention() {
+        const element = box.current;
+
+        if (!element) {
+            return;
+        }
+
+        const start = element.selectionStart ?? draft.length;
+        const end = element.selectionEnd ?? draft.length;
+        const needsSpace = start > 0 && !/\s/.test(draft[start - 1] ?? '');
+        const insert = needsSpace ? ' @' : '@';
+        const next = `${draft.slice(0, start)}${insert}${draft.slice(end)}`;
+        const caret = start + insert.length;
+
+        setDraft(next);
+        setFocused(true);
+        element.focus();
+        requestAnimationFrame(() => {
+            element.setSelectionRange(caret, caret);
+            mention.changed(element);
+        });
+    }
+
     return (
         <form
-            className="flex min-w-0 items-end gap-3 px-2"
+            className="comment-mentions px-2"
             onSubmit={(event) => {
                 event.preventDefault();
                 void post();
             }}
         >
-            {me && (
-                <span className="mb-1 flex">
-                    <Initial name={me} />
-                </span>
-            )}
-            <div className="flex min-w-0 flex-1 items-end gap-1 rounded-[1.25rem] bg-text/6 py-1 ps-3.5 pe-1 ring-1 ring-text/8 transition-colors focus-within:bg-text/9 focus-within:ring-text/20">
+            <div className="flex min-w-0 items-end gap-1.5 rounded-2xl bg-text/[0.05] py-1.5 ps-3.5 pe-1.5 ring-1 ring-text/10 transition-colors focus-within:bg-text/[0.07] focus-within:ring-text/20">
                 {/* The box and the copy of its text behind it, which is what draws a mention as a pill. */}
                 <div className="relative min-w-0 flex-1 text-base leading-6 md:text-sm">
                     {mention.layer}
@@ -448,7 +461,7 @@ function Composer({ submit, me, people }: Pick<Props, 'submit' | 'me' | 'people'
                     <span
                         id={counter}
                         className={cn(
-                            'mb-2 shrink-0 px-1 text-[0.6875rem] font-medium tabular-nums',
+                            'mb-1.5 shrink-0 px-1 text-[0.6875rem] font-medium tabular-nums',
                             left <= 20 ? 'text-danger' : 'text-text-muted',
                         )}
                     >
@@ -456,19 +469,24 @@ function Composer({ submit, me, people }: Pick<Props, 'submit' | 'me' | 'people'
                         <span className="sr-only">{t('comments.left', { count: left })}</span>
                     </span>
                 )}
-                {/* The way to post arrives with the first word, and is the only way on some touch keyboards. */}
+                {people && people.length > 0 && (
+                    <button
+                        type="button"
+                        aria-label="@"
+                        className="mb-0.5 flex size-7 shrink-0 items-center justify-center rounded-full text-text-muted/75 transition-colors hover:bg-text/8 hover:text-text focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={insertMention}
+                    >
+                        <AtSign aria-hidden={true} className="size-3.5" />
+                    </button>
+                )}
                 <Button
                     type="submit"
-                    size="icon-sm"
-                    aria-label={t('comments.post')}
+                    size="sm"
                     disabled={body === '' || pending}
-                    className={cn(
-                        // The capsule keeps its height on touch: the button stays 32px, in a 44px invisible target.
-                        'relative size-8 shrink-0 rounded-full transition-[opacity,scale] after:absolute after:-inset-1.5 motion-reduce:transition-none pointer-coarse:min-h-0 pointer-coarse:min-w-0',
-                        body === '' && 'scale-75 opacity-0 disabled:opacity-0',
-                    )}
+                    className="mb-0.5 h-7 shrink-0 rounded-full px-3.5 text-xs font-medium"
                 >
-                    <ArrowUp aria-hidden={true} />
+                    {t('comments.post')}
                 </Button>
             </div>
         </form>

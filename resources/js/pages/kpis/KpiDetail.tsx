@@ -6,7 +6,6 @@ import { Checkbox } from '@/components/Checkbox';
 import { ChoiceSelect } from '@/components/ChoiceSelect';
 import { Gauge } from '@/components/Meter';
 import { Property, PropertySheet } from '@/components/Property';
-import { RecordSection } from '@/components/RecordSection';
 import { RecordTextField } from '@/components/RecordTextField';
 import { RecordTitleField, recordTitle } from '@/components/RecordTitleField';
 import { Segmented } from '@/components/Segmented';
@@ -63,20 +62,22 @@ export function KpiDetail({ kpi, today, people, objectives, api, me, mentionable
 
     return (
         <div className="@container grid min-w-0 gap-7">
-            {deleted ? (
-                <h2 tabIndex={-1} dir="auto" className={cn(recordTitle, 'plaintext px-2 outline-none')}>
-                    {kpi.name}
-                </h2>
-            ) : (
-                <RecordTitleField
-                    value={kpi.name}
-                    label={t('name')}
-                    required={common('nameRequired')}
-                    save={(name) => api.save({ name })}
-                />
-            )}
-            <div className="grid gap-6">
+            <div className="grid min-w-0 gap-1">
+                {deleted ? (
+                    <h2 tabIndex={-1} dir="auto" className={cn(recordTitle, 'plaintext px-2 outline-none')}>
+                        {kpi.name}
+                    </h2>
+                ) : (
+                    <RecordTitleField
+                        value={kpi.name}
+                        label={t('name')}
+                        required={common('nameRequired')}
+                        save={(name) => api.save({ name })}
+                    />
+                )}
                 <KpiSummary kpi={kpi} today={today} />
+            </div>
+            <div className="grid gap-6">
                 <KpiHeadline kpi={kpi} />
                 <LatestNote kpi={kpi} />
                 <fieldset disabled={deleted} data-autosave={true} className="grid min-w-0">
@@ -107,16 +108,8 @@ export function KpiDetail({ kpi, today, people, objectives, api, me, mentionable
                 <KpiTargets kpi={kpi} today={today} editable={!deleted} />
             </Fold>
             <Fold title={t('definition')}>
-                <fieldset disabled={deleted} data-autosave={true} className="grid min-w-0 gap-6">
+                <fieldset disabled={deleted} data-autosave={true} className="grid min-w-0">
                     <Definition kpi={kpi} save={api.save} />
-                    <RecordSection title={t('notes')}>
-                        <RecordTextField
-                            value={kpi.notes ?? ''}
-                            label={t('notes')}
-                            placeholder={common('addValue')}
-                            save={(notes) => api.save({ notes })}
-                        />
-                    </RecordSection>
                 </fieldset>
             </Fold>
             <EntityComments
@@ -251,9 +244,16 @@ function PeriodReading({ kpi, view }: { kpi: KpiRecord; view: PeriodView }) {
 
 function Foot({ label, value, empty }: { label: string; value: string | null; empty: string }) {
     return (
-        <span className="grid gap-0.5">
+        <span className="grid justify-items-center gap-0.5 text-center">
             <span className="text-text-muted">{label}</span>
-            <span className={cn('text-sm font-medium', value === null && 'text-text-muted')}>{value ?? empty}</span>
+            <span
+                className={cn(
+                    'whitespace-nowrap text-sm font-medium tabular-nums',
+                    value === null && 'text-text-muted',
+                )}
+            >
+                {value ?? empty}
+            </span>
         </span>
     );
 }
@@ -375,6 +375,7 @@ function KpiTrend({ kpi, today }: { kpi: KpiRecord; today: string }) {
                 caption: t('trendCaption', { name: kpi.name }),
             }}
             format={(amount) => labels.value(amount, kpi.unit)}
+            formatCompact={(amount) => labels.compact(amount, kpi.unit)}
         />
     );
 }
@@ -399,7 +400,7 @@ function Definition({ kpi, save }: { kpi: KpiRecord; save: Save }) {
     const common = useTranslations('common');
 
     return (
-        <PropertySheet layout="strip">
+        <PropertySheet>
             <Property label={t('direction')} wide={true}>
                 <DirectionToggle value={kpi.direction} onChange={(direction) => save({ direction })} />
             </Property>
@@ -421,6 +422,14 @@ function Definition({ kpi, save }: { kpi: KpiRecord; save: Save }) {
                     placeholder={common('addValue')}
                     maxLength={100}
                     save={(category) => save({ category })}
+                />
+            </Property>
+            <Property label={t('notes')} quiet={true} empty={!kpi.notes}>
+                <RecordTextField
+                    value={kpi.notes ?? ''}
+                    label={t('notes')}
+                    placeholder={common('addValue')}
+                    save={(notes) => save({ notes })}
                 />
             </Property>
         </PropertySheet>

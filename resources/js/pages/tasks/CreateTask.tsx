@@ -4,7 +4,6 @@ import { useTranslations } from 'use-intl';
 import { ErrorPanel } from '@/components/ErrorPanel';
 import { Input } from '@/components/Input';
 import { Property, PropertySheet } from '@/components/Property';
-import { RecordSection } from '@/components/RecordSection';
 import { recordField, recordTitle } from '@/components/RecordTitleField';
 import { Textarea } from '@/components/Textarea';
 import { EntityCreateForm } from '@/entity/adapter/EntityCreateForm';
@@ -70,18 +69,18 @@ export function CreateTask({ api, today, people, committees, committee: initial 
                             error('due_date') ??
                             error('owner_id') ??
                             error('committee_id')) && <ErrorPanel>{errors('validation_failed')}</ErrorPanel>}
-                        <PropertySheet layout="strip">
+                        <PropertySheet>
                             <Property label={t('status')} quiet={true}>
                                 <StatusSelect name="status" value={status} onChange={setStatus} />
                             </Property>
                             <Property label={t('priority')} quiet={true} empty={!priority}>
                                 <PrioritySelect name="priority" value={priority} onChange={setPriority} />
                             </Property>
-                            <Property label={t('owner')} quiet={true} empty={!owner}>
-                                <OwnerSelect name="owner_id" value={owner} onChange={setOwner} people={people} />
-                            </Property>
                             <Property label={t('dueDate')} quiet={true} empty={!dueDate}>
                                 <DueDateField name="due_date" value={dueDate} onChange={setDueDate} today={today} />
+                            </Property>
+                            <Property label={t('owner')} quiet={true} empty={!owner}>
+                                <OwnerSelect name="owner_id" value={owner} onChange={setOwner} people={people} />
                             </Property>
                             <Property label={t('committeeColumn')} quiet={true} empty={!committee}>
                                 <CommitteeSelect
@@ -91,23 +90,25 @@ export function CreateTask({ api, today, people, committees, committee: initial 
                                     onChange={setCommittee}
                                 />
                             </Property>
+                            <Property label={t('description')} quiet={true}>
+                                <div className="grid min-w-0 gap-1">
+                                    <Textarea
+                                        name="description"
+                                        rows={2}
+                                        maxLength={50000}
+                                        aria-label={t('description')}
+                                        aria-invalid={error('description') ? true : undefined}
+                                        placeholder={t('descriptionPlaceholder')}
+                                        className={cn(recordField, 'min-h-8 resize-none leading-relaxed')}
+                                    />
+                                    {error('description') && (
+                                        <span role="alert" className="px-2 text-xs text-danger">
+                                            {error('description')}
+                                        </span>
+                                    )}
+                                </div>
+                            </Property>
                         </PropertySheet>
-                        <RecordSection title={t('description')}>
-                            <Textarea
-                                name="description"
-                                rows={2}
-                                maxLength={50000}
-                                aria-label={t('description')}
-                                aria-invalid={error('description') ? true : undefined}
-                                placeholder={t('descriptionPlaceholder')}
-                                className={cn(recordField, 'min-h-9 resize-none px-2 leading-relaxed')}
-                            />
-                            {error('description') && (
-                                <span role="alert" className="px-2 text-xs text-danger">
-                                    {error('description')}
-                                </span>
-                            )}
-                        </RecordSection>
                     </div>
                 );
             }}

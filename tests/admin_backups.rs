@@ -3,6 +3,7 @@ use std::path::PathBuf;
 
 use app::actions::backups;
 use app::http::handlers::{backup_downloads, backups as handler, exports, sessions};
+use app::jobs::CreateBackup;
 use app::models::{AuditEntry, User};
 use laravel::queue;
 use laravel::testing::prelude::*;
@@ -67,7 +68,7 @@ async fn admin_b12_backups_and_export_are_an_administrators(app: Application) ->
 }
 
 #[laravel::test]
-async fn admin_b12_create_backup_says_it_is_unavailable_and_queues_nothing(app: Application) -> laravel::Result<()> {
+async fn admin_b12_create_backup_queues_the_job(app: Application) -> laravel::Result<()> {
     let admin = User::factory().admin().create().await?;
     let queue = queue::fake();
 
@@ -82,9 +83,9 @@ async fn admin_b12_create_backup_says_it_is_unavailable_and_queues_nothing(app: 
         .acting_as(&admin)
         .await
         .assert_redirect_back_without_errors()
-        .assert_session_has("status", "backup-unavailable");
+        .assert_session_has("status", "backup-started");
 
-    queue.assert_nothing_pushed();
+    queue.assert_pushed::<CreateBackup>();
 
     Ok(())
 }

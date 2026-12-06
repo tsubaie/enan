@@ -26,7 +26,7 @@ describe('CommitteeRow', () => {
 
         expect(screen.getByText('Audit Committee')).toBeTruthy();
         expect(screen.getByText('Board of directors')).toBeTruthy();
-        expect(screen.getByText('3 open tasks')).toBeTruthy();
+        expect(screen.queryByText('3 open tasks')).toBeNull();
         expect(screen.getByText('2 late').className).toContain('text-danger');
         expect(screen.getByText('1 due today').className).toContain('text-accent');
         expect(screen.getByRole('progressbar', { name: '1 of 4 tasks completed' })).toBeTruthy();

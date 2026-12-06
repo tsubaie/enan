@@ -29,7 +29,7 @@ describe('TrendChart', () => {
             [...container.querySelectorAll('svg[viewBox] text')].find((node) => node.textContent === text);
 
         // Two bars, and a tick for each of the two targets with its figure at the tick's left end.
-        expect(container.querySelectorAll('svg[viewBox] rect')).toHaveLength(2);
+        expect(container.querySelectorAll('svg[viewBox] path[data-bar]')).toHaveLength(2);
         expect(container.querySelectorAll('line[data-target]')).toHaveLength(2);
         expect(figure('50%')?.getAttribute('text-anchor')).toBe('end');
         expect(figure('60%')?.getAttribute('text-anchor')).toBe('end');
@@ -44,7 +44,7 @@ describe('TrendChart', () => {
             />,
         );
 
-        expect(Number(container.querySelector('svg[viewBox] rect')?.getAttribute('height'))).toBeGreaterThan(0);
+        expect(container.querySelector('svg[viewBox] path[data-bar]')?.getAttribute('d')).toBeTruthy();
     });
 
     it('KPIS-B05: a reading is written inside its bar at the foot, or on top of a bar too short for it', () => {
@@ -61,11 +61,11 @@ describe('TrendChart', () => {
         const figure = (text: string) =>
             [...container.querySelectorAll('svg[viewBox] text')].find((node) => node.textContent === text);
 
-        // The floor is at 214: the first sits just above it, the second above its own short bar.
-        expect(figure('40%')?.getAttribute('y')).toBe('206');
-        expect(figure('40%')?.getAttribute('class')).toContain('fill-on-accent');
-        expect(Number(figure('1%')?.getAttribute('y'))).toBeLessThan(206);
-        expect(figure('1%')?.getAttribute('class')).toContain('fill-text-muted');
+        // The floor is at 162: the first sits just above it, the second above its own short bar.
+        expect(figure('40%')?.getAttribute('y')).toBe('153');
+        expect(figure('40%')?.getAttribute('class')).toContain('fill-text');
+        expect(Number(figure('1%')?.getAttribute('y'))).toBeLessThan(153);
+        expect(figure('1%')?.getAttribute('class')).toContain('font-semibold');
     });
 
     it('KPIS-B05: a bar takes the colour of its own period, and a long target stands over its tick', () => {
@@ -73,19 +73,43 @@ describe('TrendChart', () => {
             <TrendChart
                 series={[
                     { key: '1', label: 'Q1 2026', value: 4_000_000, target: 5_000_000, tone: 'negative' },
-                    { key: '2', label: 'Q2 2026', value: 5_500_000, target: 5_000_000, tone: 'positive' },
+                    { key: '2', label: 'Q2 2026', value: 5_500_000, target: 6_000_000, tone: 'positive' },
                 ]}
                 labels={labels}
                 format={(value) => `${value} SAR a quarter`}
             />,
         );
-        const bars = [...container.querySelectorAll('svg[viewBox] rect')].map((bar) => bar.getAttribute('class'));
+        const bars = [...container.querySelectorAll('svg[viewBox] path[data-bar]')].map((bar) =>
+            bar.getAttribute('data-tone'),
+        );
         const targets = [...container.querySelectorAll('svg[viewBox] text')].filter(
-            (node) => node.textContent === '5000000 SAR a quarter',
+            (node) => node.textContent === '5000000 SAR a quarter' || node.textContent === '6000000 SAR a quarter',
         );
 
-        expect(bars).toEqual(['fill-status-bad', 'fill-status-good']);
+        expect(bars).toEqual(['negative', 'positive']);
         expect(targets.map((node) => node.getAttribute('text-anchor'))).toEqual(['middle', 'middle']);
+    });
+
+    it('KPIS-B05: each period keeps its own discrete target tick, while compact labels fit inside bars', () => {
+        const { container } = render(
+            <TrendChart
+                series={[
+                    { key: '1', label: 'Q1 2026', value: 4_200_000, target: 5_000_000, tone: 'negative' },
+                    { key: '2', label: 'Q2 2026', value: 5_350_000, target: 5_000_000, tone: 'positive' },
+                ]}
+                labels={labels}
+                format={(value) => `${value.toLocaleString('en')} SAR`}
+                formatCompact={(value) => `${value / 1_000_000}M`}
+            />,
+        );
+
+        expect(container.querySelectorAll('line[data-target]')).toHaveLength(2);
+        expect(screen.getByRole('cell', { name: '5,350,000 SAR' })).toBeTruthy();
+        const svgTexts = [...container.querySelectorAll('svg[viewBox] text')].map((node) => node.textContent);
+
+        expect(svgTexts).toContain('4.2M');
+        expect(svgTexts).toContain('5.35M');
+        expect(svgTexts.filter((text) => text === '5M')).toHaveLength(2);
     });
 
     it('leaves the target out when no period has one', () => {

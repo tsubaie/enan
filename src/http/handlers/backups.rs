@@ -2,17 +2,24 @@ use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 
 use crate::actions::backups;
-use crate::models::{BackupPolicy, User};
+use crate::jobs::CreateBackup;
+use crate::models::{BackupPolicy, QueuedJob, User};
 use crate::support::locale::Locale;
 
 /// ADMIN-B12: the backups and the restore notice.
 pub async fn index(user: Authenticated<User>, request: Request) -> laravel::Result<Page> {
     user.authorize(BackupPolicy::view_any, ()).await?;
 
+    let in_progress = QueuedJob::query()
+        .filter(QueuedJob::payload.like("%CreateBackup%"))
+        .exists()
+        .await?;
+
     Ok(inertia::render(
         "admin/Backups",
         props! {
             backups => backups::rows(&backups::dir()),
+            in_progress => in_progress,
             messages => Locale::of(&request).messages(&["common", "admin", "errors"]),
         },
     ))
@@ -22,8 +29,12 @@ pub async fn index(user: Authenticated<User>, request: Request) -> laravel::Resu
 pub async fn store(user: Authenticated<User>) -> laravel::Result<Redirect> {
     user.authorize(BackupPolicy::create, ()).await?;
 
-    // shortcut: the job cannot write a backup on PostgreSQL yet, so the page says so; dispatch `CreateBackup` again with the rework.
-    Ok(Redirect::back().with("status", "backup-unavailable"))
+    laravel::queue::dispatch(CreateBackup {
+        requested_by: Some(user.id),
+    })
+    .await?;
+
+    Ok(Redirect::back().with("status", "backup-started"))
 }
 
 pub async fn destroy(user: Authenticated<User>, Params(backup): Params<String>) -> laravel::Result<Redirect> {

@@ -29,16 +29,19 @@ export const typeIcons: Record<NoteType, LucideIcon> = {
     other: StickyNote,
 };
 
-/** NOTES-B02, in the order the rail lists them: all, this week, a view a type, then the two set apart. */
+/** NOTES-B02, grouped by Overview → By type → Archive. */
 export function useNoteViews(): View[] {
     const t = useTranslations('notes');
+    const overview = t('sectionOverview');
+    const byType = t('sectionTypes');
+    const archive = t('sectionArchive');
 
     return [
-        { id: 'all', label: t('all'), icon: NotebookPen },
-        { id: 'this_week', label: t('this_week'), icon: CalendarDays },
-        ...noteTypes.map((type) => ({ id: type, label: t(type), icon: typeIcons[type] })),
-        { id: 'archived', label: t('archived'), icon: Archive, separated: true },
-        { id: 'trash', label: t('trash'), icon: Trash2 },
+        { id: 'all', label: t('all'), icon: NotebookPen, section: overview },
+        { id: 'this_week', label: t('this_week'), icon: CalendarDays, section: overview },
+        ...noteTypes.map((type) => ({ id: type, label: t(type), icon: typeIcons[type], section: byType })),
+        { id: 'archived', label: t('archived'), icon: Archive, section: archive },
+        { id: 'trash', label: t('trash'), icon: Trash2, section: archive },
     ];
 }
 

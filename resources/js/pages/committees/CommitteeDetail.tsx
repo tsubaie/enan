@@ -1,6 +1,5 @@
 import { Link } from '@inertiajs/react';
-import { ChevronRight, Plus } from 'lucide-react';
-import { Fragment, useState, type ReactNode } from 'react';
+import { ChevronRight, NotebookPen, Plus } from 'lucide-react';
 import { useFormatter, useTranslations } from 'use-intl';
 
 import { ChoiceSelect } from '@/components/ChoiceSelect';
@@ -8,12 +7,13 @@ import { Property, PropertySheet } from '@/components/Property';
 import { RecordSection } from '@/components/RecordSection';
 import { RecordTextField } from '@/components/RecordTextField';
 import { RecordTitleField, recordTitle } from '@/components/RecordTitleField';
-import { Segmented } from '@/components/Segmented';
 import { TextValue } from '@/components/TextValue';
+import { useNotice } from '@/components/Toast';
+import { useAction } from '@/entity/adapter/useAction';
 import type { RecordApi } from '@/entity/core/types';
 import { cn } from '@/lib/cn';
-import { NoteRow } from '@/pages/notes/NoteRow';
-import { TaskRow } from '@/pages/tasks/TaskRow';
+import { usePlainDate } from '@/lib/format';
+import { LinkedTasks } from '@/pages/tasks/LinkedTasks';
 
 import { scopes, statuses, type CommitteePatch, type CommitteeRecord, type LinkedActivity } from './types';
 
@@ -23,23 +23,33 @@ type Props = {
     api: RecordApi<CommitteePatch>;
 };
 
-type Tab = 'tasks' | 'notes' | 'activity';
+const quietLink =
+    'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-normal text-text-muted outline-none transition-colors hover:bg-text/8 hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50';
 
-const tabs: Tab[] = ['tasks', 'notes', 'activity'];
-
-// Ported from Enan's CommitteeDetail (COMM-B03): the name is the editable heading; scope, status and
-// ownership are its properties; then the description; then the linked work, switched with a capsule
-// segmented control: the committee's tasks, its notes, and what was done to any of them.
+// COMM-B03: the committee's name and shared property sheet lead; tasks, notes and activity flow
+// naturally underneath—no tabs—using the shared frosted sheet pattern across every module.
 export function CommitteeDetail({ committee, today, api }: Props) {
     const t = useTranslations('committees');
     const common = useTranslations('common');
     const errors = useTranslations('errors');
     const tasks = useTranslations('tasks');
     const notes = useTranslations('notes');
-    const [tab, setTab] = useState<Tab>('tasks');
+    const act = useAction('committees');
+    const notice = useNotice();
+    const date = usePlainDate();
     const deleted = committee.deleted_at !== null;
     // COMM-B03: a committee that is archived or in the trash takes no new work.
     const open = !deleted && committee.status === 'active';
+
+    const addTask = (title: string) =>
+        act('post', `/committees/${committee.id}/tasks`, { title }).then(
+            () => true,
+            () => {
+                notice(common('error'));
+
+                return false;
+            },
+        );
 
     return (
         <div className="grid min-w-0 gap-7">
@@ -62,8 +72,8 @@ export function CommitteeDetail({ committee, today, api }: Props) {
                     </span>
                 )}
             </div>
-            <fieldset disabled={deleted} data-autosave={true} className="grid min-w-0 gap-7">
-                <PropertySheet layout="strip">
+            <fieldset disabled={deleted} data-autosave={true} className="grid min-w-0">
+                <PropertySheet>
                     <Property label={t('scope')} quiet={true}>
                         <ChoiceSelect
                             label={t('scope')}
@@ -88,119 +98,120 @@ export function CommitteeDetail({ committee, today, api }: Props) {
                             save={(ownership) => api.save({ ownership })}
                         />
                     </Property>
+                    <Property label={t('description')} quiet={true} empty={!committee.description}>
+                        <RecordTextField
+                            value={committee.description ?? ''}
+                            label={t('description')}
+                            placeholder={t('descriptionPlaceholder')}
+                            save={(description) => api.save({ description })}
+                        />
+                    </Property>
                 </PropertySheet>
-                <RecordSection title={t('description')} ruled={true}>
-                    <RecordTextField
-                        value={committee.description ?? ''}
-                        label={t('description')}
-                        placeholder={t('descriptionPlaceholder')}
-                        save={(description) => api.save({ description })}
-                    />
-                </RecordSection>
             </fieldset>
-            <section aria-label={t('linkedWork')} className="grid min-w-0 gap-4 border-t border-border/60 pt-6">
-                <Segmented
-                    label={t('linkedWork')}
-                    value={tab}
-                    options={tabs.map((value) => ({ value, label: t(value) }))}
-                    onChange={setTab}
-                />
-                {tab === 'tasks' && (
-                    <Linked
-                        empty={committee.tasks.length === 0}
-                        create={open ? `/tasks?view=all&committee=${committee.id}&new=1` : null}
-                        createLabel={tasks('newTask')}
-                        all={`/tasks?view=all&committee=${committee.id}`}
-                        allLabel={t('viewTasks', { count: committee.stats.open })}
-                    >
-                        {committee.tasks.map((task, index) => (
-                            <Fragment key={task.id}>
-                                {/* The due-date bands of the tasks list, so tasks read the same wherever they are listed. */}
-                                {task.band && task.band !== committee.tasks[index - 1]?.band && (
-                                    <li className="px-2 pt-2 text-xs font-medium text-text-muted">
-                                        {tasks(task.band)}
-                                    </li>
-                                )}
-                                <LinkedRow href={`/tasks?view=all&panel=${task.id}`}>
-                                    {/* The reader is already in the committee, so its name is left out. */}
-                                    <TaskRow task={{ ...task, committee: null }} today={today} />
-                                </LinkedRow>
-                            </Fragment>
-                        ))}
-                    </Linked>
-                )}
-                {tab === 'notes' && (
-                    <Linked
-                        empty={committee.notes.length === 0}
-                        create={open ? `/notes?committee=${committee.id}&new=1` : null}
-                        createLabel={notes('newNote')}
-                        all={`/notes?committee=${committee.id}`}
-                        allLabel={t('viewNotes', { count: committee.note_count })}
-                    >
-                        {committee.notes.map((note) => (
-                            <LinkedRow key={note.id} href={`/notes?panel=${note.id}`}>
-                                <NoteRow note={{ ...note, committee: null }} today={today} />
-                            </LinkedRow>
-                        ))}
-                    </Linked>
-                )}
-                {tab === 'activity' && <LinkedActivityList entries={committee.linked_activity} />}
-            </section>
-        </div>
-    );
-}
-
-type LinkedProps = {
-    empty: boolean;
-    /** Where a new record of this kind, already in the committee, is started; null when it takes none. */
-    create: string | null;
-    createLabel: string;
-    all: string;
-    allLabel: string;
-    children: ReactNode;
-};
-
-const quietLink =
-    'inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs text-text-muted outline-none hover:bg-text/8 hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50';
-
-// One tab of linked work: the way to add to it, its first rows, and the way to all of it.
-function Linked({ empty, create, createLabel, all, allLabel, children }: LinkedProps) {
-    const common = useTranslations('common');
-
-    return (
-        <div className="grid min-w-0 gap-2">
-            {create && (
-                <Link href={create} className={cn(quietLink, 'justify-self-start')}>
-                    <Plus aria-hidden={true} className="size-3.5" />
-                    {createLabel}
-                </Link>
-            )}
-            {empty ? (
-                <p className="px-2 py-2 text-sm text-text-muted">{common('noMatches')}</p>
-            ) : (
-                <>
-                    <ul className="grid min-w-0 gap-2">{children}</ul>
-                    <Link href={all} className={cn(quietLink, 'justify-self-start')}>
-                        {allLabel}
-                        <ChevronRight aria-hidden={true} className="size-3.5 rtl:rotate-180" />
-                    </Link>
-                </>
-            )}
-        </div>
-    );
-}
-
-// A linked record as its own module's card, which opens it there.
-function LinkedRow({ href, children }: { href: string; children: ReactNode }) {
-    return (
-        <li className="min-w-0">
-            <Link
-                href={href}
-                className="flex min-w-0 items-center gap-3 rounded-xl border px-3 py-2.5 outline-none hover:bg-text/5 focus-visible:ring-3 focus-visible:ring-ring/50"
+            <RecordSection
+                ruled={true}
+                title={t('tasks')}
+                aside={
+                    <>
+                        {committee.stats.open > 0 && (
+                            <span className="rounded-md bg-text/8 px-1.5 py-px text-[0.6875rem] font-medium tabular-nums">
+                                {committee.stats.open}
+                            </span>
+                        )}
+                        {committee.stats.open > 0 && (
+                            <Link
+                                href={`/tasks?view=all&committee=${committee.id}`}
+                                className={cn(quietLink, 'ms-auto')}
+                            >
+                                {t('viewTasks', { count: committee.stats.open })}
+                                <ChevronRight aria-hidden={true} className="size-3.5 rtl:rotate-180" />
+                            </Link>
+                        )}
+                    </>
+                }
             >
-                {children}
-            </Link>
-        </li>
+                <LinkedTasks
+                    tasks={committee.tasks}
+                    today={today}
+                    add={open ? addTask : undefined}
+                    addLabel={tasks('title')}
+                    addPlaceholder={notes('addTask')}
+                    emptyText={common('noMatches')}
+                />
+            </RecordSection>
+            <RecordSection
+                ruled={true}
+                title={t('notes')}
+                aside={
+                    <>
+                        {committee.note_count > 0 && (
+                            <span className="rounded-md bg-text/8 px-1.5 py-px text-[0.6875rem] font-medium tabular-nums">
+                                {committee.note_count}
+                            </span>
+                        )}
+                        <span className="ms-auto flex items-center gap-1">
+                            {open && (
+                                <Link href={`/notes?committee=${committee.id}&new=1`} className={quietLink}>
+                                    <Plus aria-hidden={true} className="size-3.5" />
+                                    {notes('newNote')}
+                                </Link>
+                            )}
+                            {committee.note_count > 0 && (
+                                <Link href={`/notes?committee=${committee.id}`} className={quietLink}>
+                                    {t('viewNotes', { count: committee.note_count })}
+                                    <ChevronRight aria-hidden={true} className="size-3.5 rtl:rotate-180" />
+                                </Link>
+                            )}
+                        </span>
+                    </>
+                }
+            >
+                {committee.notes.length === 0 ? (
+                    <p className="px-2 text-sm text-text-muted">{common('noMatches')}</p>
+                ) : (
+                    <ul className="grid min-w-0 divide-y divide-text/[0.06] overflow-hidden rounded-2xl bg-text/[0.03] ring-1 ring-text/[0.08]">
+                        {committee.notes.map((note) => (
+                            <li key={note.id} className="min-w-0">
+                                <Link
+                                    href={`/notes?panel=${note.id}`}
+                                    className="flex min-h-10 min-w-0 items-center gap-2.5 px-3 py-1.5 text-sm outline-none transition-colors hover:bg-text/[0.04] focus-visible:ring-3 focus-visible:ring-ring/50"
+                                >
+                                    <NotebookPen aria-hidden={true} className="size-3.5 shrink-0 text-text-muted/70" />
+                                    <bdi className="min-w-0 flex-1 truncate text-[0.8125rem] font-medium">
+                                        {note.title}
+                                    </bdi>
+                                    {note.note_type && (
+                                        <span className="shrink-0 rounded-full bg-text/[0.06] px-2 py-0.5 text-[0.6875rem] text-text-muted">
+                                            {notes(note.note_type)}
+                                        </span>
+                                    )}
+                                    <time
+                                        dateTime={note.note_date}
+                                        className="shrink-0 text-xs text-text-muted/75 tabular-nums"
+                                    >
+                                        {date(note.note_date)}
+                                    </time>
+                                </Link>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </RecordSection>
+            <details className="kpi-fold border-t border-border/60 pt-5">
+                <summary className="flex min-h-8 cursor-pointer list-none items-center gap-1.5 px-2 text-xs font-semibold text-text-muted">
+                    <ChevronRight className="size-3.5 shrink-0 rtl:rotate-180" aria-hidden={true} />
+                    {t('activity')}
+                    {committee.linked_activity.length > 0 && (
+                        <span className="rounded-md bg-text/8 px-1.5 py-px text-[0.6875rem] font-medium tabular-nums">
+                            {committee.linked_activity.length}
+                        </span>
+                    )}
+                </summary>
+                <div className="mt-2.5">
+                    <LinkedActivityList entries={committee.linked_activity} />
+                </div>
+            </details>
+        </div>
     );
 }
 
@@ -215,7 +226,7 @@ const verbs: Record<string, string> = {
 
 const kinds = { committee: 'committee', task: 'taskEntity', note: 'noteEntity' } as const;
 
-// COMM-B03: what was done to the committee and to the work it holds, newest first, on an inset sheet.
+// COMM-B03: what was done to the committee and to the work it holds, newest first, on a frosted sheet.
 function LinkedActivityList({ entries }: { entries: LinkedActivity[] }) {
     const t = useTranslations('committees');
     const format = useFormatter();
@@ -225,9 +236,9 @@ function LinkedActivityList({ entries }: { entries: LinkedActivity[] }) {
     }
 
     return (
-        <ul className="divide-y divide-border/70 overflow-hidden rounded-xl border bg-bg/50">
+        <ul className="divide-y divide-text/[0.06] overflow-hidden rounded-2xl bg-text/[0.03] ring-1 ring-text/[0.08]">
             {entries.map((entry) => (
-                <li key={entry.id + entry.action} className="grid gap-0.5 px-3 py-2.5 text-sm">
+                <li key={entry.id + entry.action} className="grid gap-0.5 px-3.5 py-2.5 text-[0.8125rem]">
                     <p>
                         {t('activityEntry', {
                             entity: t(kinds[entry.kind]),

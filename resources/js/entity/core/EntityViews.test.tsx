@@ -39,4 +39,17 @@ describe('EntityViews', () => {
 
         expect(open).toHaveBeenCalledOnce();
     });
+
+    it('renders each section heading once before the first view in that group', () => {
+        const grouped: View[] = [
+            { id: 'inbox', label: 'Inbox', section: 'Capture' },
+            { id: 'today', label: 'Today', section: 'Focus' },
+            { id: 'overdue', label: 'Overdue', section: 'Focus', tone: 'danger' },
+        ];
+
+        renderWithMessages(<EntityViews views={grouped} counts={{ overdue: 2 }} current="today" choose={() => {}} />);
+
+        expect(screen.getAllByText('Capture')).toHaveLength(1);
+        expect(screen.getAllByText('Focus')).toHaveLength(1);
+    });
 });

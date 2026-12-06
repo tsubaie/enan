@@ -1,5 +1,6 @@
-import { Link, router, usePage } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 import {
+    Ellipsis,
     House,
     Landmark,
     ListTodo,
@@ -17,12 +18,13 @@ import { IntlProvider, useTranslations } from 'use-intl';
 
 import { Avatar } from '@/components/Avatar';
 import { CountCircle } from '@/components/CountCircle';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/Dialog';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/Popover';
 import { ToastHost } from '@/components/Toast';
 import { LanguageToggle } from '@/components/LanguageToggle';
 import { Logo } from '@/components/Logo';
 import { cn } from '@/lib/cn';
-import { useCount } from '@/lib/format';
+import { intlLocale, useCount } from '@/lib/format';
 import { useDocumentLanguage } from '@/lib/useDocumentLanguage';
 import { useLanguageChoice } from '@/lib/useLanguageChoice';
 import type { SharedProps } from '@/types/shared';
@@ -32,7 +34,7 @@ import type { SharedProps } from '@/types/shared';
 // a header and over a floating bottom bar. Only the destinations that exist yet are listed.
 type Destination = {
     href: string;
-    key: 'home' | 'tasks' | 'people' | 'notes' | 'committees' | 'kpis';
+    key: 'home' | 'tasks' | 'people' | 'notes' | 'committees' | 'kpis' | 'kpisShort';
     icon: LucideIcon;
 };
 
@@ -44,6 +46,22 @@ const destinations: Destination[] = [
     { href: '/kpis', key: 'kpis', icon: Target },
     { href: '/people', key: 'people', icon: UsersRound },
 ];
+
+const mobilePrimary: Destination[] = [
+    { href: '/', key: 'home', icon: House },
+    { href: '/tasks', key: 'tasks', icon: ListTodo },
+    { href: '/notes', key: 'notes', icon: NotebookPen },
+    { href: '/kpis', key: 'kpisShort', icon: Target },
+];
+
+const mobileOverflow: Destination[] = [
+    { href: '/committees', key: 'committees', icon: Landmark },
+    { href: '/people', key: 'people', icon: UsersRound },
+];
+
+function isPathActive(path: string, href: string) {
+    return href === '/' ? path === '/' : path === href || path.startsWith(`${href}/`);
+}
 
 // EP-B07: a page's title sits in the shell's header. The header owns the place and the page fills it.
 const TitleSlot = createContext<HTMLElement | null>(null);
@@ -66,14 +84,14 @@ export function ShellTitle({ children, after }: { children: ReactNode; after?: R
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
-    const { locale, dir, messages } = usePage<SharedProps>().props;
+    const { locale, dir, messages, numerals } = usePage<SharedProps>().props;
 
     const [title, setTitle] = useState<HTMLElement | null>(null);
 
     useDocumentLanguage(locale, dir);
 
     return (
-        <IntlProvider locale={locale} messages={messages} timeZone="UTC">
+        <IntlProvider locale={intlLocale(locale, numerals)} messages={messages} timeZone="UTC">
             <div className="flex h-dvh flex-col overflow-hidden bg-bg lg:grid lg:grid-cols-[240px_minmax(0,1fr)]">
                 <Sidebar />
                 <div className="app-canvas flex min-h-0 min-w-0 flex-1 flex-col bg-surface lg:m-2 lg:overflow-hidden lg:rounded-2xl lg:border">
@@ -87,9 +105,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                         </TitleSlot>
                     </main>
                 </div>
-                <nav className="mobile-navigation fixed inset-x-3 bottom-[var(--mobile-nav-bottom)] z-30 flex gap-0.5 rounded-[28px] border p-1 lg:hidden">
-                    <Destinations rail={false} />
-                </nav>
+                <MobileNav />
             </div>
         </IntlProvider>
     );
@@ -142,7 +158,7 @@ function Destinations({ rail }: { rail: boolean }) {
             <Link
                 key={href}
                 href={href}
-                aria-current={path === href ? 'page' : undefined}
+                aria-current={isPathActive(path, href) ? 'page' : undefined}
                 className="group/nav flex h-11 items-center gap-3.5 rounded-xl px-3 text-sm font-light text-text-muted transition-colors duration-150 hover:bg-[var(--nav-hover)] hover:text-text aria-[current=page]:bg-[var(--nav-selected)] aria-[current=page]:font-normal aria-[current=page]:text-text rtl:text-nav"
             >
                 <Icon
@@ -152,13 +168,149 @@ function Destinations({ rail }: { rail: boolean }) {
                 />
                 <span className={cn('min-w-0 truncate', rail && 'flex-1')}>{t(key)}</span>
                 {rail && waiting > 0 && (
-                    <CountCircle key={waiting} current={path === href}>
+                    <CountCircle key={waiting} current={isPathActive(path, href)}>
                         {count(waiting)}
                     </CountCircle>
                 )}
             </Link>
         );
     });
+}
+
+function MobileNav() {
+    const t = useTranslations('common');
+    const { url, props } = usePage<SharedProps>();
+    const { locale, user } = props;
+    const { pending, choose } = useLanguageChoice();
+    const [moreOpen, setMoreOpen] = useState(false);
+    const path = url.split('?')[0] ?? '/';
+    const inOverflow =
+        mobileOverflow.some(({ href }) => isPathActive(path, href)) ||
+        isPathActive(path, '/admin') ||
+        isPathActive(path, '/account');
+    const tabClass =
+        'group/nav flex flex-1 items-center rounded-[24px] font-light text-text-muted transition-colors duration-150 hover:bg-[var(--nav-hover)] hover:text-text aria-[current=page]:bg-[var(--nav-selected)] aria-[current=page]:font-normal aria-[current=page]:text-text';
+    const sheetLinkClass =
+        'group/nav flex h-11 items-center gap-3.5 rounded-xl px-3 text-sm font-light text-text-muted transition-colors hover:bg-[var(--nav-hover)] hover:text-text aria-[current=page]:bg-[var(--nav-selected)] aria-[current=page]:font-normal aria-[current=page]:text-accent';
+
+    return (
+        <>
+            <nav className="mobile-navigation fixed inset-x-3 bottom-[var(--mobile-nav-bottom)] z-30 flex gap-0.5 rounded-[28px] border p-1 lg:hidden">
+                {mobilePrimary.map(({ href, key, icon: Icon }) => (
+                    <Link
+                        key={href}
+                        href={href}
+                        aria-current={isPathActive(path, href) ? 'page' : undefined}
+                        className={tabClass}
+                    >
+                        <Icon
+                            className="size-[19px] shrink-0 group-aria-[current=page]/nav:text-accent"
+                            strokeWidth={1.75}
+                            aria-hidden={true}
+                        />
+                        <span className="max-w-full truncate">{t(key)}</span>
+                    </Link>
+                ))}
+                <button
+                    type="button"
+                    aria-expanded={moreOpen}
+                    aria-current={moreOpen || inOverflow ? 'page' : undefined}
+                    className={tabClass}
+                    onClick={() => setMoreOpen(true)}
+                >
+                    <Ellipsis
+                        className="size-[19px] shrink-0 group-aria-[current=page]/nav:text-accent"
+                        strokeWidth={2}
+                        aria-hidden={true}
+                    />
+                    <span className="max-w-full truncate">{t('moreNav')}</span>
+                </button>
+            </nav>
+            <Dialog open={moreOpen} onOpenChange={setMoreOpen}>
+                <DialogContent sheet={true} closeLabel={t('close')}>
+                    <DialogTitle>{t('moreNav')}</DialogTitle>
+                    <DialogDescription>{t('moreNavDescription')}</DialogDescription>
+                    <nav className="grid gap-1">
+                        {mobileOverflow.map(({ href, key, icon: Icon }) => (
+                            <Link
+                                key={href}
+                                href={href}
+                                aria-current={isPathActive(path, href) ? 'page' : undefined}
+                                className={sheetLinkClass}
+                                onClick={() => setMoreOpen(false)}
+                            >
+                                <Icon
+                                    className="size-[19px] shrink-0 group-aria-[current=page]/nav:text-accent"
+                                    strokeWidth={1.75}
+                                    aria-hidden={true}
+                                />
+                                <span className="min-w-0 truncate">{t(key)}</span>
+                            </Link>
+                        ))}
+                        {user?.is_admin && (
+                            <Link
+                                href="/admin"
+                                aria-current={isPathActive(path, '/admin') ? 'page' : undefined}
+                                className={sheetLinkClass}
+                                onClick={() => setMoreOpen(false)}
+                            >
+                                <Settings
+                                    className="size-[19px] shrink-0 group-aria-[current=page]/nav:text-accent"
+                                    strokeWidth={1.75}
+                                    aria-hidden={true}
+                                />
+                                <span className="min-w-0 truncate">{t('admin')}</span>
+                            </Link>
+                        )}
+                    </nav>
+                    {user && (
+                        <div className="grid gap-1 border-t pt-3">
+                            <Link
+                                href="/account"
+                                aria-current={isPathActive(path, '/account') ? 'page' : undefined}
+                                className="group/nav flex items-center gap-3 rounded-xl px-3 py-2 text-start transition-colors hover:bg-[var(--nav-hover)] aria-[current=page]:bg-[var(--nav-selected)]"
+                                onClick={() => setMoreOpen(false)}
+                            >
+                                <Avatar name={user.name} size="sm" />
+                                <span className="grid min-w-0 flex-1 gap-0.5">
+                                    <span className="truncate text-sm font-medium text-text">
+                                        <bdi>{user.name}</bdi>
+                                    </span>
+                                    <span className="truncate text-xs font-light text-text-muted" translate="no">
+                                        <bdi dir="ltr">{user.email}</bdi>
+                                    </span>
+                                </span>
+                            </Link>
+                            <Link
+                                href="/logout"
+                                method="delete"
+                                as="button"
+                                className={sheetLinkClass}
+                                onClick={() => setMoreOpen(false)}
+                            >
+                                <LogOut
+                                    className="size-[19px] shrink-0 rtl:rotate-180"
+                                    strokeWidth={1.75}
+                                    aria-hidden={true}
+                                />
+                                <span className="min-w-0 truncate">{t('logout')}</span>
+                            </Link>
+                        </div>
+                    )}
+                    <div className="flex items-center justify-between gap-3 border-t pt-3">
+                        <span className="text-sm font-light text-text-muted">{t('language')}</span>
+                        <LanguageToggle
+                            current={locale}
+                            label={t('language')}
+                            names={{ en: t('english'), ar: t('arabic') }}
+                            pending={pending}
+                            onChoose={choose}
+                        />
+                    </div>
+                </DialogContent>
+            </Dialog>
+        </>
+    );
 }
 
 function Header({ title }: { title: (slot: HTMLElement | null) => void }) {
@@ -176,7 +328,7 @@ function Header({ title }: { title: (slot: HTMLElement | null) => void }) {
                 <Logo className="size-5" />
             </Link>
             <div ref={title} className="flex min-w-0 items-center gap-2 empty:hidden" />
-            <div className="ms-auto flex shrink-0 items-center gap-1">
+            <div className="ms-auto hidden shrink-0 items-center gap-1 lg:flex">
                 <LanguageToggle
                     current={locale}
                     label={t('language')}
@@ -227,10 +379,16 @@ function AccountMenu({ user }: { user: NonNullable<SharedProps['user']> }) {
                             {t('admin')}
                         </Link>
                     )}
-                    <button type="button" className={menuItem} onClick={() => router.delete('/logout')}>
+                    <Link
+                        href="/logout"
+                        method="delete"
+                        as="button"
+                        className={menuItem}
+                        onClick={() => setOpen(false)}
+                    >
                         <LogOut aria-hidden={true} className="size-4 rtl:rotate-180" />
                         {t('logout')}
-                    </button>
+                    </Link>
                 </div>
             </PopoverContent>
         </Popover>

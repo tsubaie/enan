@@ -17,20 +17,24 @@ import type { Assignee } from '@/pages/tasks/types';
 import { useKpiLabels } from './labels';
 import type { Kpi, ObjectiveOption } from './types';
 
-/** KPIS-B07, in the order the rail lists them. */
+/** KPIS-B07, grouped by Overview → Performance → Data health → Archive. */
 export function useKpiViews(): View[] {
     const t = useTranslations('kpis');
+    const overview = t('sectionOverview');
+    const performance = t('sectionPerformance');
+    const dataHealth = t('sectionData');
+    const archive = t('sectionArchive');
 
     return [
-        { id: 'attention', label: t('attention'), icon: TriangleAlert },
-        { id: 'all', label: t('all'), icon: Target },
-        { id: 'on_target', label: t('on_target'), icon: CircleCheck },
-        { id: 'near_target', label: t('near_target'), icon: CircleDot },
-        { id: 'off_target', label: t('off_target'), icon: CircleX },
-        { id: 'no_data', label: t('no_data'), icon: CircleHelp },
-        { id: 'stale', label: t('stale'), icon: Clock },
-        { id: 'no_target', label: t('no_target'), icon: CircleSlash },
-        { id: 'trash', label: t('trash'), icon: Trash2, separated: true },
+        { id: 'attention', label: t('attention'), icon: TriangleAlert, section: overview, tone: 'danger' },
+        { id: 'all', label: t('all'), icon: Target, section: overview },
+        { id: 'on_target', label: t('on_target'), icon: CircleCheck, section: performance },
+        { id: 'near_target', label: t('near_target'), icon: CircleDot, section: performance },
+        { id: 'off_target', label: t('off_target'), icon: CircleX, section: performance, tone: 'danger' },
+        { id: 'stale', label: t('stale'), icon: Clock, section: dataHealth },
+        { id: 'no_data', label: t('no_data'), icon: CircleHelp, section: dataHealth },
+        { id: 'no_target', label: t('no_target'), icon: CircleSlash, section: dataHealth },
+        { id: 'trash', label: t('trash'), icon: Trash2, section: archive },
     ];
 }
 

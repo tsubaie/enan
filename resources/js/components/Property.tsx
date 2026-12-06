@@ -49,21 +49,18 @@ export function Property({ label, children, quiet = false, empty = false, wide =
 
 type SheetProps = {
     children: ReactNode;
-    /**
-     * `rows` lists label then value, one property a line. `strip` sets a record's few defining
-     * facts side by side, label over value, so where it stands is read in one glance.
-     */
+    /** Kept for callers; every sheet renders as the unified frosted label-value rows (EP-B52). */
     layout?: 'rows' | 'strip';
+    className?: string;
 };
 
-/** ADR 0030: a record's properties sit together on one inset sheet. */
-export function PropertySheet({ children, layout = 'rows' }: SheetProps) {
+/** ADR 0030 / EP-B52: a record's properties sit together in one shared frosted row sheet. */
+export function PropertySheet({ children, className }: SheetProps) {
     return (
         <div
             className={cn(
-                'property-sheet grid overflow-hidden',
-                layout === 'rows' && 'divide-y divide-border/70 rounded-xl border bg-bg/50 py-0.5',
-                layout === 'strip' && 'property-strip rounded-2xl',
+                'property-sheet property-rows grid min-w-0 divide-y divide-text/[0.06] overflow-hidden rounded-2xl bg-text/[0.03] ring-1 ring-text/[0.08]',
+                className,
             )}
         >
             {children}

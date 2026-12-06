@@ -244,7 +244,11 @@ export function MarkdownField({
             ) : (
                 // Until the save answers, the words as typed: the server is what formats them.
                 // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
-                <div dir="auto" className={cn('grow cursor-text whitespace-pre-wrap', pad)} onClick={() => write(null)}>
+                <div
+                    dir="auto"
+                    className={cn('plaintext grow cursor-text whitespace-pre-wrap', pad)}
+                    onClick={() => write(null)}
+                >
                     {unroomed(draft)}
                 </div>
             )}

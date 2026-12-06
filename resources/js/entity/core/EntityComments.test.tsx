@@ -92,7 +92,7 @@ it('EP-B53: a comment takes a thumbs-up and a pin, and the pinned comment is the
 
     // The pinned one shows; the others wait behind "Show more".
     expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
-        expect.stringMatching(/Decision$/),
+        expect.stringMatching(/Decision/),
     ]);
 
     fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
@@ -101,7 +101,7 @@ it('EP-B53: a comment takes a thumbs-up and a pin, and the pinned comment is the
     const [pinned] = screen.getAllByRole('button', { name: 'Pin' });
 
     expect(liked!.getAttribute('aria-pressed')).toBe('true');
-    expect(liked!.textContent).toBe('2');
+    expect(liked!.textContent).toBe('👍2');
     expect(pinned!.getAttribute('aria-pressed')).toBe('true');
 
     await act(async () => {

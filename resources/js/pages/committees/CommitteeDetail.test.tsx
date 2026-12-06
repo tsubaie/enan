@@ -1,13 +1,21 @@
-import { cleanup, fireEvent, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
+import { ToastHost } from '@/components/Toast';
 import { renderWithMessages } from '@/testing/render';
 
 import { CommitteeDetail } from './CommitteeDetail';
 import type { CommitteeRecord } from './types';
 
+const act_ = vi.hoisted(() => vi.fn<(method: string, url: string, data?: Record<string, unknown>) => Promise<void>>());
+
+vi.mock('@/entity/adapter/useAction', async () => ({
+    SaveError: (await import('@/entity/core/save-queue')).SaveError,
+    useAction: () => act_,
+}));
 vi.mock('@inertiajs/react', () => import('@/testing/inertia'));
 
+beforeEach(() => act_.mockReset().mockResolvedValue());
 afterEach(cleanup);
 
 const committee: CommitteeRecord = {
@@ -55,39 +63,47 @@ const api = {
 };
 
 const mount = (record: CommitteeRecord = committee) =>
-    renderWithMessages(<CommitteeDetail committee={record} today="2026-12-05" api={api} />);
+    renderWithMessages(
+        <ToastHost label="Notifications" closeLabel="Close">
+            <CommitteeDetail committee={record} today="2026-12-05" api={api} />
+        </ToastHost>,
+    );
 
 describe('CommitteeDetail', () => {
-    it('COMM-B03: the tasks tab lists the committee’s tasks under their band, and starts a task in it', () => {
+    it('COMM-B03: lists the committee’s tasks in the shared sheet and adds a task inline', async () => {
         mount();
 
-        expect(screen.getByText('No date')).toBeTruthy();
-        expect(screen.getByRole('link', { name: /Review the charter/u }).getAttribute('href')).toBe(
+        expect(screen.getByRole('link', { name: 'Review the charter' }).getAttribute('href')).toBe(
             `/tasks?view=all&panel=${committee.tasks[0]?.id}`,
         );
-        expect(screen.getByRole('link', { name: 'New task' }).getAttribute('href')).toBe(
-            `/tasks?view=all&committee=${committee.id}&new=1`,
-        );
+
+        const input = screen.getByRole('textbox', { name: 'Task title' });
+
+        fireEvent.change(input, { target: { value: ' Prepare minutes ' } });
+        await act(async () => {
+            fireEvent.submit(input);
+        });
+
+        expect(act_.mock.calls).toEqual([['post', `/committees/${committee.id}/tasks`, { title: 'Prepare minutes' }]]);
     });
 
     it('COMM-B03: an archived committee offers no new work', () => {
         mount({ ...committee, status: 'archived' });
 
-        expect(screen.queryByRole('link', { name: 'New task' })).toBeNull();
+        expect(screen.queryByRole('textbox', { name: 'Task title' })).toBeNull();
+        expect(screen.queryByRole('link', { name: 'New note' })).toBeNull();
     });
 
-    it('COMM-A05: the activity tab names the kind of record and what was done to it', () => {
+    it('COMM-A05: the activity disclosure names the kind of record and what was done to it', () => {
         mount();
-        fireEvent.click(screen.getByRole('radio', { name: 'Activity' }));
 
         expect(screen.getByText('Task · Created')).toBeTruthy();
         expect(screen.getByText('Committee · Archived')).toBeTruthy();
         expect(screen.getByText('Note · Updated')).toBeTruthy();
     });
 
-    it('COMM-B03: the notes tab says when there are none, and starts a note in the committee', () => {
+    it('COMM-B03: the notes section says when there are none, and starts a note in the committee', () => {
         mount();
-        fireEvent.click(screen.getByRole('radio', { name: 'Notes' }));
 
         expect(screen.getByText('No matching results')).toBeTruthy();
         expect(screen.getByRole('link', { name: 'New note' }).getAttribute('href')).toBe(

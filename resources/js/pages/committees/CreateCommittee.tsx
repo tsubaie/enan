@@ -4,7 +4,6 @@ import { useTranslations } from 'use-intl';
 import { ChoiceSelect } from '@/components/ChoiceSelect';
 import { Input } from '@/components/Input';
 import { Property, PropertySheet } from '@/components/Property';
-import { RecordSection } from '@/components/RecordSection';
 import { recordField, recordTitle } from '@/components/RecordTitleField';
 import { Textarea } from '@/components/Textarea';
 import { EntityCreateForm } from '@/entity/adapter/EntityCreateForm';
@@ -43,7 +42,7 @@ export function CreateCommittee({ api }: { api: CreateApi }) {
                             </span>
                         )}
                     </div>
-                    <PropertySheet layout="strip">
+                    <PropertySheet>
                         <Property label={t('scope')} quiet={true}>
                             <ChoiceSelect
                                 name="scope"
@@ -71,18 +70,18 @@ export function CreateCommittee({ api }: { api: CreateApi }) {
                                 className={cn(recordField, 'px-2')}
                             />
                         </Property>
+                        <Property label={t('description')} quiet={true}>
+                            <Textarea
+                                name="description"
+                                rows={2}
+                                maxLength={50000}
+                                aria-label={t('description')}
+                                aria-invalid={failed.description ? true : undefined}
+                                placeholder={t('descriptionPlaceholder')}
+                                className={cn(recordField, 'min-h-8 resize-none leading-relaxed')}
+                            />
+                        </Property>
                     </PropertySheet>
-                    <RecordSection title={t('description')}>
-                        <Textarea
-                            name="description"
-                            rows={2}
-                            maxLength={50000}
-                            aria-label={t('description')}
-                            aria-invalid={failed.description ? true : undefined}
-                            placeholder={t('descriptionPlaceholder')}
-                            className={cn(recordField, 'min-h-9 resize-none px-2 leading-relaxed')}
-                        />
-                    </RecordSection>
                 </div>
             )}
         </EntityCreateForm>

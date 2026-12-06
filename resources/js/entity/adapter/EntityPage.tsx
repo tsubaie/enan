@@ -249,11 +249,12 @@ export function EntityPage<T extends Entity, D extends Revised, P extends object
                     <>
                         {/* EP-B28: with no rows there is nothing to take a reading of. */}
                         {props.mode && !vacant && (
-                            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 px-3 pt-1 pb-1">
+                            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 px-3 pt-1 pb-2">
                                 <Segmented
                                     label={props.mode.label}
                                     value={list.state.facets[props.mode.key] ?? ''}
                                     options={props.mode.options}
+                                    className="p-1 [&_label]:h-9 [&_label]:px-5 [&_label]:text-sm"
                                     onChange={(value) => list.change({ facets: { [props.mode?.key ?? '']: value } })}
                                 />
                                 {props.mode.aside}

@@ -6,6 +6,11 @@ import { atUtc } from './days';
 // Ported from Enan's ui/format: the few shapes dates and counts are written in, so every surface
 // writes them the same way.
 
+/** BCP 47 locale tag with the chosen numbering system (`latn` for 123, `arab` for ١٢٣). */
+export function intlLocale(locale: string, numerals?: 'western' | 'arabic') {
+    return numerals === 'arabic' ? `${locale}-u-nu-arab` : `${locale}-u-nu-latn`;
+}
+
 /** A calendar day, such as "Dec 3, 2026". */
 export function usePlainDate() {
     const format = useFormatter();

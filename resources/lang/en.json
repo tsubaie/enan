@@ -5,6 +5,7 @@
         "home": "Home",
         "people": "People",
         "kpis": "KPIs",
+        "kpisShort": "KPIs",
         "admin": "Administration",
         "workspace": "Workspace",
         "search": "Search…",
@@ -42,6 +43,8 @@
         "outside": "This record is outside the current view.",
         "showAll": "Show in All",
         "more": "Show more",
+        "moreNav": "More",
+        "moreNavDescription": "Everything else in the workspace.",
         "less": "Show less",
         "showing": "Showing {shown, number, integer} of {total, number, integer}",
         "showingCount": "Showing {shown, number, integer}",
@@ -366,6 +369,8 @@
         "restoreTitle": "Restore a backup",
         "restoreSoon": "Coming soon",
         "restoreComingSoon": "Restoring a backup from this page is coming soon. Backups you download can already be kept safely in the meantime.",
+        "scheduledBackupsTitle": "Scheduled backups",
+        "scheduledBackupsComingSoon": "Configuring automatic backup schedules from this page is coming soon. Nightly backups already run in the background.",
         "wallpaper": "Wallpaper",
         "wallpaperDescription": "The picture behind every page in the night theme, for the whole workspace.",
         "wallpaper_ribbon": "Ribbon",
@@ -472,7 +477,10 @@
         "jobState_running": "Running",
         "jobState_succeeded": "Done",
         "jobState_failed": "Failed",
+        "jobState_completed": "Completed",
         "jobState_cancelled": "Cancelled",
+        "jobDetails": "Details",
+        "jobAttempts": "{count, plural, one {{count, number, integer} attempt} other {{count, number, integer} attempts}}",
         "tasks": "Tasks",
         "overviewTasks": "Where the Tasks page opens",
         "backupDownload": "Download",
@@ -498,6 +506,7 @@
         "thresholdOrderHigher": "“{onName}” has to start at or above where “{nearName}” starts.",
         "thresholdOrderLower": "“{nearName}” has to end at or above where “{onName}” ends.",
         "backupStarted": "Backup started.",
+        "backupComplete": "Backup completed.",
         "backupUnavailable": "Backups are not available yet: they are being rebuilt for PostgreSQL.",
         "backupInProgress": "Backup in progress. It appears in the list below when it finishes.",
         "thresholdField": "{direction}: {status}, as a percentage of the target",
@@ -598,6 +607,10 @@
         "setup_token_wrong": "That setup token is not right. Copy SETUP_TOKEN from the server log again."
     },
     "tasks": {
+        "sectionCapture": "Capture",
+        "sectionFocus": "Focus",
+        "sectionOrganize": "Organize",
+        "sectionArchive": "Archive",
         "sourceNote": "From note",
         "searchList": "Search tasks",
         "title": "Task title",
@@ -671,6 +684,9 @@
         "ownerInTrash": "{name} (in trash)"
     },
     "notes": {
+        "sectionOverview": "Overview",
+        "sectionTypes": "By type",
+        "sectionArchive": "Archive",
         "nothingToAttach": "No open tasks to attach",
         "export": "Export",
         "searchList": "Search notes",
@@ -736,6 +752,9 @@
         "createTask": "Create task"
     },
     "committees": {
+        "sectionOverview": "Overview",
+        "sectionWorkload": "Workload",
+        "sectionArchive": "Archive",
         "searchList": "Search committees",
         "title": "Committees",
         "committee": "Committee",
@@ -786,6 +805,10 @@
         "descriptionPlaceholder": "Add a description…"
     },
     "kpis": {
+        "sectionOverview": "Overview",
+        "sectionPerformance": "Performance",
+        "sectionData": "Data health",
+        "sectionArchive": "Archive",
         "searchList": "Search KPIs",
         "title": "KPIs",
         "name": "Name",

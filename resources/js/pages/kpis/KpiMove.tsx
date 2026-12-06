@@ -41,7 +41,7 @@ export function KpiMove({ kpi, items }: { kpi: Kpi; items: Kpi[] }) {
     };
 
     return (
-        <span className="row-move absolute end-2 bottom-2 z-10 flex items-center gap-0.5 rounded-full bg-surface-raised/60 p-0.5 opacity-0 transition-opacity group-hover/row:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
+        <span className="row-move absolute end-2 bottom-2 z-10 hidden items-center gap-0.5 rounded-full bg-surface-raised/60 p-0.5 opacity-0 transition-opacity group-hover/row:opacity-100 focus-within:opacity-100 sm:flex sm:pointer-coarse:opacity-100">
             <button
                 type="button"
                 aria-label={t('moveEarlier', { name: kpi.name })}

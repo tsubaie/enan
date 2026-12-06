@@ -16,6 +16,7 @@ import {
 import { useState, type ReactNode } from 'react';
 import { useMessages, useTranslations } from 'use-intl';
 
+import { AuditDiff, changesOf } from '@/components/AuditDiff';
 import { ChoiceSelect } from '@/components/ChoiceSelect';
 import { DatePicker } from '@/components/DatePicker';
 import { ShowMore } from '@/components/ShowMore';
@@ -94,8 +95,8 @@ export default function Audit({ entries, more, kinds, changes, filter, today, ti
     return (
         <>
             <Head title={t('audit')} />
-            <div className="space-y-4">
-                <div className="flex flex-wrap items-end gap-3">
+            <div className="max-w-4xl space-y-5">
+                <div className="entity-glass glass-static flex flex-wrap items-end gap-3 rounded-2xl border border-border/60 bg-bg/50 p-3.5">
                     <div className="w-56 max-w-full">
                         <ChoiceSelect
                             label={t('auditFilter')}
@@ -152,7 +153,7 @@ export default function Audit({ entries, more, kinds, changes, filter, today, ti
                     )}
                 </div>
                 {entries.length === 0 ? (
-                    <p className="rounded-xl border bg-bg/50 p-8 text-sm font-light text-text-muted">
+                    <p className="entity-glass glass-static rounded-2xl border border-border/60 bg-bg/50 p-8 text-center text-sm font-light text-text-muted">
                         {t(narrowed ? 'auditNoneOfType' : 'noAudit')}
                     </p>
                 ) : (
@@ -211,7 +212,7 @@ export function AuditList({ entries, today, timezone }: { entries: Entry[]; toda
         <div className="grid gap-6">
             {days.map((day) => (
                 <section key={day.key} aria-label={day.label} className="grid gap-2">
-                    <h2 className="text-sm font-medium">{day.label}</h2>
+                    <h2 className="px-1 text-xs font-semibold text-text-muted">{day.label}</h2>
                     <ul className={panel}>
                         {day.rows.map((row) => (
                             <AuditItem key={row.id} row={row} />
@@ -306,19 +307,20 @@ export function AuditItem({ row }: { row: Counted }) {
     const who = row.actor ?? (typeof row.details?.email === 'string' ? row.details.email : null);
 
     return (
-        <li className="flex items-start gap-3 px-4 py-3">
+        <li className="flex items-start gap-3 px-4 py-3 transition-colors hover:bg-text/[0.02]">
             <span
                 className={cn(
-                    'mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full',
-                    tone === 'danger' && 'bg-danger-soft text-danger',
-                    tone === 'success' && 'bg-surface-raised text-success',
-                    tone === 'neutral' && 'bg-surface-raised text-accent',
+                    'mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-xl',
+                    tone === 'danger' && 'bg-danger/12 text-danger',
+                    tone === 'success' && 'bg-success/12 text-success',
+                    tone === 'neutral' && 'bg-accent/10 text-accent',
                 )}
             >
                 <Icon className="size-4" aria-hidden={true} />
             </span>
             <span className="grid min-w-0 flex-1 gap-1">
                 <span className="text-sm">{sentence}</span>
+                <AuditDiff changes={changesOf(row.details)} />
                 <span className="text-xs font-light text-text-muted">
                     <bdi>{who ?? t('auditSystem')}</bdi>
                     {' · '}

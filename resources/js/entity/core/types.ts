@@ -1,3 +1,4 @@
+import type { AuditChanges } from '@/components/AuditDiff';
 import type { ComponentType, ReactNode } from 'react';
 
 /** What every record the framework lists has in common. */
@@ -26,6 +27,10 @@ export type View = {
     id: string;
     label: string;
     icon?: ComponentType<{ className?: string; strokeWidth?: number }>;
+    /** Optional section heading rendered once before the first view in the group. */
+    section?: string;
+    /** Subtle status tint (e.g. Overdue when count > 0). */
+    tone?: 'danger';
     /** Set apart from the views before it by a rule. */
     separated?: boolean;
 };
@@ -59,7 +64,13 @@ export type Comment = {
 };
 
 /** `about` names the part of the record the entry is about, such as a subtask. */
-export type Activity = { action: string; actor: string | null; at: string; about?: string | null };
+export type Activity = {
+    action: string;
+    actor: string | null;
+    at: string;
+    about?: string | null;
+    changes?: AuditChanges | null;
+};
 
 export type Revised = Entity & {
     revision: number;
