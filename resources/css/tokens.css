@@ -62,9 +62,6 @@
     --font-display: var(--display-stack);
 }
 :root {
-    /* One card height for every list below the list's 32rem (.entity-card-row): a one-line name
-     over one line of facts, with the trail beside them. */
-    --card-phone-height: 4.5rem;
     /* ADR 0030, the paper theme: a cool grey paper ground, a near-white sheet for surfaces, near-black
      ink, and moss as the marker -- the sage of the night theme taken down until it clears 4.5:1
      on the sheet, so the two themes share one marker hue at two depths. */
@@ -93,7 +90,6 @@
     --danger-soft: #f5e0de;
     --scrim: #1b1e1c99;
     --elevated: #fcfbf8;
-    --sheet-top: var(--elevated);
     --canvas: var(--surface);
     /* A row in a navigation menu: the wash under the pointer and under the current entry. */
     --nav-hover: rgb(0 0 0 / 0.045);
@@ -182,9 +178,6 @@
     --shadow-slideover: 0 0 1px rgb(255 255 255 / 0.12), 0 0 60px -10px rgb(0 0 0 / 0.75);
     --scrim: rgb(5 5 15 / 0.6);
     --elevated: #232326;
-    /* The record sheet's tone where its sheen is, as it renders over the wallpaper: the scrolled
-     bar's backing takes it so the bar reads as part of the sheet. */
-    --sheet-top: rgb(49 49 58 / 0.97);
     /* The page card is the same frost as the menu (ADR 0031: the maintainer's call, over Apple's
      advice to keep content off glass; contrast is measured at the brightest point regardless). */
     --canvas: rgb(36 36 40 / 0.7);
@@ -194,14 +187,6 @@
     --nav-hover: rgb(255 255 255 / 0.07);
     --nav-selected: rgb(255 255 255 / 0.13);
     color-scheme: dark;
-}
-/* ADR 0032: weight carries the hierarchy, in both languages. Only the day's headline on Home is
-   Extra Light, the one hero; page titles are 20 px Semibold, as a macOS window titles its toolbar;
-   a record's title is 22 px Semibold in every module; group headings are Regular so they
-   hold their place; names are Medium; descriptions, the views menu and secondary lines are Light
-   so the names stand out against them. */
-.font-display:is(.text-display, .text-3xl, .text-4xl) {
-    font-weight: 200;
 }
 /* ADR 0031: every control in the list bar is a capsule, like every button: the search field, the
    segmented groups and the sort trigger share the buttons' shape. */
@@ -481,7 +466,7 @@ html[data-wallpaper='sky'] {
 }
 /* A centred dialog floats in the same layer as the popups and is the same glass: the tint, the
    sheen, the grain, the rim and the shadow. A sheet and the search palette keep their own. */
-.dark [data-slot='dialog-content']:not([data-sheet], .search-palette) {
+.dark [data-slot='dialog-content']:not([data-sheet]) {
     background-color: rgb(48 48 60 / 0.62);
     background-image: linear-gradient(180deg, rgb(255 255 255 / 0.08), transparent 45%), var(--frost-grain);
     backdrop-filter: blur(40px) saturate(180%);
@@ -530,24 +515,6 @@ html[data-wallpaper='sky'] {
     mask-image: linear-gradient(to bottom, black 70%, transparent);
     pointer-events: none;
 }
-/* The search palette is Spotlight in Liquid Glass. Opening it blurs and lightly dims the page
-   behind, so the panel floats over a soft field. The panel itself is clear glass: a thin tint, a
-   saturated blur of the already-blurred page, a sheen across its top half, a bright specular rim
-   and a deep soft shadow. Over the blurred dark page every text token stays above 4.5:1. */
-.dark .search-palette {
-    background-color: rgb(48 48 60 / 0.42);
-    background-image: linear-gradient(180deg, rgb(255 255 255 / 0.09), transparent 45%), var(--frost-grain);
-    backdrop-filter: blur(28px) saturate(180%);
-    box-shadow:
-        inset 0 1px 0 rgb(255 255 255 / 0.28),
-        inset 0 0 0 1px rgb(255 255 255 / 0.12),
-        inset 0 -1px 0 rgb(255 255 255 / 0.05),
-        0 40px 90px -24px rgb(0 0 0 / 0.75);
-}
-:has(> .search-palette) > [data-slot='dialog-overlay'] {
-    background: rgb(5 5 15 / 0.28);
-    backdrop-filter: blur(18px);
-}
 /* A sheet (the filters, the phone's More) is the record panel's material: the same frosted glass
    over the same blurred and lightly dimmed page (EP-B23), so every surface that rises over a list
    reads as one family: both take --sheet-glass (#166). */
@@ -564,13 +531,9 @@ html[data-wallpaper='sky'] {
     background: color-mix(in oklch, var(--color-scrim), transparent 65%);
     backdrop-filter: blur(10px) saturate(120%);
 }
-:has(> [data-slot='dialog-content']:not([data-sheet], .search-palette)) > [data-slot='dialog-overlay'] {
+:has(> [data-slot='dialog-content']:not([data-sheet])) > [data-slot='dialog-overlay'] {
     background: color-mix(in oklch, var(--color-scrim), transparent 45%);
     backdrop-filter: blur(10px) saturate(120%);
-}
-/* No browser clear button in the field: Escape clears and closes, as Spotlight does. */
-.search-palette input[type='search']::-webkit-search-cancel-button {
-    appearance: none;
 }
 /* The record sheet scrolls without a visible scrollbar, as macOS hides one until scrolling: a bar
    takes a strip at the sheet's edge (the left in Arabic) that the sticky bar's backing cannot
@@ -578,7 +541,6 @@ html[data-wallpaper='sky'] {
    the page card, and a bar beside its tiles read as clutter (HOME-B15). Wheel, trackpad, touch
    and keyboard all still scroll both. */
 .entity-detail,
-.expanded-body,
 main:has(.home-page) {
     scrollbar-width: none;
 }
@@ -587,7 +549,6 @@ main:has(.home-page) {
     overscroll-behavior: none;
 }
 .entity-detail::-webkit-scrollbar,
-.expanded-body::-webkit-scrollbar,
 main:has(.home-page)::-webkit-scrollbar {
     display: none;
 }
@@ -602,25 +563,6 @@ main:has(.home-page)::-webkit-scrollbar {
 }
 .panel-scroll::-webkit-scrollbar {
     display: none;
-}
-/* The expanded field and the AI review are a sheet of the record's own glass: the same frost, rim
-   and sheen as the record panel, over a lightly blurred window, with no rules between its header,
-   body and actions. */
-.dark .expanded-sheet {
-    background-color: rgb(36 36 40 / 0.78);
-    background-image: linear-gradient(180deg, rgb(255 255 255 / 0.06), transparent 30%), var(--frost-grain);
-    backdrop-filter: blur(64px) saturate(160%);
-    box-shadow:
-        inset 0 1px 0 rgb(255 255 255 / 0.14),
-        inset 0 0 0 1px rgb(255 255 255 / 0.1),
-        0 40px 100px -24px rgb(0 0 0 / 0.75);
-}
-@media (prefers-reduced-transparency: reduce) {
-    .dark .expanded-sheet {
-        background-color: var(--elevated);
-        background-image: none;
-        backdrop-filter: none;
-    }
 }
 /* A note's content sits in a window (NoteWindow): a framed box with a slim bar, a shade darker
    than the record around it, so the writing reads as a sheet of its own. Maximized, the frame is
@@ -879,26 +821,6 @@ mark.mention-typed button:hover {
     border: 1px solid var(--color-border);
     padding: 0.3em 0.6em;
     text-align: start;
-}
-/* In a review the proposed text's own frame is tinted and edged in the selection blue, while the
-   original stays neutral: the frame says "new" without a second box around it. */
-.review-rewrite [data-field-frame],
-.review-rewrite [data-slot='textarea'] {
-    border-color: color-mix(in oklch, var(--color-primary), transparent 45%);
-    background: color-mix(in oklch, var(--color-primary), transparent 92%);
-}
-/* A result is selected the way Spotlight selects one: a soft lighter fill inside a fine rim. */
-.dark .spotlight-hit:is(:hover, :focus-visible) {
-    background: rgb(255 255 255 / 0.1);
-    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.16);
-    outline: none;
-}
-@media (prefers-reduced-transparency: reduce) {
-    .dark .search-palette {
-        background-color: var(--elevated);
-        background-image: none;
-        backdrop-filter: none;
-    }
 }
 /* A record is a floating sheet of the same frosted glass as the page and the menu: inset from the
    window with the same corners, the menu's density, a blur heavy enough that the rows behind melt
@@ -1372,9 +1294,6 @@ mark.mention-typed button:hover {
         filter: blur(0);
     }
 }
-.home-page .meter-fill {
-    animation: none;
-}
 @keyframes rise {
     from {
         opacity: 0;
@@ -1383,22 +1302,6 @@ mark.mention-typed button:hover {
     to {
         opacity: 1;
         translate: 0 0;
-    }
-}
-/* A meter draws itself from the edge the reader starts at. The fill is a percentage-width rect, so
-   the growth is a scale of its own box (fill-box), which leaves the RTL mirror on the parent svg
-   free to point it the right way. */
-.meter-fill {
-    transform-box: fill-box;
-    transform-origin: left;
-    animation: meter-fill 520ms var(--ease-rise) calc(var(--step-rise) * 3) backwards;
-}
-@keyframes meter-fill {
-    from {
-        transform: scaleX(0);
-    }
-    to {
-        transform: scaleX(1);
     }
 }
 /* The arc draws itself the way the linear meter fills. `pathLength` normalises every arc to 1, so
@@ -1468,52 +1371,6 @@ mark.mention-typed button:hover {
         grid-column: 1 / -1;
     }
 }
-/* The strip above it is one block and rises as one, ahead of the tiles it summarises. */
-[data-entity-stats] {
-    animation: rise 300ms var(--ease-rise) backwards;
-}
-/* Below the list's 32rem a card is one compact shape on every list: the name on one line, under it
-   the facts that decide what to do (a task's due date, a note's date and type, someone's open and
-   late tasks), and the trail at the end of the same row (a task's owner, a note's type). Anything a
-   module marks `data-card-more`, and the excerpt, is the record's to show; the sheet carries it. */
-@container (width < 32rem) {
-    .entity-card-row {
-        flex-wrap: nowrap;
-        align-items: center;
-        height: var(--card-phone-height);
-    }
-    .entity-card-row .entity-card-open {
-        flex-basis: 0;
-        padding-block: 0.75rem;
-    }
-    .entity-card-row [data-card-trail] {
-        width: auto;
-        max-width: 45%;
-        flex-shrink: 0;
-        margin: 0;
-        margin-inline-end: 0.875rem;
-    }
-    .entity-card-row [data-card-title] {
-        -webkit-line-clamp: 1;
-        line-clamp: 1;
-    }
-    .entity-card-row [data-card-excerpt],
-    .entity-card-row [data-card-more] {
-        display: none;
-    }
-    .entity-card-row [data-card-facts] {
-        flex-wrap: nowrap;
-        overflow: hidden;
-    }
-    /* On one line the facts keep their own widths and only the last gives way, with an ellipsis,
-     so none is drawn over its neighbour. */
-    .entity-card-row [data-card-facts] > * {
-        flex-shrink: 0;
-    }
-    .entity-card-row [data-card-facts] > :last-child {
-        flex-shrink: 1;
-    }
-}
 /* On a touch screen below 1024 px the list's toolbar draws its controls at 36 px, the way iOS draws
    a search field and the glyphs of a toolbar, so the row sits lighter over the cards. Every button
    keeps a 44 px target: a transparent margin of 4 px around it takes the touch (Apple's minimum),
@@ -1542,28 +1399,10 @@ mark.mention-typed button:hover {
         inset: -4px;
     }
 }
-/* EP-B47: the next row of a list that has more, cut short and fading out, so the list reads as
-   going on below; it joins the list only on Show more. */
-.show-more-peek {
-    max-height: 3.25rem;
-    overflow: hidden;
-    mask-image: linear-gradient(to bottom, #000, transparent);
-    pointer-events: none;
-}
-/* Narrow, the strip scrolls sideways; its ends fade so a reading cut by the edge reads as "more
-   this way" rather than as clipped. The fade is shorter than the strip's padding plus a gap, so a
-   reading at rest is never dimmed. */
-@container (width < 32rem) {
-    [data-entity-stats] {
-        mask-image: linear-gradient(to right, transparent, #000 1.25rem, #000 calc(100% - 1.25rem), transparent);
-    }
-}
 @media (prefers-reduced-motion: reduce) {
     .home-headline,
     .entity-grid > *,
-    [data-entity-stats],
-    .meter-arc,
-    .meter-fill {
+    .meter-arc {
         animation: none;
     }
 }
@@ -1576,37 +1415,6 @@ mark.mention-typed button:hover {
 ::view-transition-old(root),
 ::view-transition-new(root) {
     animation: none;
-}
-::view-transition-old(.page-out) {
-    animation: 140ms ease-in both page-fade reverse;
-}
-::view-transition-new(.page-in) {
-    animation:
-        220ms var(--ease-rise) 140ms both page-fade,
-        340ms var(--ease-rise) both page-slide;
-}
-@keyframes page-fade {
-    from {
-        opacity: 0;
-    }
-    to {
-        opacity: 1;
-    }
-}
-@keyframes page-slide {
-    from {
-        translate: 0 0.5rem;
-    }
-    to {
-        translate: 0 0;
-    }
-}
-@media (prefers-reduced-motion: reduce) {
-    ::view-transition-old(.page-out),
-    ::view-transition-new(.page-in) {
-        animation-duration: 1ms;
-        animation-delay: 0ms;
-    }
 }
 /* EP-B25: a record is read far more often than it is edited, so the panel reads as a record and
    becomes a form on contact. A property's control keeps its shape and its hit area and drops only
@@ -1623,7 +1431,7 @@ mark.mention-typed button:hover {
             [data-slot='input'],
             [data-slot='textarea'],
             [data-slot='native-select']
-        ):not([data-property-action]) {
+        ) {
         border-color: transparent;
         background: transparent;
     }
@@ -1648,7 +1456,7 @@ mark.mention-typed button:hover {
         [data-slot='input'],
         [data-slot='textarea'],
         [data-slot='native-select']
-    ):not([data-property-action]),
+    ),
 .entity-detail .property-sheet .property-quiet.property-empty:not(:hover, :focus-within) [data-slot='input'] {
     border-color: transparent;
     background: transparent;
@@ -1669,7 +1477,7 @@ mark.mention-typed button:hover {
         [data-slot='input'],
         [data-slot='textarea'],
         [data-slot='native-select']
-    ):not([data-property-action]),
+    ),
 :is(.entity-detail, :root)
     .property-quiet:focus-within
     :is(
@@ -1678,7 +1486,7 @@ mark.mention-typed button:hover {
         [data-slot='input'],
         [data-slot='textarea'],
         [data-slot='native-select']
-    ):not([data-property-action]) {
+    ) {
     border-color: var(--color-border);
 }
 :is(.entity-detail, :root) .property-quiet:hover [data-slot='select-trigger'] > svg:last-child,
@@ -1695,7 +1503,7 @@ mark.mention-typed button:hover {
 /* A date reads as a fact, so at rest it is as wide as the date. The selects keep their column so
    the values below them stay aligned. The date's wrapper shrinks with it, so its × sits beside the
    date and not across the row. */
-.property-quiet [data-slot='popover-trigger']:not([data-property-action]) {
+.property-quiet [data-slot='popover-trigger'] {
     width: auto;
 }
 .property-quiet span:has(> [data-slot='popover-trigger']) {
@@ -1721,7 +1529,7 @@ mark.mention-typed button:hover {
 :is(.entity-detail, :root)
     .property-strip
     .property-quiet:is(:hover, :focus-within)
-    :is([data-slot='select-trigger'], [data-slot='popover-trigger']):not([data-property-action]) {
+    :is([data-slot='select-trigger'], [data-slot='popover-trigger']) {
     border-color: transparent;
 }
 /* The record's own toggle leads: its ring is a size up from a list row's. */
@@ -1974,22 +1782,6 @@ mark.mention-typed button:hover {
     }
 }
 
-/* EP-B28: the selected option of a segmented group is set in the medium weight, and a heavier word
-   is a wider word — so stepping the control changed the group's width and everything sharing its
-   row moved with it. Each option reserves the measure its own label will take once selected: a
-   hidden twin at the selected weight sets the width, and the visible text is laid over it in a row
-   of its own that costs no height. The reservation is per option, so the group holds one width
-   whichever is chosen and in either script. */
-.segmented-label {
-    display: inline-grid;
-}
-.segmented-label::before {
-    content: attr(data-label);
-    font-weight: 500;
-    height: 0;
-    visibility: hidden;
-}
-
 /* Below 1024 px the navigation is a capsule of the menu's glass floating over the page, inset from
    the screen's edges and lifted off the safe area. Its measure is written once here: the shell's
    scrolling column reserves --mobile-nav-clear at its foot so the last row, a form's buttons and an
@@ -2064,57 +1856,6 @@ mark.mention-typed button:hover {
      which is what let the toast reach across an open panel. */
     max-width: 32rem;
     margin-inline: auto;
-}
-/* On a phone the capture microphone floats at the inline end or start just above the bar (S1), so
-   while it is shown a toast stands above it instead of covering it: 0.75rem lift, its 3.5rem, then
-   a gap. The viewport spans the width, so either side is cleared.
-   CAPTURES-B17: the circle goes wherever the bar does (a record's sheet is open) and while the
-   on-screen keyboard is up (a touch device with a text field focused); it never shrinks and never
-   hides on scroll. A hidden circle lifts no toast.
-   The page reserves the same ground at its end while the circle is shown, so its last rows (a
-   form's last option, a footer) can scroll clear of it rather than sit under it. While the
-   keyboard hides the circle the reservation stays: dropping it as the reader types would move the
-   page under the caret, and the keyboard covers that ground anyway. */
-@media (max-width: 1023.98px) {
-    body:has([data-capture-fab]) [data-slot='toast-viewport'] {
-        inset-block-end: calc(var(--mobile-nav-clear) + 0.75rem + 3.5rem + 0.5rem);
-    }
-    body:has([data-capture-fab]) #content {
-        padding-block-end: calc(var(--mobile-nav-clear) + 0.75rem + 3.5rem + 0.5rem);
-    }
-    body:has([data-capture-fab]):has(.entity-page-open) #content {
-        padding-block-end: var(--mobile-nav-clear);
-    }
-    body:has(.entity-page-open) [data-capture-fab] {
-        display: none;
-    }
-    body:has([data-capture-fab]):has(.entity-page-open) [data-slot='toast-viewport'] {
-        inset-block-end: var(--mobile-nav-clear);
-    }
-}
-@media (max-width: 1023.98px) and (pointer: coarse) {
-    body:has(
-            :is(
-                input:not([type='checkbox'], [type='radio'], [type='range'], [type='button'], [type='submit']),
-                textarea,
-                select,
-                [contenteditable]:not([contenteditable='false'])
-            ):focus
-        )
-        [data-capture-fab] {
-        display: none;
-    }
-    body:has([data-capture-fab]):has(
-            :is(
-                input:not([type='checkbox'], [type='radio'], [type='range'], [type='button'], [type='submit']),
-                textarea,
-                select,
-                [contenteditable]:not([contenteditable='false'])
-            ):focus
-        )
-        [data-slot='toast-viewport'] {
-        inset-block-end: var(--mobile-nav-clear);
-    }
 }
 @media (min-width: 1024px) {
     [data-slot='toast-viewport'] {
@@ -2554,45 +2295,4 @@ html.dark[data-wallpaper-tone='light'] .app-canvas:has(.home-page)::before {
     .dark .app-canvas:has(.home-page)::before {
         background-color: var(--canvas);
     }
-}
-/* A small text link on Home ("View all", the week link) keeps its 12 px text but takes a hit area
-   of at least 24 px, and 44 px under a coarse pointer, drawn by an invisible box around it. */
-.home-hit {
-    position: relative;
-}
-.home-hit::after {
-    content: '';
-    position: absolute;
-    inset: -4px -8px;
-}
-@media (pointer: coarse) {
-    .home-hit::after {
-        inset: -14px -8px;
-    }
-}
-/* A home row's title wraps to two lines and then ends in an ellipsis. The clamped block takes the
-   page's own direction rather than the title's (`dir="auto"` set Arabic titles against the left
-   edge of an Arabic page), so every title aligns to the reading start of the interface; the bdi
-   inside keeps the title's own word order. */
-.home-title {
-    display: -webkit-box;
-    overflow: hidden;
-    text-align: start;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-}
-/* The mention list (NOTES-B08) opens inside the record sheet, which is already glass: a blur inside
-   a blur does not draw, so the list would read as a bare tint. It takes the solid raised surface
-   with the popovers' rim and shadow instead, so the names are never read over the text beneath. */
-.mention-menu {
-    background-color: var(--elevated);
-    color: var(--text);
-    box-shadow:
-        inset 0 0 0 1px rgb(255 255 255 / 0.1),
-        0 18px 44px -16px rgb(0 0 0 / 0.6);
-}
-:root:not(.dark) .mention-menu {
-    box-shadow:
-        0 0 0 1px rgb(0 0 0 / 0.08),
-        0 18px 44px -16px rgb(0 0 0 / 0.25);
 }
