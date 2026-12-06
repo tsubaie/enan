@@ -219,6 +219,8 @@ pub struct KpiDetail {
     pub targets: Vec<TargetRow>,
     /// KPIS-B03: the effective period with the one either side.
     pub periods: Vec<PeriodView>,
+    /// KPIS-B05: the periods the shown readings fall in, each with its own status, for the trend's colours.
+    pub history: Vec<PeriodView>,
     pub activity: Vec<audit::Activity>,
     pub comments: Vec<comments::Posted>,
     pub can_comment: bool,
@@ -314,6 +316,7 @@ pub async fn detail(mut kpi: Kpi, viewer: &User, can_comment: bool) -> laravel::
     };
     let meta = facts.meta(at);
     let periods = facts.periods(at, &meta);
+    let history = facts.history(at);
 
     Ok(KpiDetail {
         notes: kpi.notes.clone(),
@@ -339,6 +342,7 @@ pub async fn detail(mut kpi: Kpi, viewer: &User, can_comment: bool) -> laravel::
             })
             .collect(),
         periods,
+        history,
         activity: audit::history(kpi.id, kpi.created_at, "", Vec::new()).await?,
         comments: comments::list("kpi", kpi.id, viewer).await?,
         can_comment,

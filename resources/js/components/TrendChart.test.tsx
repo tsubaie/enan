@@ -25,10 +25,14 @@ describe('TrendChart', () => {
         expect(screen.getByRole('table', { name: labels.caption })).toBeTruthy();
         expect(screen.getAllByRole('row')).toHaveLength(4);
         expect(screen.getByRole('cell', { name: '70%' })).toBeTruthy();
-        // Two bars, two target dots joined by one line.
+        const figure = (text: string) =>
+            [...container.querySelectorAll('svg[viewBox] text')].find((node) => node.textContent === text);
+
+        // Two bars, and a tick for each of the two targets with its figure at the tick's left end.
         expect(container.querySelectorAll('svg[viewBox] rect')).toHaveLength(2);
-        expect(container.querySelectorAll('circle.stroke-surface')).toHaveLength(2);
-        expect(container.querySelectorAll('polyline')).toHaveLength(1);
+        expect(container.querySelectorAll('line[data-target]')).toHaveLength(2);
+        expect(figure('50%')?.getAttribute('text-anchor')).toBe('end');
+        expect(figure('60%')?.getAttribute('text-anchor')).toBe('end');
     });
 
     it('KPIS-B05: a negative reading is a bar as long as its size', () => {
@@ -62,6 +66,26 @@ describe('TrendChart', () => {
         expect(figure('40%')?.getAttribute('class')).toContain('fill-on-accent');
         expect(Number(figure('1%')?.getAttribute('y'))).toBeLessThan(206);
         expect(figure('1%')?.getAttribute('class')).toContain('fill-text-muted');
+    });
+
+    it('KPIS-B05: a bar takes the colour of its own period, and a long target stands over its tick', () => {
+        const { container } = render(
+            <TrendChart
+                series={[
+                    { key: '1', label: 'Q1 2026', value: 4_000_000, target: 5_000_000, tone: 'negative' },
+                    { key: '2', label: 'Q2 2026', value: 5_500_000, target: 5_000_000, tone: 'positive' },
+                ]}
+                labels={labels}
+                format={(value) => `${value} SAR a quarter`}
+            />,
+        );
+        const bars = [...container.querySelectorAll('svg[viewBox] rect')].map((bar) => bar.getAttribute('class'));
+        const targets = [...container.querySelectorAll('svg[viewBox] text')].filter(
+            (node) => node.textContent === '5000000 SAR a quarter',
+        );
+
+        expect(bars).toEqual(['fill-status-bad', 'fill-status-good']);
+        expect(targets.map((node) => node.getAttribute('text-anchor'))).toEqual(['middle', 'middle']);
     });
 
     it('leaves the target out when no period has one', () => {

@@ -2,7 +2,14 @@ import type { ReactNode } from 'react';
 
 import type { Tone } from './Meter';
 
-export type TrendPoint = { key: string; label: string; value: number | null; target: number | null };
+export type TrendPoint = {
+    key: string;
+    label: string;
+    value: number | null;
+    target: number | null;
+    /** What this period's own reading says against its own target; the chart's tone when left out. */
+    tone?: Tone | 'series' | undefined;
+};
 
 type Props = {
     series: TrendPoint[];
@@ -28,12 +35,14 @@ const onBar = 'fill-on-accent text-[11px] font-medium tabular-nums';
 // About what one character of a figure takes at this size: enough to tell whether it fits its bar.
 const CHARACTER = 6.2;
 
-// Ported from Enan's TrendChart (KPIS-B05): a bar a period for the reading, and the targets as a
-// line of dots over them, each mark carrying its own figure, so there is no value axis to read
-// across to. A reading's figure sits inside its bar at the foot, clear of the target line; one too
-// long for the bar's width runs up the bar, and a bar too short for either carries it on top.
-// Drawn as plain SVG: the original's chart library is not a dependency of this
-// application, so a mark has no tooltip here; the figures and the table under it say the same.
+// Ported from Enan's TrendChart (KPIS-B05): a bar a period for the reading, in the colour of what
+// that period's reading says, and each period's target as a tick across its own bar: a target is
+// a figure a period, not one line moving through time. Each mark carries its own figure, so there
+// is no value axis to read across to: the reading inside its bar at the foot, and the target at
+// the left end of its tick, or over the tick where the bars stand too close for that. A reading
+// too long for the bar's width runs up the bar, and a bar too short for it carries it on top.
+// Drawn as plain SVG: the original's chart library is not a dependency of this application, so a
+// mark has no tooltip here; the figures and the table under it say the same.
 export function TrendChart({ series, labels, format, tone = 'series', rtl = false }: Props) {
     const hasTarget = series.some((point) => point.target !== null);
     const top =
@@ -41,71 +50,107 @@ export function TrendChart({ series, labels, format, tone = 'series', rtl = fals
     const floor = VIEW.height - VIEW.bottom;
     const slot = (VIEW.width - VIEW.side * 2) / series.length;
     const bar = Math.min(BAR.widest, slot * 0.7);
+    // A target's tick reaches a little past its bar on both sides.
+    const reach = bar / 2 + 7;
     const centre = (index: number) => VIEW.side + slot * ((rtl ? series.length - 1 - index : index) + 0.5);
     const height = (value: number) => (Math.abs(value) / top) * (floor - VIEW.top);
-    const targets = series.flatMap((point, index) => {
-        if (point.target === null) {
-            return [];
-        }
+    const marks = series.map((point, index) => {
+        const tall = point.value === null ? 0 : height(point.value);
+        const reading = point.value === null ? null : format(point.value);
 
-        const y = floor - height(point.target);
-
-        // The figure stands over the dot, and over the bar too when the bar is the taller.
-        return [{ x: centre(index), y, label: Math.min(y - 12, floor - height(point.value ?? 0) - 6), point }];
+        return {
+            point,
+            x: centre(index),
+            tall,
+            reading,
+            set: setting(reading ?? '', { width: bar, height: tall }),
+            aim: point.target === null ? null : { y: floor - height(point.target), text: format(point.target) },
+        };
     });
+    // A target's figure stands at the left end of its tick when every one of them has the room:
+    // between two ticks, and between the first tick and the drawing's edge.
+    const room = Math.min(slot - reach * 2 - 8, VIEW.side + slot / 2 - reach - 5);
+    const beside = marks.every(({ aim }) => aim === null || aim.text.length * CHARACTER <= room);
 
     return (
         <figure className="m-0 grid gap-2">
-            <figcaption className="flex flex-wrap items-center gap-4 text-xs text-text-muted">
-                <Key label={labels.value}>
-                    <rect x={0} y={0} width={14} height={10} rx={2} className={fills[tone]} />
-                </Key>
-                {hasTarget && (
+            {hasTarget && (
+                <figcaption className="flex flex-wrap items-center gap-4 text-xs text-text-muted">
                     <Key label={labels.target}>
-                        <circle cx={5} cy={5} r={4} className="fill-text-muted" />
+                        <line
+                            x1={1}
+                            x2={13}
+                            y1={5}
+                            y2={5}
+                            strokeWidth={2}
+                            strokeLinecap="round"
+                            className="stroke-text"
+                        />
                     </Key>
-                )}
-            </figcaption>
+                </figcaption>
+            )}
             <svg viewBox={`0 0 ${VIEW.width} ${VIEW.height}`} aria-hidden={true} className="h-60 w-full">
                 <line x1={0} x2={VIEW.width} y1={floor} y2={floor} className="stroke-border" />
-                {series.map((point, index) => (
+                {marks.map(({ point, x, tall, reading, set, aim }) => (
                     <g key={point.key}>
                         {point.value !== null && (
+                            <rect
+                                x={x - bar / 2}
+                                y={floor - tall}
+                                width={bar}
+                                height={tall}
+                                rx={BAR.cap}
+                                className={fills[point.tone ?? tone]}
+                            />
+                        )}
+                        {reading !== null && <Reading text={reading} set={set} x={x} floor={floor} tall={tall} />}
+                        {aim !== null && (
                             <>
-                                <rect
-                                    x={centre(index) - bar / 2}
-                                    y={floor - height(point.value)}
-                                    width={bar}
-                                    height={height(point.value)}
-                                    rx={BAR.cap}
-                                    className={fills[tone]}
+                                {/* A rim in the surface's colour keeps the tick readable where it crosses its bar. */}
+                                <line
+                                    x1={x - reach}
+                                    x2={x + reach}
+                                    y1={aim.y}
+                                    y2={aim.y}
+                                    strokeWidth={5}
+                                    strokeLinecap="round"
+                                    className="stroke-surface"
                                 />
-                                <Reading
-                                    text={format(point.value)}
-                                    x={centre(index)}
-                                    floor={floor}
-                                    bar={{ width: bar, height: height(point.value) }}
+                                <line
+                                    x1={x - reach}
+                                    x2={x + reach}
+                                    y1={aim.y}
+                                    y2={aim.y}
+                                    strokeWidth={2}
+                                    strokeLinecap="round"
+                                    className="stroke-text"
+                                    data-target={true}
                                 />
+                                {beside ? (
+                                    <text
+                                        x={x - reach - 5}
+                                        y={aim.y}
+                                        // The figure's right edge meets the tick, whichever way the page's text runs.
+                                        textAnchor={rtl ? 'start' : 'end'}
+                                        dominantBaseline="central"
+                                        className={figure}
+                                    >
+                                        {aim.text}
+                                    </text>
+                                ) : (
+                                    <text
+                                        x={x}
+                                        y={Math.min(aim.y - 9, floor - tall - (set === 'above' ? 20 : 6))}
+                                        textAnchor="middle"
+                                        className={figure}
+                                    >
+                                        {aim.text}
+                                    </text>
+                                )}
                             </>
                         )}
-                        <text x={centre(index)} y={VIEW.height - 8} textAnchor="middle" className={figure}>
+                        <text x={x} y={VIEW.height - 8} textAnchor="middle" className={figure}>
                             {point.label}
-                        </text>
-                    </g>
-                ))}
-                {targets.length > 1 && (
-                    <polyline
-                        points={targets.map(({ x, y }) => `${x},${y}`).join(' ')}
-                        fill="none"
-                        strokeWidth={2}
-                        className="stroke-text-muted"
-                    />
-                )}
-                {targets.map(({ x, y, label, point }) => (
-                    <g key={point.key}>
-                        <circle cx={x} cy={y} r={4} strokeWidth={2} className="fill-text-muted stroke-surface" />
-                        <text x={x} y={label} textAnchor="middle" className={figure}>
-                            {format(point.target ?? 0)}
                         </text>
                     </g>
                 ))}
@@ -134,20 +179,41 @@ export function TrendChart({ series, labels, format, tone = 'series', rtl = fals
     );
 }
 
-function Reading({
-    text,
-    x,
-    floor,
-    bar,
-}: {
-    text: string;
-    x: number;
-    floor: number;
-    bar: { width: number; height: number };
-}) {
+type Setting = 'across' | 'along' | 'above';
+
+/** Where a bar's figure goes: across its foot, running up it, or on top of a bar too small for it. */
+function setting(text: string, bar: { width: number; height: number }): Setting {
     const wide = text.length * CHARACTER;
 
     if (wide <= bar.width - 8 && bar.height >= 20) {
+        return 'across';
+    }
+
+    return bar.height >= wide + 14 ? 'along' : 'above';
+}
+
+function Reading({
+    text,
+    set,
+    x,
+    floor,
+    tall,
+}: {
+    text: string;
+    set: Setting;
+    x: number;
+    floor: number;
+    tall: number;
+}) {
+    if (set === 'above') {
+        return (
+            <text x={x} y={floor - tall - 6} textAnchor="middle" className={figure}>
+                {text}
+            </text>
+        );
+    }
+
+    if (set === 'across') {
         return (
             <text x={x} y={floor - 8} textAnchor="middle" className={onBar}>
                 {text}
@@ -155,26 +221,18 @@ function Reading({
         );
     }
 
-    if (bar.height >= wide + 14) {
-        // Anchored at its middle, so it reads the same whichever way the page's text runs.
-        const middle = floor - 8 - wide / 2;
-
-        return (
-            <text
-                x={x}
-                y={middle}
-                textAnchor="middle"
-                dominantBaseline="central"
-                transform={`rotate(-90 ${x} ${middle})`}
-                className={onBar}
-            >
-                {text}
-            </text>
-        );
-    }
+    // Anchored at its middle, so it reads the same whichever way the page's text runs.
+    const middle = floor - 8 - (text.length * CHARACTER) / 2;
 
     return (
-        <text x={x} y={floor - bar.height - 6} textAnchor="middle" className={figure}>
+        <text
+            x={x}
+            y={middle}
+            textAnchor="middle"
+            dominantBaseline="central"
+            transform={`rotate(-90 ${x} ${middle})`}
+            className={onBar}
+        >
             {text}
         </text>
     );
