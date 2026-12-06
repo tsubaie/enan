@@ -12,12 +12,14 @@ type Props<V extends string> = {
     onChange: (value: V) => void;
     /** Posts the choice with a form. */
     name?: string | undefined;
+    /** Where the group sits in its row, when not at the start. */
+    className?: string | undefined;
 };
 
 // Ported from Enan's Segmented (PEOPLE-B11): a choice between a few values worth seeing together.
 // Each segment is a real radio button, so the arrow keys move between them and a form posts the
 // chosen one; the capsule under the chosen segment says which it is, and slides to the next one chosen.
-export function Segmented<V extends string>({ label, value, options, onChange, name }: Props<V>) {
+export function Segmented<V extends string>({ label, value, options, onChange, name, className }: Props<V>) {
     const group = useId();
     const glide = useGlide<HTMLSpanElement>('label:has(:checked)');
 
@@ -26,7 +28,10 @@ export function Segmented<V extends string>({ label, value, options, onChange, n
             ref={glide.group}
             role="radiogroup"
             aria-label={label}
-            className="relative isolate inline-flex w-fit gap-0.5 justify-self-start rounded-full border bg-bg/50 p-0.5"
+            className={cn(
+                'relative isolate inline-flex w-fit gap-0.5 justify-self-start rounded-full border bg-bg/50 p-0.5',
+                className,
+            )}
         >
             <span ref={glide.pill} aria-hidden={true} className={cn('glide bg-text/12', !glide.gliding && 'hidden')} />
             {options.map((option) => (

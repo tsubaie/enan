@@ -177,6 +177,7 @@ function KpiHeadline({ kpi }: { kpi: KpiRecord }) {
                     label: labels.period(period, kpi.frequency),
                 }))}
                 onChange={setChosen}
+                className="justify-self-center"
             />
         </div>
     );
