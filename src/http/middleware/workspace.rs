@@ -6,18 +6,7 @@ use laravel::prelude::*;
 use crate::actions::settings;
 use crate::http::handlers::sessions;
 use crate::models::User;
-
-/// The hidden context value that carries the workspace's time zone through a request (ADMIN-B07).
-pub const TIMEZONE: &str = "workspace.timezone";
-
-/// The workspace's name, when an administrator saved one; its wallpaper (ADMIN-B42); the tasks
-/// view an administrator chose; workspace numerals; and the member's own theme & numerals (ACCT-B04).
-pub const NAME: &str = "workspace.name";
-pub const WALLPAPER: &str = "workspace.wallpaper";
-pub const TASKS_VIEW: &str = "tasks.default_view";
-pub const ARABIC_NUMERALS: &str = "workspace.arabic_numerals";
-pub const THEME: &str = "user.theme";
-pub const USER_NUMERALS: &str = "user.numerals";
+use crate::support::settings::{ARABIC_NUMERALS, NAME, TASKS_VIEW, THEME, TIMEZONE, USER_NUMERALS, WALLPAPER};
 
 /// ADMIN-B07: what every page needs of the settings is read once a request, in one query, so
 /// "today" follows the workspace's time zone at once wherever it is asked for.

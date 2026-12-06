@@ -334,7 +334,7 @@ pub async fn counts(query: &TaskQuery) -> laravel::Result<TaskCounts> {
 
 pub async fn default_view() -> laravel::Result<TaskView> {
     // ADMIN-B07: the view an administrator chose (`tasks.default_view`) wins over the one worked out.
-    if let Some(view) = laravel::context::get_hidden::<TaskView>(crate::http::middleware::TASKS_VIEW) {
+    if let Some(view) = laravel::context::get_hidden::<TaskView>(crate::support::settings::TASKS_VIEW) {
         return Ok(view);
     }
 

@@ -11,6 +11,7 @@ pub mod people;
 pub mod tasks;
 
 pub mod account;
+pub mod admin;
 pub mod backups;
 pub mod exports;
 pub mod jobs;

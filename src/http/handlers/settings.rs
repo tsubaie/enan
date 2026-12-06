@@ -31,7 +31,7 @@ pub async fn index(user: Authenticated<User>, request: Request) -> laravel::Resu
 }
 
 /// The settings of one part of the product sit on that part's page, each a view over the same registry.
-pub async fn page(user: &User, request: &Request, component: &'static str) -> laravel::Result<Page> {
+pub(super) async fn page(user: &User, request: &Request, component: &'static str) -> laravel::Result<Page> {
     user.authorize(SettingPolicy::view_any, ()).await?;
 
     Ok(inertia::render(

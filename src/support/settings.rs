@@ -3,6 +3,15 @@ use serde_json::{Value, json};
 use crate::config::workspace::Workspace;
 use crate::support::tasks::TaskView;
 
+/// Hidden request-context keys carrying workspace settings and member preferences (ADMIN-B07, ADMIN-B42, ACCT-B04).
+pub const TIMEZONE: &str = "workspace.timezone";
+pub const NAME: &str = "workspace.name";
+pub const WALLPAPER: &str = "workspace.wallpaper";
+pub const TASKS_VIEW: &str = "tasks.default_view";
+pub const ARABIC_NUMERALS: &str = "workspace.arabic_numerals";
+pub const THEME: &str = "user.theme";
+pub const USER_NUMERALS: &str = "user.numerals";
+
 /// ADMIN-B07: the settings registry. Keys are the contract: each has a default and a rule for what
 /// it accepts, and a key that is not here cannot be read or written.
 pub const WORKSPACE_KEYS: &[&str] = &[

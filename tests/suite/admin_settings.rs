@@ -353,7 +353,7 @@ async fn admin_b09_the_scorecard_reads_the_saved_thresholds(_app: Application) -
     let saved = serde_json::json!({ "higher": { "on": 0.9, "near": 0.7 }, "lower": { "on": 1.1, "near": 1.3 } });
 
     assert_eq!(
-        app::support::kpis::thresholds().await?,
+        app::actions::kpis::thresholds().await?,
         app::support::kpis::Thresholds::default()
     );
 
@@ -361,7 +361,7 @@ async fn admin_b09_the_scorecard_reads_the_saved_thresholds(_app: Application) -
         .await?
         .map_err(|_| laravel::Error::msg("the thresholds were refused"))?;
 
-    let read = app::support::kpis::thresholds().await?;
+    let read = app::actions::kpis::thresholds().await?;
 
     assert_eq!(
         (read.higher.on, read.higher.near, read.lower.on, read.lower.near),
@@ -399,7 +399,7 @@ async fn admin_b07_a_saved_value_that_no_longer_parses_reads_as_the_default(app:
     app.get(route!(tasks::index)?).acting_as(&admin).await.assert_ok();
     assert_ne!(settings::text("workspace.timezone").await?, "Mars/Olympus");
     assert_eq!(
-        app::support::kpis::thresholds().await?,
+        app::actions::kpis::thresholds().await?,
         app::support::kpis::Thresholds::default()
     );
 

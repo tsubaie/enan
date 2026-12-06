@@ -12,7 +12,7 @@ use crate::models::User;
 
 /// ACCT-B02: five wrong current passwords in fifteen minutes close the check, so a stolen session
 /// cannot guess its way to a new password.
-pub async fn check_current(user: &User, current: &Password) -> laravel::Result<()> {
+pub(super) async fn check_current(user: &User, current: &Password) -> laravel::Result<()> {
     let limit = Limit::per(5, 15.minutes());
     let key = format!("current-password:{}", user.id);
 

@@ -84,3 +84,24 @@ pub async fn record_failure(email: &str, method: &str) -> laravel::Result<()> {
     )
     .await
 }
+
+/// ADMIN-B65: finds an existing member by their Google ID, or links them on first sign-in by their
+/// verified email address. Never creates an account; returns `None` for unknown or inactive members.
+pub async fn resolve_google_user(google_id: &str, verified_email: Option<&str>) -> laravel::Result<Option<User>> {
+    let linked = User::first_where(User::google_id.eq(google_id)).await?;
+    let user = match (linked, verified_email) {
+        (Some(user), _) => Some(user),
+        // The first time, the member is found by the address Google verified, and linked.
+        (None, Some(email)) => match User::first_where(User::email.eq(email.to_lowercase())).await? {
+            Some(mut user) if user.is_active => {
+                laravel::model::update!(user { google_id }).await?;
+
+                Some(user)
+            }
+            _ => None,
+        },
+        (None, None) => None,
+    };
+
+    Ok(user.filter(|user| user.is_active))
+}
