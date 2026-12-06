@@ -121,7 +121,8 @@ Status: **done**, **partly** (what is missing), **left out** (why).
 
 ### Deployment
 
-- ADMIN-B17, ADMIN-B20, ADMIN-B34, ADMIN-B35, ADMIN-B50 to ADMIN-B55 **left out.** They describe the original's own deployment (its proxy handling, headers, database file, fonts, installable app, releases). The framework's defaults stand.
+- ADMIN-B51 **An install's own Arabic faces.** `FONTS_DIR` (default `storage/app/fonts`) may hold woff2 files named `text-<weight>.woff2` and `display-<weight>.woff2`; when it does, they become the Arabic text and display faces, served by `GET /fonts/<file>` with a generated `faces.css` that every page links. They cover the Arabic block only, so Latin stays in Inter; a weight they lack is drawn in their nearest weight, and only Arabic characters they do not contain fall through to Noto Sans Arabic. Any other file name is not served. With no such files the stylesheet is empty and nothing changes. The repository ships no such fonts; an operator adds files they are licensed to serve.
+- ADMIN-B17, ADMIN-B20, ADMIN-B34, ADMIN-B35, ADMIN-B50, ADMIN-B52 to ADMIN-B55 **left out.** They describe the original's own deployment (its proxy handling, headers, database file, installable app, releases). The framework's defaults stand.
 - ADMIN-B18 **partly.** Secrets are never logged by this code and configuration structs redact them in `Debug`. A recursive log redactor is not ported.
 - ADMIN-B56 to ADMIN-B59, ADMIN-B67 to ADMIN-B69, ADMIN-B74, ADMIN-B75 **left out.** There is no updater for this application, so there is no Updates page.
 
