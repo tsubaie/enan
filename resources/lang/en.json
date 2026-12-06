@@ -141,6 +141,8 @@
             "unpin": "Unpin",
             "pinReplaces": "{count, plural, =1 {Another comment is already pinned. This one will take its place.} other {# comments are already pinned, the most a record holds. This one will take the place of the oldest.}}",
             "pinInstead": "Pin this one",
+            "delete": "Delete",
+            "deleteConfirm": "Delete this comment? It cannot be brought back.",
             "left": "{count, plural, one {# character left} other {# characters left}}"
         },
         "activity": {

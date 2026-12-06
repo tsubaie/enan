@@ -398,3 +398,56 @@ async fn ep_b54_a_page_with_comments_offers_everyone_to_mention(app: Application
 
     Ok(())
 }
+
+#[laravel::test]
+async fn ep_b55_a_comment_is_deleted_by_its_writer_or_an_administrator(app: Application) -> laravel::Result<()> {
+    let writer = User::factory().create().await?;
+    let other = User::factory().create().await?;
+    let admin = User::factory().admin().create().await?;
+    let task = Task::factory().create().await?;
+    let written = |body: &'static str| {
+        create!(Comment {
+            entity_type: "task",
+            entity_id: task.id,
+            body: body,
+            created_by: writer.id,
+        })
+    };
+    let (first, second) = (written("Mine").await?, written("Also mine").await?);
+
+    create!(CommentLike {
+        comment_id: first.id,
+        user_id: other.id,
+    })
+    .await?;
+
+    // Someone else's comment is not theirs to delete, and the page says so.
+    app.delete(route!(comments::destroy, &first)?)
+        .acting_as(&other)
+        .await
+        .assert_status(403);
+    app.get(record(&task)?)
+        .acting_as(&other)
+        .await
+        .assert_inertia()
+        .has_count("detail.comments", 2)
+        .equals("detail.comments.0.can_delete", false);
+    app.get(record(&task)?)
+        .acting_as(&writer)
+        .await
+        .assert_inertia()
+        .equals("detail.comments.0.can_delete", true);
+
+    for (member, comment) in [(&writer, &first), (&admin, &second)] {
+        app.delete(route!(comments::destroy, comment)?)
+            .acting_as(member)
+            .from(&record(&task)?)
+            .await
+            .assert_redirect_back_without_errors();
+    }
+
+    assert_eq!(comments_on(&task).await?, 0);
+    assert_eq!(CommentLike::query().count().await?, 0);
+
+    Ok(())
+}

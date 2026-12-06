@@ -36,6 +36,8 @@ pub struct Posted {
     pub pinned: bool,
     pub likes: usize,
     pub liked: bool,
+    /// EP-B55: the reader wrote it, or is an administrator.
+    pub can_delete: bool,
 }
 
 pub async fn add(user: &User, input: NewComment) -> laravel::Result<()> {
@@ -46,6 +48,13 @@ pub async fn add(user: &User, input: NewComment) -> laravel::Result<()> {
         created_by: user.id,
     })
     .await?;
+
+    Ok(())
+}
+
+/// EP-B55: the comment is gone for good, and its thumbs-ups with it (the table's own cascade).
+pub async fn remove(comment: &Comment) -> laravel::Result<()> {
+    Comment::query().filter(Comment::id.eq(comment.id)).delete().await?;
 
     Ok(())
 }
@@ -144,6 +153,7 @@ pub async fn list(entity_type: &str, entity_id: Uuid, viewer: &User) -> laravel:
         .into_iter()
         .map(|comment| Posted {
             id: comment.id,
+            can_delete: comment.deletable_by(viewer),
             author: comment
                 .created_by
                 .and_then(|id| names.get(&id).map(|name| Author { id, name: name.clone() })),

@@ -16,6 +16,7 @@ const comment = (id: string, body: string): Comment => ({
     pinned: false,
     likes: 0,
     liked: false,
+    can_delete: false,
 });
 
 it('EP-B53: of more than two comments the first shows, and one "Show more" button opens the rest', () => {
@@ -181,4 +182,27 @@ it('EP-B54: a typed @ offers the people, Enter writes the one chosen and does no
 
     // The room the box keeps after a mention is not part of the comment.
     expect(submit).toHaveBeenCalledExactlyOnceWith('Ask @Ali Hassan');
+});
+
+it('EP-B55: only a comment the reader may delete offers it, and it is deleted after the reader agrees', async () => {
+    const remove = vi.fn<(c: Comment) => Promise<void>>().mockResolvedValue();
+    const comments = [{ ...comment('b', 'Mine'), can_delete: true }, comment('a', 'Hers')];
+
+    renderWithMessages(<EntityComments comments={comments} canComment={true} submit={vi.fn()} remove={remove} />);
+
+    // One of the two comments is the reader's.
+    expect(screen.getAllByRole('button', { name: 'Delete' })).toHaveLength(1);
+
+    await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    });
+
+    expect(remove).not.toHaveBeenCalled();
+    expect(screen.getByText('Delete this comment? It cannot be brought back.')).toBeTruthy();
+
+    await act(async () => {
+        fireEvent.click(screen.getAllByRole('button', { name: 'Delete' }).at(-1)!);
+    });
+
+    expect(remove.mock.calls.map(([c]) => c.id)).toEqual(['b']);
 });
