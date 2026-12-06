@@ -32,6 +32,9 @@ pub struct Operations {
     pub version: Option<String>,
     #[env("ENAN_REVISION")]
     pub revision: Option<String>,
+    /// ADMIN-B56: where the updater leaves its status and reads Administration's requests.
+    #[env("ENAN_UPDATER_DIR", default = "storage/app/updater")]
+    pub updater_dir: String,
 }
 
 // The sections hold secrets, so their debug output names them without their values...

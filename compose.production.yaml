@@ -1,5 +1,5 @@
-# Production: the app (server, queue worker and scheduler in one container) and its database.
-# `compose.yaml` is the development database only.
+# Production: the app (server, queue worker and scheduler in one container), its database, and the
+# updater (ADMIN-B56). `compose.yaml` is the development database only.
 services:
     app:
         # No default tag: `latest` and `edge` are still the Next.js app until the cutover.
@@ -20,6 +20,21 @@ services:
                 condition: service_healthy
         restart: unless-stopped
         stop_grace_period: 35s
+
+    # ADMIN-B56: the same image, watching ENAN_TAG for new images and installing one when
+    # Administration → Updates asks. Only this service is given the Docker socket, so it runs as root;
+    # leave it out to update by hand.
+    updater:
+        image: ghcr.io/tsubaie/enan:${ENAN_TAG:?set ENAN_TAG to an image of the Rust app}
+        command: ['./enan-rust', 'updater:run']
+        user: root
+        env_file: .env
+        environment:
+            DATABASE_URL: postgres://enan:${POSTGRES_PASSWORD:?}@postgres/enan
+        volumes:
+            - storage:/app/storage
+            - /var/run/docker.sock:/var/run/docker.sock
+        restart: unless-stopped
 
     postgres:
         image: postgres:19

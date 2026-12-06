@@ -134,6 +134,10 @@ npm run build
 
 Every commit of `main` that passes the Gate is published as `ghcr.io/tsubaie/enan:edge`. A release is a calendar version, `YYYY.M.N`: run the **Prepare release** workflow by hand and it sets the version, tags it, and the **Release** workflow publishes `:YYYY.M.N`, `:YYYY.M`, `:YYYY` and `:latest` for linux/amd64 and linux/arm64.
 
+### Updates
+
+The `updater` service in `compose.production.yaml` runs the same image with `./enan-rust updater:run` and the Docker socket. It checks the tag the app runs (`ENAN_TAG`) once a day, and **Administration → Updates** shows when a new image is out. **Install now** takes a backup, swaps the container, waits for `/health`, and puts the previous container back if the new one does not come up; the page follows each step and offers to reload when it is done. Leave the service out to update by hand with `docker compose pull && docker compose up -d`.
+
 `AGENTS.md` describes the project layout and conventions, and `.agents/skills/` holds the framework guides for agents.
 
 ## Architecture

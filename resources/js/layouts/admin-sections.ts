@@ -5,6 +5,7 @@ import {
     ListChecks,
     ListTodo,
     Mail,
+    RefreshCw,
     NotebookTabs,
     SlidersHorizontal,
     Target,
@@ -22,11 +23,12 @@ export type AdminPage =
     | 'objectives'
     | 'backups'
     | 'jobs'
+    | 'updates'
     | 'audit';
 export type AdminGroup = 'groupWorkspace' | 'groupContent' | 'groupMaintenance';
 
 // ADMIN-B40, ported from Enan's admin-sections: the one definition of Administration's pages and
-// their groups. Updates is not here: this server has no updater (docs/features/admin.md).
+// their groups.
 export const adminSections: { group: AdminGroup; pages: { page: AdminPage; icon: LucideIcon }[] }[] = [
     {
         group: 'groupWorkspace',
@@ -49,6 +51,7 @@ export const adminSections: { group: AdminGroup; pages: { page: AdminPage; icon:
         group: 'groupMaintenance',
         pages: [
             { page: 'backups', icon: DatabaseBackup },
+            { page: 'updates', icon: RefreshCw },
             { page: 'jobs', icon: ListChecks },
             { page: 'audit', icon: History },
         ],

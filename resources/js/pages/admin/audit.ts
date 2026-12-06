@@ -41,6 +41,8 @@ const verbs: Record<string, string> = {
     retried: 'retry',
     purged: 'purge',
     downloaded: 'download',
+    update_check: 'update_check',
+    update_install: 'update_install',
 };
 const subjects: Record<string, string> = { job: 'jobs' };
 

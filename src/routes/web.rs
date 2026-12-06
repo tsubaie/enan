@@ -5,8 +5,8 @@ use laravel::prelude::*;
 use crate::http::handlers::{
     account, account_emails, account_other_sessions, account_passwords, account_preferences, account_sessions,
     admin_overview, audit_entries, backup_downloads, backups, exports, fonts, google_sign_ins, health, job_retries,
-    jobs, mail_settings, mail_tests, note_settings, recovery, settings, sign_in_methods, task_settings,
-    user_password_resets, user_people, users, workspace_setup,
+    jobs, mail_settings, mail_tests, note_settings, recovery, settings, sign_in_methods, task_settings, update_checks,
+    update_statuses, updates, user_password_resets, user_people, users, workspace_setup,
 };
 use crate::http::handlers::{
     code_logins, comment_likes, comment_pins, comments, committee_orders, committee_restorations, committee_tasks,
@@ -161,6 +161,10 @@ pub fn routes(route: &mut Router) {
         route.delete("/admin/jobs/{job}", jobs::destroy);
         route.post("/admin/jobs/{job}/retry", job_retries::store);
         route.get("/admin/audit", audit_entries::index);
+        route.get("/admin/updates", updates::index);
+        route.post("/admin/updates", updates::store);
+        route.get("/admin/updates/status", update_statuses::show);
+        route.post("/admin/updates/check", update_checks::store);
     });
 
     route

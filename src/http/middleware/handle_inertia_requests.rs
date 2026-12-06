@@ -48,6 +48,8 @@ impl inertia::Middleware for HandleInertiaRequests {
             name => setting(NAME, &laravel::config().app.name),
             user => user.map(|user| serde_json::json!({
                 "name": user.name, "email": user.email, "is_admin": user.is_admin(),
+                // ADMIN-B58: an administrator sees in the sidebar that a new release waits.
+                "update_available": user.is_admin() && actions::updater::announced(),
             })),
             // ACCT-B04: the theme is the member's own, read on the server for every page; dark until they choose.
             theme => setting(THEME, "dark"),
