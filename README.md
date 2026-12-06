@@ -1,8 +1,29 @@
-# Enan
+<p align="center">
+  <img src="public/icon.svg" width="72" height="72" alt="Enan mark: the letter ع shaped as an Arabian horse">
+</p>
 
-Enan is a clear view of your office: tasks, meeting notes, people, committees and KPIs for one executive office, in English and Arabic. It is written in [Laravel for Rust](https://laravel.com/rust/docs) with an Inertia, React, TypeScript and Tailwind frontend, and stores its data in PostgreSQL.
+<h1 align="center">Enan · عِنان</h1>
 
-This is the second Enan. The first was a Next.js app, now kept at [enan-old](https://github.com/tsubaie/enan-old); this one replaced it in December 2026 and follows its behaviour and look.
+<p align="center">
+  <strong>A self-hosted executive office.</strong><br>
+  Tasks, meeting notes, committees, KPIs and the people who own them, on your own server.
+</p>
+
+<p align="center">
+  <a href="https://enan.ing"><strong>enan.ing</strong></a>
+  &nbsp;·&nbsp;
+  <a href="#getting-started"><strong>Getting started</strong></a>
+  &nbsp;·&nbsp;
+  <a href="#بالعربية"><strong>بالعربية</strong></a>
+</p>
+
+## What it is
+
+Enan is for an executive and the small office around them. It holds the work that usually ends up spread across email, spreadsheets and someone's notebook: what is due, who owes what, what the board agreed, and which KPIs are slipping.
+
+It runs as one Docker container beside a PostgreSQL database, with no subscription. It is bilingual, English and Arabic, with right-to-left support, and each person picks their own language. It is a responsive web app: phones use it in the browser, and there is nothing to install from a store.
+
+It is written in [Laravel for Rust](https://laravel.com/rust/docs) with an Inertia, React, TypeScript and Tailwind frontend. This is the second Enan. The first was a Next.js app, now kept at [enan-old](https://github.com/tsubaie/enan-old); this one replaced it in December 2026 and follows its behaviour and look.
 
 ## What it does
 
@@ -13,7 +34,7 @@ This is the second Enan. The first was a Next.js app, now kept at [enan-old](htt
 - **Comments, activity and notifications:** comments with mentions on any record, a history of what changed, a notification feed, and reminders for due tasks and KPI readings.
 - **Account and administration:** sign-in with a password, an emailed one-time code or Google; users, workspace settings, the mail server, backups and restore, the audit log and the job queue.
 
-Every module is still in progress. `docs/features/` holds the numbered requirements and says which are delivered.
+Every module is still in progress, and some of the first Enan is not here yet: the Home summary, search across modules, voice memos and the AI proposals. `docs/features/` holds the numbered requirements and says which are delivered.
 
 ## Getting started
 
@@ -43,6 +64,60 @@ docker run -d --name enan-rust -p 127.0.0.1:8000:8000 \
 
 The container runs as uid 10001, so `.env` must be readable by that user (`chmod o+r .env`). Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` in it first: outside `APP_ENV=local` the seed refuses to make the first member without them. The container migrates on every start, seeds a database that has no member yet, and runs the queue worker beside the server at <http://localhost:8000>.
 
+## Configuration
+
+Every variable is documented in [`.env.example`](.env.example). The ones you are most likely to touch:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `APP_KEY` | (required) | The encryption key. Keep it stable and keep a copy with your backups: the saved mail password is encrypted with it. |
+| `APP_URL` | `http://localhost:8000` | The browser origin. Outside local development the app answers only requests for this host. |
+| `DATABASE_URL` | local PostgreSQL | The PostgreSQL database. |
+| `WORKSPACE_TIMEZONE` | `UTC` | When "today" turns for due dates, until an administrator saves a time zone. |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | empty | The first member, made on an empty database. Required outside local development. |
+| `SMTP_HOST` … | empty | Optional mail server. One saved in **Administration → Mail** takes precedence. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | empty | Sign in with Google. |
+| `RECOVERY_TOKEN` | empty | A one-time administrator recovery token. Set it, restart, use it at `/recovery`, then remove it. |
+| `BACKUP_DIR` | `storage/app/backups` | Where backups are written. |
+| `LOG_LEVEL` | `info` | How much the app logs. |
+
+### Sending email
+
+Enan sends email for sign-in codes and a test message. Set it up in **Administration → Mail** (or with the `SMTP_*` variables). The queue worker must be running for mail to go out.
+
+With Google Workspace or Gmail:
+
+1. Turn on 2-Step Verification for the account that will send (Google Account → Security).
+2. Create an app password at <https://myaccount.google.com/apppasswords>, named for example "Enan".
+3. In **Administration → Mail**, enter server `smtp.gmail.com`, port `587`, the account's address as user name and as sender, and the 16-character app password.
+4. Send the test email. It goes to your own address.
+
+The password is stored encrypted with `APP_KEY`.
+
+### Signing in with Google
+
+Members can sign in with the Google account of their email address. Nobody can sign up this way: only people an administrator has added get in.
+
+1. In [Google Cloud Console](https://console.cloud.google.com/), open **APIs & Services → Credentials**, create an **OAuth client ID** of type **Web application**, and add `https://<your domain>/auth/google/callback` as an authorized redirect URI. (Set up the OAuth consent screen first if asked; the `openid`, `email` and `profile` scopes are enough.)
+2. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` and restart.
+3. **Administration → Sign-in** chooses which ways in the login page offers: password, a code by email, and Google. If you ever lock yourself out, `RECOVERY_TOKEN` still works.
+
+## Data and backups
+
+The office lives in the PostgreSQL database. Take backups from **Administration → Backups**, which also runs one every night and keeps the newest 14 by default. To restore one from the command line:
+
+```sh
+cargo run -- backup:restore BACKUP_ID      # in the container: ./enan-rust backup:restore BACKUP_ID
+```
+
+A restore replaces the database. Keep a copy of `APP_KEY` with your backups.
+
+Deleted items wait in the trash, where they can be restored, for 30 days by default (**Administration → Settings**). A nightly job then deletes them for good; set the setting to 0 to keep the trash forever.
+
+## Status
+
+This is a development preview with no supported release. Data formats and screens may still change, so keep backups.
+
 ## Checks
 
 Run these before pushing. CI runs the same checks, but only when started by hand (`gh workflow run CI`):
@@ -65,6 +140,22 @@ This application's engineering standards and architecture decisions live in the 
 
 - [Rules in brief](https://github.com/tsubaie/enan-architecture/blob/main/AGENTS.md): Rust best practices, error handling, clippy, Tokio, Serde, and module size.
 - [Architecture Decision Records](https://github.com/tsubaie/enan-architecture/blob/main/adrs/README.md): the full ADR index, including compilation and caching (incremental builds, sccache, CI caching, LTO).
+
+## Why "Enan"
+
+An _enan_ (عِنان) is a horse's rein, the strap a rider holds to steer. In Arabic, to hold the enan of a matter (بيده عِنانُ الأمر) is to be the one directing it. That is the job of this app: to keep the reins of your office in your hands.
+
+## بالعربية
+
+<div dir="rtl">
+
+**عِنان** مكتب تنفيذي مفتوح المصدر تستضيفه على خادمك. يجمع المهام والأشخاص واللجان وملاحظات الاجتماعات ومؤشرات الأداء في مكان واحد. يعمل بالعربية والإنجليزية، ويدعم الكتابة من اليمين إلى اليسار. يعمل في حاوية Docker واحدة، وتُحفظ بياناته في قاعدة بيانات PostgreSQL.
+
+**لماذا «عِنان»؟** العِنان سيرٌ يمسك به الفارس فرسه ويوجّهه، ومنه قولهم: بيده عِنانُ الأمر، أي تدبيره. وهذا ما صُنع له عِنان: أن يبقى عنانُ مكتبك في يدك.
+
+هذه نسخة تطوير أولية، صُنعت في السعودية. خطوات التشغيل في قسم [Getting started](#getting-started) أعلاه.
+
+</div>
 
 ## License
 
