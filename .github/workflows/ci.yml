@@ -49,6 +49,8 @@ jobs:
                         - 'src/actions/backups.rs'
                         - 'src/http/handlers/health.rs'
                         - '.github/workflows/ci.yml'
+                        - 'e2e/**'
+                        - 'playwright.config.ts'
 
     rust:
         name: Rust
@@ -178,6 +180,27 @@ jobs:
                   provenance: false
             - name: Smoke-test the image
               run: scripts/build/smoke-image.sh "$IMAGE" linux/amd64 "${{ github.sha }}"
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24
+                  cache: npm
+            - run: npm ci
+            - id: playwright
+              run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+            - uses: actions/cache@v6
+              with:
+                  path: ~/.cache/ms-playwright
+                  key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+            - run: npx playwright install --with-deps chromium
+            # The journeys (e2e/) in a real browser against this image, before it can become `edge`.
+            - name: Browser journeys
+              run: scripts/build/e2e-image.sh "$IMAGE"
+            - if: failure()
+              uses: actions/upload-artifact@v7
+              with:
+                  name: browser-journeys
+                  path: test-results/
+                  retention-days: 7
 
     # One status to require on the branch: it fails if any group above failed or was skipped. The
     # image may be skipped only on a pull request whose changes do not touch it.

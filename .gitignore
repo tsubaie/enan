@@ -15,3 +15,8 @@
 # Local environment
 .env
 /.cargo/config.local.toml
+
+# Playwright: the signed-in session and the reports of a run
+e2e/.auth/
+test-results/
+playwright-report/

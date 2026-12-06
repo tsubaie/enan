@@ -33,6 +33,7 @@ This is a full-stack Laravel for Rust application with an Inertia + React + Type
 - Typecheck frontend: `npm run types:check`
 - Lint/format frontend: `npm run check` / `npm run check:fix`
 - Test frontend: `npm run test` (files named `*.test.ts(x)` beside the code, using `vite-plus/test`)
+- Browser journeys (`e2e/`, Playwright): `scripts/build/e2e-image.sh <image>` starts the image on an empty database and runs them (`E2E_PORT=8100` if 8000 is taken); CI runs them on every image it builds
 - Build frontend assets: `npm run build` (or `npm run build:ssr` for SSR)
 
 ## Conventions
