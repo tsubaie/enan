@@ -1,6 +1,7 @@
 The MIT License (MIT)
 
-Copyright (c) Laravel Holdings Inc.
+Copyright (c) 2026 Enan Authors
+Copyright (c) Laravel Holdings Inc. (the application skeleton this project started from)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
