@@ -1716,9 +1716,6 @@ mark.mention-typed button:hover {
 .kpi-fold[open] > summary > svg {
     rotate: 90deg;
 }
-[dir='rtl'] .kpi-fold[open] > summary > svg {
-    rotate: -90deg;
-}
 @media (prefers-reduced-motion: reduce) {
     .kpi-fold > summary > svg {
         transition: none;
