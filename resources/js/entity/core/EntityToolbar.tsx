@@ -4,6 +4,7 @@ import { useTranslations } from 'use-intl';
 
 import { Button } from '@/components/Button';
 import { ChoiceSelect } from '@/components/ChoiceSelect';
+import { useGlide } from '@/components/use-glide';
 import { cn } from '@/lib/cn';
 
 import { EntitySearch } from './EntitySearch';
@@ -153,9 +154,20 @@ function LayoutSwitch({ value, set }: { value: Layout; set: (layout: Layout) => 
         { id: '' as const, label: t('layoutCards'), Icon: LayoutGrid },
         { id: 'table' as const, label: t('layoutTable'), Icon: Table2 },
     ];
+    const glide = useGlide<HTMLDivElement>('[aria-pressed="true"]');
 
     return (
-        <div role="group" aria-label={t('layout')} className="flex shrink-0 rounded-full border p-0.5 max-lg:hidden">
+        <div
+            ref={glide.group}
+            role="group"
+            aria-label={t('layout')}
+            className="relative isolate flex shrink-0 rounded-full border p-0.5 max-lg:hidden"
+        >
+            <span
+                ref={glide.pill}
+                aria-hidden={true}
+                className={cn('glide bg-surface-raised dark:bg-white/15', !glide.gliding && 'hidden')}
+            />
             {options.map((option) => (
                 <Button
                     key={option.id}
@@ -166,7 +178,10 @@ function LayoutSwitch({ value, set }: { value: Layout; set: (layout: Layout) => 
                     aria-pressed={option.id === value}
                     className={cn(
                         'text-text-muted focus-visible:ring-2 focus-visible:ring-inset dark:hover:bg-white/8',
-                        option.id === value && 'bg-surface-raised text-text dark:bg-white/15 dark:hover:bg-white/15',
+                        option.id === value &&
+                            (glide.gliding
+                                ? 'text-text hover:bg-transparent dark:hover:bg-transparent'
+                                : 'bg-surface-raised text-text dark:bg-white/15 dark:hover:bg-white/15'),
                     )}
                     onClick={() => set(option.id)}
                 >
