@@ -134,8 +134,6 @@ jobs:
     # (linux/amd64) and publishes it to GHCR tagged with the commit only. Either way it is then
     # smoke-tested (scripts/build/smoke-image.sh). Channel tags move later, once the gate has
     # passed (publish, below, and release.yml).
-    # shortcut: Docker's layer cache keeps the dependency layers but not Cargo's build cache, so the
-    # release build compiles every crate each time; add cargo-chef when this job is what is waited for.
     docker:
         name: Container image
         needs: changes
