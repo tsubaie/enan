@@ -26,6 +26,10 @@ export type View = {
     id: string;
     label: string;
     icon?: ComponentType<{ className?: string; strokeWidth?: number }>;
+    /** Optional section heading rendered once before the first view in the group. */
+    section?: string;
+    /** Subtle status tint (e.g. Overdue when count > 0). */
+    tone?: 'danger';
     /** Set apart from the views before it by a rule. */
     separated?: boolean;
 };

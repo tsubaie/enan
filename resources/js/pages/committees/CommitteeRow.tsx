@@ -33,7 +33,7 @@ export function CommitteeRow({ committee }: { committee: Committee }) {
                 {committee.ownership && <CardExcerpt>{committee.ownership}</CardExcerpt>}
             </CardBody>
             <CardTrail>
-                <CardWorkload open={stats.open} late={stats.overdue} today={stats.today} />
+                <CardWorkload open={stats.open} late={stats.overdue} today={stats.today} showOpen={total === 0} />
                 {committee.status === 'archived' && <Chip>{t('archived')}</Chip>}
                 <CardProgress
                     done={stats.completed}

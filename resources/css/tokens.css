@@ -2206,14 +2206,14 @@ progress::-moz-progress-bar {
    and a soft blur, so the wallpaper shows behind the list and the cards stand out on it as glass.
    The views rail is its own lighter glass, clearer than a solid panel and less clear than a card.
    Other pages keep the frosted card. */
-.dark .app-canvas:has(.entity-page)::before {
+.dark .app-canvas:has(:is(.entity-page, .account-page))::before {
     background-color: rgb(24 24 32 / 0.48);
     backdrop-filter: blur(16px) saturate(120%);
 }
 /* Over a light wallpaper (`data-wallpaper-tone`: a built-in's own, or the tone measured from an
    uploaded image) the list side takes the menu's own frost (its tint, blur and grain), so the two
    panels read as the same light glass rather than a white menu beside a grey page. */
-html.dark[data-wallpaper-tone='light'] .app-canvas:has(.entity-page)::before {
+html.dark[data-wallpaper-tone='light'] .app-canvas:has(:is(.entity-page, .account-page))::before {
     background-color: rgb(36 36 42 / 0.26);
     background-image: var(--frost-grain);
     backdrop-filter: blur(48px) saturate(140%);
@@ -2348,7 +2348,7 @@ html.dark[data-wallpaper-tone='light'] .app-canvas:has(.entity-page)::before {
         background-image: none;
         backdrop-filter: none;
     }
-    .dark .app-canvas:has(.entity-page)::before {
+    .dark .app-canvas:has(:is(.entity-page, .account-page))::before {
         background-color: var(--canvas);
     }
     .dark .app-canvas:has(.admin-page)::before {

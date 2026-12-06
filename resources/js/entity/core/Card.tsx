@@ -100,15 +100,27 @@ export function Chip({ children, className }: { children: ReactNode; className?:
 // What someone is carrying, in the same words on every card that has tasks: the open tasks ("No
 // open tasks" when none), the late ones in the danger ink, and the ones due today in the accent.
 // Each is a word as well as a colour.
-export function CardWorkload({ open, late, today = 0 }: { open: number; late: number; today?: number }) {
+export function CardWorkload({
+    open,
+    late,
+    today = 0,
+    showOpen = true,
+}: {
+    open: number;
+    late: number;
+    today?: number;
+    showOpen?: boolean;
+}) {
     const t = useTranslations('common');
 
     return (
         <>
-            <span className={cn(cardFact, 'tabular-nums')}>
-                <ListTodo className={cardFactIcon} aria-hidden={true} />
-                {t('openTasksCount', { count: open })}
-            </span>
+            {showOpen && (
+                <span className={cn(cardFact, 'tabular-nums')}>
+                    <ListTodo className={cardFactIcon} aria-hidden={true} />
+                    {t('openTasksCount', { count: open })}
+                </span>
+            )}
             {late > 0 && (
                 <span className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-danger/12 px-2.5 text-xs font-medium text-danger tabular-nums">
                     <AlarmClock className={cardFactIcon} aria-hidden={true} />

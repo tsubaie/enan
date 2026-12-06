@@ -598,6 +598,10 @@
         "setup_token_wrong": "رمز الإعداد غير صحيح. انسخ SETUP_TOKEN من سجل الخادم مرة أخرى."
     },
     "tasks": {
+        "sectionCapture": "التقاط",
+        "sectionFocus": "التركيز",
+        "sectionOrganize": "التنفيذ",
+        "sectionArchive": "الأرشيف",
         "sourceNote": "من ملاحظة",
         "searchList": "ابحث في المهام",
         "title": "عنوان المهمة",
@@ -671,6 +675,9 @@
         "ownerInTrash": "{name} (في المحذوفات)"
     },
     "notes": {
+        "sectionOverview": "نظرة عامة",
+        "sectionTypes": "حسب النوع",
+        "sectionArchive": "الأرشيف",
         "nothingToAttach": "لا توجد مهام مفتوحة لربطها",
         "export": "تصدير",
         "searchList": "ابحث في الملاحظات",
@@ -736,6 +743,9 @@
         "createTask": "إنشاء مهمة"
     },
     "committees": {
+        "sectionOverview": "نظرة عامة",
+        "sectionWorkload": "المتابعة",
+        "sectionArchive": "الأرشيف",
         "searchList": "ابحث في اللجان",
         "title": "اللجان",
         "committee": "اللجنة",
@@ -786,6 +796,10 @@
         "descriptionPlaceholder": "أضف وصفًا…"
     },
     "kpis": {
+        "sectionOverview": "نظرة عامة",
+        "sectionPerformance": "الأداء",
+        "sectionData": "اكتمال البيانات",
+        "sectionArchive": "الأرشيف",
         "searchList": "ابحث في مؤشرات الأداء",
         "title": "مؤشرات الأداء",
         "name": "الاسم",

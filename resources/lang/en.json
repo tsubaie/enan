@@ -598,6 +598,10 @@
         "setup_token_wrong": "That setup token is not right. Copy SETUP_TOKEN from the server log again."
     },
     "tasks": {
+        "sectionCapture": "Capture",
+        "sectionFocus": "Focus",
+        "sectionOrganize": "Organize",
+        "sectionArchive": "Archive",
         "sourceNote": "From note",
         "searchList": "Search tasks",
         "title": "Task title",
@@ -671,6 +675,9 @@
         "ownerInTrash": "{name} (in trash)"
     },
     "notes": {
+        "sectionOverview": "Overview",
+        "sectionTypes": "By type",
+        "sectionArchive": "Archive",
         "nothingToAttach": "No open tasks to attach",
         "export": "Export",
         "searchList": "Search notes",
@@ -736,6 +743,9 @@
         "createTask": "Create task"
     },
     "committees": {
+        "sectionOverview": "Overview",
+        "sectionWorkload": "Workload",
+        "sectionArchive": "Archive",
         "searchList": "Search committees",
         "title": "Committees",
         "committee": "Committee",
@@ -786,6 +796,10 @@
         "descriptionPlaceholder": "Add a description…"
     },
     "kpis": {
+        "sectionOverview": "Overview",
+        "sectionPerformance": "Performance",
+        "sectionData": "Data health",
+        "sectionArchive": "Archive",
         "searchList": "Search KPIs",
         "title": "KPIs",
         "name": "Name",

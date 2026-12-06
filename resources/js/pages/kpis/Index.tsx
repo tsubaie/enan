@@ -1,5 +1,4 @@
 import type { Mentionable } from '@/components/markdown/mentions';
-import { Link } from '@inertiajs/react';
 import { CalendarRange, Flag, Gauge, Target, TrendingUp } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
@@ -70,17 +69,7 @@ export default function Index(props: Props) {
             filters={filters}
             sorts={sorts}
             facets={facets}
-            mode={{
-                ...mode,
-                aside: props.manages_objectives && (
-                    <Link
-                        href="/admin/objectives"
-                        className="text-sm text-text-muted underline-offset-4 hover:underline"
-                    >
-                        {t('objectives')}
-                    </Link>
-                ),
-            }}
+            mode={mode}
             searchLabel={t('searchList')}
             group={group}
             // KPIS-B07: needs attention first is an order inside each objective.
