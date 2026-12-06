@@ -10,7 +10,7 @@ async fn the_home_page_renders_in_english_by_default(app: Application) -> larave
         .acting_as(&user)
         .await
         .assert_ok()
-        .assert_see(r#"<html lang="en" dir="ltr" class="dark">"#)
+        .assert_see(r#"<html lang="en" dir="ltr" class="dark" data-wallpaper="jade" data-wallpaper-tone="dark">"#)
         .assert_inertia()
         .component("Home")
         .has("now")
@@ -29,7 +29,7 @@ async fn the_home_page_follows_an_arabic_browser(app: Application) -> laravel::R
         .acting_as(&user)
         .header("accept-language", "ar-SA,ar;q=0.9,en;q=0.8")
         .await
-        .assert_see(r#"<html lang="ar" dir="rtl" class="dark">"#)
+        .assert_see(r#"<html lang="ar" dir="rtl" class="dark" data-wallpaper="jade" data-wallpaper-tone="dark">"#)
         .assert_inertia()
         .equals("locale", "ar")
         .equals("dir", "rtl")

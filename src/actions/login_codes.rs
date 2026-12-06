@@ -1,6 +1,7 @@
 use laravel::prelude::*;
 use laravel::{cache, hash, mail, str};
 
+use crate::actions::settings;
 use crate::mail::LoginCode;
 use crate::models::User;
 use crate::support::locale::Locale;
@@ -10,7 +11,7 @@ pub const MAX_ATTEMPTS: i64 = 5;
 const DIGITS: usize = 6;
 
 pub async fn send(email: &str, locale: Locale) -> laravel::Result<()> {
-    let Some(user) = User::first_where(User::email.eq(email)).await? else {
+    let Some(user) = User::first_where(User::email.eq(email) & User::is_active.eq(true)).await? else {
         return Ok(());
     };
 
@@ -25,6 +26,7 @@ pub async fn send(email: &str, locale: Locale) -> laravel::Result<()> {
             code,
             minutes: MINUTES,
             locale,
+            workspace: settings::text("workspace.name").await?,
         })
         .await?;
 

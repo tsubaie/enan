@@ -1,11 +1,12 @@
 use laravel::auth::Auth;
 use laravel::hash::Password;
-use laravel::inertia::{self, Inertia, Page, props};
+use laravel::inertia::{self, Inertia, props};
 use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit};
 use laravel::validation::{ValidRequest, invalid};
 
-use crate::http::handlers::home;
+use crate::actions::{setup, sign_in_methods};
+use crate::http::handlers::{home, workspace_setup};
 use crate::models::User;
 use crate::support::locale::sign_in_messages;
 
@@ -20,8 +21,23 @@ pub struct Login {
 }
 
 #[laravel::auth::page(login)]
-pub async fn create(request: Request) -> Page {
-    inertia::render("auth/Login", props! { messages => sign_in_messages(&request) })
+pub async fn create(request: Request) -> laravel::Result<Response> {
+    // ADMIN-B01: a workspace nobody has set up yet has no one to sign in.
+    if !setup::is_complete().await? {
+        return Ok(redirect!(workspace_setup::create).into_response());
+    }
+
+    Ok(inertia::render(
+        "auth/Login",
+        props! {
+            // ADMIN-B64: the page offers exactly the ways in that are on.
+            methods => sign_in_methods::status().await?.enabled,
+            // ADMIN-B02: the link to recovery shows only while the operator offers it.
+            recovery => crate::actions::recovery::is_offered(),
+            messages => sign_in_messages(&request),
+        },
+    )
+    .into_response())
 }
 
 pub async fn store(auth: Auth<User>, login: ValidRequest<Login>) -> laravel::Result<Redirect> {
@@ -32,10 +48,18 @@ pub async fn store(auth: Auth<User>, login: ValidRequest<Login>) -> laravel::Res
         invalid!(email => "rate_limited");
     }
 
-    let Some(user) = auth.validate(&login.email, &login.password).await? else {
-        rate_limit::hit(&key, limit).await?;
-        invalid!(email => "credentials_wrong");
+    // ADMIN-B64: a way in that is switched off answers like a wrong password. ADMIN-B03: so does
+    // a deactivated member.
+    let user = match auth.validate(&login.email, &login.password).await? {
+        Some(user) if user.is_active && sign_in_methods::is_enabled("password").await? => user,
+        _ => {
+            rate_limit::hit(&key, limit).await?;
+            sign_in_methods::record_failure(&login.email, "password").await?;
+            invalid!(email => "credentials_wrong");
+        }
     };
+
+    sign_in_methods::record(&user, "password").await?;
 
     rate_limit::clear(&key).await?;
     auth.login(&user).await?;

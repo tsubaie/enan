@@ -1,7 +1,9 @@
+use laravel::context;
 use laravel::inertia::{self, Props, props};
 use laravel::prelude::*;
 
 use crate::actions;
+use crate::http::middleware::{NAME, THEME, WALLPAPER};
 use crate::models::User;
 use crate::support::locale::Locale;
 
@@ -28,10 +30,19 @@ impl inertia::Middleware for HandleInertiaRequests {
         let user: Option<User> = request.user().await?;
 
         let signed_in = user.is_some();
+        let setting =
+            |key: &str, otherwise: &str| context::get_hidden::<String>(key).unwrap_or_else(|| otherwise.to_owned());
 
         Ok(props! {
-            name => laravel::config().app.name.clone(),
-            user => user.map(|user| serde_json::json!({ "name": user.name, "email": user.email })),
+            // ADMIN-B07: the workspace's name is a setting once an administrator saved one.
+            name => setting(NAME, &laravel::config().app.name),
+            user => user.map(|user| serde_json::json!({
+                "name": user.name, "email": user.email, "is_admin": user.is_admin(),
+            })),
+            // ACCT-B04: the theme is the member's own, read on the server for every page; dark until they choose.
+            theme => setting(THEME, "dark"),
+            // ADMIN-B42: every page carries the workspace's wallpaper on <html>.
+            wallpaper => setting(WALLPAPER, "jade"),
             status => request.session().ok().and_then(|session| session.get::<String>("status")),
             locale => locale.code(),
             dir => locale.dir(),

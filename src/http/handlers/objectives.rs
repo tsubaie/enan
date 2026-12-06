@@ -14,7 +14,8 @@ pub async fn index(user: Authenticated<User>, request: Request) -> laravel::Resu
         "admin/Objectives",
         props! {
             objectives => actions::objectives::list().await?,
-            messages => Locale::of(&request).messages(&["common", "kpis", "errors"]),
+            settings => actions::settings::all().await?,
+            messages => Locale::of(&request).messages(&["common", "admin", "kpis", "errors"]),
         },
     ))
 }

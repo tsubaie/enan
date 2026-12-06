@@ -259,6 +259,25 @@ async fn every_address_gets_the_same_work_queued(app: Application) -> laravel::R
 }
 
 #[laravel::test]
+async fn admin_b07_the_code_email_names_the_workspace_as_administration_saved_it(
+    app: Application,
+) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let mail = mail::fake();
+
+    app::actions::settings::write(None, "workspace.name", &json!("Board office")).await?;
+    app.post(route!(login_codes::store)?)
+        .from(&route!(login_codes::create)?)
+        .form([("email", user.email.as_str())])
+        .await
+        .assert_redirect_back_without_errors();
+
+    mail.assert_queued_where::<LoginCode>(|queued| queued.subject().contains("Board office"));
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn the_code_email_is_in_the_readers_language(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
     let mail = mail::fake();
@@ -296,6 +315,51 @@ async fn signing_in_with_a_code_returns_to_the_page_asked_for(app: Application) 
         .await
         .assert_redirect_to(wanted)
         .assert_authenticated_as(&user);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b64_no_code_is_sent_while_the_method_is_off(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let mail = mail::fake();
+
+    app::actions::settings::write(None, "auth.sign_in_methods", &serde_json::json!(["password"])).await?;
+
+    app.get(route!(login_codes::create)?).await.assert_not_found();
+    request_code(&app, &user.email).await?.assert_not_found();
+
+    mail.assert_nothing_sent();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b64_a_code_sent_before_the_method_went_off_signs_nobody_in(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let mail = mail::fake();
+
+    request_code(&app, &user.email).await?;
+    app::actions::settings::write(None, "auth.sign_in_methods", &serde_json::json!(["password"])).await?;
+
+    sign_in(&app, &user.email, &last_code(&mail))
+        .await?
+        .assert_not_found()
+        .assert_guest();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b03_a_deactivated_member_is_sent_no_code(app: Application) -> laravel::Result<()> {
+    let user = User::factory().inactive().create().await?;
+    let mail = mail::fake();
+
+    request_code(&app, &user.email)
+        .await?
+        .assert_redirect_back_without_errors();
+
+    mail.assert_nothing_sent();
 
     Ok(())
 }

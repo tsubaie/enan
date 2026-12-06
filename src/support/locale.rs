@@ -66,7 +66,7 @@ impl Locale {
         }
     }
 
-    fn parse(code: &str) -> Option<Self> {
+    pub fn parse(code: &str) -> Option<Self> {
         match code {
             "en" => Some(Self::En),
             "ar" => Some(Self::Ar),

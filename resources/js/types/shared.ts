@@ -6,7 +6,11 @@ import type { Language } from '@/components/LanguageToggle';
 export type SharedProps = {
     name: string;
     status: string | null;
-    user: { name: string; email: string } | null;
+    user: { name: string; email: string; is_admin: boolean } | null;
+    /** ACCT-B04: the member's theme, dark until they choose. */
+    theme: 'dark' | 'light';
+    /** ADMIN-B42: the workspace's wallpaper. */
+    wallpaper: string;
     locale: Language;
     dir: 'ltr' | 'rtl';
     messages: AbstractIntlMessages;

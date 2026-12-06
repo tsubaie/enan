@@ -1,0 +1,181 @@
+use laravel::db;
+use laravel::model::create;
+use laravel::str::Uuid;
+use serde::Serialize;
+use serde_json::{Value, json};
+
+use crate::actions::{audit, sign_in_methods};
+use crate::models::{AuditEntry, Person, Setting, User};
+use crate::support::settings::{USER_KEYS, WORKSPACE_KEYS, accept, default_of};
+
+/// ADMIN-B07: a workspace setting as its editor shows it: what it is now and what it is by default.
+#[derive(Debug, Serialize)]
+pub struct SettingRow {
+    pub key: &'static str,
+    pub value: Value,
+    pub default: Value,
+}
+
+/// Why a setting was not saved, as the page words it.
+pub type Refused = &'static str;
+
+pub async fn all() -> laravel::Result<Vec<SettingRow>> {
+    let saved = Setting::query()
+        .filter(Setting::owner.eq(Setting::WORKSPACE))
+        .get()
+        .await?;
+
+    Ok(WORKSPACE_KEYS
+        .iter()
+        .filter_map(|key| {
+            let default = default_of(key)?;
+            let chosen = saved
+                .iter()
+                .find(|row| row.key == *key)
+                .and_then(|row| accept(key, &row.value));
+
+            Some(SettingRow {
+                key,
+                value: chosen.unwrap_or_else(|| default.clone()),
+                default,
+            })
+        })
+        .collect())
+}
+
+/// What every page needs, in one query: the workspace's saved values of `keys`, and with a member
+/// their own saved preferences, each as `(key, value)`. A key nobody saved is absent.
+pub async fn for_request(keys: &[&str], member: Option<&User>) -> laravel::Result<Vec<(String, Value)>> {
+    let own = member.map(|member| member.id.to_string()).unwrap_or_default();
+    let rows = Setting::query()
+        .filter(
+            (Setting::owner.eq(Setting::WORKSPACE) & Setting::key.is_in(keys.iter().copied()))
+                | (Setting::owner.eq(&own) & Setting::key.is_in(USER_KEYS.iter().copied())),
+        )
+        .get()
+        .await?;
+
+    Ok(rows
+        .into_iter()
+        .filter_map(|row| Some((row.key.clone(), accept(&row.key, &row.value)?)))
+        .collect())
+}
+
+/// The workspace's value for a key of the registry: what was saved, or the default when nothing
+/// was, or when what was saved is no longer a value the key accepts.
+pub async fn get(key: &str) -> laravel::Result<Value> {
+    let saved = Setting::first_where(Setting::key.eq(key) & Setting::owner.eq(Setting::WORKSPACE)).await?;
+
+    Ok(saved
+        .and_then(|row| accept(key, &row.value))
+        .or_else(|| default_of(key))
+        .unwrap_or_default())
+}
+
+pub async fn text(key: &str) -> laravel::Result<String> {
+    Ok(get(key).await?.as_str().unwrap_or_default().to_owned())
+}
+
+pub async fn whole(key: &str) -> laravel::Result<u64> {
+    Ok(get(key).await?.as_u64().unwrap_or_default())
+}
+
+/// ADMIN-B07: validated against the registry, saved and audited as one change.
+pub async fn update(actor: &User, key: &str, value: &Value) -> laravel::Result<Result<Value, Refused>> {
+    if !WORKSPACE_KEYS.contains(&key) {
+        return Ok(Err("unknown_key"));
+    }
+    let Some(value) = accept(key, value) else {
+        return Ok(Err(if key == "kpis.status_thresholds" {
+            "thresholds_order"
+        } else {
+            "invalid"
+        }));
+    };
+
+    db::transaction(async |_| {
+        // The principal names a person who exists and is not in the trash. Nothing reads it yet (ADMIN-B07).
+        if key == "workspace.principal_person_id"
+            && let Some(id) = value.as_str().and_then(|id| id.parse::<Uuid>().ok())
+            && !Person::query()
+                .filter(Person::live() & Person::id.eq(id))
+                .exists()
+                .await?
+        {
+            return Ok(Err("unknown_person"));
+        }
+        if key == "auth.sign_in_methods" && !sign_in_methods::can_choose(&value).await? {
+            return Ok(Err("sign_in_method_unavailable"));
+        }
+
+        write(Some(actor), key, &value).await?;
+
+        Ok(Ok(value))
+    })
+    .await
+}
+
+/// Saves and audits without the registry's checks, for a caller that has made them (setup, recovery).
+pub async fn write(actor: Option<&User>, key: &str, value: &Value) -> laravel::Result<()> {
+    store(Setting::WORKSPACE, key, value, actor).await?;
+
+    // A note vocabulary can be long, so the log names it without copying it.
+    let details = if key.starts_with("notes.") {
+        json!({ "key": key })
+    } else {
+        json!({ "key": key, "value": value })
+    };
+
+    audit::record_change(actor, "setting.updated", AuditEntry::WORKSPACE, details).await
+}
+
+/// ACCT-B04: a member's own value for one of their preferences, when they chose one.
+pub async fn preferences(user: &User) -> laravel::Result<Vec<(String, Value)>> {
+    Ok(Setting::query()
+        .filter(Setting::owner.eq(user.id.to_string()))
+        .get()
+        .await?
+        .into_iter()
+        .filter(|row| accept(&row.key, &row.value).is_some())
+        .map(|row| (row.key, row.value))
+        .collect())
+}
+
+/// ACCT-I03: `None` clears the row instead of copying the workspace's value, so a later change to
+/// the workspace still reaches the member.
+pub async fn set_preference(user: &User, key: &str, value: Option<&Value>) -> laravel::Result<Result<(), Refused>> {
+    if !USER_KEYS.contains(&key) {
+        return Ok(Err("unknown_key"));
+    }
+    let owner = user.id.to_string();
+
+    let Some(value) = value else {
+        Setting::query()
+            .filter(Setting::key.eq(key) & Setting::owner.eq(&owner))
+            .delete()
+            .await?;
+
+        return Ok(Ok(()));
+    };
+    let Some(value) = accept(key, value) else {
+        return Ok(Err("invalid"));
+    };
+
+    store(&owner, key, &value, Some(user)).await?;
+
+    Ok(Ok(()))
+}
+
+async fn store(owner: &str, key: &str, value: &Value, actor: Option<&User>) -> laravel::Result<()> {
+    Setting::update_or_create(
+        Setting::key.eq(key) & Setting::owner.eq(owner),
+        create!(Setting {
+            value: value.clone(),
+            updated_by: actor.map(|actor| actor.id),
+            ..
+        }),
+    )
+    .await?;
+
+    Ok(())
+}

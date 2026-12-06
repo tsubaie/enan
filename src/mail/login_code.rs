@@ -7,6 +7,8 @@ pub struct LoginCode {
     pub code: String,
     pub minutes: i64,
     pub locale: Locale,
+    /// The workspace's saved name, which Administration may have changed from `APP_NAME`.
+    pub workspace: String,
 }
 
 impl Mailable for LoginCode {
@@ -14,7 +16,7 @@ impl Mailable for LoginCode {
         let subject = self
             .locale
             .message("mail", "codeSubject")
-            .replace("{workspace}", &laravel::config().app.name);
+            .replace("{workspace}", &self.workspace);
         let expiry = self
             .locale
             .message("mail", "codeExpiry")

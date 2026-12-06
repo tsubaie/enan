@@ -17,7 +17,7 @@ cargo run -- db:seed kpis   # optional: a sample scorecard of eight KPIs
 npm run dev            # the server, the queue worker and Vite together
 ```
 
-The queue worker must be running for sign-in codes to be emailed. With `MAIL_MAILER=log`, emails are written to the log.
+Sign in with the seeded member's password. Sign-in by emailed code is offered once a mail server is saved in Administration (`/admin/mail`) or set in `.env` with `SMTP_HOST` and `MAIL_FROM` (and the other `SMTP_*` values the server needs); the queue worker must be running for the codes to be sent. To write emails to the log instead, uncomment `MAIL_MAILER=log` in `.env`.
 
 ### In Docker
 

@@ -443,6 +443,7 @@
         "attentionNone": "Nothing needs your attention.",
         "attentionFailedJobs": "{count, plural, one {{count, number, integer} job} other {{count, number, integer} jobs}} failed in the last 7 days.",
         "attentionNoBackup": "No backup has been taken yet.",
+        "attentionStaleBackup": "The last backup is more than two days old.",
         "attentionAiFailed": "The last AI connection test failed.",
         "reviewJobs": "Review jobs",
         "openBackups": "Open backups",
@@ -492,6 +493,7 @@
         "unitBackups": "backups",
         "settingsTasks": "Tasks",
         "settingsDefaultView": "Opens on",
+        "settingsDefaultViewAuto": "Automatic: Today when something is due, else Next action",
         "settingsKpis": "How a KPI’s status is decided",
         "settingsKpisHelp": "Each KPI’s latest reading is compared with its target. Set where each status begins, as a percentage of the target.",
         "settingsElsewhere": "More settings on their own pages:",
@@ -799,7 +801,7 @@
         "mailError_network": "The mail server could not be reached. Check the server name and port.",
         "mailError_tls": "A secure connection to the mail server could not be made. Enan only sends over an encrypted connection.",
         "mailError_rejected": "The mail server refused the message. Check the sender address.",
-        "mailError_credentials": "The saved password can no longer be read, because the server's SESSION_SECRET changed. Enter the password again.",
+        "mailError_credentials": "The saved password can no longer be read, because the server's APP_KEY changed. Enter the password again.",
         "mailError_server": "The mail server returned an error. Try again later.",
         "mailServer": "Mail server",
         "mailServerHelp": "Any SMTP server works. For Google Workspace or Gmail use smtp.gmail.com on port 587, your address as the user name, and an app password from your Google account (it needs 2-Step Verification).",
@@ -918,7 +920,9 @@
         "internal": "Something went wrong. Retry or contact your administrator.",
         "ai_failed": "AI request failed. Please try again.",
         "mail_failed": "Email could not be sent.",
-        "expired": "This page expired. Reload it and try again."
+        "expired": "This page expired. Reload it and try again.",
+        "email_taken": "That email address is already used by another account.",
+        "setup_token_wrong": "That setup token is not right. Copy SETUP_TOKEN from the server log again."
     },
     "tasks": {
         "sourceNote": "From note",

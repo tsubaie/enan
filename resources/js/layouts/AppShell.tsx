@@ -1,10 +1,23 @@
 import { Link, router, usePage } from '@inertiajs/react';
-import { House, Landmark, ListTodo, LogOut, type LucideIcon, NotebookPen, Target, UsersRound } from 'lucide-react';
+import {
+    House,
+    Landmark,
+    ListTodo,
+    LogOut,
+    type LucideIcon,
+    NotebookPen,
+    Settings,
+    Target,
+    UserCog,
+    UsersRound,
+} from 'lucide-react';
 import { createContext, use, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { IntlProvider, useTranslations } from 'use-intl';
 
+import { Avatar } from '@/components/Avatar';
 import { CountCircle } from '@/components/CountCircle';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/Popover';
 import { ToastHost } from '@/components/Toast';
 import { LanguageToggle } from '@/components/LanguageToggle';
 import { Logo } from '@/components/Logo';
@@ -171,18 +184,55 @@ function Header({ title }: { title: (slot: HTMLElement | null) => void }) {
                     pending={pending}
                     onChoose={choose}
                 />
-                {user && (
-                    <button
-                        type="button"
-                        onClick={() => router.delete('/logout')}
-                        className="inline-flex h-8 items-center gap-2 rounded-full px-3 text-sm text-text-muted transition-colors hover:bg-[var(--nav-hover)] hover:text-text"
-                    >
-                        <LogOut className="size-4 rtl:rotate-180" aria-hidden={true} />
-                        {/* The name stays for assistive tech where a phone's header has no room to show it. */}
-                        <span className="max-sm:sr-only">{t('logout')}</span>
-                    </button>
-                )}
+                {user && <AccountMenu user={user} />}
             </div>
         </header>
+    );
+}
+
+const menuItem =
+    'flex h-9 w-full items-center justify-start gap-2.5 rounded-full px-3 text-sm text-text-muted transition-colors outline-none hover:bg-muted hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50';
+
+// ACCT-B08, ported from Enan's AccountMenu and AccountPanel: the reader's mark opens their name and
+// email, then Account, Administration for an administrator (ADMIN-B19), and Sign out.
+function AccountMenu({ user }: { user: NonNullable<SharedProps['user']> }) {
+    const t = useTranslations('common');
+    const [open, setOpen] = useState(false);
+
+    return (
+        <Popover open={open} onOpenChange={setOpen}>
+            <PopoverTrigger
+                aria-label={t('account')}
+                className="inline-flex size-9 items-center justify-center rounded-full transition-colors outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
+            >
+                <Avatar name={user.name} size="sm" />
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-64 p-1.5">
+                <div className="grid gap-0.5 border-b px-2.5 pt-1.5 pb-2.5 text-start">
+                    <p className="truncate font-medium">
+                        <bdi>{user.name}</bdi>
+                    </p>
+                    <p className="truncate text-xs text-text-muted" translate="no">
+                        <bdi dir="ltr">{user.email}</bdi>
+                    </p>
+                </div>
+                <div className="grid gap-0.5 pt-1.5">
+                    <Link href="/account" className={menuItem} onClick={() => setOpen(false)}>
+                        <UserCog aria-hidden={true} className="size-4" />
+                        {t('account')}
+                    </Link>
+                    {user.is_admin && (
+                        <Link href="/admin" className={menuItem} onClick={() => setOpen(false)}>
+                            <Settings aria-hidden={true} className="size-4" />
+                            {t('admin')}
+                        </Link>
+                    )}
+                    <button type="button" className={menuItem} onClick={() => router.delete('/logout')}>
+                        <LogOut aria-hidden={true} className="size-4 rtl:rotate-180" />
+                        {t('logout')}
+                    </button>
+                </div>
+            </PopoverContent>
+        </Popover>
     );
 }

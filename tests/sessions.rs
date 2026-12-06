@@ -6,6 +6,9 @@ use laravel::testing::prelude::*;
 
 #[laravel::test]
 async fn the_sign_in_page_renders_with_its_messages(app: Application) -> laravel::Result<()> {
+    // ADMIN-B01: a workspace with nobody in it is sent to setup, so the page needs a member to exist.
+    User::factory().create().await?;
+
     app.get(route!(sessions::create)?)
         .header("accept-language", "ar")
         .await
@@ -60,6 +63,9 @@ async fn signing_out_ends_the_session(app: Application) -> laravel::Result<()> {
 
 #[laravel::test]
 async fn the_code_page_renders(app: Application) -> laravel::Result<()> {
+    // ADMIN-B01: a workspace with nobody in it is sent to setup, so the page needs a member to exist.
+    User::factory().create().await?;
+
     app.get(route!(login_codes::create)?)
         .await
         .assert_ok()

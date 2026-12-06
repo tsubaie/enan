@@ -9,7 +9,15 @@ mod task;
 mod task_completion;
 mod user;
 
-pub use audit::AuditEntry;
+mod ai_credential;
+mod backup;
+mod job;
+mod mail_settings;
+mod session;
+mod setting;
+mod workspace_setup;
+
+pub use audit::{AuditEntry, AuditEntryPolicy};
 pub use comment::{Comment, CommentLike};
 pub use committee::{Committee, CommitteeFactory, CommitteePolicy, CommitteeScope, CommitteeStatus};
 pub use kpi::{Direction, Frequency, Kpi, KpiFactory, KpiPolicy, KpiReading, KpiTarget, Unit};
@@ -18,4 +26,12 @@ pub use objective::{Objective, ObjectiveFactory, ObjectivePolicy};
 pub use person::{Person, PersonFactory, PersonKind, PersonPolicy};
 pub use task::{Task, TaskFactory, TaskPolicy, TaskPriority, TaskStatus};
 pub use task_completion::{TaskCompletion, TaskCompletionItem};
-pub use user::{User, UserFactory};
+pub use user::{Role, User, UserFactory, UserPolicy};
+
+pub use ai_credential::{AiCredential, AiCredentialPolicy};
+pub use backup::{Backup, BackupFile, BackupPolicy};
+pub use job::{FailedJob, JobPolicy, QueuedJob};
+pub use mail_settings::{MailSettings, MailSettingsPolicy};
+pub use session::LoginSession;
+pub use setting::{Setting, SettingPolicy};
+pub use workspace_setup::{RecoveryToken, WorkspaceSetup};

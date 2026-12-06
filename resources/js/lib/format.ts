@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useFormatter } from 'use-intl';
 
 import { atUtc } from './days';
@@ -23,4 +24,25 @@ export function useCount() {
     const format = useFormatter();
 
     return (value: number) => format.number(value, { maximumFractionDigits: 0 });
+}
+
+/** A moment in full, such as "Dec 3, 2026, 2:05 PM", in the reader's own time zone. */
+export function useDateTime() {
+    const format = useFormatter();
+
+    return (at: string) =>
+        format.dateTime(new Date(at), {
+            dateStyle: 'medium',
+            timeStyle: 'short',
+            calendar: 'gregory',
+            timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        });
+}
+
+/** How long ago a moment was, such as "3 hours ago", counted from when the page was drawn. */
+export function useRelativeTime() {
+    const format = useFormatter();
+    const [now] = useState(() => new Date());
+
+    return (at: string) => format.relativeTime(new Date(at), now);
 }

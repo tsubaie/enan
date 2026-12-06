@@ -56,6 +56,12 @@ pub fn band_of(completed: bool, due_date: Option<Date>, today: Date) -> Option<B
 }
 
 pub fn today() -> laravel::Result<Date> {
+    // ADMIN-B07: the workspace's time zone is a setting; a request carries it. Outside a request
+    // (a job, a command) the server's own setting stands.
+    if let Some(zone) = laravel::context::get_hidden::<String>(crate::http::middleware::TIMEZONE) {
+        return Ok(laravel::now().in_tz(&zone)?.date());
+    }
+
     let config = laravel::config();
     let workspace = config.section::<Workspace>();
 
