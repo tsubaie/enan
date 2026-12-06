@@ -173,16 +173,16 @@ Each page is the original's, in `resources/js/pages/admin`: `Overview`, `Setting
 
 ## Tests
 
-- `tests/setup_recovery.rs`: ADMIN-B01, B02, B22.
-- `tests/admin_users.rs`: ADMIN-B03, B04, B06, and ACCT-B07.
-- `tests/login_codes.rs`: ADMIN-B63, and ADMIN-B64 and B03 for a code that is not sent.
-- `tests/admin_settings.rs`: ADMIN-B07, B08, B09, B42.
-- `tests/admin_sign_in.rs`: ADMIN-B64, B65, B72.
-- `tests/admin_mail.rs`: ADMIN-B60, B61.
-- `tests/admin_backups.rs`: ADMIN-B12, B13, B14, B44. The snapshot statement (`VACUUM INTO`) cannot run inside a test's transaction, so it is proved on a database file of the test's own; `create` as a whole (the snapshot of the application's own database, then the prune) is not covered.
-- `tests/admin_jobs.rs`: ADMIN-B15, B16, B39.
-- `tests/trash_purge.rs`: ADMIN-B48, B72.
-- `tests/updater.rs`: ADMIN-B56, B57, B58, B59, against a stand-in for Docker. The real swap is not covered by a test: it was run by hand on a compose project (see the pull request).
+- `tests/suite/setup_recovery.rs`: ADMIN-B01, B02, B22.
+- `tests/suite/admin_users.rs`: ADMIN-B03, B04, B06, and ACCT-B07.
+- `tests/suite/login_codes.rs`: ADMIN-B63, and ADMIN-B64 and B03 for a code that is not sent.
+- `tests/suite/admin_settings.rs`: ADMIN-B07, B08, B09, B42.
+- `tests/suite/admin_sign_in.rs`: ADMIN-B64, B65, B72.
+- `tests/suite/admin_mail.rs`: ADMIN-B60, B61.
+- `tests/suite/admin_backups.rs`: ADMIN-B12, B13, B14, B44. The snapshot statement (`VACUUM INTO`) cannot run inside a test's transaction, so it is proved on a database file of the test's own; `create` as a whole (the snapshot of the application's own database, then the prune) is not covered.
+- `tests/suite/admin_jobs.rs`: ADMIN-B15, B16, B39.
+- `tests/suite/trash_purge.rs`: ADMIN-B48, B72.
+- `tests/suite/updater.rs`: ADMIN-B56, B57, B58, B59, against a stand-in for Docker. The real swap is not covered by a test: it was run by hand on a compose project (see the pull request).
 - `resources/js/layouts/admin-sections.test.ts`, `resources/js/pages/admin/*.test.ts(x)`: ADMIN-B08, B09, B15, B39, B40, B43, B64, B65, B72, B73.
 
 ## Out of scope

@@ -94,7 +94,7 @@ Every page also carries `nav.notifications` (the unread number) and, only when a
 
 ## Tests
 
-`tests/notifications.rs` (the feed, its routes and each trigger through its own endpoint), `tests/notification_jobs.rs` (the two reminder jobs and the purge, each run twice), `resources/js/components/NotificationList.test.tsx`.
+`tests/suite/notifications.rs` (the feed, its routes and each trigger through its own endpoint), `tests/suite/notification_jobs.rs` (the two reminder jobs and the purge, each run twice), `resources/js/components/NotificationList.test.tsx`.
 
 ## Out of scope
 

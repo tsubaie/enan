@@ -100,11 +100,11 @@ Comments use the shared routes in [entity-pages.md](entity-pages.md) (EP-B53) wi
 
 ## Tests
 
-- `tests/people.rs`: guest is redirected; the directory's order; the workload counts on a card and in the record; create with its defaults, its choices and its refusals; a duplicate name and its confirmation.
-- `tests/people_views.rs`: each view's rows equal its count; search in both scripts; tag and organization facets on rows and counts; the tags and organizations the page names.
-- `tests/person_editing.rs`: guest is redirected; a save writes only what it carries; an empty name, a bad address and a stale revision are refused; tags keep their first spelling and stop at five; delete, restore by operation, and what each audits; bulk delete and its Undo.
-- `tests/task_owner.rs`: a task is given and taken back, with its audit entries; only a live assignable person can be given one; the owner facet; a trashed owner stays on the task.
-- `tests/comments.rs`: comments, thumbs-up and pin on a task and on a person through the shared routes; a kind that takes no comments, or a record that does not exist, is a 404.
+- `tests/suite/people.rs`: guest is redirected; the directory's order; the workload counts on a card and in the record; create with its defaults, its choices and its refusals; a duplicate name and its confirmation.
+- `tests/suite/people_views.rs`: each view's rows equal its count; search in both scripts; tag and organization facets on rows and counts; the tags and organizations the page names.
+- `tests/suite/person_editing.rs`: guest is redirected; a save writes only what it carries; an empty name, a bad address and a stale revision are refused; tags keep their first spelling and stop at five; delete, restore by operation, and what each audits; bulk delete and its Undo.
+- `tests/suite/task_owner.rs`: a task is given and taken back, with its audit entries; only a live assignable person can be given one; the owner facet; a trashed owner stays on the task.
+- `tests/suite/comments.rs`: comments, thumbs-up and pin on a task and on a person through the shared routes; a kind that takes no comments, or a record that does not exist, is a 404.
 - JS: initials in both scripts, the tag field, the create form and its duplicate path, the person card.
 
 ## Audit items
