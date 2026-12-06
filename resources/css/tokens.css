@@ -1332,6 +1332,28 @@ mark.mention-typed button:hover {
 .home-headline {
     animation: home-headline 640ms var(--ease-rise) backwards;
 }
+/* A muted 12 px link on Home keeps a hit area of 24 px, 44 px under a coarse pointer (HOME-B14). */
+.home-hit {
+    position: relative;
+}
+.home-hit::after {
+    content: '';
+    position: absolute;
+    inset: -4px -8px;
+}
+@media (pointer: coarse) {
+    .home-hit::after {
+        inset: -14px -8px;
+    }
+}
+/* A home row's title wraps to two lines, then ends in an ellipsis, aligned to the page's reading start. */
+.home-title {
+    display: -webkit-box;
+    overflow: hidden;
+    text-align: start;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+}
 @keyframes home-headline {
     from {
         opacity: 0;
