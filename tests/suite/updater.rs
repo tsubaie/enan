@@ -2,9 +2,9 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use app::actions::updater::Updater;
 use app::http::handlers::{sessions, update_checks, update_statuses, updates};
 use app::models::{AuditEntry, User};
+use app::services::updater::Updater;
 use app::support::updater::{Command, Image, PREVIOUS, Phase, State, Status, Store, recreation};
 use laravel::process::{self, Invocation};
 use laravel::testing::prelude::*;

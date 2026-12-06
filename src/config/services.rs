@@ -35,6 +35,19 @@ pub struct Operations {
     /// ADMIN-B56: where the updater leaves its status and reads Administration's requests.
     #[env("ENAN_UPDATER_DIR", default = "storage/app/updater")]
     pub updater_dir: String,
+    #[env("ENAN_DOCKER_SOCKET", default = "/var/run/docker.sock")]
+    pub docker_socket: String,
+    #[env("ENAN_APP_SERVICE", default = "app")]
+    pub app_service: String,
+    #[env("ENAN_UPDATE_INTERVAL_SECONDS", default = 86400)]
+    pub update_interval_seconds: u64,
+    #[env("ENAN_HEALTH_TIMEOUT_SECONDS", default = 180)]
+    pub health_timeout_seconds: u64,
+    #[env("ENAN_STOP_TIMEOUT_SECONDS", default = 35)]
+    pub stop_timeout_seconds: u64,
+    /// Docker names a container's host after its id.
+    #[env("HOSTNAME")]
+    pub hostname: Option<String>,
 }
 
 // The sections hold secrets, so their debug output names them without their values...

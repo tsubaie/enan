@@ -3,17 +3,14 @@ use laravel::prelude::*;
 
 use crate::actions::backups;
 use crate::jobs::CreateBackup;
-use crate::models::{BackupPolicy, QueuedJob, User};
+use crate::models::{BackupPolicy, User};
 use crate::support::locale::Locale;
 
 /// ADMIN-B12: the backups and the restore notice.
 pub async fn index(user: Authenticated<User>, request: Request) -> laravel::Result<Page> {
     user.authorize(BackupPolicy::view_any, ()).await?;
 
-    let in_progress = QueuedJob::query()
-        .filter(QueuedJob::payload.like("%CreateBackup%"))
-        .exists()
-        .await?;
+    let in_progress = backups::in_progress().await?;
 
     Ok(inertia::render(
         "admin/Backups",

@@ -3,9 +3,9 @@ use laravel::time::{Timestamp, ToSpan};
 
 use crate::actions::notifications::{emit, reminded_since};
 use crate::actions::settings;
-use crate::http::middleware::TIMEZONE;
 use crate::models::{Kpi, KpiReading, NotificationKind, NotificationSubject, Task};
 use crate::support::kpis::Period;
+use crate::support::settings::TIMEZONE;
 
 /// The hour of the workspace's day from which the reminders go out.
 const HOUR: i8 = 4;

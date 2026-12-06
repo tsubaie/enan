@@ -11,7 +11,7 @@ use serde_json::json;
 
 use crate::actions::{audit, settings};
 use crate::config::services::Operations;
-use crate::models::{AuditEntry, Backup, BackupFile, User};
+use crate::models::{AuditEntry, Backup, BackupFile, QueuedJob, User};
 use crate::support::digest::sha256_file;
 
 const MANIFEST: &str = "manifest.json";
@@ -327,6 +327,14 @@ pub async fn delete(actor: &User, dir: &Path, id: &str) -> laravel::Result<bool>
     .await?;
 
     Ok(true)
+}
+
+/// ADMIN-B12: whether a backup job is currently queued or running.
+pub async fn in_progress() -> laravel::Result<bool> {
+    QueuedJob::query()
+        .filter(QueuedJob::payload.like("%CreateBackup%"))
+        .exists()
+        .await
 }
 
 /// ADMIN-B44: the backup's folder as one archive, only when it verifies as a restore would require.

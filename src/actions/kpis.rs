@@ -12,17 +12,25 @@ use laravel::validation::Sometimes;
 use serde::Serialize;
 
 use crate::actions::tasks::Owner;
-use crate::actions::{audit, comments};
+use crate::actions::{audit, comments, settings};
 use crate::events::{KpiLeftOffTarget, KpiReadingRecorded, KpiWentOffTarget};
 use crate::models::{Direction, Frequency, Kpi, KpiPolicy, KpiReading, KpiTarget, Objective, Person, Unit, User};
 use crate::support::kpis::{
-    Compare, Facts, KpiSort, KpiView, MeasuredAt, Meta, PeriodView, Point, Status, Target, needs_attention,
-    search_text, severity, thresholds,
+    Compare, Facts, KpiSort, KpiView, MeasuredAt, Meta, PeriodView, Point, Status, Target, Thresholds, needs_attention,
+    search_text, severity,
 };
 use crate::support::search::normalize;
 use crate::support::tasks::today;
 
 const PAGE: u64 = 50;
+
+/// The one place the scorecard reads its thresholds from.
+pub async fn thresholds() -> laravel::Result<Thresholds> {
+    // The setting is validated when saved (ADMIN-B09); anything unreadable falls back to the defaults.
+    let saved = settings::get("kpis.status_thresholds").await?;
+
+    Ok(serde_json::from_value(saved).unwrap_or_default())
+}
 
 /// KPIS-B26: a scorecard is a bounded instrument. This is how many live KPIs, and apart from them how
 /// many deleted ones, one reading of it considers, so a full trash never crowds a live KPI out.

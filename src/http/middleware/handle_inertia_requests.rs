@@ -4,9 +4,9 @@ use laravel::prelude::*;
 use laravel::str::Uuid;
 
 use crate::actions;
-use crate::http::middleware::{ARABIC_NUMERALS, NAME, THEME, USER_NUMERALS, WALLPAPER};
 use crate::models::User;
 use crate::support::locale::Locale;
+use crate::support::settings::{ARABIC_NUMERALS, NAME, THEME, USER_NUMERALS, WALLPAPER};
 
 pub struct HandleInertiaRequests;
 

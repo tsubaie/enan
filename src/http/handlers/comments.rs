@@ -24,7 +24,7 @@ pub async fn destroy(user: Authenticated<User>, comment: Comment) -> laravel::Re
 }
 
 /// The record a comment sits on must exist, be of a kind that takes comments, and let this member comment.
-pub async fn commentable(user: &Authenticated<User>, kind: &str, id: Uuid) -> laravel::Result<()> {
+pub(super) async fn commentable(user: &Authenticated<User>, kind: &str, id: Uuid) -> laravel::Result<()> {
     match kind {
         "task" => {
             let task = Task::find(id).await?.or_abort(404)?;

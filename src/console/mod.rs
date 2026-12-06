@@ -1,9 +1,9 @@
 use laravel::console::{Console, command};
 use laravel::schedule::{self, Schedule};
 
-use crate::actions::updater::Updater;
 use crate::actions::{backups, reminders};
 use crate::jobs::{CreateBackup, PurgeNotifications, PurgeTrash, SendKpiReminders, SendTaskReminders};
+use crate::services::updater::Updater;
 
 // Times are UTC, as the framework's schedule is.
 #[schedule::tasks]
@@ -25,7 +25,7 @@ fn schedule(schedule: &mut Schedule) {
 pub async fn run_updater(console: &mut Console) -> laravel::Result<u8> {
     console.info("Watching the app's channel for new images.");
 
-    Updater::from_env().run().await?;
+    Updater::from_config().run().await?;
 
     Ok(0)
 }

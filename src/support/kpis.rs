@@ -82,14 +82,6 @@ impl Default for Thresholds {
     }
 }
 
-/// The one place the scorecard reads its thresholds from.
-pub async fn thresholds() -> laravel::Result<Thresholds> {
-    // The setting is validated when saved (ADMIN-B09); anything unreadable falls back to the defaults.
-    let saved = crate::actions::settings::get("kpis.status_thresholds").await?;
-
-    Ok(serde_json::from_value(saved).unwrap_or_default())
-}
-
 /// One reporting period of a KPI's cadence: 1 to 12 monthly, 1 to 4 quarterly, 1 annually.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct Period {
