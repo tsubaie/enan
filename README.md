@@ -6,7 +6,7 @@ So far the app has the app shell, the home page, sign-in with a password or an e
 
 ## Getting started
 
-You need Rust 1.99 or newer, Node 22.18 or newer, and Docker for the PostgreSQL 19 database (or a server of your own: set `DATABASE_URL` in `.env`, and give its role `CREATEDB`, which the tests need).
+You need Rust 1.99 or newer, Node 22.18 or newer, and Docker for the PostgreSQL 19 database (or a server of your own: set `DATABASE_URL` in `.env`). The tests always use role `enan` on `127.0.0.1:5432`, the address in `src/testing.rs`, and that role needs `CREATEDB`.
 
 ```sh
 cp .env.example .env

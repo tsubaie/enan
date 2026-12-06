@@ -43,6 +43,11 @@ export default function Backups({ backups }: Props) {
                     </Button>
                 </div>
             </div>
+            {status === 'backup-unavailable' && (
+                <p role="status" className="mb-4 text-sm text-text-muted">
+                    {t('backupUnavailable')}
+                </p>
+            )}
             {status === 'backup-started' && (
                 <p role="status" className="mb-4 text-sm text-text-muted">
                     {t('backupStarted')} {t('backupInProgress')}

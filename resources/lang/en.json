@@ -682,6 +682,7 @@
         "thresholdOrderHigher": "“{onName}” has to start at or above where “{nearName}” starts.",
         "thresholdOrderLower": "“{nearName}” has to end at or above where “{onName}” ends.",
         "backupStarted": "Backup started.",
+        "backupUnavailable": "Backups are not available yet: they are being rebuilt for PostgreSQL.",
         "backupInProgress": "Backup in progress. It appears in the list below when it finishes.",
         "backupWaitingRunnerOff": "This backup is waiting to run, but background jobs are turned off on this server, so it will not be made until they are turned on (JOBS_ENABLED=true) and the app is restarted.",
         "backupRunnerOff": "Background jobs are turned off on this server (JOBS_ENABLED=false), so no backup can be made here until they are turned on and the app is restarted.",

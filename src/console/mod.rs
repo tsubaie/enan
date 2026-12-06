@@ -1,5 +1,3 @@
-use std::path::PathBuf;
-
 use laravel::console::{Console, command};
 use laravel::schedule::{self, Schedule};
 
@@ -14,22 +12,11 @@ fn schedule(schedule: &mut Schedule) {
     schedule.job(PurgeTrash).daily_at("03:30");
 }
 
-/// Restore a backup's database over a database file. Stop the application first.
+/// Restore a backup's database. Refuses until restore is rebuilt on `pg_restore`.
 #[command("backup:restore")]
-pub async fn restore_backup(
-    /// The id of the backup, as the Backups page lists it.
-    id: String,
-    /// The database file to replace, such as storage/app/database.sqlite.
-    #[arg(long)]
-    to: PathBuf,
-    /// Restore although the database looks open: its `-shm` file is left from a crash.
-    #[arg(long)]
-    force: bool,
-    console: &mut Console,
-) -> laravel::Result<u8> {
-    // shortcut: restore copied a SQLite file; it refuses until it is rebuilt on `pg_restore`.
-    let _ = (id, to, force);
+pub async fn restore_backup(console: &mut Console) -> laravel::Result<u8> {
     console.error(backups::UNAVAILABLE);
 
+    // A refusal is a failure to the script that called this.
     Ok(1)
 }
