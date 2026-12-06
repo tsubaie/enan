@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 
 import { cn } from '@/lib/cn';
 
@@ -66,7 +66,34 @@ type GaugeProps = {
     children: ReactNode;
 };
 
-const GAUGE = { centre: 104, radius: 83, width: 26 };
+const GAUGE = { centre: 104, radius: 83, width: 26, corner: 6 };
+
+// The band the gauge is drawn in, with its four corners at the feet rounded a little. Both arcs
+// are clipped to it, because a round line cap would be a full half circle and reach past the feet.
+const gaugeBand = (() => {
+    const { centre: o, corner } = GAUGE;
+    const outer = GAUGE.radius + GAUGE.width / 2;
+    const inner = GAUGE.radius - GAUGE.width / 2;
+    // Where each corner's circle touches the foot line (x) and its arc (x, y), from the centre.
+    const outerFoot = Math.sqrt((outer - corner) ** 2 - corner ** 2);
+    const innerFoot = Math.sqrt((inner + corner) ** 2 - corner ** 2);
+    const outerArc = [(outerFoot * outer) / (outer - corner), (corner * outer) / (outer - corner)] as const;
+    const innerArc = [(innerFoot * inner) / (inner + corner), (corner * inner) / (inner + corner)] as const;
+    const at = (x: number, y = 0) => `${(o + x).toFixed(2)} ${(o - y).toFixed(2)}`;
+    const round = `A ${corner} ${corner} 0 0 1`;
+
+    return [
+        `M ${at(-outerFoot)}`,
+        `${round} ${at(-outerArc[0], outerArc[1])}`,
+        `A ${outer} ${outer} 0 0 1 ${at(outerArc[0], outerArc[1])}`,
+        `${round} ${at(outerFoot)}`,
+        `L ${at(innerFoot)}`,
+        `${round} ${at(innerArc[0], innerArc[1])}`,
+        `A ${inner} ${inner} 0 0 0 ${at(-innerArc[0], innerArc[1])}`,
+        `${round} ${at(-innerFoot)}`,
+        'Z',
+    ].join(' ');
+})();
 
 function gaugePath(portion: number) {
     const angle = Math.PI * (1 - portion);
@@ -81,6 +108,7 @@ function gaugePath(portion: number) {
 // dependency of this application. It fills from the edge the reader starts at, so it mirrors in RTL.
 export function Gauge({ achievement, tone, label, start, end, children }: GaugeProps) {
     const portion = portionOf(achievement);
+    const band = useId();
 
     return (
         <div className="grid justify-items-center gap-1.5">
@@ -93,17 +121,22 @@ export function Gauge({ achievement, tone, label, start, end, children }: GaugeP
                     aria-label={label}
                     className="block rtl:-scale-x-100"
                 >
-                    <path d={gaugePath(1)} fill="none" strokeWidth={GAUGE.width} className="stroke-border" />
-                    {portion > 0 && (
-                        <path
-                            // The arc travels between two readings in place; a new one draws itself.
-                            d={gaugePath(portion)}
-                            fill="none"
-                            pathLength={1}
-                            strokeWidth={GAUGE.width}
-                            className={cn('meter-arc', strokes[tone])}
-                        />
-                    )}
+                    <clipPath id={band}>
+                        <path d={gaugeBand} />
+                    </clipPath>
+                    <g clipPath={`url(#${band})`}>
+                        <path d={gaugePath(1)} fill="none" strokeWidth={GAUGE.width} className="stroke-border" />
+                        {portion > 0 && (
+                            <path
+                                // The arc travels between two readings in place; a new one draws itself.
+                                d={gaugePath(portion)}
+                                fill="none"
+                                pathLength={1}
+                                strokeWidth={GAUGE.width}
+                                className={cn('meter-arc', strokes[tone])}
+                            />
+                        )}
+                    </g>
                 </svg>
                 <div className="absolute inset-x-0 bottom-1 grid justify-items-center gap-1">{children}</div>
             </div>
