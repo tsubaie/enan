@@ -167,7 +167,6 @@ pub const KINDS: &[(&str, &[&str])] = &[
     ("kpis", &["kpi", "objective"]),
     ("users", &["user"]),
     ("settings", &["setting", "mail_settings"]),
-    ("ai", &["ai_credentials"]),
     ("maintenance", &["backup", "export", "job", "trash"]),
 ];
 

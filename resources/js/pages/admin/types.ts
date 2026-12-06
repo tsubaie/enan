@@ -11,12 +11,6 @@ export function settingOf(settings: Setting[], key: string): Setting {
     return found;
 }
 
-/** ADMIN-B24: the AI connection: where the key comes from, never the key. */
-export type Ai = {
-    source: 'saved' | 'environment' | 'none';
-    connection: { state: 'untested' | 'ok' | 'failed'; checked_at: string | null; error: string | null };
-};
-
 /** The panel every Administration list sits in. */
 export const panel = 'divide-y divide-border/70 overflow-hidden rounded-xl border bg-bg/50';
 /** The small rounded action beside a row. */

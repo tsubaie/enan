@@ -42,7 +42,7 @@ export default function Settings({ settings, people }: Props) {
                 <RetentionSection settings={settings} save={save} />
                 <p className="mt-8 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm font-light text-text-muted">
                     {t('settingsElsewhere')}
-                    {(['tasks', 'objectives', 'ai', 'notes'] as const).map((page) => (
+                    {(['tasks', 'objectives', 'notes'] as const).map((page) => (
                         <Link
                             key={page}
                             href={`/admin/${page}`}

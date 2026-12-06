@@ -111,8 +111,6 @@ async fn admin_b07_an_unknown_key_or_a_wrong_value_is_refused(app: Application) 
             "notes.templates",
             json!([{ "id": "a", "labels": {}, "enabled": true, "body": { "en": "x".repeat(20_001) } }]),
         ),
-        ("ai.model.default", json!("claude")),
-        ("ai.monthly_budget_micros", json!(0)),
         (
             "workspace.principal_person_id",
             json!(laravel::str::uuid7().to_string()),

@@ -15,12 +15,6 @@ pub const WORKSPACE_KEYS: &[&str] = &[
     "retention.trash_days",
     "retention.backup_count",
     "auth.sign_in_methods",
-    "ai.model.default",
-    "ai.model.fast",
-    "ai.model.transcription",
-    "ai.enabled_capabilities",
-    "ai.monthly_budget_micros",
-    "ai.fallbacks",
     "notes.types",
     "notes.default_type",
     "notes.templates",
@@ -33,13 +27,6 @@ pub const USER_KEYS: &[&str] = &["user.locale", "user.timezone", "user.theme", "
 
 pub const WALLPAPERS: &[&str] = &["ribbon", "copper", "jade", "neon", "folds", "stone", "arc", "sky"];
 pub const SIGN_IN_METHODS: &[&str] = &["password", "code", "google", "passkey"];
-pub const AI_CAPABILITIES: &[&str] = &[
-    "tasks.breakdown",
-    "notes.refine",
-    "notes.suggest_tags",
-    "notes.transcribe",
-    "kpis.narrative",
-];
 
 pub fn default_of(key: &str) -> Option<Value> {
     Some(match key {
@@ -47,9 +34,7 @@ pub fn default_of(key: &str) -> Option<Value> {
         "workspace.name" => json!(laravel::config().app.name),
         "workspace.timezone" => json!(laravel::config().section::<Workspace>().timezone),
         // `tasks.default_view`: none chosen means the view is worked out from what is due.
-        "workspace.principal_person_id" | "ai.monthly_budget_micros" | "notes.default_type" | "tasks.default_view" => {
-            Value::Null
-        }
+        "workspace.principal_person_id" | "notes.default_type" | "tasks.default_view" => Value::Null,
         "workspace.default_locale" | "user.locale" => json!("en"),
         "user.timezone" => json!("UTC"),
         "workspace.arabic_numerals" => json!(false),
@@ -57,11 +42,6 @@ pub fn default_of(key: &str) -> Option<Value> {
         "retention.trash_days" => json!(30),
         "retention.backup_count" => json!(14),
         "auth.sign_in_methods" => json!(["password", "code", "google"]),
-        "ai.model.default" => json!("anthropic/claude-opus-5"),
-        "ai.model.fast" => json!("anthropic/claude-sonnet-5"),
-        "ai.model.transcription" => json!("openai/whisper-large-v3"),
-        "ai.enabled_capabilities" => json!(AI_CAPABILITIES),
-        "ai.fallbacks" => json!(true),
         "notes.types" | "notes.templates" => json!([]),
         "kpis.status_thresholds" => json!({
             "higher": { "on": 0.99, "near": 0.85 },
@@ -84,20 +64,12 @@ pub fn accept(key: &str, value: &Value) -> Option<Value> {
         "workspace.principal_person_id" => value.is_null() || value.as_str().is_some_and(is_uuid),
         "workspace.default_locale" | "user.locale" => one_of(value, &["en", "ar"]),
         "workspace.timezone" | "user.timezone" => value.as_str().is_some_and(is_timezone),
-        "workspace.arabic_numerals" | "ai.fallbacks" => value.is_boolean(),
+        "workspace.arabic_numerals" => value.is_boolean(),
         "workspace.wallpaper" => one_of(value, WALLPAPERS),
         // ADMIN-B48: 0 means never.
         "retention.trash_days" => whole_within(value, 3650),
         "retention.backup_count" => whole_within(value, 100),
         "auth.sign_in_methods" => !list(value)?.is_empty() && each_one_of(value, SIGN_IN_METHODS),
-        "ai.model.default" | "ai.model.fast" | "ai.model.transcription" => value.as_str().is_some_and(is_model_id),
-        "ai.enabled_capabilities" => each_one_of(value, AI_CAPABILITIES),
-        "ai.monthly_budget_micros" => {
-            value.is_null()
-                || value
-                    .as_u64()
-                    .is_some_and(|micros| (1..=1_000_000_000_000_000).contains(&micros))
-        }
         "notes.types" => is_vocabularies(value, false),
         "notes.templates" => is_vocabularies(value, true),
         "notes.default_type" => value.is_null() || value.as_str().is_some_and(|id| id.len() <= MAX_ID),
@@ -111,22 +83,6 @@ pub fn accept(key: &str, value: &Value) -> Option<Value> {
     };
 
     valid.then(|| value.clone())
-}
-
-/// ADMIN-B23: a namespaced OpenRouter model id, such as `anthropic/claude-opus-5` or `~openai/gpt:free`.
-pub fn is_model_id(id: &str) -> bool {
-    let id = id.strip_prefix('~').unwrap_or(id);
-    let Some((provider, model)) = id.split_once('/') else {
-        return false;
-    };
-    let provider_ok = !provider.is_empty()
-        && provider
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-');
-    let model_ok = model.starts_with(|c: char| c.is_ascii_alphanumeric())
-        && model.chars().all(|c| c.is_ascii_alphanumeric() || "._:-".contains(c));
-
-    id.len() <= 200 && provider_ok && model_ok
 }
 
 pub fn is_timezone(zone: &str) -> bool {

@@ -30,11 +30,10 @@ export default function Overview(summary: Summary) {
 
 Overview.layout = adminLayout;
 
-const attentionTarget: Record<Attention, { page: AdminPage; action: 'reviewJobs' | 'openBackups' | 'openAi' }> = {
+const attentionTarget: Record<Attention, { page: AdminPage; action: 'reviewJobs' | 'openBackups' }> = {
     failedJobs: { page: 'jobs', action: 'reviewJobs' },
     noBackup: { page: 'backups', action: 'openBackups' },
     staleBackup: { page: 'backups', action: 'openBackups' },
-    aiFailed: { page: 'ai', action: 'openAi' },
 };
 
 function AttentionList({ items, summary }: { items: Attention[]; summary: Summary }) {
@@ -67,9 +66,7 @@ function AttentionList({ items, summary }: { items: Attention[]; summary: Summar
                                     ? t('attentionFailedJobs', { count: summary.failed_jobs })
                                     : item === 'noBackup'
                                       ? t('attentionNoBackup')
-                                      : item === 'staleBackup'
-                                        ? t('attentionStaleBackup')
-                                        : t('attentionAiFailed')}
+                                      : t('attentionStaleBackup')}
                             </span>
                         </span>
                         <Link href={`/admin/${attentionTarget[item].page}`} className={chipLink}>
@@ -133,16 +130,6 @@ function PageStatus({ page, summary }: { page: AdminPage; summary: Summary }) {
     switch (page) {
         case 'users':
             return t('overviewMembers', summary.members);
-        case 'ai':
-            return t(
-                summary.ai.source === 'none'
-                    ? 'disabledAI'
-                    : summary.ai.connection.state === 'ok'
-                      ? 'connected'
-                      : summary.ai.connection.state === 'failed'
-                        ? 'aiConnectionFailed'
-                        : 'aiNotTested',
-            );
         case 'jobs':
             return summary.failed_jobs
                 ? t('overviewJobsFailed', { count: summary.failed_jobs })

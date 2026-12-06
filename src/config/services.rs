@@ -15,15 +15,6 @@ pub struct MailServer {
     pub from: Option<String>,
 }
 
-/// ADMIN-B23: the AI provider's key from the server's environment. One saved in Administration takes its place.
-#[derive(Clone, Section)]
-pub struct OpenRouter {
-    #[env("OPENROUTER_API_KEY")]
-    pub api_key: Option<String>,
-    #[env("OPENROUTER_URL", default = "https://openrouter.ai/api/v1")]
-    pub url: String,
-}
-
 /// ADMIN-B02 and ADMIN-B12: what only the operator of the server sets.
 #[derive(Clone, Section)]
 pub struct Operations {
@@ -46,4 +37,4 @@ macro_rules! redacted_debug {
     )*};
 }
 
-redacted_debug!(MailServer, OpenRouter, Operations);
+redacted_debug!(MailServer, Operations);

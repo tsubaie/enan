@@ -4,7 +4,7 @@ import { adminPageOf, adminSections } from './admin-sections';
 
 test('ADMIN-B40: the pages are grouped as Workspace, Work and strategy, and Maintenance', () => {
     expect(adminSections.map((section) => section.pages.map((entry) => entry.page))).toEqual([
-        ['settings', 'ai', 'users', 'signin', 'mail'],
+        ['settings', 'users', 'signin', 'mail'],
         ['tasks', 'notes', 'objectives'],
         ['backups', 'jobs', 'audit'],
     ]);

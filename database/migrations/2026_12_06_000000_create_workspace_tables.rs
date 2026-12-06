@@ -60,14 +60,5 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
             table.string("from_address");
             table.timestamps();
         })
-        .await?;
-
-    tx.schema()
-        .create("ai_credentials", |table| {
-            table.uuid("id").primary();
-            table.string("provider").unique();
-            table.text("api_key");
-            table.timestamps();
-        })
         .await
 }

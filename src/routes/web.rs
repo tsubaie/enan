@@ -4,9 +4,9 @@ use laravel::prelude::*;
 
 use crate::http::handlers::{
     account, account_emails, account_other_sessions, account_passwords, account_preferences, account_sessions,
-    admin_overview, ai_connection_tests, ai_credentials, ai_settings, audit_entries, backup_downloads, backups,
-    exports, google_sign_ins, job_retries, jobs, mail_settings, mail_tests, note_settings, recovery, settings,
-    sign_in_methods, task_settings, user_password_resets, user_people, users, workspace_setup,
+    admin_overview, audit_entries, backup_downloads, backups, exports, google_sign_ins, job_retries, jobs,
+    mail_settings, mail_tests, note_settings, recovery, settings, sign_in_methods, task_settings, user_password_resets,
+    user_people, users, workspace_setup,
 };
 use crate::http::handlers::{
     code_logins, comment_likes, comment_pins, comments, committee_orders, committee_restorations, committees, home,
@@ -144,10 +144,6 @@ pub fn routes(route: &mut Router) {
         route.put("/admin/mail", mail_settings::update);
         route.delete("/admin/mail", mail_settings::destroy);
         route.post("/admin/mail/test", mail_tests::store);
-        route.get("/admin/ai", ai_settings::show);
-        route.put("/admin/ai/key", ai_credentials::update);
-        route.delete("/admin/ai/key", ai_credentials::destroy);
-        route.post("/admin/ai/test", ai_connection_tests::store);
         route.get("/admin/backups", backups::index);
         route.post("/admin/backups", backups::store);
         route.delete("/admin/backups/{backup}", backups::destroy);

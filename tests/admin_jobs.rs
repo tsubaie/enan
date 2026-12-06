@@ -255,9 +255,7 @@ async fn admin_b39_the_overview_says_what_needs_the_administrator(app: Applicati
         .equals("members.active", 1)
         .equals("members.admins", 1)
         .equals("active_jobs", 0)
-        .equals("failed_jobs", 1)
-        .equals("ai.source", "none")
-        .equals("ai.connection.state", "untested");
+        .equals("failed_jobs", 1);
 
     Ok(())
 }

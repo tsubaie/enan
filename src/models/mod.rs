@@ -9,7 +9,6 @@ mod task;
 mod task_completion;
 mod user;
 
-mod ai_credential;
 mod backup;
 mod job;
 mod mail_settings;
@@ -28,7 +27,6 @@ pub use task::{Task, TaskFactory, TaskPolicy, TaskPriority, TaskStatus};
 pub use task_completion::{TaskCompletion, TaskCompletionItem};
 pub use user::{Role, User, UserFactory, UserPolicy};
 
-pub use ai_credential::{AiCredential, AiCredentialPolicy};
 pub use backup::{Backup, BackupFile, BackupPolicy};
 pub use job::{FailedJob, JobPolicy, QueuedJob};
 pub use mail_settings::{MailSettings, MailSettingsPolicy};
