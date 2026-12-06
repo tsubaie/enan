@@ -9,7 +9,7 @@ import { Field } from '@/components/Field';
 import { Input } from '@/components/Input';
 import type { BulkAction } from '@/entity/core/types';
 
-import type { Task } from './types';
+import { progressOf, type Task } from './types';
 
 // TASKS-B09: the bulk bar's "Group under a new parent". The rows on screen are top-level tasks, so
 // the one thing that rules a selection out is a task that already has a checklist (TASKS-I01).
@@ -19,7 +19,7 @@ export function useGroupAction(): BulkAction<Task> {
     return {
         id: 'group',
         label: t('group'),
-        enabled: (tasks) => tasks.length >= 2 && tasks.every((task) => !task.subtasks),
+        enabled: (tasks) => tasks.length >= 2 && tasks.every((task) => !progressOf(task)),
         render: (tasks, finish) => <GroupDialog tasks={tasks} finish={finish} />,
     };
 }

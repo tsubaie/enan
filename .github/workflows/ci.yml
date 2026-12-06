@@ -71,6 +71,8 @@ jobs:
 
             - uses: Swatinem/rust-cache@v2
               with:
+                  # The journeys' job (below) builds the same debug binary from this cache.
+                  shared-key: debug
                   cache-on-failure: true
 
             - name: Lint
@@ -179,12 +181,67 @@ jobs:
             - name: Smoke-test the image
               run: scripts/build/smoke-image.sh "$IMAGE" linux/amd64 "${{ github.sha }}"
 
+    # The journeys (e2e/) in a real browser, on every change, beside the other jobs: the app built
+    # from this commit, started as the image starts it, on an empty database. The image job checks
+    # the image itself starts and answers.
+    browser:
+        name: Browser journeys
+        runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
+        timeout-minutes: 30
+        env:
+            CARGO_TERM_COLOR: always
+            CARGO_INCREMENTAL: 0
+            CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
+            E2E_DATABASE_URL: postgres://enan@127.0.0.1/enan_e2e
+        steps:
+            - uses: actions/checkout@v7
+            - uses: dtolnay/rust-toolchain@stable
+            - uses: Swatinem/rust-cache@v2
+              with:
+                  shared-key: debug
+                  # The Rust job writes this cache.
+                  save-if: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24
+                  cache: npm
+            - run: npm ci
+            - id: playwright
+              run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+            - uses: actions/cache@v6
+              with:
+                  path: ~/.cache/ms-playwright
+                  key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+            - run: npx playwright install --with-deps chromium
+            - name: Browser journeys
+              run: scripts/build/e2e.sh
+            - if: failure()
+              uses: actions/upload-artifact@v7
+              with:
+                  name: browser-journeys
+                  path: test-results/
+                  retention-days: 7
+        services:
+            postgres:
+                image: postgres:19
+                env:
+                    POSTGRES_USER: enan
+                    POSTGRES_DB: enan_e2e
+                    POSTGRES_HOST_AUTH_METHOD: trust
+                ports:
+                    - 5432:5432
+                options: >-
+                    --health-cmd "pg_isready -U enan -d enan_e2e"
+                    --health-interval 2s
+                    --health-timeout 5s
+                    --health-retries 30
+
     # One status to require on the branch: it fails if any group above failed or was skipped. The
     # image may be skipped only on a pull request whose changes do not touch it.
     gate:
         name: Gate
         runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
-        needs: [changes, rust, frontend, docker]
+        needs: [changes, rust, frontend, browser, docker]
         if: always()
         steps:
             - name: Check the groups
@@ -193,13 +250,15 @@ jobs:
                   IMAGE_CHANGED: ${{ needs.changes.outputs.image }}
                   RUST_RESULT: ${{ needs.rust.result }}
                   FRONTEND_RESULT: ${{ needs.frontend.result }}
+                  BROWSER_RESULT: ${{ needs.browser.result }}
                   DOCKER_RESULT: ${{ needs.docker.result }}
                   EVENT: ${{ github.event_name }}
               run: |
-                  echo "changes=$CHANGES_RESULT image-changed=$IMAGE_CHANGED rust=$RUST_RESULT frontend=$FRONTEND_RESULT docker=$DOCKER_RESULT event=$EVENT"
+                  echo "changes=$CHANGES_RESULT image-changed=$IMAGE_CHANGED rust=$RUST_RESULT frontend=$FRONTEND_RESULT browser=$BROWSER_RESULT docker=$DOCKER_RESULT event=$EVENT"
                   test "$CHANGES_RESULT" = success
                   test "$RUST_RESULT" = success
                   test "$FRONTEND_RESULT" = success
+                  test "$BROWSER_RESULT" = success
                   if [ "$EVENT" = push ] || [ "$IMAGE_CHANGED" = true ]; then
                     test "$DOCKER_RESULT" = success
                   else

@@ -80,6 +80,13 @@ describe('TaskRow progress', () => {
         expect(screen.getByText('1/3')).toBeTruthy();
         expect(screen.getByText('1 / 3 subtasks')).toBeTruthy();
     });
+
+    it('TASKS-B08: a row a save filled with the checklist says nothing until it reloads', () => {
+        const saved = { ...task, subtasks: [] } as unknown as Task;
+        renderWithMessages(<TaskRow task={saved} today={today} />);
+
+        expect(screen.queryByRole('progressbar')).toBeNull();
+    });
 });
 
 describe('TaskDetail', () => {

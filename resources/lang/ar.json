@@ -935,6 +935,7 @@
         "target": "المستهدف",
         "note": "ملاحظة",
         "addReading": "إضافة قراءة",
+        "noReading": "لا قراءة",
         "noReadings": "لا توجد قراءات بعد.",
         "readingsCaption": "قراءات {name}",
         "futureReading": "مستقبلية",

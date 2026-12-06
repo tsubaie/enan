@@ -935,6 +935,7 @@
         "target": "Target",
         "note": "Note",
         "addReading": "Add reading",
+        "noReading": "No reading",
         "noReadings": "No readings yet.",
         "readingsCaption": "Readings for {name}",
         "futureReading": "Future",
