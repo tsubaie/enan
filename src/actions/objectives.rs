@@ -95,7 +95,15 @@ pub async fn create(user: &User, input: NewObjective) -> laravel::Result<Objecti
         })
         .await?;
 
-        audit::record(user, "objective.created", objective.id, None).await?;
+        audit::record_diff(
+            user,
+            "objective.created",
+            objective.id,
+            audit::Changes::new()
+                .named(&objective.name)
+                .added("name", Some(objective.name.clone())),
+        )
+        .await?;
 
         Ok(objective)
     })
@@ -116,7 +124,16 @@ pub async fn update(user: &User, objective: &Objective, input: EditObjective) ->
             return Ok(false);
         }
 
-        audit::record(user, "objective.updated", objective.id, None).await?;
+        let next = input.name.present().unwrap_or(&objective.name);
+        audit::record_diff(
+            user,
+            "objective.updated",
+            objective.id,
+            audit::Changes::new()
+                .named(next)
+                .diff("name", Some(objective.name.clone()), Some(next.clone())),
+        )
+        .await?;
 
         Ok(true)
     })
@@ -138,7 +155,15 @@ pub async fn delete(user: &User, objective: &Objective, input: DeleteObjective) 
             return Ok(false);
         }
 
-        audit::record(user, "objective.deleted", objective.id, None).await?;
+        audit::record_diff(
+            user,
+            "objective.deleted",
+            objective.id,
+            audit::Changes::new()
+                .named(&objective.name)
+                .removed("name", Some(objective.name.clone())),
+        )
+        .await?;
 
         Ok(true)
     })

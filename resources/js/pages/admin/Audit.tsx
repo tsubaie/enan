@@ -16,6 +16,7 @@ import {
 import { useState, type ReactNode } from 'react';
 import { useMessages, useTranslations } from 'use-intl';
 
+import { AuditDiff, changesOf } from '@/components/AuditDiff';
 import { ChoiceSelect } from '@/components/ChoiceSelect';
 import { DatePicker } from '@/components/DatePicker';
 import { ShowMore } from '@/components/ShowMore';
@@ -319,6 +320,7 @@ export function AuditItem({ row }: { row: Counted }) {
             </span>
             <span className="grid min-w-0 flex-1 gap-1">
                 <span className="text-sm">{sentence}</span>
+                <AuditDiff changes={changesOf(row.details)} />
                 <span className="text-xs font-light text-text-muted">
                     <bdi>{who ?? t('auditSystem')}</bdi>
                     {' · '}

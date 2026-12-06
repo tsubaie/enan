@@ -5,7 +5,7 @@ use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde::Serialize;
 
-use crate::models::{AuditEntry, User};
+use crate::models::{AuditEntry, Committee, Objective, Person, User};
 
 const HISTORY: usize = 30;
 
@@ -15,6 +15,87 @@ pub struct Activity {
     pub actor: Option<String>,
     pub at: Timestamp,
     pub about: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub changes: Option<serde_json::Value>,
+}
+
+/// Before/after values for one audited field (`{ "from": ..., "to": ... }`).
+#[derive(Debug, Clone, Serialize)]
+pub struct FieldDiff {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+}
+
+/// Structured builder for audit `details` payloads (`{ "name"?, "changes": { field: { from, to } } }`).
+#[derive(Debug, Default)]
+pub struct Changes {
+    name: Option<String>,
+    fields: serde_json::Map<String, serde_json::Value>,
+}
+
+impl Changes {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn named(mut self, name: impl Into<String>) -> Self {
+        let clipped = clip(&name.into());
+
+        if !clipped.is_empty() {
+            self.name = Some(clipped);
+        }
+
+        self
+    }
+
+    pub fn diff(mut self, field: &str, from: Option<String>, to: Option<String>) -> Self {
+        let from = from.map(|value| clip(&value)).filter(|value| !value.is_empty());
+        let to = to.map(|value| clip(&value)).filter(|value| !value.is_empty());
+
+        if from != to {
+            self.fields.insert(
+                field.to_owned(),
+                serde_json::to_value(FieldDiff { from, to }).unwrap_or_default(),
+            );
+        }
+
+        self
+    }
+
+    pub fn added(self, field: &str, to: Option<String>) -> Self {
+        self.diff(field, None, to)
+    }
+
+    pub fn removed(self, field: &str, from: Option<String>) -> Self {
+        self.diff(field, from, None)
+    }
+
+    pub fn into_details(self) -> serde_json::Value {
+        let mut map = serde_json::Map::new();
+
+        if let Some(name) = self.name {
+            map.insert("name".to_owned(), serde_json::Value::String(name));
+        }
+        if !self.fields.is_empty() {
+            map.insert("changes".to_owned(), serde_json::Value::Object(self.fields));
+        }
+
+        serde_json::Value::Object(map)
+    }
+}
+
+fn clip(value: &str) -> String {
+    let trimmed = value.trim();
+    let mut chars = trimmed.chars();
+    let head: String = chars.by_ref().take(120).collect();
+
+    if chars.next().is_some() {
+        format!("{head}…")
+    } else {
+        head
+    }
 }
 
 pub struct Part {
@@ -48,6 +129,53 @@ pub async fn record_change(
         action: action,
         subject_id: subject,
         details: details,
+    })
+    .await?;
+
+    Ok(())
+}
+
+pub fn label<T: Serialize>(value: &T) -> Option<String> {
+    match serde_json::to_value(value).ok()? {
+        serde_json::Value::String(text) => Some(text),
+        serde_json::Value::Bool(flag) => Some(flag.to_string()),
+        serde_json::Value::Number(num) => Some(num.to_string()),
+        _ => None,
+    }
+}
+
+pub async fn committee_name(id: Option<Uuid>) -> laravel::Result<Option<String>> {
+    let Some(id) = id else { return Ok(None) };
+    Ok(Committee::query().filter(Committee::id.eq(id)).first().await?.map(|c| c.name))
+}
+
+pub async fn person_name(id: Option<Uuid>) -> laravel::Result<Option<String>> {
+    let Some(id) = id else { return Ok(None) };
+    Ok(Person::query().filter(Person::id.eq(id)).first().await?.map(|p| p.full_name))
+}
+
+pub async fn objective_name(id: Option<Uuid>) -> laravel::Result<Option<String>> {
+    let Some(id) = id else { return Ok(None) };
+    Ok(Objective::query().filter(Objective::id.eq(id)).first().await?.map(|o| o.name))
+}
+
+pub async fn record_diff(actor: &User, action: &str, subject: Uuid, changes: Changes) -> laravel::Result<()> {
+    record_diff_with_reason(actor, action, subject, None, changes).await
+}
+
+pub async fn record_diff_with_reason(
+    actor: &User,
+    action: &str,
+    subject: Uuid,
+    reason: Option<String>,
+    changes: Changes,
+) -> laravel::Result<()> {
+    create!(AuditEntry {
+        actor_id: Some(actor.id),
+        action: action,
+        subject_id: subject,
+        reason: reason,
+        details: changes.into_details(),
     })
     .await?;
 
@@ -89,6 +217,11 @@ pub async fn history(
         .map(|entry| {
             let about = part_names.get(&entry.subject_id).map(|name| (*name).to_owned());
             let verb = entry.action.rsplit('.').next().unwrap_or_default();
+            let changes = entry
+                .details
+                .as_ref()
+                .and_then(|details| details.get("changes"))
+                .cloned();
 
             Activity {
                 action: if about.is_some() {
@@ -99,6 +232,7 @@ pub async fn history(
                 actor: name_of(entry.actor_id),
                 at: entry.created_at,
                 about,
+                changes,
             }
         })
         .collect();
@@ -109,6 +243,7 @@ pub async fn history(
         actor: name_of(part.added_by),
         at: part.added_at,
         about: Some(part.name.clone()),
+        changes: None,
     }));
     // A part that is older than the record joined it later (tasks grouped under a new one): what
     // was done to it before then is its own history, not the record's.
@@ -118,9 +253,13 @@ pub async fn history(
     let mut history: Vec<Activity> = Vec::new();
 
     for activity in all {
-        let repeats = history.last().is_some_and(|last| {
-            last.action == activity.action && last.actor == activity.actor && last.about == activity.about
-        });
+        let repeats = activity.changes.is_none()
+            && history.last().is_some_and(|last| {
+                last.changes.is_none()
+                    && last.action == activity.action
+                    && last.actor == activity.actor
+                    && last.about == activity.about
+            });
 
         // A field saved ten times in a row is one edit to the reader...
         if !repeats {

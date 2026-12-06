@@ -117,13 +117,29 @@ pub async fn update(actor: &User, key: &str, value: &Value) -> laravel::Result<R
 
 /// Saves and audits without the registry's checks, for a caller that has made them (setup, recovery).
 pub async fn write(actor: Option<&User>, key: &str, value: &Value) -> laravel::Result<()> {
+    let previous = Setting::query()
+        .filter(Setting::owner.eq(Setting::WORKSPACE) & Setting::key.eq(key))
+        .first()
+        .await?
+        .map(|row| row.value);
+
     store(Setting::WORKSPACE, key, value, actor).await?;
 
     // A note vocabulary can be long, so the log names it without copying it.
     let details = if key.starts_with("notes.") {
         json!({ "key": key })
     } else {
-        json!({ "key": key, "value": value })
+        let diff = audit::Changes::new().diff(
+            key,
+            previous.as_ref().and_then(audit::label),
+            audit::label(value),
+        );
+        let mut map = diff.into_details();
+        if let Some(obj) = map.as_object_mut() {
+            obj.insert("key".to_owned(), json!(key));
+            obj.insert("value".to_owned(), value.clone());
+        }
+        map
     };
 
     audit::record_change(actor, "setting.updated", AuditEntry::WORKSPACE, details).await

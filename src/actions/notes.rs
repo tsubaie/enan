@@ -407,11 +407,21 @@ pub async fn update(user: &User, note: &Note, input: EditNote) -> laravel::Resul
             tags.as_deref().unwrap_or(&note.tags.0),
         ));
 
-    let mut changed = changes(note, &input);
-    let rewritten = changed.contains(&"note.content_changed");
+    let title = input.title.present().unwrap_or(&note.title);
+    let mut changed = changes(note, &input, title).await?;
+    let rewritten = changed.iter().any(|(action, _)| *action == "note.content_changed");
 
     if let Some(tags) = tags {
-        changed.extend((tags != note.tags.0).then_some("note.tags_changed"));
+        if tags != note.tags.0 {
+            changed.push((
+                "note.tags_changed",
+                audit::Changes::new().named(title).diff(
+                    "tags",
+                    (!note.tags.0.is_empty()).then(|| note.tags.0.join(", ")),
+                    (!tags.is_empty()).then(|| tags.join(", ")),
+                ),
+            ));
+        }
         save = save.tags(Json(tags));
     }
     // Nothing changed: the note keeps its revision and who last touched it.
@@ -424,8 +434,8 @@ pub async fn update(user: &User, note: &Note, input: EditNote) -> laravel::Resul
             return Ok(false);
         }
 
-        for action in changed {
-            audit::record(user, action, note.id, None).await?;
+        for (action, diff) in changed {
+            audit::record_diff(user, action, note.id, diff).await?;
         }
         if rewritten {
             mention(note, content).await?;
@@ -436,24 +446,55 @@ pub async fn update(user: &User, note: &Note, input: EditNote) -> laravel::Resul
     .await
 }
 
-fn changes(note: &Note, input: &EditNote) -> Vec<&'static str> {
-    fn differs<T: PartialEq>(sent: &Sometimes<T>, current: &T) -> bool {
-        sent.present().is_some_and(|value| value != current)
+async fn changes(note: &Note, input: &EditNote, title: &str) -> laravel::Result<Vec<(&'static str, audit::Changes)>> {
+    let mut out = Vec::new();
+    let named = || audit::Changes::new().named(title);
+
+    if let Some(next) = input.title.present()
+        && *next != note.title
+    {
+        out.push((
+            "note.title_changed",
+            named().diff("title", Some(note.title.clone()), Some(next.clone())),
+        ));
+    }
+    if let Some(next) = input.content.present()
+        && *next != note.content
+    {
+        out.push((
+            "note.content_changed",
+            named().diff("content", note.content.clone(), next.clone()),
+        ));
+    }
+    if let Some(next) = input.note_type.present()
+        && *next != note.note_type
+    {
+        out.push((
+            "note.type_changed",
+            named().diff(
+                "type",
+                note.note_type.as_ref().and_then(audit::label),
+                next.as_ref().and_then(audit::label),
+            ),
+        ));
+    }
+    if let Some(next) = input.note_date.present()
+        && *next != note.note_date
+    {
+        out.push((
+            "note.date_changed",
+            named().diff("date", Some(note.note_date.to_string()), Some(next.to_string())),
+        ));
+    }
+    if let Some(next) = input.committee_id.present()
+        && *next != note.committee_id
+    {
+        let from = audit::committee_name(note.committee_id).await?;
+        let to = audit::committee_name(*next).await?;
+        out.push(("note.committee_changed", named().diff("committee", from, to)));
     }
 
-    [
-        (differs(&input.title, &note.title), "note.title_changed"),
-        (differs(&input.content, &note.content), "note.content_changed"),
-        (differs(&input.note_type, &note.note_type), "note.type_changed"),
-        (differs(&input.note_date, &note.note_date), "note.date_changed"),
-        (
-            differs(&input.committee_id, &note.committee_id),
-            "note.committee_changed",
-        ),
-    ]
-    .into_iter()
-    .filter_map(|(changed, action)| changed.then_some(action))
-    .collect()
+    Ok(out)
 }
 
 /// NOTES-B25: flips one checklist box of the content. `None` when the content has no such box.
@@ -536,7 +577,15 @@ pub async fn delete_many(user: &User, input: DeleteNotes) -> laravel::Result<u64
         }
 
         for note in of_operation(input.op).get().await? {
-            audit::record(user, "note.deleted", note.id, None).await?;
+            audit::record_diff(
+                user,
+                "note.deleted",
+                note.id,
+                audit::Changes::new()
+                    .named(&note.title)
+                    .removed("title", Some(note.title.clone())),
+            )
+            .await?;
         }
 
         Ok(deleted)

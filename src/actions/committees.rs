@@ -320,7 +320,7 @@ pub async fn update(user: &User, committee: &Committee, input: EditCommittee) ->
     let description = kept(&input.description, &committee.description);
     let ownership = kept(&input.ownership, &committee.ownership);
 
-    let changed = changes(committee, &input);
+    let changed = changes(committee, &input, name);
 
     // Nothing changed: the record keeps its revision and who last touched it.
     if changed.is_empty() {
@@ -343,8 +343,8 @@ pub async fn update(user: &User, committee: &Committee, input: EditCommittee) ->
             return Ok(Write::Stale);
         }
 
-        for action in changed {
-            audit::record(user, action, committee.id, None).await?;
+        for (action, diff) in changed {
+            audit::record_diff(user, action, committee.id, diff).await?;
         }
 
         Ok(Write::Done)
@@ -358,32 +358,56 @@ pub async fn update(user: &User, committee: &Committee, input: EditCommittee) ->
 }
 
 /// What a save changes, one audit action a field. COMM-I02: archiving writes to the committee alone.
-fn changes(committee: &Committee, input: &EditCommittee) -> Vec<&'static str> {
-    fn differs<T: PartialEq>(sent: &Sometimes<T>, current: &T) -> bool {
-        sent.present().is_some_and(|value| value != current)
+fn changes(committee: &Committee, input: &EditCommittee, name: &str) -> Vec<(&'static str, audit::Changes)> {
+    let mut out = Vec::new();
+    let named = || audit::Changes::new().named(name);
+
+    if let Some(next) = input.name.present()
+        && *next != committee.name
+    {
+        out.push((
+            "committee.name_changed",
+            named().diff("name", Some(committee.name.clone()), Some(next.clone())),
+        ));
+    }
+    if let Some(next) = input.description.present()
+        && *next != committee.description
+    {
+        out.push((
+            "committee.description_changed",
+            named().diff("description", committee.description.clone(), next.clone()),
+        ));
+    }
+    if let Some(next) = input.ownership.present()
+        && *next != committee.ownership
+    {
+        out.push((
+            "committee.ownership_changed",
+            named().diff("ownership", committee.ownership.clone(), next.clone()),
+        ));
+    }
+    if let Some(next) = input.scope.present()
+        && *next != committee.scope
+    {
+        out.push((
+            "committee.scope_changed",
+            named().diff("scope", audit::label(&committee.scope), audit::label(next)),
+        ));
+    }
+    if let Some(next) = input.status.present()
+        && *next != committee.status
+    {
+        let action = match next {
+            CommitteeStatus::Archived => "committee.archived",
+            CommitteeStatus::Active => "committee.unarchived",
+        };
+        out.push((
+            action,
+            named().diff("status", audit::label(&committee.status), audit::label(next)),
+        ));
     }
 
-    let status = match input.status.present() {
-        Some(CommitteeStatus::Archived) => "committee.archived",
-        _ => "committee.unarchived",
-    };
-
-    [
-        (differs(&input.name, &committee.name), "committee.name_changed"),
-        (
-            differs(&input.description, &committee.description),
-            "committee.description_changed",
-        ),
-        (
-            differs(&input.ownership, &committee.ownership),
-            "committee.ownership_changed",
-        ),
-        (differs(&input.scope, &committee.scope), "committee.scope_changed"),
-        (differs(&input.status, &committee.status), status),
-    ]
-    .into_iter()
-    .filter_map(|(changed, action)| changed.then_some(action))
-    .collect()
+    out
 }
 
 pub async fn delete(user: &User, committee: &Committee, input: DeleteCommittee) -> laravel::Result<bool> {
@@ -401,7 +425,15 @@ pub async fn delete(user: &User, committee: &Committee, input: DeleteCommittee) 
             return Ok(false);
         }
 
-        audit::record(user, "committee.deleted", committee.id, None).await?;
+        audit::record_diff(
+            user,
+            "committee.deleted",
+            committee.id,
+            audit::Changes::new()
+                .named(&committee.name)
+                .removed("name", Some(committee.name.clone())),
+        )
+        .await?;
 
         Ok(true)
     })

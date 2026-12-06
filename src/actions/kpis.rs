@@ -398,7 +398,7 @@ pub async fn update(user: &User, kpi: &Kpi, input: EditKpi) -> laravel::Result<b
         .updated_by(user.id)
         .search_text(search_text(name, category.as_deref(), notes.as_deref()));
 
-    let changed = changes(kpi, &input);
+    let changed = changes(kpi, &input).await?;
 
     // Nothing changed: the record keeps its revision and who last touched it.
     if changed.is_empty() {
@@ -410,8 +410,8 @@ pub async fn update(user: &User, kpi: &Kpi, input: EditKpi) -> laravel::Result<b
             return Ok(false);
         }
 
-        for action in changed {
-            audit::record(user, action, kpi.id, None).await?;
+        for (action, diff) in changed {
+            audit::record_diff(user, action, kpi.id, diff).await?;
         }
 
         Ok(true)
@@ -449,7 +449,15 @@ pub async fn delete(user: &User, kpi: &Kpi, input: DeleteKpi) -> laravel::Result
             .deleted_op_id(input.op)
             .await?;
 
-        audit::record(user, "kpi.deleted", kpi.id, None).await?;
+        audit::record_diff(
+            user,
+            "kpi.deleted",
+            kpi.id,
+            audit::Changes::new()
+                .named(&kpi.name)
+                .removed("name", Some(kpi.name.clone())),
+        )
+        .await?;
 
         Ok(true)
     })
@@ -873,28 +881,87 @@ fn in_order(sort: Option<KpiSort>, left: &Ranked, right: &Ranked) -> Ordering {
 }
 
 /// What a save changes, one audit action a field, so History says what was edited.
-fn changes(kpi: &Kpi, input: &EditKpi) -> Vec<&'static str> {
-    fn differs<T: PartialEq>(sent: &Sometimes<T>, current: &T) -> bool {
-        sent.present().is_some_and(|value| value != current)
+async fn changes(kpi: &Kpi, input: &EditKpi) -> laravel::Result<Vec<(&'static str, audit::Changes)>> {
+    let mut out = Vec::new();
+    let title = input.name.present().unwrap_or(&kpi.name);
+    let named = || audit::Changes::new().named(title);
+
+    if let Some(next) = input.name.present()
+        && *next != kpi.name
+    {
+        out.push((
+            "kpi.name_changed",
+            named().diff("name", Some(kpi.name.clone()), Some(next.clone())),
+        ));
+    }
+    if let Some(next) = input.unit.present()
+        && *next != kpi.unit
+    {
+        out.push((
+            "kpi.unit_changed",
+            named().diff("unit", audit::label(&kpi.unit), audit::label(next)),
+        ));
+    }
+    if let Some(next) = input.direction.present()
+        && *next != kpi.direction
+    {
+        out.push((
+            "kpi.direction_changed",
+            named().diff("direction", audit::label(&kpi.direction), audit::label(next)),
+        ));
+    }
+    if let Some(next) = input.frequency.present()
+        && *next != kpi.frequency
+    {
+        out.push((
+            "kpi.frequency_changed",
+            named().diff("frequency", audit::label(&kpi.frequency), audit::label(next)),
+        ));
+    }
+    if let Some(next) = input.category.present()
+        && *next != kpi.category
+    {
+        out.push((
+            "kpi.category_changed",
+            named().diff("category", kpi.category.clone(), next.clone()),
+        ));
+    }
+    if let Some(next) = input.objective_id.present()
+        && *next != kpi.objective_id
+    {
+        let from = audit::objective_name(kpi.objective_id).await?;
+        let to = audit::objective_name(*next).await?;
+        out.push(("kpi.objective_changed", named().diff("objective", from, to)));
+    }
+    if let Some(next) = input.owner_id.present()
+        && *next != kpi.owner_id
+    {
+        let from = audit::person_name(kpi.owner_id).await?;
+        let to = audit::person_name(*next).await?;
+        out.push(("kpi.owner_changed", named().diff("owner", from, to)));
+    }
+    if let Some(next) = input.notes.present()
+        && *next != kpi.notes
+    {
+        out.push((
+            "kpi.notes_changed",
+            named().diff("notes", kpi.notes.clone(), next.clone()),
+        ));
+    }
+    if let Some(next) = input.reminders_enabled.present()
+        && *next != kpi.reminders_enabled
+    {
+        out.push((
+            "kpi.reminders_changed",
+            named().diff(
+                "reminders_enabled",
+                audit::label(&kpi.reminders_enabled),
+                audit::label(next),
+            ),
+        ));
     }
 
-    [
-        (differs(&input.name, &kpi.name), "kpi.name_changed"),
-        (differs(&input.unit, &kpi.unit), "kpi.unit_changed"),
-        (differs(&input.direction, &kpi.direction), "kpi.direction_changed"),
-        (differs(&input.frequency, &kpi.frequency), "kpi.frequency_changed"),
-        (differs(&input.category, &kpi.category), "kpi.category_changed"),
-        (differs(&input.objective_id, &kpi.objective_id), "kpi.objective_changed"),
-        (differs(&input.owner_id, &kpi.owner_id), "kpi.owner_changed"),
-        (differs(&input.notes, &kpi.notes), "kpi.notes_changed"),
-        (
-            differs(&input.reminders_enabled, &kpi.reminders_enabled),
-            "kpi.reminders_changed",
-        ),
-    ]
-    .into_iter()
-    .filter_map(|(changed, action)| changed.then_some(action))
-    .collect()
+    Ok(out)
 }
 
 fn at_revision(kpi: &Kpi, revision: i64) -> Builder<Kpi> {

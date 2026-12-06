@@ -391,12 +391,21 @@ pub async fn update(user: &User, person: &Person, input: EditPerson) -> laravel:
         .updated_by(user.id)
         .search_text(search_text(name, searched.each_ref().map(Option::as_deref)));
 
-    let mut changed = changes(person, &input);
+    let mut changed = changes(person, &input, name);
 
     if let Some(tags) = input.tags.present() {
         let tags = distinct(tags);
 
-        changed.extend((tags != person.tags.0).then_some("person.tags_changed"));
+        if tags != person.tags.0 {
+            changed.push((
+                "person.tags_changed",
+                audit::Changes::new().named(name).diff(
+                    "tags",
+                    (!person.tags.0.is_empty()).then(|| person.tags.0.join(", ")),
+                    (!tags.is_empty()).then(|| tags.join(", ")),
+                ),
+            ));
+        }
         save = save.tags(Json(tags));
     }
     // Nothing changed: the record keeps its revision and who last touched it.
@@ -409,8 +418,8 @@ pub async fn update(user: &User, person: &Person, input: EditPerson) -> laravel:
             return Ok(false);
         }
 
-        for action in changed {
-            audit::record(user, action, person.id, None).await?;
+        for (action, diff) in changed {
+            audit::record_diff(user, action, person.id, diff).await?;
         }
 
         Ok(true)
@@ -419,42 +428,105 @@ pub async fn update(user: &User, person: &Person, input: EditPerson) -> laravel:
 }
 
 /// What a save changes, one audit action a field, so History says what was edited and not only that something was.
-fn changes(person: &Person, input: &EditPerson) -> Vec<&'static str> {
-    fn differs<T: PartialEq>(sent: &Sometimes<T>, current: &T) -> bool {
-        sent.present().is_some_and(|value| value != current)
+fn changes(person: &Person, input: &EditPerson, name: &str) -> Vec<(&'static str, audit::Changes)> {
+    let mut out = Vec::new();
+    let named = || audit::Changes::new().named(name);
+
+    if let Some(next) = input.full_name.present()
+        && *next != person.full_name
+    {
+        out.push((
+            "person.name_changed",
+            named().diff("full_name", Some(person.full_name.clone()), Some(next.clone())),
+        ));
+    }
+    if let Some(next) = input.display_name.present()
+        && *next != person.display_name
+    {
+        out.push((
+            "person.display_name_changed",
+            named().diff("display_name", person.display_name.clone(), next.clone()),
+        ));
+    }
+    if let Some(next) = input.honorific.present()
+        && *next != person.honorific
+    {
+        out.push((
+            "person.honorific_changed",
+            named().diff("honorific", person.honorific.clone(), next.clone()),
+        ));
+    }
+    if let Some(next) = input.organization.present()
+        && *next != person.organization
+    {
+        out.push((
+            "person.organization_changed",
+            named().diff("organization", person.organization.clone(), next.clone()),
+        ));
+    }
+    if let Some(next) = input.role_title.present()
+        && *next != person.role_title
+    {
+        out.push((
+            "person.role_title_changed",
+            named().diff("role_title", person.role_title.clone(), next.clone()),
+        ));
+    }
+    if let Some(next) = input.kind.present()
+        && *next != person.kind
+    {
+        out.push((
+            "person.kind_changed",
+            named().diff("kind", audit::label(&person.kind), audit::label(next)),
+        ));
+    }
+    if let Some(next) = input.email.present()
+        && *next != person.email
+    {
+        out.push((
+            "person.email_changed",
+            named().diff("email", person.email.clone(), next.clone()),
+        ));
+    }
+    if let Some(next) = input.phone.present()
+        && *next != person.phone
+    {
+        out.push((
+            "person.phone_changed",
+            named().diff("phone", person.phone.clone(), next.clone()),
+        ));
+    }
+    if let Some(next) = input.notes.present()
+        && *next != person.notes
+    {
+        out.push((
+            "person.notes_changed",
+            named().diff("notes", person.notes.clone(), next.clone()),
+        ));
+    }
+    if let Some(next) = input.is_assignable.present()
+        && *next != person.is_assignable
+    {
+        out.push((
+            "person.assignment_changed",
+            named().diff(
+                "is_assignable",
+                audit::label(&person.is_assignable),
+                audit::label(next),
+            ),
+        ));
+    }
+    let hue_changed = input.color_hue.present().is_some_and(|v| v != &person.color_hue);
+    let initials_changed = input.initials.present().is_some_and(|v| v != &person.initials);
+    if hue_changed || initials_changed {
+        let mut diff = named();
+        if let Some(next) = input.initials.present() {
+            diff = diff.diff("initials", person.initials.clone(), next.clone());
+        }
+        out.push(("person.mark_changed", diff));
     }
 
-    [
-        (differs(&input.full_name, &person.full_name), "person.name_changed"),
-        (
-            differs(&input.display_name, &person.display_name),
-            "person.display_name_changed",
-        ),
-        (differs(&input.honorific, &person.honorific), "person.honorific_changed"),
-        (
-            differs(&input.organization, &person.organization),
-            "person.organization_changed",
-        ),
-        (
-            differs(&input.role_title, &person.role_title),
-            "person.role_title_changed",
-        ),
-        (differs(&input.kind, &person.kind), "person.kind_changed"),
-        (differs(&input.email, &person.email), "person.email_changed"),
-        (differs(&input.phone, &person.phone), "person.phone_changed"),
-        (differs(&input.notes, &person.notes), "person.notes_changed"),
-        (
-            differs(&input.is_assignable, &person.is_assignable),
-            "person.assignment_changed",
-        ),
-        (
-            differs(&input.color_hue, &person.color_hue) || differs(&input.initials, &person.initials),
-            "person.mark_changed",
-        ),
-    ]
-    .into_iter()
-    .filter_map(|(changed, action)| changed.then_some(action))
-    .collect()
+    out
 }
 
 pub async fn delete(user: &User, person: &Person, input: DeletePerson) -> laravel::Result<bool> {
@@ -472,7 +544,15 @@ pub async fn delete(user: &User, person: &Person, input: DeletePerson) -> larave
             return Ok(false);
         }
 
-        audit::record(user, "person.deleted", person.id, None).await?;
+        audit::record_diff(
+            user,
+            "person.deleted",
+            person.id,
+            audit::Changes::new()
+                .named(&person.full_name)
+                .removed("full_name", Some(person.full_name.clone())),
+        )
+        .await?;
 
         Ok(true)
     })
@@ -507,7 +587,15 @@ pub async fn delete_many(user: &User, input: DeletePeople) -> laravel::Result<u6
         }
 
         for person in of_operation(input.op).get().await? {
-            audit::record(user, "person.deleted", person.id, None).await?;
+            audit::record_diff(
+            user,
+            "person.deleted",
+            person.id,
+            audit::Changes::new()
+                .named(&person.full_name)
+                .removed("full_name", Some(person.full_name.clone())),
+        )
+        .await?;
         }
 
         Ok(deleted)
