@@ -113,8 +113,8 @@ describe('KpiTargets', () => {
 });
 
 describe('KpiReadings', () => {
-    it('KPIS-B09: a long history shows its newest readings and folds the rest', () => {
-        const readings = [6, 5, 4, 3, 2, 1].map((month) => ({
+    it('KPIS-B09: the history is folded until it is opened, with the add button in view', () => {
+        const readings = [3, 2, 1].map((month) => ({
             id: `r${month}`,
             revision: 1,
             reading_date: `2026-0${month}-01`,
@@ -122,13 +122,14 @@ describe('KpiReadings', () => {
             note: null,
             future: false,
         }));
-        renderWithMessages(<KpiReadings kpi={{ ...kpi, readings }} today="2026-08-10" editable={false} />);
+        renderWithMessages(<KpiReadings kpi={{ ...kpi, readings }} today="2026-08-10" editable={true} />);
 
-        expect(screen.getAllByRole('row')).toHaveLength(3);
+        expect(screen.queryByRole('table')).toBeNull();
+        expect(screen.getByRole('button', { name: 'Add a reading' })).toBeTruthy();
 
-        fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+        fireEvent.click(screen.getByRole('button', { name: /Readings/ }));
 
-        expect(screen.getAllByRole('row')).toHaveLength(7);
+        expect(screen.getAllByRole('row')).toHaveLength(4);
     });
 
     it('KPIS-I01: a date that has a reading is overwritten only when the reader asks for it', () => {
