@@ -210,9 +210,9 @@ export function useMentions({ mentions, names, draft, setDraft, editing, box, pa
             <div
                 ref={mirror}
                 aria-hidden={true}
-                dir="auto"
+                dir={draft ? 'auto' : undefined}
                 className={cn(
-                    'pointer-events-none absolute inset-0 border border-transparent py-2 wrap-break-word whitespace-pre-wrap [word-spacing:0.22em]',
+                    'plaintext pointer-events-none absolute inset-0 border border-transparent py-2 wrap-break-word whitespace-pre-wrap [word-spacing:0.22em]',
                     pad,
                 )}
             >

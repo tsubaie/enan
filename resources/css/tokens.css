@@ -627,7 +627,8 @@ main:has(.home-page)::-webkit-scrollbar {
     background: rgb(36 37 43);
 }
 /* EP-B45 for a note's window wherever it is drawn: maximized it leaves the record, and its text
-   still starts on the interface's side whatever language a line is in. */
+   still starts on the interface's side whatever language a line is in, so empty new lines begin on
+   the interface's side while each filled line keeps its own direction. */
 .note-window:dir(rtl) :is([data-slot='textarea'], [dir='auto']) {
     text-align: right;
 }
@@ -635,13 +636,19 @@ main:has(.home-page)::-webkit-scrollbar {
     text-align: left;
 }
 /* Maximized, the window is the same black sheet it is in the record: that shade over the record's
-   glass, made solid because here it lies over the page and not over the record. */
+   glass, made solid because here it lies over the page and not over the record. Its edge is a real
+   border rather than an inset shadow so the sticky toolbar cannot paint over the left and right
+   sides. */
+[data-slot='dialog-content'].note-window-sheet {
+    border: 1px solid color-mix(in oklch, var(--color-text), transparent 88%);
+    box-shadow: 0 40px 100px -24px rgb(0 0 0 / 0.3);
+}
 .dark [data-slot='dialog-content'].note-window-sheet {
+    border-color: rgb(255 255 255 / 0.08);
     background: rgb(27 27 30);
     transition: background-color 150ms;
     box-shadow:
         inset 0 1px 0 rgb(255 255 255 / 0.06),
-        inset 0 0 0 1px rgb(255 255 255 / 0.08),
         0 40px 100px -24px rgb(0 0 0 / 0.75);
 }
 /* The last lines dissolve only while there is more below them. */
@@ -2168,12 +2175,10 @@ mark.mention-typed button:hover {
         transform: translateY(calc(var(--toast-index) * var(--toast-peek) * -1)) scale(var(--toast-scale));
     }
 }
-/* EP-B45: a text area written in one language keeps every line on that language's side. Browsers
-   give `textarea[dir=auto]` per-paragraph direction (`plaintext`), which sends any line without a
-   letter (the empty line after Enter, a list marker, a row of figures) to the left in an Arabic
-   note. Every line follows the field instead, and the field follows its first letter. */
+/* EP-B45: a text area determines direction per line from the script typed on that line: Arabic
+   lines run right-to-left and English lines run left-to-right. */
 textarea[dir='auto'] {
-    unicode-bidi: isolate;
+    unicode-bidi: plaintext;
 }
 /* Every progress bar is a capsule: the track and the filled part both have round ends
    (docs/design-system.md § Shape). Native `<progress>` draws square ends in each engine, so the

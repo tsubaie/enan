@@ -110,7 +110,7 @@ function Frame({ title, maximized, toggle, ref, children }: FrameProps) {
                     // The content fills the window, so a press anywhere in it lands on the text.
                     'note-window-body flex min-h-0 flex-col overflow-x-hidden overflow-y-auto overscroll-contain',
                     // Maximized, the content sets its own margin, so what it pins can span the window.
-                    maximized ? 'flex-1' : 'max-h-88 p-3 max-lg:max-h-[50dvh]',
+                    maximized ? 'flex-1' : 'min-h-56 max-h-104 p-4 max-lg:max-h-[55dvh]',
                 )}
             >
                 <div className={cn('flex min-w-0 grow flex-col', maximized && 'text-base leading-7')}>{children}</div>

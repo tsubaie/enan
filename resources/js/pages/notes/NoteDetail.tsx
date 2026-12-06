@@ -205,6 +205,7 @@ export function NoteDetail({ note, today, tags, people, committees, attachable, 
                     </NoteWindow>
                 </RecordSection>
             </fieldset>
+            <NoteTasks note={note} attachable={attachable} />
             {note.participants.length > 0 && (
                 <RecordSection title={t('participants')} ruled={true}>
                     {/* NOTES-B08: there is no editor here; the people are the ones the content mentions. */}
@@ -228,7 +229,6 @@ export function NoteDetail({ note, today, tags, people, committees, attachable, 
                     </ul>
                 </RecordSection>
             )}
-            <NoteTasks note={note} attachable={attachable} />
         </div>
     );
 }

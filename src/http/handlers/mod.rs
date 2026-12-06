@@ -4,6 +4,7 @@ pub mod comment_pins;
 pub mod comments;
 pub mod committee_orders;
 pub mod committee_restorations;
+pub mod committee_tasks;
 pub mod committees;
 pub mod home;
 pub mod kpi_orders;
