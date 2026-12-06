@@ -2433,3 +2433,28 @@ html.dark[data-wallpaper-tone='light'] .app-canvas:has(.home-page)::before {
         background-color: var(--canvas);
     }
 }
+/* Global search palette (SEARCH-B08): frosted glass with subtle specular edge and accent glow. */
+.search-palette {
+    box-shadow: var(--shadow-slideover);
+}
+.dark .search-palette {
+    background:
+        radial-gradient(120% 24% at 50% 0%, color-mix(in oklch, var(--color-accent) 9%, transparent), transparent 72%),
+        var(--frost-grain), rgb(30 30 36 / 0.78);
+    backdrop-filter: blur(48px) saturate(145%);
+    box-shadow:
+        inset 0 1px 0 rgb(255 255 255 / 0.16),
+        var(--shadow-slideover);
+}
+.search-palette input[type='search']::-webkit-search-cancel-button {
+    display: none;
+}
+.dark .spotlight-hit:is(:hover, :focus-visible, [data-active]) {
+    background-color: rgb(255 255 255 / 0.09);
+}
+@media (prefers-reduced-transparency: reduce) {
+    .dark .search-palette {
+        background: var(--elevated);
+        backdrop-filter: none;
+    }
+}

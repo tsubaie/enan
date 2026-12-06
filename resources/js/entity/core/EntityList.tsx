@@ -50,6 +50,7 @@ type Props<T extends Entity> = {
     open: (id: string) => void;
     create: () => void;
     clear?: () => void;
+    searchEverywhere?: (() => void) | undefined;
     empty?: EmptyCopy | undefined;
 };
 
@@ -250,14 +251,21 @@ function GroupHeading({ group, size }: { group: Group; size: number | null | und
 
 // EP-B15: nothing at all says what belongs here and offers the primary action; nothing under the
 // view or the search offers the way back to everything (EP-B41).
-function Empty<T extends Entity>({ narrowed, create, clear, empty }: Props<T>) {
+function Empty<T extends Entity>({ narrowed, create, clear, searchEverywhere, empty }: Props<T>) {
     const t = useTranslations('common');
     if (narrowed && clear) {
         return (
             <EmptyState icon={SearchX} tone="quiet" title={t('noMatches')} description={t('noMatchesDescription')}>
-                <Button variant="outline" onClick={clear}>
-                    {t('clear')}
-                </Button>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                    <Button variant="outline" onClick={clear}>
+                        {t('clear')}
+                    </Button>
+                    {searchEverywhere && (
+                        <Button variant="ghost" onClick={searchEverywhere}>
+                            {t('globalSearch.everywhere')}
+                        </Button>
+                    )}
+                </div>
             </EmptyState>
         );
     }

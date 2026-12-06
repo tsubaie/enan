@@ -32,6 +32,7 @@ pub mod objectives;
 pub mod people;
 pub mod person_deletions;
 pub mod person_restorations;
+pub mod search;
 pub mod sessions;
 pub mod task_completions;
 pub mod task_deletions;

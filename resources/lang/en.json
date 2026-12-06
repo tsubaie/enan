@@ -227,6 +227,19 @@
             "kpiOffTarget": "Off target: {title}",
             "kpiReadingDue": "Reading due: {title}"
         },
+        "globalSearch": {
+            "placeholder": "Search tasks, notes, people, committees, KPIs…",
+            "description": "Search across the workspace.",
+            "hint": "Type at least two characters to search.",
+            "empty": "No results for “{query}”.",
+            "unavailable": "Some results could not be loaded ({modules}).",
+            "scope": "Search in {module} for “{query}”",
+            "everywhere": "Search everywhere",
+            "recent": "Recent",
+            "clearRecent": "Clear",
+            "navigate": "Navigate",
+            "open": "Open"
+        },
         "updateAvailable": "A new version is available"
     },
     "people": {

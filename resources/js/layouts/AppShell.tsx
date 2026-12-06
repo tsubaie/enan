@@ -9,6 +9,7 @@ import {
     LogOut,
     type LucideIcon,
     NotebookPen,
+    Search,
     Settings,
     Target,
     UserCog,
@@ -34,6 +35,7 @@ import { useLanguageChoice } from '@/lib/useLanguageChoice';
 import type { SharedProps } from '@/types/shared';
 
 import { PageSkeleton, useArriving } from './PageSkeleton';
+import { SearchPaletteProvider, useGlobalSearch } from './search-palette';
 
 // Ported from Enan's AppShell (ADR 0086): one persistent shell around every page. From 1024 px the
 // menu and the page are two panels inset from the window; below it the page fills the screen under
@@ -90,7 +92,7 @@ export function ShellTitle({ children, after }: { children: ReactNode; after?: R
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
-    const { locale, dir, messages, numerals } = usePage<SharedProps>().props;
+    const { locale, dir, messages, numerals, user } = usePage<SharedProps>().props;
 
     const [title, setTitle] = useState<HTMLElement | null>(null);
 
@@ -99,23 +101,25 @@ export function AppShell({ children }: { children: ReactNode }) {
 
     return (
         <IntlProvider locale={intlLocale(locale, numerals)} messages={messages} timeZone="UTC">
-            <div className="flex h-dvh flex-col overflow-hidden bg-bg lg:grid lg:grid-cols-[240px_minmax(0,1fr)]">
-                <Sidebar />
-                <div className="app-canvas flex min-h-0 min-w-0 flex-1 flex-col bg-surface lg:m-2 lg:overflow-hidden lg:rounded-2xl lg:border">
-                    <Header title={setTitle} />
-                    <main
-                        id="content"
-                        className="min-h-0 min-w-0 flex-1 overflow-y-auto pb-[var(--mobile-nav-clear)] lg:pb-0"
-                    >
-                        <TitleSlot value={title}>
-                            <Toasts>
-                                <Arriving>{children}</Arriving>
-                            </Toasts>
-                        </TitleSlot>
-                    </main>
+            <SearchPaletteProvider enabled={user !== null} userKey={user?.email ?? null}>
+                <div className="flex h-dvh flex-col overflow-hidden bg-bg lg:grid lg:grid-cols-[240px_minmax(0,1fr)]">
+                    <Sidebar />
+                    <div className="app-canvas flex min-h-0 min-w-0 flex-1 flex-col bg-surface lg:m-2 lg:overflow-hidden lg:rounded-2xl lg:border">
+                        <Header title={setTitle} />
+                        <main
+                            id="content"
+                            className="min-h-0 min-w-0 flex-1 overflow-y-auto pb-[var(--mobile-nav-clear)] lg:pb-0"
+                        >
+                            <TitleSlot value={title}>
+                                <Toasts>
+                                    <Arriving>{children}</Arriving>
+                                </Toasts>
+                            </TitleSlot>
+                        </main>
+                    </div>
+                    <MobileNav />
                 </div>
-                <MobileNav />
-            </div>
+            </SearchPaletteProvider>
         </IntlProvider>
     );
 }
@@ -392,18 +396,57 @@ function Header({ title }: { title: (slot: HTMLElement | null) => void }) {
                 <Logo className="size-5" />
             </Link>
             <div ref={title} className="flex min-w-0 items-center gap-2 empty:hidden" />
-            <div className="ms-auto hidden shrink-0 items-center gap-1 lg:flex">
-                {user && <NotificationBell />}
-                <LanguageToggle
-                    current={locale}
-                    label={t('language')}
-                    names={{ en: t('english'), ar: t('arabic') }}
-                    pending={pending}
-                    onChoose={choose}
-                />
-                {user && <AccountMenu user={user} />}
+            <div className="ms-auto flex shrink-0 items-center gap-1">
+                {user && <SearchLauncher />}
+                <div className="hidden items-center gap-1 lg:flex">
+                    {user ? (
+                        <>
+                            <NotificationBell />
+                            <AccountMenu user={user} />
+                        </>
+                    ) : (
+                        <LanguageToggle
+                            current={locale}
+                            label={t('language')}
+                            names={{ en: t('english'), ar: t('arabic') }}
+                            pending={pending}
+                            onChoose={choose}
+                        />
+                    )}
+                </div>
             </div>
         </header>
+    );
+}
+
+function isMacPlatform() {
+    return typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform);
+}
+
+// SEARCH-B11: a compact ghost button (icon + label + shortcut hint on desktop, icon alone on mobile) —
+// never a second text field above the entity list's own search bar.
+function SearchLauncher() {
+    const t = useTranslations('common');
+    const search = useGlobalSearch();
+    const shortcut = isMacPlatform() ? '⌘\u2060K' : 'Ctrl\u00a0K';
+
+    return (
+        <button
+            type="button"
+            aria-label={t('search')}
+            aria-keyshortcuts="Meta+K Control+K"
+            className="inline-flex size-9 items-center justify-center gap-2 rounded-full text-sm font-light text-text-muted transition-colors outline-none hover:bg-muted hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50 lg:h-9 lg:w-auto lg:border lg:border-border/50 lg:bg-surface-raised/40 lg:ps-3 lg:pe-2 lg:hover:border-border/80 lg:hover:bg-surface-raised/75"
+            onClick={() => search?.open()}
+        >
+            <Search aria-hidden={true} className="size-[16px] shrink-0 lg:size-[15px]" strokeWidth={1.9} />
+            <span className="hidden lg:inline">{t('search')}</span>
+            <kbd
+                translate="no"
+                className="hidden rounded-md border border-border/60 bg-surface/60 px-1.5 py-0.5 font-sans text-[11px] leading-none text-text-muted lg:inline"
+            >
+                {shortcut}
+            </kbd>
+        </button>
     );
 }
 
@@ -499,6 +542,8 @@ const menuItem =
 // email, then Account, Administration for an administrator (ADMIN-B19), and Sign out.
 function AccountMenu({ user }: { user: NonNullable<SharedProps['user']> }) {
     const t = useTranslations('common');
+    const { locale } = usePage<SharedProps>().props;
+    const { pending, choose } = useLanguageChoice();
     const [open, setOpen] = useState(false);
 
     return (
@@ -522,7 +567,7 @@ function AccountMenu({ user }: { user: NonNullable<SharedProps['user']> }) {
                         <bdi dir="ltr">{user.email}</bdi>
                     </p>
                 </div>
-                <div className="grid gap-0.5 pt-1.5">
+                <div className="grid gap-0.5 py-1.5">
                     <Link href="/account" className={menuItem} onClick={() => setOpen(false)}>
                         <UserCog aria-hidden={true} className="size-4" />
                         {t('account')}
@@ -540,6 +585,18 @@ function AccountMenu({ user }: { user: NonNullable<SharedProps['user']> }) {
                             )}
                         </Link>
                     )}
+                </div>
+                <div className="flex items-center justify-between gap-2 border-y px-2.5 py-2">
+                    <span className="text-xs font-light text-text-muted">{t('language')}</span>
+                    <LanguageToggle
+                        current={locale}
+                        label={t('language')}
+                        names={{ en: t('english'), ar: t('arabic') }}
+                        pending={pending}
+                        onChoose={choose}
+                    />
+                </div>
+                <div className="grid gap-0.5 pt-1.5">
                     <Link
                         href="/logout"
                         method="delete"

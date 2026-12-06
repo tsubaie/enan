@@ -8,6 +8,7 @@ pub mod notes;
 pub mod notifications;
 pub mod objectives;
 pub mod people;
+pub mod search;
 pub mod tasks;
 
 pub mod account;

@@ -8,6 +8,7 @@ import { ErrorPanel } from '@/components/ErrorPanel';
 import { Segmented } from '@/components/Segmented';
 import { ShowMore } from '@/components/ShowMore';
 import { ShellTitle } from '@/layouts/AppShell';
+import { useGlobalSearch, useSearchScope } from '@/layouts/search-palette';
 
 import { EntityBulkBar } from '../core/EntityBulkBar';
 import { EntityUnsavedDialog } from '../core/EntityDialogs';
@@ -152,6 +153,8 @@ export function EntityPage<T extends Entity, D extends Revised, P extends object
 
     useStaleList(props.listProp);
     useRefresh(props.listProp, props.items.length <= (props.pageSize ?? 0));
+    useSearchScope(props.title, (q) => list.change({ q }));
+    const globalSearch = useGlobalSearch();
 
     const scroll = useRef<InfiniteScrollRef>(null);
     const move = useNeighbours(props.items, moves.state.panel, panel.open, scroll);
@@ -320,6 +323,11 @@ export function EntityPage<T extends Entity, D extends Revised, P extends object
                                         open={panel.open}
                                         create={panel.create}
                                         clear={list.clear}
+                                        searchEverywhere={
+                                            list.state.q.trim() && globalSearch
+                                                ? () => globalSearch.open(list.state.q.trim())
+                                                : undefined
+                                        }
                                         empty={props.empty}
                                     />
                                 )}

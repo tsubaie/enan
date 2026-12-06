@@ -12,8 +12,8 @@ use crate::http::handlers::{
     code_logins, comment_likes, comment_pins, comments, committee_orders, committee_restorations, committee_tasks,
     committees, home, locale, login_codes, note_archives, note_bulk_archives, note_bulk_tags, note_checklist_items,
     note_deletions, note_exports, note_people, note_restorations, note_tasks, notes, people, person_deletions,
-    person_restorations, sessions, task_completions, task_deletions, task_groups, task_promotions, task_reopenings,
-    task_restorations, task_subtask_orders, tasks,
+    person_restorations, search, sessions, task_completions, task_deletions, task_groups, task_promotions,
+    task_reopenings, task_restorations, task_subtask_orders, tasks,
 };
 use crate::http::handlers::{
     kpi_orders, kpi_readings, kpi_restorations, kpi_targets, kpis, notification_read_all, notification_reads,
@@ -54,6 +54,7 @@ pub fn routes(route: &mut Router) {
 
     route.middleware((Authenticate, ensure_active)).group(|route| {
         route.get("/", home::show);
+        route.get("/search", search::index);
         route.get("/tasks", tasks::index);
         route.post("/tasks", tasks::store);
         route.patch("/tasks/{task}", tasks::update);

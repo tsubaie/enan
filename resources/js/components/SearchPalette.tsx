@@ -1,0 +1,517 @@
+import {
+    Clock,
+    CornerDownLeft,
+    Landmark,
+    ListTodo,
+    Loader2,
+    NotebookPen,
+    Search,
+    SearchX,
+    Target,
+    UsersRound,
+    X,
+    type LucideIcon,
+} from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useTranslations } from 'use-intl';
+
+import { Button } from '@/components/Button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/Dialog';
+import { Input } from '@/components/Input';
+import { cn } from '@/lib/cn';
+import { useCount, usePlainDate } from '@/lib/format';
+
+export const MIN_SEARCH_LENGTH = 2;
+
+export type SearchHit = {
+    module: string;
+    id: string;
+    title: string;
+    subtitle: string | null;
+    href: string;
+    rank: 0 | 1;
+};
+
+export type SearchScope = {
+    label: string;
+    search: (query: string) => void;
+};
+
+const searchableModules = ['tasks', 'notes', 'people', 'committees', 'kpis'] as const;
+
+const moduleIcons: Record<string, LucideIcon> = {
+    tasks: ListTodo,
+    notes: NotebookPen,
+    people: UsersRound,
+    committees: Landmark,
+    kpis: Target,
+};
+
+type PaletteProps = {
+    open: boolean;
+    query: string;
+    pending: boolean;
+    hits: SearchHit[];
+    recent?: SearchHit[];
+    unavailable: string[];
+    scope: SearchScope | null;
+    onOpenChange: (open: boolean) => void;
+    onQueryChange: (query: string) => void;
+    onOpenHit: (hit: SearchHit) => void;
+    onClearRecent?: () => void;
+    onScope: () => void;
+};
+
+// SEARCH-B08, B10, B12: Spotlight-style palette in the upper third of the screen on desktop and a
+// bottom sheet on mobile. Pure component (ADR 0085): navigation and fetching live in layouts/search-palette.
+export function SearchPalette({
+    open,
+    query,
+    pending,
+    hits,
+    recent = [],
+    unavailable,
+    scope,
+    onOpenChange,
+    onQueryChange,
+    onOpenHit,
+    onClearRecent,
+    onScope,
+}: PaletteProps) {
+    const t = useTranslations('common');
+    const count = useCount();
+    const inputRef = useRef<HTMLInputElement>(null);
+    const listRef = useRef<HTMLDivElement>(null);
+
+    const trimmed = query.trim();
+    const emptyQuery = trimmed.length === 0;
+    const short = trimmed.length < MIN_SEARCH_LENGTH;
+    const showingRecent = emptyQuery && recent.length > 0;
+    const hasScopeRow = scope !== null && !short;
+
+    // SEARCH-B03: the server interleaves round-robin so every matching module is represented;
+    // the palette regroups them under their module heading for fast visual scanning.
+    const groups = useMemo(() => {
+        const byModule = new Map<string, SearchHit[]>();
+
+        for (const hit of hits) {
+            const bucket = byModule.get(hit.module);
+            if (bucket) {
+                bucket.push(hit);
+            } else {
+                byModule.set(hit.module, [hit]);
+            }
+        }
+
+        return [...byModule.entries()];
+    }, [hits]);
+
+    // Ordered flat list of displayed hits matching visual order for ↑/↓/Enter navigation (SEARCH-B08).
+    const orderedHits = useMemo(
+        () => (showingRecent ? recent : groups.flatMap(([, items]) => items)),
+        [showingRecent, recent, groups],
+    );
+    const totalRows = (hasScopeRow ? 1 : 0) + orderedHits.length;
+
+    const [active, setActive] = useState(0);
+    const clampedActive = totalRows === 0 ? -1 : Math.min(active, totalRows - 1);
+
+    // Keep the keyboard-selected row scrolled into view inside the results container.
+    useEffect(() => {
+        if (clampedActive < 0 || !listRef.current) {
+            return;
+        }
+        const row = listRef.current.querySelector<HTMLElement>(`[data-row-index="${clampedActive}"]`);
+        row?.scrollIntoView?.({ block: 'nearest' });
+    }, [clampedActive]);
+
+    function handleOpenChange(next: boolean) {
+        if (!next) {
+            setActive(0);
+        }
+        onOpenChange(next);
+    }
+
+    function handleQuery(next: string) {
+        setActive(0);
+        onQueryChange(next);
+    }
+
+    function clearQuery() {
+        handleQuery('');
+        inputRef.current?.focus();
+    }
+
+    function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+        if (totalRows === 0) {
+            return;
+        }
+        if (event.key === 'ArrowDown') {
+            event.preventDefault();
+            setActive((prev) => (prev + 1) % totalRows);
+        } else if (event.key === 'ArrowUp') {
+            event.preventDefault();
+            setActive((prev) => (prev - 1 + totalRows) % totalRows);
+        } else if (event.key === 'Enter' && clampedActive >= 0) {
+            event.preventDefault();
+            if (hasScopeRow && clampedActive === 0) {
+                onScope();
+            } else {
+                const hit = orderedHits[hasScopeRow ? clampedActive - 1 : clampedActive];
+                if (hit) {
+                    onOpenHit(hit);
+                }
+            }
+        }
+    }
+
+    let rowIndex = hasScopeRow ? 1 : 0;
+
+    return (
+        <Dialog open={open} onOpenChange={handleOpenChange}>
+            <DialogContent
+                sheet={true}
+                closeLabel={null}
+                className="search-palette gap-0 overflow-hidden rounded-t-[24px] p-0 lg:top-[16dvh] lg:max-w-[660px] lg:translate-y-0 lg:rounded-[24px]"
+            >
+                <DialogTitle className="sr-only">{t('search')}</DialogTitle>
+                <DialogDescription className="sr-only">{t('globalSearch.description')}</DialogDescription>
+
+                {/* Spotlight input bar */}
+                <div className="flex items-center gap-3 px-5 py-1">
+                    {pending ? (
+                        <Loader2
+                            aria-hidden={true}
+                            className="size-5 shrink-0 animate-spin text-accent"
+                            strokeWidth={2}
+                        />
+                    ) : (
+                        <Search
+                            aria-hidden={true}
+                            className="size-5 shrink-0 text-text-muted transition-colors"
+                            strokeWidth={1.9}
+                        />
+                    )}
+                    <Input
+                        ref={inputRef}
+                        autoFocus={true}
+                        type="search"
+                        autoComplete="off"
+                        spellCheck={false}
+                        aria-label={t('search')}
+                        placeholder={t('globalSearch.placeholder')}
+                        className="h-12 border-0 bg-transparent px-0 text-base font-normal shadow-none placeholder:font-light placeholder:text-text-muted/75 focus-visible:ring-0 dark:bg-transparent lg:h-14 lg:text-[19px]"
+                        value={query}
+                        onChange={(event) => handleQuery(event.target.value)}
+                        onKeyDown={handleKeyDown}
+                    />
+                    {query.length > 0 && (
+                        <button
+                            type="button"
+                            aria-label={t('clear')}
+                            className="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-text-muted transition-colors hover:bg-muted hover:text-text focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+                            onClick={clearQuery}
+                        >
+                            <X aria-hidden={true} className="size-4" />
+                        </button>
+                    )}
+                    <kbd
+                        translate="no"
+                        className="hidden shrink-0 rounded-md border border-border/70 bg-surface-raised/60 px-1.5 py-0.5 font-sans text-[11px] leading-none text-text-muted lg:inline-flex"
+                    >
+                        Esc
+                    </kbd>
+                </div>
+
+                <div aria-hidden={true} className="mx-5 h-px bg-border/50" />
+
+                {/* Results body */}
+                <div
+                    ref={listRef}
+                    className="max-h-[54dvh] min-h-28 overflow-y-auto px-2.5 py-2"
+                    role="listbox"
+                    aria-label={t('search')}
+                >
+                    {hasScopeRow && (
+                        <Button
+                            variant="ghost"
+                            role="option"
+                            data-row-index={0}
+                            aria-selected={clampedActive === 0}
+                            data-active={clampedActive === 0 ? '' : undefined}
+                            className={cn(
+                                'spotlight-hit mb-1.5 h-auto w-full justify-start gap-3 rounded-xl border-0 px-2.5 py-2 text-start font-normal transition-colors focus-visible:ring-0',
+                                clampedActive === 0 && 'bg-muted/80 text-text',
+                            )}
+                            onMouseEnter={() => setActive(0)}
+                            onClick={onScope}
+                        >
+                            <span
+                                className={cn(
+                                    'inline-flex size-8 shrink-0 items-center justify-center rounded-xl transition-colors',
+                                    clampedActive === 0
+                                        ? 'bg-accent-soft text-accent'
+                                        : 'bg-surface-raised/70 text-text-muted',
+                                )}
+                            >
+                                <Search aria-hidden={true} className="size-4" />
+                            </span>
+                            <span className="min-w-0 flex-1 truncate text-sm" dir="auto">
+                                {t('globalSearch.scope', { module: scope.label, query: trimmed })}
+                            </span>
+                            {clampedActive === 0 && (
+                                <CornerDownLeft
+                                    aria-hidden={true}
+                                    className="size-3.5 shrink-0 text-text-muted rtl:-scale-x-100"
+                                />
+                            )}
+                        </Button>
+                    )}
+
+                    {unavailable.length > 0 && (
+                        <p
+                            role="status"
+                            className="mx-1 mb-1.5 rounded-xl bg-warning/10 px-3 py-2 text-xs text-warning"
+                        >
+                            {t('globalSearch.unavailable', {
+                                modules: unavailable.map((name) => moduleLabel(t, name)).join(', '),
+                            })}
+                        </p>
+                    )}
+
+                    {showingRecent ? (
+                        <section className="mb-1">
+                            <div className="mx-2 mt-1 mb-1.5 flex items-center justify-between gap-2">
+                                <h2 className="flex items-center gap-1.5 text-[11px] font-medium tracking-wider text-text-muted/80 uppercase">
+                                    <Clock aria-hidden={true} className="size-3.5" />
+                                    {t('globalSearch.recent')}
+                                </h2>
+                                {onClearRecent && (
+                                    <button
+                                        type="button"
+                                        className="rounded-md px-1.5 py-0.5 text-[11px] text-text-muted transition-colors hover:bg-muted hover:text-text"
+                                        onClick={onClearRecent}
+                                    >
+                                        {t('globalSearch.clearRecent')}
+                                    </button>
+                                )}
+                            </div>
+                            {recent.map((hit) => {
+                                const index = rowIndex;
+                                rowIndex += 1;
+
+                                return (
+                                    <HitRow
+                                        key={`recent:${hit.module}:${hit.id}`}
+                                        hit={hit}
+                                        query=""
+                                        index={index}
+                                        selected={clampedActive === index}
+                                        onSelect={() => setActive(index)}
+                                        onOpen={() => onOpenHit(hit)}
+                                    />
+                                );
+                            })}
+                        </section>
+                    ) : short ? (
+                        <div className="grid justify-items-center gap-3 px-4 py-7 text-center">
+                            <p className="text-sm text-text-muted">{t('globalSearch.hint')}</p>
+                            {emptyQuery && (
+                                <div className="flex flex-wrap items-center justify-center gap-1.5">
+                                    {searchableModules.map((module) => {
+                                        const Icon = moduleIcons[module];
+                                        return (
+                                            <span
+                                                key={module}
+                                                className="inline-flex items-center gap-1.5 rounded-full border border-border/50 bg-surface-raised/50 px-2.5 py-1 text-xs font-light text-text-muted"
+                                            >
+                                                {Icon && <Icon aria-hidden={true} className="size-3.5" />}
+                                                {moduleLabel(t, module)}
+                                            </span>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                        </div>
+                    ) : orderedHits.length === 0 ? (
+                        <div className="grid justify-items-center gap-2 px-4 py-8 text-center">
+                            {!pending && (
+                                <span className="inline-flex size-10 items-center justify-center rounded-full bg-surface-raised/80 text-text-muted">
+                                    <SearchX aria-hidden={true} className="size-5" strokeWidth={1.75} />
+                                </span>
+                            )}
+                            <p className="text-sm text-text-muted">
+                                {pending ? t('loading') : t('globalSearch.empty', { query: trimmed })}
+                            </p>
+                        </div>
+                    ) : (
+                        groups.map(([module, items]) => (
+                            <section key={module} className="mb-2 last:mb-0">
+                                <div className="mx-2 mt-2 mb-1 flex items-center justify-between gap-2 first:mt-0.5">
+                                    <h2 className="text-[11px] font-medium tracking-wider text-text-muted/80 uppercase">
+                                        {moduleLabel(t, module)}
+                                    </h2>
+                                    <span className="text-[11px] font-light text-text-muted/70 tabular-nums">
+                                        {count(items.length)}
+                                    </span>
+                                </div>
+                                {items.map((hit) => {
+                                    const index = rowIndex;
+                                    rowIndex += 1;
+
+                                    return (
+                                        <HitRow
+                                            key={`${hit.module}:${hit.id}`}
+                                            hit={hit}
+                                            query={trimmed}
+                                            index={index}
+                                            selected={clampedActive === index}
+                                            onSelect={() => setActive(index)}
+                                            onOpen={() => onOpenHit(hit)}
+                                        />
+                                    );
+                                })}
+                            </section>
+                        ))
+                    )}
+                </div>
+
+                {/* Quiet keyboard legend footer on desktop */}
+                <div className="hidden items-center justify-between gap-3 border-t border-border/40 bg-surface-raised/25 px-4 py-2 text-[11px] text-text-muted lg:flex">
+                    <div className="flex items-center gap-3.5">
+                        <span className="inline-flex items-center gap-1.5">
+                            <kbd
+                                translate="no"
+                                className="rounded border border-border/60 bg-surface-raised/70 px-1 py-0.5 font-sans text-[10px] leading-none"
+                            >
+                                ↑↓
+                            </kbd>
+                            {t('globalSearch.navigate')}
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                            <kbd
+                                translate="no"
+                                className="rounded border border-border/60 bg-surface-raised/70 px-1 py-0.5 font-sans text-[10px] leading-none"
+                            >
+                                ↵
+                            </kbd>
+                            {t('globalSearch.open')}
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                            <kbd
+                                translate="no"
+                                className="rounded border border-border/60 bg-surface-raised/70 px-1 py-0.5 font-sans text-[10px] leading-none"
+                            >
+                                Esc
+                            </kbd>
+                            {t('close')}
+                        </span>
+                    </div>
+                    {!short && orderedHits.length > 0 && (
+                        <span className="tabular-nums">{t('showingCount', { shown: orderedHits.length })}</span>
+                    )}
+                </div>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
+function HitRow({
+    hit,
+    query,
+    index,
+    selected,
+    onSelect,
+    onOpen,
+}: {
+    hit: SearchHit;
+    query: string;
+    index: number;
+    selected: boolean;
+    onSelect: () => void;
+    onOpen: () => void;
+}) {
+    const Icon = moduleIcons[hit.module];
+
+    return (
+        <Button
+            variant="ghost"
+            role="option"
+            data-row-index={index}
+            aria-selected={selected}
+            data-active={selected ? '' : undefined}
+            className={cn(
+                'spotlight-hit h-auto w-full justify-start gap-3 rounded-xl border-0 px-2.5 py-2 text-start font-normal transition-colors focus-visible:ring-0',
+                selected && 'bg-muted/80 text-text',
+            )}
+            onMouseEnter={onSelect}
+            onClick={onOpen}
+        >
+            <span
+                className={cn(
+                    'inline-flex size-8 shrink-0 items-center justify-center rounded-xl transition-colors',
+                    selected ? 'bg-accent-soft text-accent' : 'bg-surface-raised/70 text-text-muted',
+                )}
+            >
+                {Icon && <Icon aria-hidden={true} className="size-4" strokeWidth={1.85} />}
+            </span>
+            <span className="grid min-w-0 flex-1 gap-0.5">
+                <span className="truncate text-sm leading-snug" dir="auto">
+                    <Matched text={hit.title} query={query} />
+                </span>
+                {hit.subtitle && (
+                    <span className="truncate text-start text-xs font-light text-text-muted">
+                        <HitSubtitle text={hit.subtitle} />
+                    </span>
+                )}
+            </span>
+            {selected && (
+                <CornerDownLeft aria-hidden={true} className="size-3.5 shrink-0 text-text-muted/80 rtl:-scale-x-100" />
+            )}
+        </Button>
+    );
+}
+
+function moduleLabel(t: ReturnType<typeof useTranslations<'common'>>, module: string) {
+    switch (module) {
+        case 'tasks':
+            return t('tasks');
+        case 'notes':
+            return t('notes');
+        case 'people':
+            return t('people');
+        case 'committees':
+            return t('committees');
+        case 'kpis':
+            return t('kpis');
+        default:
+            return module;
+    }
+}
+
+export function HitSubtitle({ text }: { text: string }) {
+    const date = usePlainDate();
+
+    return <bdi>{/^\d{4}-\d{2}-\d{2}$/u.test(text) ? date(text) : text}</bdi>;
+}
+
+// Whole-word highlight so Arabic letter joining is never broken mid-word.
+export function Matched({ text, query }: { text: string; query: string }) {
+    const at = query ? text.toLocaleLowerCase().indexOf(query.toLocaleLowerCase()) : -1;
+
+    if (at < 0) {
+        return <>{text}</>;
+    }
+
+    const start = text.slice(0, at).search(/\S*$/u);
+    const rest = text.slice(at + query.length).search(/\s|$/u);
+    const end = at + query.length + rest;
+
+    return (
+        <span className="text-text-muted">
+            {text.slice(0, start)}
+            <span className="font-semibold text-text">{text.slice(start, end)}</span>
+            {text.slice(end)}
+        </span>
+    );
+}

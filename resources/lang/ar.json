@@ -227,6 +227,19 @@
             "kpiOffTarget": "خارج المستهدف: {title}",
             "kpiReadingDue": "قراءة مستحقة: {title}"
         },
+        "globalSearch": {
+            "placeholder": "ابحث في المهام، الملاحظات، الأشخاص، اللجان، المؤشرات…",
+            "description": "ابحث في جميع أنحاء مساحة العمل.",
+            "hint": "اكتب حرفين على الأقل للبحث.",
+            "empty": "لا توجد نتائج لـ «{query}».",
+            "unavailable": "تعذّر تحميل بعض النتائج ({modules}).",
+            "scope": "ابحث في {module} عن «{query}»",
+            "everywhere": "ابحث في كل مكان",
+            "recent": "الأخيرة",
+            "clearRecent": "مسح",
+            "navigate": "تنقّل",
+            "open": "فتح"
+        },
         "updateAvailable": "يتوفر إصدار جديد"
     },
     "people": {
