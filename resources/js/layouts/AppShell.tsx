@@ -39,10 +39,10 @@ type Destination = {
 const destinations: Destination[] = [
     { href: '/', key: 'home', icon: House },
     { href: '/tasks', key: 'tasks', icon: ListTodo },
-    { href: '/people', key: 'people', icon: UsersRound },
     { href: '/notes', key: 'notes', icon: NotebookPen },
     { href: '/committees', key: 'committees', icon: Landmark },
     { href: '/kpis', key: 'kpis', icon: Target },
+    { href: '/people', key: 'people', icon: UsersRound },
 ];
 
 // EP-B07: a page's title sits in the shell's header. The header owns the place and the page fills it.

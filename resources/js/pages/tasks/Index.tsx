@@ -1,3 +1,4 @@
+import { CalendarDays, CircleCheck, Flag, ListTodo, UserRound } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
 
@@ -44,6 +45,13 @@ export default function Index({ tasks, counts, filters, detail, today, assignees
     return (
         <EntityPage<Task, TaskRecord, TaskPatch>
             module="tasks"
+            empty={{
+                icon: ListTodo,
+                around: [CalendarDays, UserRound, Flag, CircleCheck],
+                title: t('tasks.emptyTitle'),
+                description: t('tasks.emptyDescription'),
+                action: t('tasks.newTask'),
+            }}
             title={t('common.tasks')}
             listProp="tasks"
             items={tasks.data}

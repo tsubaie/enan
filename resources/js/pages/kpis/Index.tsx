@@ -1,4 +1,5 @@
 import { Link } from '@inertiajs/react';
+import { CalendarRange, Flag, Gauge, Target, TrendingUp } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
 
@@ -48,6 +49,13 @@ export default function Index(props: Props) {
     return (
         <EntityPage<Kpi, KpiRecord, KpiPatch>
             module="kpis"
+            empty={{
+                icon: Target,
+                around: [TrendingUp, Gauge, Flag, CalendarRange],
+                title: t('emptyTitle'),
+                description: t('emptyDescription'),
+                action: t('newKpi'),
+            }}
             title={t('title')}
             listProp="kpis"
             items={kpis.data}

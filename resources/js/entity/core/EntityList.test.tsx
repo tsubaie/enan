@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { Inbox } from 'lucide-react';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import { renderWithMessages } from '@/testing/render';
@@ -53,14 +54,24 @@ describe('EntityList', () => {
         expect(screen.getByRole('button', { name: 'First' }).getAttribute('aria-current')).toBeNull();
     });
 
-    it('EP-B15: an empty list offers the primary action', () => {
+    it('EP-B15: an empty list says what belongs in it and offers the primary action', () => {
         const create = vi.fn<() => void>();
 
-        renderWithMessages(<EntityList items={[]} current={null} row={() => null} open={() => {}} create={create} />);
+        renderWithMessages(
+            <EntityList
+                items={[]}
+                current={null}
+                row={() => null}
+                open={() => {}}
+                create={create}
+                empty={{ icon: Inbox, title: 'No tasks yet', description: 'Add your work.', action: 'New task' }}
+            />,
+        );
 
-        fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+        fireEvent.click(screen.getByRole('button', { name: 'New task' }));
 
-        expect(screen.getByText('Nothing here yet')).toBeTruthy();
+        expect(screen.getByRole('heading', { name: 'No tasks yet' })).toBeTruthy();
+        expect(screen.getByText('Add your work.')).toBeTruthy();
         expect(create).toHaveBeenCalledOnce();
     });
 

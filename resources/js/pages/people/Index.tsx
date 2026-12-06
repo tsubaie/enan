@@ -1,3 +1,4 @@
+import { Building2, Mail, Phone, Tag, UsersRound } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
 
@@ -37,6 +38,13 @@ export default function Index({ people, counts, filters, detail, tags, organizat
     return (
         <EntityPage<Person, PersonRecord, PersonPatch>
             module="people"
+            empty={{
+                icon: UsersRound,
+                around: [Building2, Mail, Phone, Tag],
+                title: t('people.emptyTitle'),
+                description: t('people.emptyDescription'),
+                action: t('people.newPerson'),
+            }}
             title={t('common.people')}
             listProp="people"
             items={people.data}
