@@ -48,12 +48,11 @@ const SHOWN = 1;
 // The server's own limit (`NewComment`), and where the count of what is left comes into view.
 const LIMIT = 1000;
 const NEAR = 800;
-// The comments start where the capsule does, past the writer's mark, and stop short of its end.
-const inset = 'ps-13 pe-4';
 
 // EP-B53: the comments on a record, for every module. A comment is written in the capsule that
-// leads the part, beside the writer's own mark; the comments follow, newest first, as plain text,
-// a size smaller than the capsule and set in under it. More than two fold: the first shows, and
+// leads the part, beside the writer's own mark; the comments follow, newest first, a size smaller
+// than the capsule. Each is a soft panel of its own beside its author's mark, in the two columns
+// the capsule and the writer's mark set, so one comment is told from the next at a glance. More than two fold: the first shows, and
 // the second dissolves into "Show more" (FoldMore).
 export function EntityComments({ comments, canComment, submit, me, like, pin, remove, maxPinned = 1, people }: Props) {
     const t = useTranslations('common');
@@ -82,7 +81,7 @@ export function EntityComments({ comments, canComment, submit, me, like, pin, re
         >
             {canComment && <Composer submit={submit} me={me} people={people} />}
             {comments.length > 0 && (
-                <ul className={cn('grid min-w-0 pt-3', inset)}>
+                <ul className="grid min-w-0 gap-2 px-2 pt-3">
                     {shown.map((comment) => (
                         <li key={comment.id} className="group/comment">
                             <Line
@@ -102,7 +101,7 @@ export function EntityComments({ comments, canComment, submit, me, like, pin, re
                     open={open}
                     toggle={() => setOpen(!open)}
                     peek={
-                        <span className={inset}>
+                        <span className="px-2">
                             <Line comment={comments[SHOWN]!} names={names} brief={true} />
                         </span>
                     }
@@ -157,9 +156,17 @@ function Line({ comment, like, pin, remove, replaces = 0, brief = false, names }
     const name = comment.author?.name ?? t('comments.formerMember');
 
     return (
-        <span className={cn('flex min-w-0 gap-2.5', brief ? 'pb-2' : 'pb-3.5')}>
-            <Initial name={name} small={true} />
-            <span className="grid min-w-0 flex-1 gap-px">
+        <span className="flex min-w-0 items-start gap-3">
+            {/* Under the writer's own mark above, and a size smaller. */}
+            <span className="mt-1.5 flex w-8 shrink-0 justify-center">
+                <Initial name={name} small={true} />
+            </span>
+            <span
+                className={cn(
+                    'grid min-w-0 flex-1 gap-0.5 rounded-2xl bg-text/5 px-3.5 pt-1.5 ring-1 ring-text/6',
+                    brief ? 'pb-4' : 'pb-2.5',
+                )}
+            >
                 <span className="flex min-h-6 flex-wrap items-center gap-x-1.5">
                     <bdi className="text-[0.8125rem] font-medium">{name}</bdi>
                     <span aria-hidden={true} className="text-xs text-text-muted/50">
@@ -174,6 +181,50 @@ function Line({ comment, like, pin, remove, replaces = 0, brief = false, names }
                     </time>
                     {!brief && (
                         <span className="ms-auto flex items-center gap-0.5 pointer-coarse:gap-5">
+                            {remove && comment.can_delete && (
+                                // EP-B55: a deleted comment does not come back, so the press asks first. It leads
+                                // the marks, so a thumbs-up or a pin that is set keeps the panel's edge.
+                                <Popover open={deleting} onOpenChange={setDeleting}>
+                                    <PopoverTrigger
+                                        render={
+                                            <button
+                                                type="button"
+                                                aria-label={t('comments.delete')}
+                                                title={t('comments.delete')}
+                                                disabled={busy}
+                                                className={cn(
+                                                    mark,
+                                                    'text-text-muted enabled:hover:text-danger',
+                                                    !deleting && waits,
+                                                )}
+                                            />
+                                        }
+                                    >
+                                        <Trash2 aria-hidden={true} className="size-3.5" />
+                                    </PopoverTrigger>
+                                    <PopoverContent side="bottom" align="end" className="grid w-64 gap-3 p-3.5">
+                                        <p className="text-[0.8125rem] leading-relaxed">
+                                            {t('comments.deleteConfirm')}
+                                        </p>
+                                        <div className="flex justify-end gap-2">
+                                            <Button variant="ghost" size="sm" onClick={() => setDeleting(false)}>
+                                                {t('cancel')}
+                                            </Button>
+                                            <Button
+                                                variant="secondary"
+                                                size="sm"
+                                                className="text-danger"
+                                                onClick={() => {
+                                                    setDeleting(false);
+                                                    run(remove(comment));
+                                                }}
+                                            >
+                                                {t('comments.delete')}
+                                            </Button>
+                                        </div>
+                                    </PopoverContent>
+                                </Popover>
+                            )}
                             {(like || comment.likes > 0) && (
                                 <button
                                     type="button"
@@ -250,45 +301,6 @@ function Line({ comment, like, pin, remove, replaces = 0, brief = false, names }
                                                 }}
                                             >
                                                 {t('comments.pinInstead')}
-                                            </Button>
-                                        </div>
-                                    </PopoverContent>
-                                </Popover>
-                            )}
-                            {remove && comment.can_delete && (
-                                // EP-B55: a deleted comment does not come back, so the press asks first.
-                                <Popover open={deleting} onOpenChange={setDeleting}>
-                                    <PopoverTrigger
-                                        render={
-                                            <button
-                                                type="button"
-                                                aria-label={t('comments.delete')}
-                                                title={t('comments.delete')}
-                                                disabled={busy}
-                                                className={cn(mark, 'text-text-muted', !deleting && waits)}
-                                            />
-                                        }
-                                    >
-                                        <Trash2 aria-hidden={true} className="size-3.5" />
-                                    </PopoverTrigger>
-                                    <PopoverContent side="bottom" align="end" className="grid w-64 gap-3 p-3.5">
-                                        <p className="text-[0.8125rem] leading-relaxed">
-                                            {t('comments.deleteConfirm')}
-                                        </p>
-                                        <div className="flex justify-end gap-2">
-                                            <Button variant="ghost" size="sm" onClick={() => setDeleting(false)}>
-                                                {t('cancel')}
-                                            </Button>
-                                            <Button
-                                                variant="secondary"
-                                                size="sm"
-                                                className="text-danger"
-                                                onClick={() => {
-                                                    setDeleting(false);
-                                                    run(remove(comment));
-                                                }}
-                                            >
-                                                {t('comments.delete')}
                                             </Button>
                                         </div>
                                     </PopoverContent>
