@@ -3,12 +3,22 @@ use laravel::str::Uuid;
 
 use crate::actions;
 use crate::actions::comments::NewComment;
-use crate::models::{Kpi, KpiPolicy, Person, PersonPolicy, Task, TaskPolicy, User};
+use crate::models::{Comment, CommentPolicy, Kpi, KpiPolicy, Person, PersonPolicy, Task, TaskPolicy, User};
 
 pub async fn store(user: Authenticated<User>, Valid(input): Valid<NewComment>) -> laravel::Result<Redirect> {
     commentable(&user, &input.entity_type, input.entity_id).await?;
 
     actions::comments::add(&user, input).await?;
+
+    Ok(Redirect::back())
+}
+
+/// EP-B55: its writer or an administrator deletes a comment, on a record that still takes comments.
+pub async fn destroy(user: Authenticated<User>, comment: Comment) -> laravel::Result<Redirect> {
+    commentable(&user, &comment.entity_type, comment.entity_id).await?;
+    user.authorize(CommentPolicy::delete, &comment).await?;
+
+    actions::comments::remove(&comment).await?;
 
     Ok(Redirect::back())
 }

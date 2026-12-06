@@ -110,6 +110,7 @@ pub fn routes(route: &mut Router) {
         route.patch("/admin/objectives/{objective}", objectives::update);
         route.delete("/admin/objectives/{objective}", objectives::destroy);
         route.post("/comments", comments::store);
+        route.delete("/comments/{comment}", comments::destroy);
         route.post("/comments/{comment}/like", comment_likes::store);
         route.delete("/comments/{comment}/like", comment_likes::destroy);
         route.post("/comments/{comment}/pin", comment_pins::store);

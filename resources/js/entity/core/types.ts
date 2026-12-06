@@ -54,6 +54,8 @@ export type Comment = {
     /** How many members gave it a thumbs-up, and whether the reader is one of them. */
     likes: number;
     liked: boolean;
+    /** EP-B55: the reader wrote it, or is an administrator. */
+    can_delete: boolean;
 };
 
 /** `about` names the part of the record the entry is about, such as a subtask. */

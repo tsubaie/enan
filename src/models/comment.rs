@@ -1,6 +1,9 @@
+use laravel::auth::policy;
 use laravel::model::model;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
+
+use crate::models::User;
 
 #[model]
 pub struct Comment {
@@ -12,6 +15,22 @@ pub struct Comment {
     pub pinned_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+}
+
+impl Comment {
+    /// EP-B55: a comment is deleted by whoever wrote it, or by an administrator.
+    pub fn deletable_by(&self, user: &User) -> bool {
+        user.is_admin() || self.created_by == Some(user.id)
+    }
+}
+
+pub struct CommentPolicy;
+
+#[policy]
+impl CommentPolicy {
+    pub fn delete(user: &User, comment: &Comment) -> bool {
+        comment.deletable_by(user)
+    }
 }
 
 #[model]

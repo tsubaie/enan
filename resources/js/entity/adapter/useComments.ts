@@ -22,5 +22,6 @@ export function useComments(kind: string, id: string, listProp: string) {
         submit: (body: string) => told(act('post', '/comments', { entity_type: kind, entity_id: id, body })),
         like: (comment: Comment, on: boolean) => told(act(on ? 'post' : 'delete', `/comments/${comment.id}/like`)),
         pin: (comment: Comment, on: boolean) => told(act(on ? 'post' : 'delete', `/comments/${comment.id}/pin`)),
+        remove: (comment: Comment) => told(act('delete', `/comments/${comment.id}`)),
     };
 }

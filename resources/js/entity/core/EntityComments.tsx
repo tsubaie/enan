@@ -1,4 +1,4 @@
-import { ArrowUp, Pin, ThumbsUp } from 'lucide-react';
+import { ArrowUp, Pin, ThumbsUp, Trash2 } from 'lucide-react';
 import { Fragment, useId, useRef, useState } from 'react';
 import { useFormatter, useTranslations } from 'use-intl';
 
@@ -28,6 +28,8 @@ type Props = {
     pin?: Mark;
     /** How many pins the record holds. One more takes the oldest one's place, after the reader agrees. */
     maxPinned?: number;
+    /** EP-B55: deletes a comment for good. Offered on the comments the server says the reader may delete. */
+    remove?: (comment: Comment) => Promise<void>;
     /** EP-B54: the people a typed `@` offers, and whose names read as pills in a comment. */
     people?: Mentionable[] | undefined;
 };
@@ -53,7 +55,7 @@ const inset = 'ps-13 pe-4';
 // leads the part, beside the writer's own mark; the comments follow, newest first, as plain text,
 // a size smaller than the capsule and set in under it. More than two fold: the first shows, and
 // the second dissolves into "Show more" (FoldMore).
-export function EntityComments({ comments, canComment, submit, me, like, pin, maxPinned = 1, people }: Props) {
+export function EntityComments({ comments, canComment, submit, me, like, pin, remove, maxPinned = 1, people }: Props) {
     const t = useTranslations('common');
     const names = people?.map((person) => person.full_name) ?? [];
     const [open, setOpen] = useState(false);
@@ -88,6 +90,7 @@ export function EntityComments({ comments, canComment, submit, me, like, pin, ma
                                 comment={comment}
                                 like={canComment ? like : undefined}
                                 pin={canComment ? pin : undefined}
+                                remove={canComment ? remove : undefined}
                                 replaces={pinned >= maxPinned ? maxPinned : 0}
                             />
                         </li>
@@ -127,6 +130,7 @@ type LineProps = {
     comment: Comment;
     like?: Mark | undefined;
     pin?: Mark | undefined;
+    remove?: Props['remove'];
     /** The record's pins are all taken, this many: pinning this comment unpins the oldest, so it asks first. */
     replaces?: number;
     /** One line of the text, for the picture inside "Show more". */
@@ -137,17 +141,16 @@ type LineProps = {
 
 // A comment is read, not operated: its mark, name and time are a size under the writer's own
 // capsule above.
-function Line({ comment, like, pin, replaces = 0, brief = false, names }: LineProps) {
+function Line({ comment, like, pin, remove, replaces = 0, brief = false, names }: LineProps) {
     const t = useTranslations('common');
     const [busy, setBusy] = useState(false);
     const [asking, setAsking] = useState(false);
+    const [deleting, setDeleting] = useState(false);
 
     // The page says what went wrong; the record is asked for again either way.
-    const run = (mark: Mark, on: boolean) => {
+    const run = (write: Promise<void>) => {
         setBusy(true);
-        void mark(comment, on)
-            .catch(() => {})
-            .finally(() => setBusy(false));
+        void write.catch(() => {}).finally(() => setBusy(false));
     };
     const format = useFormatter();
     const when = new Date(comment.created_at);
@@ -183,7 +186,7 @@ function Line({ comment, like, pin, replaces = 0, brief = false, names }: LinePr
                                         comment.liked ? 'text-accent' : 'text-text-muted',
                                         comment.likes === 0 && waits,
                                     )}
-                                    onClick={() => like && run(like, !comment.liked)}
+                                    onClick={() => like && run(like(comment, !comment.liked))}
                                 >
                                     <ThumbsUp
                                         aria-hidden={true}
@@ -200,7 +203,7 @@ function Line({ comment, like, pin, replaces = 0, brief = false, names }: LinePr
                                     open={asking}
                                     onOpenChange={(next) => {
                                         if (next && pin && (comment.pinned || replaces === 0)) {
-                                            run(pin, !comment.pinned);
+                                            run(pin(comment, !comment.pinned));
                                         } else {
                                             setAsking(next);
                                         }
@@ -242,11 +245,50 @@ function Line({ comment, like, pin, replaces = 0, brief = false, names }: LinePr
                                                     setAsking(false);
 
                                                     if (pin) {
-                                                        run(pin, true);
+                                                        run(pin(comment, true));
                                                     }
                                                 }}
                                             >
                                                 {t('comments.pinInstead')}
+                                            </Button>
+                                        </div>
+                                    </PopoverContent>
+                                </Popover>
+                            )}
+                            {remove && comment.can_delete && (
+                                // EP-B55: a deleted comment does not come back, so the press asks first.
+                                <Popover open={deleting} onOpenChange={setDeleting}>
+                                    <PopoverTrigger
+                                        render={
+                                            <button
+                                                type="button"
+                                                aria-label={t('comments.delete')}
+                                                title={t('comments.delete')}
+                                                disabled={busy}
+                                                className={cn(mark, 'text-text-muted', !deleting && waits)}
+                                            />
+                                        }
+                                    >
+                                        <Trash2 aria-hidden={true} className="size-3.5" />
+                                    </PopoverTrigger>
+                                    <PopoverContent side="bottom" align="end" className="grid w-64 gap-3 p-3.5">
+                                        <p className="text-[0.8125rem] leading-relaxed">
+                                            {t('comments.deleteConfirm')}
+                                        </p>
+                                        <div className="flex justify-end gap-2">
+                                            <Button variant="ghost" size="sm" onClick={() => setDeleting(false)}>
+                                                {t('cancel')}
+                                            </Button>
+                                            <Button
+                                                variant="secondary"
+                                                size="sm"
+                                                className="text-danger"
+                                                onClick={() => {
+                                                    setDeleting(false);
+                                                    run(remove(comment));
+                                                }}
+                                            >
+                                                {t('comments.delete')}
                                             </Button>
                                         </div>
                                     </PopoverContent>

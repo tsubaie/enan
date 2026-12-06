@@ -144,4 +144,4 @@ Handlers only authorize, validate, call one function of `actions::tasks`, and re
 
 ## Out of scope
 
-Recurring tasks, reminders, attachments, time tracking. Editing or deleting a comment, replies, and reactions other than the thumbs-up.
+Recurring tasks, reminders, attachments, time tracking. Editing a comment, replies, and reactions other than the thumbs-up.
