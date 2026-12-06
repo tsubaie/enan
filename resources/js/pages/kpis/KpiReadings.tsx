@@ -1,6 +1,6 @@
 import { Form } from '@inertiajs/react';
 import { CirclePlus, Trash2 } from 'lucide-react';
-import { useRef, useState, type ComponentProps } from 'react';
+import { useId, useRef, useState, type ComponentProps } from 'react';
 import { flushSync } from 'react-dom';
 import { useTranslations } from 'use-intl';
 
@@ -9,6 +9,7 @@ import { DatePicker } from '@/components/DatePicker';
 import { ErrorPanel } from '@/components/ErrorPanel';
 import { Field } from '@/components/Field';
 import { Input } from '@/components/Input';
+import { recordHeading } from '@/components/RecordSection';
 import { useAction } from '@/entity/adapter/useAction';
 import { cn } from '@/lib/cn';
 import { usePlainDate } from '@/lib/format';
@@ -19,33 +20,49 @@ import type { KpiRecord, Reading, Unit } from './types';
 
 type Props = { kpi: KpiRecord; today: string; editable: boolean };
 
-// Ported from Enan's KpiReadings (KPIS-B09): the reading history, newest first, behind one button
-// that opens the form a reading is added with.
+// How many readings a record shows before the rest fold.
+const SHOWN = 2;
+
+// Ported from Enan's KpiReadings (KPIS-B09): the reading history as a part of the record, newest
+// first, the older ones folded away; one button in its heading opens the form a reading is added with.
 export function KpiReadings({ kpi, today, editable }: Props) {
     const t = useTranslations('kpis');
     const common = useTranslations('common');
     const act = useAction('kpis');
+    const heading = useId();
     const [adding, setAdding] = useState(false);
+    const [all, setAll] = useState(false);
     const [failed, setFailed] = useState(false);
     const write = (run: Promise<void>) => {
         setFailed(false);
         run.catch(() => setFailed(true));
     };
+    const shown = all ? kpi.readings : kpi.readings.slice(0, SHOWN);
 
     return (
-        <div className="@container grid gap-4">
-            {editable &&
-                (adding ? (
-                    <ReadingForm kpi={kpi} today={today} close={() => setAdding(false)} />
-                ) : (
-                    <Button variant="outline" size="sm" className="justify-self-start" onClick={() => setAdding(true)}>
+        <section aria-labelledby={heading} className="@container grid min-w-0 gap-2">
+            <div className="flex min-h-8 items-center justify-between gap-2">
+                <h3 id={heading} className={recordHeading}>
+                    {t('readings')}
+                    {kpi.readings.length > 0 && (
+                        <span className="rounded-full bg-text/8 px-1.5 py-px text-[0.6875rem] font-medium tabular-nums">
+                            {kpi.readings.length}
+                        </span>
+                    )}
+                </h3>
+                {editable && !adding && (
+                    <Button variant="ghost" size="sm" onClick={() => setAdding(true)}>
                         <CirclePlus className="size-4" aria-hidden={true} />
                         {t('addReadingOpen')}
                     </Button>
-                ))}
-            <div role="status">{failed && <ErrorPanel>{common('error')}</ErrorPanel>}</div>
+                )}
+            </div>
+            {adding && <ReadingForm kpi={kpi} today={today} close={() => setAdding(false)} />}
+            <div role="status" className="empty:hidden">
+                {failed && <ErrorPanel>{common('error')}</ErrorPanel>}
+            </div>
             {kpi.readings.length === 0 ? (
-                <p className="text-sm text-text-muted">{t('noReadings')}</p>
+                <p className="px-2 text-sm text-text-muted">{t('noReadings')}</p>
             ) : (
                 <table className="w-full text-sm">
                     <caption className="sr-only">{t('readingsCaption', { name: kpi.name })}</caption>
@@ -68,7 +85,7 @@ export function KpiReadings({ kpi, today, editable }: Props) {
                         </tr>
                     </thead>
                     <tbody>
-                        {kpi.readings.map((reading) => (
+                        {shown.map((reading) => (
                             <ReadingRow
                                 // A save re-bases the note field, which is not controlled.
                                 key={`${reading.id}-${reading.revision}`}
@@ -90,7 +107,18 @@ export function KpiReadings({ kpi, today, editable }: Props) {
                     </tbody>
                 </table>
             )}
-        </div>
+            {kpi.readings.length > SHOWN && (
+                <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-expanded={all}
+                    className="justify-self-center"
+                    onClick={() => setAll(!all)}
+                >
+                    {common(all ? 'less' : 'more')}
+                </Button>
+            )}
+        </section>
     );
 }
 

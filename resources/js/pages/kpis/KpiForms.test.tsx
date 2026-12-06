@@ -65,7 +65,7 @@ describe('CreateKpi', () => {
 
 describe('KpiTargets', () => {
     it('KPIS-B08: a year is saved in one write, and a cleared period takes its target back', () => {
-        renderWithMessages(<KpiTargets kpi={kpi} today="2026-08-10" editable={true} saved={() => {}} />);
+        renderWithMessages(<KpiTargets kpi={kpi} today="2026-08-10" editable={true} />);
 
         expect((screen.getByLabelText('Q1') as HTMLInputElement).value).toBe('40');
 
@@ -85,7 +85,7 @@ describe('KpiTargets', () => {
 
     it('KPIS-B08: a refused target says to check the values', () => {
         server.errors = { 'items.0.value': 'invalid' };
-        renderWithMessages(<KpiTargets kpi={kpi} today="2026-08-10" editable={true} saved={() => {}} />);
+        renderWithMessages(<KpiTargets kpi={kpi} today="2026-08-10" editable={true} />);
 
         fireEvent.change(screen.getByLabelText('Q1'), { target: { value: 'abc' } });
         fireEvent.click(screen.getByRole('button', { name: 'Set year' }));
@@ -94,7 +94,7 @@ describe('KpiTargets', () => {
     });
 
     it('KPIS-B08: the arrows step a year, and the fields show that year', () => {
-        renderWithMessages(<KpiTargets kpi={kpi} today="2026-08-10" editable={true} saved={() => {}} />);
+        renderWithMessages(<KpiTargets kpi={kpi} today="2026-08-10" editable={true} />);
 
         fireEvent.click(screen.getByRole('button', { name: 'Previous year' }));
 
@@ -104,7 +104,7 @@ describe('KpiTargets', () => {
     });
 
     it('KPIS-B08: a KPI in the trash shows its targets as a table', () => {
-        renderWithMessages(<KpiTargets kpi={kpi} today="2026-08-10" editable={false} saved={() => {}} />);
+        renderWithMessages(<KpiTargets kpi={kpi} today="2026-08-10" editable={false} />);
 
         expect(screen.getByRole('table', { name: 'Quarterly targets for Revenue' })).toBeTruthy();
         expect(screen.getByText('50%')).toBeTruthy();
@@ -113,6 +113,24 @@ describe('KpiTargets', () => {
 });
 
 describe('KpiReadings', () => {
+    it('KPIS-B09: a long history shows its newest readings and folds the rest', () => {
+        const readings = [6, 5, 4, 3, 2, 1].map((month) => ({
+            id: `r${month}`,
+            revision: 1,
+            reading_date: `2026-0${month}-01`,
+            value: month,
+            note: null,
+            future: false,
+        }));
+        renderWithMessages(<KpiReadings kpi={{ ...kpi, readings }} today="2026-08-10" editable={false} />);
+
+        expect(screen.getAllByRole('row')).toHaveLength(3);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+
+        expect(screen.getAllByRole('row')).toHaveLength(7);
+    });
+
     it('KPIS-I01: a date that has a reading is overwritten only when the reader asks for it', () => {
         renderWithMessages(<KpiReadings kpi={{ ...kpi, readings: [] }} today="2026-08-10" editable={true} />);
 
