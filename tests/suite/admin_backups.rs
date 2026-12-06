@@ -141,7 +141,13 @@ async fn admin_b44_a_download_needs_the_checksums_to_agree_and_is_audited(_app: 
     let bytes = backups::archive(&admin, &dir, &id).await?.expect("the archive");
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).expect("a zip");
     let names: Vec<String> = (0..zip.len())
-        .map(|index| zip.by_index(index).expect("an entry").name().to_owned())
+        .map(|index| {
+            zip.by_index(index)
+                .expect("an entry")
+                .name()
+                .expect("a name")
+                .into_owned()
+        })
         .collect();
 
     assert_eq!(names, ["db.sqlite", "manifest.json"]);
