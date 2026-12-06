@@ -1,9 +1,9 @@
 name: CI
 
+# Started by hand only (Actions > CI > Run workflow, or `gh workflow run CI`): one developer runs
+# the same checks locally before pushing.
 on:
-    push:
-        branches: [main, master, 0.x]
-    pull_request:
+    workflow_dispatch:
 
 permissions:
     contents: read

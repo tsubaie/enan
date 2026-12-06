@@ -33,7 +33,7 @@ The container runs as uid 10001, so `.env` must be readable by that user (`chmod
 
 ## Checks
 
-These are the checks CI runs:
+Run these before pushing. CI runs the same checks, but only when started by hand (`gh workflow run CI`):
 
 ```sh
 cargo fmt --check
