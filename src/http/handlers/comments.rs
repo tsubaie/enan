@@ -3,7 +3,7 @@ use laravel::str::Uuid;
 
 use crate::actions;
 use crate::actions::comments::NewComment;
-use crate::models::{Person, PersonPolicy, Task, TaskPolicy, User};
+use crate::models::{Kpi, KpiPolicy, Person, PersonPolicy, Task, TaskPolicy, User};
 
 pub async fn store(user: Authenticated<User>, Valid(input): Valid<NewComment>) -> laravel::Result<Redirect> {
     commentable(&user, &input.entity_type, input.entity_id).await?;
@@ -25,6 +25,11 @@ pub async fn commentable(user: &Authenticated<User>, kind: &str, id: Uuid) -> la
             let person = Person::find(id).await?.or_abort(404)?;
 
             user.authorize(PersonPolicy::comment, &person).await
+        }
+        "kpi" => {
+            let kpi = Kpi::find(id).await?.or_abort(404)?;
+
+            user.authorize(KpiPolicy::comment, &kpi).await
         }
         _ => laravel::abort!(404),
     }

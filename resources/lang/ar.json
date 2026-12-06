@@ -897,6 +897,7 @@
         "attentionFirst": "ما يحتاج اهتمامًا أولًا",
         "notAvailable": "غ/م",
         "reminders": "التذكيرات",
+        "remindersValue": "تذكير المسؤول",
         "remindersEnabled": "ذكّر المسؤول عندما تخلو فترة من قراءة",
         "reminderNoOwner": "عيّن مسؤولًا عن المؤشر لتصل التذكيرات إلى أحد.",
         "reminderNoLogin": "لا يملك {name} حسابًا في مساحة العمل، فلن يصله أي تذكير.",

@@ -1631,6 +1631,9 @@ mark.mention-typed button:hover {
         padding-inline: 0.625rem;
         font-size: 0.75rem;
     }
+    .property-strip .property-wide {
+        grid-column: span 2;
+    }
     /* A capsule of choices has its own outline, so it stands off the label above it and the cell's edge. */
     .property-strip .property [role='radiogroup'] {
         margin: 0.375rem 0.5rem 0.25rem;

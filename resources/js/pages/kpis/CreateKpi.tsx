@@ -55,8 +55,8 @@ export function CreateKpi({ api, people, objectives }: Props) {
                             </span>
                         )}
                     </div>
-                    <PropertySheet>
-                        <Property label={t('direction')}>
+                    <PropertySheet layout="strip">
+                        <Property label={t('direction')} wide={true}>
                             <DirectionToggle name="direction" value={direction} onChange={setDirection} />
                         </Property>
                         <Property label={t('unit')}>
@@ -75,19 +75,19 @@ export function CreateKpi({ api, people, objectives }: Props) {
                             <Input name="category" maxLength={100} autoComplete="off" aria-label={t('category')} />
                         </Property>
                     </PropertySheet>
-                    <PropertySheet>
+                    <PropertySheet layout="strip">
                         <Property label={t('owner')} empty={!owner}>
                             <OwnerSelect name="owner_id" value={owner} people={people} onChange={setOwner} />
                         </Property>
                         <Property label={t('reminders')}>
-                            <span className="flex min-h-9 items-center gap-3 px-2.5 text-sm font-light">
+                            <span className="flex min-h-9 items-center gap-2 px-2.5 text-sm">
                                 <Checkbox
                                     aria-label={t('remindersEnabled')}
                                     checked={reminders}
                                     onCheckedChange={setReminders}
                                 />
                                 {reminders && <input type="hidden" name="reminders_enabled" value="true" />}
-                                {t('remindersEnabled')}
+                                {t('remindersValue')}
                             </span>
                         </Property>
                         <Property label={t('objective')} empty={!objective}>

@@ -897,6 +897,7 @@
         "attentionFirst": "Needs attention first",
         "notAvailable": "N/A",
         "reminders": "Reminders",
+        "remindersValue": "Remind the owner",
         "remindersEnabled": "Remind the owner when a period has no reading",
         "reminderNoOwner": "Give the measure an owner for reminders to reach anyone.",
         "reminderNoLogin": "{name} has no workspace login, so no reminder can reach them.",

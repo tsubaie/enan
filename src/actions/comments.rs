@@ -12,7 +12,7 @@ use crate::models::{Comment, CommentLike, User};
 #[laravel::input]
 #[validate(authenticated)]
 pub struct NewComment {
-    /// The kind of record the comment sits on, as the comments table names it: `task`, `person`.
+    /// The kind of record the comment sits on, as the comments table names it: `task`, `person`, `kpi`.
     #[validate(required, max_length(50))]
     pub entity_type: String,
     #[validate(required)]

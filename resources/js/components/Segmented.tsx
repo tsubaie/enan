@@ -38,7 +38,7 @@ export function Segmented<V extends string>({ label, value, options, onChange, n
                 <label
                     key={option.value}
                     className={cn(
-                        'relative flex h-7 cursor-pointer items-center rounded-full px-3 text-sm text-text-muted transition-colors hover:text-text has-checked:font-medium has-checked:text-text has-focus-visible:ring-3 has-focus-visible:ring-ring/50',
+                        'relative flex h-7 cursor-pointer items-center rounded-full px-3 text-sm whitespace-nowrap text-text-muted transition-colors hover:text-text has-checked:font-medium has-checked:text-text has-focus-visible:ring-3 has-focus-visible:ring-ring/50',
                         !glide.gliding && 'has-checked:bg-text/12',
                     )}
                 >

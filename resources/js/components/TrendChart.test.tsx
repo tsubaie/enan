@@ -43,6 +43,27 @@ describe('TrendChart', () => {
         expect(Number(container.querySelector('svg[viewBox] rect')?.getAttribute('height'))).toBeGreaterThan(0);
     });
 
+    it('KPIS-B05: a reading is written inside its bar at the foot, or on top of a bar too short for it', () => {
+        const { container } = render(
+            <TrendChart
+                series={[
+                    { key: '1', label: 'Q1 2026', value: 40, target: null },
+                    { key: '2', label: 'Q2 2026', value: 1, target: null },
+                ]}
+                labels={labels}
+                format={(value) => `${value}%`}
+            />,
+        );
+        const figure = (text: string) =>
+            [...container.querySelectorAll('svg[viewBox] text')].find((node) => node.textContent === text);
+
+        // The floor is at 214: the first sits just above it, the second above its own short bar.
+        expect(figure('40%')?.getAttribute('y')).toBe('206');
+        expect(figure('40%')?.getAttribute('class')).toContain('fill-on-accent');
+        expect(Number(figure('1%')?.getAttribute('y'))).toBeLessThan(206);
+        expect(figure('1%')?.getAttribute('class')).toContain('fill-text-muted');
+    });
+
     it('leaves the target out when no period has one', () => {
         render(
             <TrendChart

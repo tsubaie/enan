@@ -99,7 +99,9 @@ async fn open_record(user: &User, panel: Option<Uuid>) -> laravel::Result<Option
         return Ok(None);
     }
 
-    actions::kpis::detail(kpi).await.map(Some)
+    let can_comment = user.can(KpiPolicy::comment, &kpi).await?;
+
+    actions::kpis::detail(kpi, user, can_comment).await.map(Some)
 }
 
 pub async fn store(user: Authenticated<User>, Valid(input): Valid<NewKpi>) -> laravel::Result<Redirect> {

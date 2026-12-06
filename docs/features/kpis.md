@@ -48,7 +48,7 @@ Four tables (migration `2026_12_06_000005_create_kpis_table`). Every one has a u
 | KPIS-B02 | **Effective target**: the current period's, else the earliest future one, else none. The tile and the record name the period used. |
 | KPIS-B03 | **Achievement**: reading over target when higher is better, target over reading when lower is; capped at 999 percent, the arc at 100; none when either is zero or negative. The record's gauge reads the effective period and the one either side, each at its own reading against its own target. |
 | KPIS-B04 | **Change** is measured against the last reading of the previous period, not the reading before; none when that is zero or missing. Its ink follows the direction, not the sign. The record quotes the newest reading's note. |
-| KPIS-B05 | **Trend**: a bar a period for the period's last reading and the targets as a line of dots, each with its figure; back to the oldest reading or target, eight periods at most, forward to the last planned period of this year. The same figures are a table for a reader who is not shown the drawing. |
+| KPIS-B05 | **Trend**: a bar a period for the period's last reading and the targets as a line of dots, each with its figure; back to the oldest reading or target, eight periods at most, forward to the last planned period of this year. The same figures are a table for a reader who is not shown the drawing. A reading's figure is written inside its bar at the foot, clear of the target line; one too long for the bar's width runs up the bar, and a bar too short for either carries it on top. |
 | KPIS-B06 | **Objectives** are added, renamed, ordered by hand and deleted on `/admin/objectives` by an administrator. Deleting one keeps `objective_id` on its KPIs, which then sit under its name marked "(archived)". Every member reads them, as the facet and the picker. |
 | KPIS-B07 | **List**: tiles in a grid (EP-B27), under their objective in the order set for objectives, unfiled last. A tile carries the name, the status as a chip, an arc of the achievement with the percentage inside, the figure with its unit, the change, and the target with its period. Views with counts; facets objective, category and owner, each with `none` where it applies; search over name, category and notes; sorts "Needs attention first" (severity inside each objective), "Worst status first", name, "Biggest change". A table layout carries the same figures as columns. |
 | KPIS-B08 | **Record**: the name as the heading; the answer in a sentence; the gauge with the period toggle; the latest note; owner, reminders and objective; the trend; two buttons, Readings and Targets, each saying how many it holds and opening a dialog; the definition (direction, unit, reporting, category, notes) folded away at the end. A field saves on its own with the revision. Targets are set a year at a time; clearing a field and saving takes that period's target back. Create asks for the whole definition. |
@@ -59,6 +59,7 @@ Four tables (migration `2026_12_06_000005_create_kpis_table`). Every one has a u
 | KPIS-B28 | **Units**: every reading and target is written with its unit through one catalog string a unit. |
 | KPIS-B30 | **Reminders** (the stored half): a KPI carries `reminders_enabled`, on by default, set beside its owner in the record and in the create form. |
 | KPIS-B31 | **Each period is read at its own reading**: a period's figure is the last reading dated inside it up to today. With none, the tile and the sentence say so and name the last reading taken with its age, as a last reading. |
+| KPIS-B33 | **Comments.** A KPI that is not in the trash takes comments, a thumbs-up and a pin exactly as a task does (TASKS-B20, TASKS-B21, EP-B53), with `entity_type` `kpi`. |
 
 ## Routes
 
@@ -115,6 +116,7 @@ The objectives routes are refused with 403 for a member who is not an administra
 
 - `tests/kpi_scorecard.rs`: the bands in both directions; zero and differing signs; no reading, a late one and no target; the effective target and period arithmetic; achievement; change against the previous period; a shifted reading; the record's three periods.
 - `tests/kpis.rs`: guest is redirected; every status and count from stored rows; the views and the severity order; the objective order, the facets and search; the comparison period; the record's readings, targets and periods; create with its refusals; a save writes only what it carries and a stale revision is refused; delete and restore hide and reveal the readings and targets; reorder.
+- `tests/comments.rs`: a KPI takes comments through the shared routes until it is in the trash (KPIS-B33).
 - `tests/kpi_readings.rs`: guest is redirected; a reading is recorded, a taken date refused and then overwritten; a note corrected in place, a reading reached only through its own KPI, removal; a year's targets set, changed and taken back, and a period outside the cadence refused.
 - `tests/objectives.rs`: guest is redirected; a member who is not an administrator is refused on every route; list with KPI counts, create, rename and its refusals; delete keeps the KPIs; order.
 - JS: period arithmetic and the trend's span; the tile in both states; which neighbour a tile changes places with; the create form's fields; the targets form, its year stepper and its read-only table; the trend's table and marks; the arc and the gauge; tiles in the shared list.
@@ -134,6 +136,6 @@ Waiting for the module or the capability each needs:
 - **Thresholds preview:** the count of KPIs a threshold change would move (KPIS-B10, KPIS-A06). The thresholds themselves are edited on `/admin/objectives`, under the objectives.
 - **Notifications and members tied to people:** the reminder job and its notification (KPIS-B30), and the hint that a reminder reaches the owner.
 - **AI:** the executive brief (KPIS-B32).
-- **Links and comments** on a KPI's record, as in the original's known gaps.
+- **Links** on a KPI's record, as in the original's known gaps.
 - **Home and global search:** the scorecard section and the KPI provider.
 - **Purge:** removing a deleted KPI for good (the cascade of KPIS-I03).

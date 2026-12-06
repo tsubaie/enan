@@ -68,32 +68,42 @@ type GaugeProps = {
 
 const GAUGE = { centre: 104, radius: 83, width: 26, corner: 6 };
 
-// The band the gauge is drawn in, with its four corners at the feet rounded a little. Both arcs
-// are clipped to it, because a round line cap would be a full half circle and reach past the feet.
-const gaugeBand = (() => {
+// A closed band along the gauge from its first foot to `portion`, drawn `corner` inside the gauge's
+// own edges. Stroked that wide with round joins it is the gauge's shape with every corner rounded a
+// little, and each arc is masked by its own: a round line cap would be a full half circle instead.
+function gaugeBand(portion: number) {
     const { centre: o, corner } = GAUGE;
-    const outer = GAUGE.radius + GAUGE.width / 2;
-    const inner = GAUGE.radius - GAUGE.width / 2;
-    // Where each corner's circle touches the foot line (x) and its arc (x, y), from the centre.
-    const outerFoot = Math.sqrt((outer - corner) ** 2 - corner ** 2);
-    const innerFoot = Math.sqrt((inner + corner) ** 2 - corner ** 2);
-    const outerArc = [(outerFoot * outer) / (outer - corner), (corner * outer) / (outer - corner)] as const;
-    const innerArc = [(innerFoot * inner) / (inner + corner), (corner * inner) / (inner + corner)] as const;
-    const at = (x: number, y = 0) => `${(o + x).toFixed(2)} ${(o - y).toFixed(2)}`;
-    const round = `A ${corner} ${corner} 0 0 1`;
+    const outer = GAUGE.radius + GAUGE.width / 2 - corner;
+    const inner = GAUGE.radius - GAUGE.width / 2 + corner;
+    // An end sits `corner` inside the gauge's own end, at either radius.
+    const inset = (radius: number) => Math.asin(corner / radius);
+    // The shortest band that still has two ends.
+    const end = Math.PI * (1 - Math.max(portion, 0.06));
+    const at = (radius: number, angle: number) =>
+        `${(o + radius * Math.cos(angle)).toFixed(2)} ${(o - radius * Math.sin(angle)).toFixed(2)}`;
 
     return [
-        `M ${at(-outerFoot)}`,
-        `${round} ${at(-outerArc[0], outerArc[1])}`,
-        `A ${outer} ${outer} 0 0 1 ${at(outerArc[0], outerArc[1])}`,
-        `${round} ${at(outerFoot)}`,
-        `L ${at(innerFoot)}`,
-        `${round} ${at(innerArc[0], innerArc[1])}`,
-        `A ${inner} ${inner} 0 0 0 ${at(-innerArc[0], innerArc[1])}`,
-        `${round} ${at(-innerFoot)}`,
+        `M ${at(outer, Math.PI - inset(outer))}`,
+        `A ${outer} ${outer} 0 0 1 ${at(outer, end + inset(outer))}`,
+        `L ${at(inner, end + inset(inner))}`,
+        `A ${inner} ${inner} 0 0 0 ${at(inner, Math.PI - inset(inner))}`,
         'Z',
     ].join(' ');
-})();
+}
+
+function GaugeMask({ id, portion }: { id: string; portion: number }) {
+    return (
+        <mask id={id} maskUnits="userSpaceOnUse" x={0} y={0} width={208} height={116}>
+            <path
+                d={gaugeBand(portion)}
+                fill="white"
+                stroke="white"
+                strokeWidth={GAUGE.corner * 2}
+                strokeLinejoin="round"
+            />
+        </mask>
+    );
+}
 
 function gaugePath(portion: number) {
     const angle = Math.PI * (1 - portion);
@@ -121,22 +131,28 @@ export function Gauge({ achievement, tone, label, start, end, children }: GaugeP
                     aria-label={label}
                     className="block rtl:-scale-x-100"
                 >
-                    <clipPath id={band}>
-                        <path d={gaugeBand} />
-                    </clipPath>
-                    <g clipPath={`url(#${band})`}>
-                        <path d={gaugePath(1)} fill="none" strokeWidth={GAUGE.width} className="stroke-border" />
-                        {portion > 0 && (
+                    <GaugeMask id={`${band}-track`} portion={1} />
+                    <path
+                        d={gaugePath(1)}
+                        fill="none"
+                        strokeWidth={GAUGE.width}
+                        mask={`url(#${band}-track)`}
+                        className="stroke-border"
+                    />
+                    {portion > 0 && (
+                        <>
+                            <GaugeMask id={`${band}-fill`} portion={portion} />
                             <path
                                 // The arc travels between two readings in place; a new one draws itself.
                                 d={gaugePath(portion)}
                                 fill="none"
                                 pathLength={1}
                                 strokeWidth={GAUGE.width}
+                                mask={`url(#${band}-fill)`}
                                 className={cn('meter-arc', strokes[tone])}
                             />
-                        )}
-                    </g>
+                        </>
+                    )}
                 </svg>
                 <div className="absolute inset-x-0 bottom-1 grid justify-items-center gap-1">{children}</div>
             </div>
