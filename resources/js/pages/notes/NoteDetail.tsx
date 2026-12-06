@@ -35,8 +35,8 @@ type Props = {
     /** NOTES-B08: everyone the content can mention. */
     people: NotePerson[];
     committees: CommitteeChoice[];
-    /** TASKS-B22: the tasks the note can take. */
-    attachable: { id: string; title: string }[];
+    /** TASKS-B22: the tasks the note can take (loaded on demand when the attach menu opens). */
+    attachable?: { id: string; title: string }[];
     api: RecordApi<NotePatch>;
 };
 

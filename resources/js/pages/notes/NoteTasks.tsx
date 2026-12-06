@@ -13,8 +13,8 @@ import type { NoteRecord } from './types';
 
 type Props = {
     note: NoteRecord;
-    /** TASKS-B22: the tasks the note can take. */
-    attachable: { id: string; title: string }[];
+    /** TASKS-B22: the tasks the note can take (undefined while loading on demand). */
+    attachable?: { id: string; title: string }[];
 };
 
 // NOTES-B09: the tasks that came out of a note, using the shared frosted LinkedTasks sheet. A task
@@ -97,12 +97,17 @@ export function NoteTasks({ note, attachable }: Props) {
                                 {t('attachTask')}
                             </MenuTrigger>
                             <MenuContent className="max-h-72 max-w-80 overflow-y-auto">
-                                {attachable.length === 0 && <MenuItem disabled={true}>{t('nothingToAttach')}</MenuItem>}
-                                {attachable.map((task) => (
-                                    <MenuItem key={task.id} onClick={() => void run('put', `${url}/${task.id}`)}>
-                                        <bdi className="truncate">{task.title}</bdi>
-                                    </MenuItem>
-                                ))}
+                                {attachable === undefined ? (
+                                    <MenuItem disabled={true}>{common('loading')}</MenuItem>
+                                ) : attachable.length === 0 ? (
+                                    <MenuItem disabled={true}>{t('nothingToAttach')}</MenuItem>
+                                ) : (
+                                    attachable.map((task) => (
+                                        <MenuItem key={task.id} onClick={() => void run('put', `${url}/${task.id}`)}>
+                                            <bdi className="truncate">{task.title}</bdi>
+                                        </MenuItem>
+                                    ))
+                                )}
                             </MenuContent>
                         </Menu>
                     )

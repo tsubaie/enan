@@ -29,8 +29,8 @@ type Props = {
     people: NotePerson[];
     /** The active committees, and the one the list is narrowed to. */
     committees: CommitteeChoice[];
-    /** TASKS-B22: the tasks a note can take. */
-    attachable_tasks: { id: string; title: string }[];
+    /** TASKS-B22: the tasks a note can take (loaded on demand when the attach menu opens). */
+    attachable_tasks?: { id: string; title: string }[];
     /** Today in the workspace's timezone, `YYYY-MM-DD`. */
     today: string;
 };

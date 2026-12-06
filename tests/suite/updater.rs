@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use app::actions::updater::Updater;
-use app::http::handlers::{update_checks, update_statuses, updates};
+use app::http::handlers::{sessions, update_checks, update_statuses, updates};
 use app::models::{AuditEntry, User};
 use app::support::updater::{Command, Image, PREVIOUS, Phase, State, Status, Store, recreation};
 use laravel::process::{self, Invocation};
@@ -291,8 +291,8 @@ fn admin_b56_a_container_is_made_again_without_what_its_image_gave_it() {
     );
 }
 
-#[test]
-fn admin_b57_a_request_reaches_the_updater_once() {
+#[laravel::test]
+async fn admin_b57_a_request_reaches_the_updater_once(_app: Application) {
     let store = Store {
         dir: std::env::temp_dir().join(format!("enan-updater-test-{}-commands", std::process::id())),
     };
@@ -510,6 +510,19 @@ async fn admin_b57_administration_asks_and_the_updater_answers(app: Application)
     let _ = std::fs::remove_dir_all(&store.dir);
     let admin = User::factory().admin().create().await?;
     let member = User::factory().create().await?;
+
+    // Guests are redirected to sign in on every updater route.
+    for guest_response in [
+        app.get(route!(updates::index)?).await,
+        app.post(route!(update_checks::store)?).from("/").await,
+        app.post(route!(updates::store)?)
+            .from("/")
+            .form(json!({ "id": NEW }))
+            .await,
+        app.get(route!(update_statuses::show)?).await,
+    ] {
+        guest_response.assert_redirect_to(route!(sessions::create)?);
+    }
 
     // No updater has written a status: the page says so.
     app.get(route!(updates::index)?)

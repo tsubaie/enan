@@ -114,8 +114,7 @@ pub async fn create(dir: &Path) -> laravel::Result<Backup> {
 /// ADMIN-B33: writes a consistent PostgreSQL custom-format dump at `target` using `pg_dump`
 /// (or the local `postgres` Docker Compose service when `pg_dump` is not installed on the host).
 pub async fn snapshot_database(target: &Path) -> laravel::Result<()> {
-    let url = std::env::var("DATABASE_URL")
-        .map_err(|_| laravel::Error::msg("DATABASE_URL is not set; cannot run pg_dump."))?;
+    let url = database_url("pg_dump")?;
     let file = target.to_string_lossy();
 
     let result = match process::run([
@@ -186,8 +185,7 @@ pub async fn restore_database(dir: &Path, id: &str) -> laravel::Result<()> {
         return Err(laravel::Error::msg("Backup does not contain a PostgreSQL dump file."));
     }
 
-    let url = std::env::var("DATABASE_URL")
-        .map_err(|_| laravel::Error::msg("DATABASE_URL is not set; cannot run pg_restore."))?;
+    let url = database_url("pg_restore")?;
     let dump = dir.join(id).join(DUMP);
     let dump_path = dump.to_string_lossy();
 
@@ -239,6 +237,17 @@ pub async fn restore_database(dir: &Path, id: &str) -> laravel::Result<()> {
     }
 
     Ok(())
+}
+
+fn database_url(tool: &str) -> laravel::Result<String> {
+    let database = &laravel::config().database;
+
+    match database.connections.get(&database.default).map(|conn| &conn.source) {
+        Some(laravel::config::database::Source::Url(url)) => Ok(url.clone()),
+        _ => Err(laravel::Error::msg(format!(
+            "DATABASE_URL is not set; cannot run {tool}."
+        ))),
+    }
 }
 
 fn is_not_found(error: &laravel::Error) -> bool {

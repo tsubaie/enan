@@ -70,6 +70,14 @@ impl inertia::Middleware for HandleInertiaRequests {
         })
     }
 
+    fn configure(&self, config: inertia::Config) -> inertia::Config {
+        let url = &laravel::config().app.url;
+        let secure_context =
+            url.starts_with("https://") || url.starts_with("http://localhost") || url.starts_with("http://127.0.0.1");
+
+        config.encrypt_history(secure_context)
+    }
+
     fn error_page(&self) -> Option<&str> {
         Some("Error")
     }

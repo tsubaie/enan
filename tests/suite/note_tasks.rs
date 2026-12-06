@@ -103,11 +103,14 @@ async fn tasks_b22_only_an_open_task_on_its_own_and_from_no_note_can_be_attached
     }
     assert_eq!(reloaded(&taken).await?.source_note_id, Some(other.id));
 
-    // The picker offers what the rule lets through, and not a task that holds subtasks.
+    // The picker offers what the rule lets through, and not a task that holds subtasks, loaded on demand.
     app.get(route!(notes::index)?)
         .acting_as(&user)
         .await
         .assert_inertia()
+        .missing("attachable_tasks")
+        .reload_only(&["attachable_tasks"])
+        .await
         .equals("attachable_tasks.0.title", "Free")
         .missing("attachable_tasks.1");
 

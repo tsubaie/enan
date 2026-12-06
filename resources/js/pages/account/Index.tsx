@@ -305,11 +305,10 @@ function EmailRow({ account }: { account: Account }) {
 }
 
 // ACCT-B02: a new password needs the current one, and signs every other device out.
-function PasswordRow() {
+export function PasswordRow() {
     const t = useTranslations('account');
     const c = useTranslations('common');
     const refusal = useRefusal();
-    const flash = usePage().flash as { sessions_ended?: unknown };
     const [open, setOpen] = useState(false);
     const [ready, setReady] = useState(false);
     const [savedCount, setSavedCount] = useState<number | null>(null);
@@ -346,10 +345,12 @@ function PasswordRow() {
                         className="grid gap-3 rounded-xl bg-text/[0.03] p-3.5 ring-1 ring-text/[0.08]"
                         options={{ preserveScroll: true }}
                         resetOnSuccess
-                        onSuccess={() => {
+                        onSuccess={(page) => {
+                            const ended = (page.flash as { sessions_ended?: unknown } | undefined)?.sessions_ended;
+
                             setReady(false);
                             setOpen(false);
-                            setSavedCount(typeof flash.sessions_ended === 'number' ? flash.sessions_ended : 0);
+                            setSavedCount(typeof ended === 'number' ? ended : 0);
                         }}
                         onInput={(event) => setReady(event.currentTarget.checkValidity())}
                     >

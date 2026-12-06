@@ -78,7 +78,7 @@ pub async fn index(
             tags => inertia::lazy(actions::notes::tags),
             people => inertia::lazy(actions::people::directory),
             committees => inertia::lazy(async move || actions::committees::choices(narrowed).await),
-            attachable_tasks => inertia::lazy(actions::notes::tasks::attachable),
+            attachable_tasks => inertia::optional(actions::notes::tasks::attachable),
             today => today()?,
             messages => Locale::of(&request).messages(&["common", "notes", "committees", "errors"]),
         },

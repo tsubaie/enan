@@ -1,4 +1,4 @@
-use app::http::handlers::{notes, task_groups, tasks};
+use app::http::handlers::{committee_tasks, notes, sessions, task_groups, tasks};
 use app::models::{AuditEntry, Committee, Note, Task, User};
 use laravel::testing::prelude::*;
 
@@ -237,6 +237,51 @@ async fn tasks_b09_a_group_keeps_the_committee_its_tasks_share(app: Application)
 
     assert_eq!(parent("Shared").await?.committee_id, Some(audit.id));
     assert_eq!(parent("Mixed").await?.committee_id, None);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn comm_b03_a_task_can_be_added_directly_from_an_active_committee(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let active = Committee::factory().named("Audit").create().await?;
+    let archived = Committee::factory().named("Old").archived().create().await?;
+    let trashed = Committee::factory().named("Gone").trashed().create().await?;
+
+    app.post(route!(committee_tasks::store, &active)?)
+        .form([("title", "Prepare agenda")])
+        .await
+        .assert_redirect_to(route!(sessions::create)?);
+
+    app.post(route!(committee_tasks::store, &active)?)
+        .acting_as(&user)
+        .form([("title", " ")])
+        .await
+        .assert_invalid(&["title"]);
+
+    for closed in [&archived, &trashed] {
+        app.post(route!(committee_tasks::store, closed)?)
+            .acting_as(&user)
+            .form([("title", "Too late")])
+            .await
+            .assert_invalid(&["title"]);
+    }
+
+    app.post(route!(committee_tasks::store, &active)?)
+        .acting_as(&user)
+        .from("/")
+        .form([("title", "Prepare agenda")])
+        .await
+        .assert_redirect_back_without_errors();
+
+    let added = Task::query()
+        .filter(Task::title.eq("Prepare agenda"))
+        .first_or_fail()
+        .await?;
+
+    assert_eq!(added.committee_id, Some(active.id));
+    assert_eq!(added.created_by, Some(user.id));
+    assert_eq!(Task::query().count().await?, 1);
 
     Ok(())
 }

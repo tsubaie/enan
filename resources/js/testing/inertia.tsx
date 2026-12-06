@@ -15,8 +15,9 @@ type Props = {
     onBefore?: (visit: { data: Data }) => boolean | void;
     onStart?: () => void;
     onFlash?: (flash: Data) => void;
-    onSuccess?: () => void;
+    onSuccess?: (page: { flash: Data }) => void;
     onError?: () => void;
+    onInput?: (event: FormEvent<HTMLFormElement>) => void;
     children: ReactNode | ((slot: { errors: Record<string, string>; processing: boolean }) => ReactNode);
     className?: string;
 };
@@ -31,6 +32,7 @@ export function Form({
     onFlash,
     onSuccess,
     onError,
+    onInput,
     children,
     className,
 }: Props) {
@@ -54,12 +56,12 @@ export function Form({
             onFlash?.(server.flash);
             onError?.();
         } else {
-            onSuccess?.();
+            onSuccess?.({ flash: server.flash });
         }
     }
 
     return (
-        <form className={className} onSubmit={submit}>
+        <form className={className} onInput={onInput} onSubmit={submit}>
             {typeof children === 'function' ? children({ errors, processing: false }) : children}
         </form>
     );
