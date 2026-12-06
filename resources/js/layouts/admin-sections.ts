@@ -9,13 +9,11 @@ import {
     SlidersHorizontal,
     Target,
     Users,
-    WandSparkles,
     type LucideIcon,
 } from 'lucide-react';
 
 export type AdminPage =
     | 'settings'
-    | 'ai'
     | 'users'
     | 'signin'
     | 'mail'
@@ -34,7 +32,6 @@ export const adminSections: { group: AdminGroup; pages: { page: AdminPage; icon:
         group: 'groupWorkspace',
         pages: [
             { page: 'settings', icon: SlidersHorizontal },
-            { page: 'ai', icon: WandSparkles },
             { page: 'users', icon: Users },
             { page: 'signin', icon: KeyRound },
             { page: 'mail', icon: Mail },

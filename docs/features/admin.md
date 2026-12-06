@@ -6,7 +6,7 @@
 
 ## Purpose
 
-What an administrator sets up and looks after: who can sign in and how, the workspace's settings, mail, the AI connection, backups, background jobs and the audit log.
+What an administrator sets up and looks after: who can sign in and how, the workspace's settings, mail, backups, background jobs and the audit log.
 
 ## Vocabulary
 
@@ -15,7 +15,7 @@ What an administrator sets up and looks after: who can sign in and how, the work
 | role | `admin`, `member` (default) |
 | setting owner | `workspace`, or a user id for a member's own preference |
 | sign-in method | `password`, `code`, `google`, `passkey` (never available here) |
-| audit kind | `sign_in`, `tasks`, `notes`, `people`, `users`, `settings`, `ai`, `maintenance` |
+| audit kind | `sign_in`, `tasks`, `notes`, `people`, `users`, `settings`, `maintenance` |
 | audit change | `added`, `changed`, `removed` |
 | job state | `queued`, `running`, `failed` |
 
@@ -31,9 +31,8 @@ Everything but `users` and `people` is made by `2026_12_06_000000_create_workspa
 | `people` | `people.user_id`, unique. |
 | `workspace_setup`, `recovery_tokens` | `workspace_setup` (the setup token's hash, the completed submission) and `recovery_tokens` (hashes of used tokens). |
 | `mail_settings` | `mail_settings`, one row, the password encrypted. |
-| `ai_credentials` | `ai_credentials`, one row a provider, the key encrypted. |
 
-The registry of settings is `src/support/settings.rs`: `workspace.name`, `workspace.principal_person_id`, `workspace.default_locale`, `workspace.timezone`, `workspace.arabic_numerals`, `workspace.wallpaper`, `retention.trash_days`, `retention.backup_count`, `auth.sign_in_methods`, `ai.model.default`, `ai.model.fast`, `ai.model.transcription`, `ai.enabled_capabilities`, `ai.monthly_budget_micros`, `ai.fallbacks`, `notes.types`, `notes.default_type`, `notes.templates`, `kpis.status_thresholds`, `tasks.default_view`, and a member's own `user.locale`, `user.timezone`, `user.theme`, `user.numerals`.
+The registry of settings is `src/support/settings.rs`: `workspace.name`, `workspace.principal_person_id`, `workspace.default_locale`, `workspace.timezone`, `workspace.arabic_numerals`, `workspace.wallpaper`, `retention.trash_days`, `retention.backup_count`, `auth.sign_in_methods`, `notes.types`, `notes.default_type`, `notes.templates`, `kpis.status_thresholds`, `tasks.default_view`, and a member's own `user.locale`, `user.timezone`, `user.theme`, `user.numerals`.
 
 A backup is a folder under `BACKUP_DIR` (default `storage/app/backups`) holding the database's copy and `manifest.json` (time, size, SHA-256).
 
@@ -79,13 +78,7 @@ Status: **done**, **partly** (what is missing), **left out** (why).
 
 ### AI
 
-Nothing in this application calls a model yet. These pages store choices for the features that will.
-
-- ADMIN-B23 **done.** OpenRouter is the only provider; the connection test asks `{OPENROUTER_URL}/key` and names the cause of a failure.
-- ADMIN-B24 **done.** An administrator saves, replaces and removes the key. It is encrypted at rest and never sent to a page; removing it falls back to the server's `OPENROUTER_API_KEY`.
-- ADMIN-B45, ADMIN-B10 **partly.** The page has the connection, the features, the monthly limit and the models. Missing: usage (nothing is used), the fallback switch, and the list of data sent for each feature beyond the transcription notice.
-- ADMIN-B25, ADMIN-B27 **partly.** A model is named by its OpenRouter id, validated for shape. Missing: the catalog, eligibility and filtering.
-- ADMIN-B26, ADMIN-B29, ADMIN-B11 **left out.** They describe AI jobs, availability for readers and learnings; no AI feature exists yet.
+- ADMIN-B10, ADMIN-B11, ADMIN-B23 to ADMIN-B29 and ADMIN-B45 **removed.** The application has no AI features, connection or settings.
 
 ### Email
 
@@ -95,9 +88,9 @@ Nothing in this application calls a model yet. These pages store choices for the
 
 ### Backups and export
 
-- ADMIN-B12 **partly.** The page lists backups, with Create backup (a queued job), Download and Delete. A daily job makes one at 02:30 UTC and keeps the newest `retention.backup_count`; the container runs `schedule:work` beside the queue worker, which is what starts it and the purge. A staging folder a stopped backup left is cleared after an hour. Missing: files (the application stores none), and the schedule shown on the page.
+- ADMIN-B12 **off.** Being rebuilt on `pg_dump` and `pg_restore` since the move to PostgreSQL; see the note under Data model.
 - ADMIN-B44 **done.** A download is checked against its manifest first and is audited. It is a zip of the database and the manifest.
-- ADMIN-B13 **partly.** `laravel backup:restore <id> --to <path>` verifies the backup and replaces the database file at the path, with the application stopped: a database that is open (it has a `-shm` file) is refused unless `--force` is passed. The database it replaces is kept beside it as `<path>.replaced`. Missing: maintenance mode.
+- ADMIN-B13 **off.** Being rebuilt on `pg_dump` and `pg_restore` since the move to PostgreSQL; see the note under Data model.
 - ADMIN-B31 **left out.** There are no files to restore.
 - ADMIN-B32 **partly.** A backup whose size or checksum disagrees with its manifest is refused. The archive limits do not apply: a backup is not an archive here.
 - ADMIN-B33 **left out.** The framework's queue has no abort signal for a running job.
@@ -113,7 +106,7 @@ Nothing in this application calls a model yet. These pages store choices for the
 ### Shell
 
 - ADMIN-B19 **done.** The avatar in the header opens the account menu: Account, Administration for an administrator, Sign out.
-- ADMIN-B39 **done.** The overview says what needs the administrator (failed jobs in seven days, no backup or none for two days, a failed AI test), then lists the pages by group with one line of state each.
+- ADMIN-B39 **done.** The overview says what needs the administrator (failed jobs in seven days, no backup or none for two days), then lists the pages by group with one line of state each.
 - ADMIN-B40 **done.** The pages are grouped as Workspace, Work and strategy, and Maintenance, in a rail from `lg` and behind a back link below it.
 - ADMIN-B43 **done.** Jobs and audit entries are said in words, grouped by day, with a run of reorders as one line.
 - ADMIN-B70 **done.** Backups show five and the rest behind Show more; jobs and audit entries twenty-five.
@@ -150,7 +143,6 @@ All under `/admin` need an administrator; a member gets 403.
 | GET `/admin/objectives` | `objectives::index` (the objectives, then the thresholds) |
 | GET, PUT `/admin/signin` | `sign_in_methods::show`, `update` |
 | GET, PUT, DELETE `/admin/mail`; POST `/admin/mail/test` | `mail_settings`, `mail_tests::store` |
-| GET `/admin/ai`; PUT, DELETE `/admin/ai/key`; POST `/admin/ai/test` | `ai_settings::show`, `ai_credentials`, `ai_connection_tests::store` |
 | GET, POST `/admin/backups`; DELETE `/admin/backups/{backup}`; GET `…/download` | `backups`, `backup_downloads::show` |
 | GET `/admin/export` | `exports::show` |
 | GET `/admin/jobs`; DELETE `/admin/jobs/{job}`; POST `/admin/jobs/{job}/retry` | `jobs`, `job_retries::store` |
@@ -158,7 +150,7 @@ All under `/admin` need an administrator; a member gets 403.
 
 ## UI
 
-Each page is the original's, in `resources/js/pages/admin`: `Overview`, `Settings`, `Ai`, `Users`, `SignIn`, `Mail`, `Tasks`, `Notes`, `Objectives`, `Backups`, `Jobs`, `Audit`; and `auth/Setup`, `auth/Recovery`. A form that is filled in and then sent is Inertia's `<Form>`; a switch or a choice saves on its own.
+Each page is the original's, in `resources/js/pages/admin`: `Overview`, `Settings`, `Users`, `SignIn`, `Mail`, `Tasks`, `Notes`, `Objectives`, `Backups`, `Jobs`, `Audit`; and `auth/Setup`, `auth/Recovery`. A form that is filled in and then sent is Inertia's `<Form>`; a switch or a choice saves on its own.
 
 ## Differences from the original
 
@@ -180,7 +172,6 @@ Each page is the original's, in `resources/js/pages/admin`: `Overview`, `Setting
 - `tests/admin_settings.rs`: ADMIN-B07, B08, B09, B42.
 - `tests/admin_sign_in.rs`: ADMIN-B64, B65, B72.
 - `tests/admin_mail.rs`: ADMIN-B60, B61.
-- `tests/admin_ai.rs`: ADMIN-B23, B24.
 - `tests/admin_backups.rs`: ADMIN-B12, B13, B14, B44. The snapshot statement (`VACUUM INTO`) cannot run inside a test's transaction, so it is proved on a database file of the test's own; `create` as a whole (the snapshot of the application's own database, then the prune) is not covered.
 - `tests/admin_jobs.rs`: ADMIN-B15, B16, B39.
 - `tests/trash_purge.rs`: ADMIN-B48, B72.
@@ -188,5 +179,5 @@ Each page is the original's, in `resources/js/pages/admin`: `Overview`, `Setting
 
 ## Out of scope
 
-- Updates, passkeys, uploaded wallpapers, tag management, AI jobs and learnings, server timing.
+- Updates, passkeys, uploaded wallpapers, tag management, server timing.
 - Notes reading its types and templates from the settings.

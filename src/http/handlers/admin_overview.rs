@@ -23,7 +23,6 @@ pub async fn show(user: Authenticated<User>, request: Request) -> laravel::Resul
                     .filter(|member| member.is_active && member.role == crate::models::Role::Admin)
                     .count(),
             }),
-            ai => actions::ai::status().await?,
             last_backup => backups::rows(&backups::dir()).first().map(|backup| backup.created_at),
             failed_jobs => actions::jobs::failed_count().await?,
             active_jobs => crate::models::QueuedJob::query().count().await?,

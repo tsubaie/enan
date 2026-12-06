@@ -9,7 +9,6 @@ pub mod people;
 pub mod tasks;
 
 pub mod account;
-pub mod ai;
 pub mod backups;
 pub mod exports;
 pub mod jobs;

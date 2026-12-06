@@ -13,8 +13,8 @@ use crate::models::{
 
 /// ADMIN-B14: everything the workspace holds as one zip: a manifest and one JSON file per table.
 /// shortcut: each module's table is named here one by one; add a new module's table when it lands.
-/// Sessions, queued jobs, sign-in tokens and every secret (passwords, the mail password, the AI
-/// key) are left out: the models never serialize them.
+/// Sessions, queued jobs, sign-in tokens and every secret (passwords, the mail password) are
+/// left out: the models never serialize them.
 /// shortcut: built in memory and sent at once; make it a queued job with a download when a workspace outgrows that.
 pub async fn build(actor: &User) -> laravel::Result<Vec<u8>> {
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
