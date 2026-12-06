@@ -125,6 +125,7 @@
         "dueTodayCount": "{count, number, integer} مستحقة اليوم",
         "orderSaved": "تم حفظ الترتيب",
         "orderNotSaved": "لم يُحفظ الترتيب، وعادت العناصر إلى ترتيبها المحفوظ.",
+        "orderUndoFailed": "تعذّر التراجع. بقي الترتيب كما حفظته.",
         "moveEarlier": "تقديم {name} مكانًا واحدًا",
         "moveLater": "تأخير {name} مكانًا واحدًا",
         "moveUp": "نقل للأعلى",

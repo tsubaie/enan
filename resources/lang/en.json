@@ -125,6 +125,7 @@
         "dueTodayCount": "{count, number, integer} due today",
         "orderSaved": "Order saved",
         "orderNotSaved": "The order was not saved. The items are back in their saved order.",
+        "orderUndoFailed": "Could not undo. The order stays as you saved it.",
         "moveEarlier": "Move {name} one place earlier",
         "moveLater": "Move {name} one place later",
         "moveUp": "Move up",

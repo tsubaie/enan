@@ -1,8 +1,8 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'use-intl';
 
-import { useNotice } from '@/components/Toast';
+import { useNotice, useUndoToast } from '@/components/Toast';
 import { useAction } from '@/entity/adapter/useAction';
 
 import type { Kpi } from './types';
@@ -25,17 +25,51 @@ export function KpiMove({ kpi, items }: { kpi: Kpi; items: Kpi[] }) {
     const t = useTranslations('common');
     const act = useAction('kpis');
     const notice = useNotice();
+    const offerUndo = useUndoToast();
     const [saving, setSaving] = useState(false);
-    const move = (ids: string[] | null) => {
+    const earlier = useRef<HTMLButtonElement>(null);
+    const later = useRef<HTMLButtonElement>(null);
+    // KPIS-B27: the button pressed keeps focus while the tile moves, or its partner at a group's end.
+    const pressed = useRef<{ by: -1 | 1; from: number } | null>(null);
+    const at = items.findIndex((row) => row.id === kpi.id);
+
+    useEffect(() => {
+        const want = pressed.current;
+
+        if (!want || saving) {
+            return;
+        }
+
+        const [own, other] = want.by < 0 ? [earlier.current, later.current] : [later.current, earlier.current];
+
+        (own?.disabled ? other : own)?.focus();
+
+        if (at !== want.from) {
+            pressed.current = null;
+        }
+    }, [saving, at]);
+
+    const move = (by: -1 | 1) => {
+        const ids = swapWith(kpi, items, by);
+
         if (!ids) {
             return;
         }
 
+        pressed.current = { by, from: at };
         setSaving(true);
         act('put', '/kpis/order', { ids })
             .then(
-                () => notice(t('orderSaved')),
-                () => notice(t('orderNotSaved')),
+                () =>
+                    offerUndo({
+                        message: t('orderSaved'),
+                        labels: { undo: t('undo'), failed: t('orderUndoFailed') },
+                        undo: () => act('put', '/kpis/order', { ids: ids.toReversed() }),
+                    }),
+                () => {
+                    pressed.current = null;
+                    notice(t('orderNotSaved'));
+                },
             )
             .finally(() => setSaving(false));
     };
@@ -43,20 +77,22 @@ export function KpiMove({ kpi, items }: { kpi: Kpi; items: Kpi[] }) {
     return (
         <span className="row-move absolute end-2 bottom-2 z-10 hidden items-center gap-0.5 rounded-full bg-surface-raised/60 p-0.5 opacity-0 transition-opacity group-hover/row:opacity-100 focus-within:opacity-100 sm:flex sm:pointer-coarse:opacity-100">
             <button
+                ref={earlier}
                 type="button"
                 aria-label={t('moveEarlier', { name: kpi.name })}
                 disabled={saving || !swapWith(kpi, items, -1)}
                 className={button}
-                onClick={() => move(swapWith(kpi, items, -1))}
+                onClick={() => move(-1)}
             >
                 <ChevronLeft className="size-4 rtl:-scale-x-100" aria-hidden={true} />
             </button>
             <button
+                ref={later}
                 type="button"
                 aria-label={t('moveLater', { name: kpi.name })}
                 disabled={saving || !swapWith(kpi, items, 1)}
                 className={button}
-                onClick={() => move(swapWith(kpi, items, 1))}
+                onClick={() => move(1)}
             >
                 <ChevronRight className="size-4 rtl:-scale-x-100" aria-hidden={true} />
             </button>

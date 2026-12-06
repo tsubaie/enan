@@ -1,8 +1,7 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
+import { useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 
-const GLIDE = 180;
-const EASE = 'cubic-bezier(0.2, 0, 0, 1)';
-const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+import { EASE, GLIDE, still, useSlide } from './use-slide';
+
 const sum = (boxes: DOMRect[]) => boxes.reduce((total, box) => total + box.height, 0);
 
 type Drag = { id: string; from: number; to: number; dy: number; height: number; settling: boolean };
@@ -16,41 +15,10 @@ type Drag = { id: string; from: number; to: number; dy: number; height: number; 
 export function useDragOrder(ids: string[], commit: (ids: string[]) => Promise<void>) {
     const [order, setOrder] = useState<string[] | null>(null);
     const [drag, setDrag] = useState<Drag | null>(null);
-    const rows = useRef(new Map<string, HTMLElement>());
-    const tops = useRef(new Map<string, number>());
     // A dropped row is already where it belongs, so the order that follows it has nothing to glide.
     const placed = useRef(false);
     const shown = order ?? ids;
-    const key = shown.join();
-
-    useLayoutEffect(() => {
-        const glide = !placed.current && !still();
-
-        placed.current = false;
-
-        for (const [id, element] of rows.current) {
-            const top = element.getBoundingClientRect().top - (element.parentElement?.getBoundingClientRect().top ?? 0);
-            const before = tops.current.get(id);
-
-            if (glide && before !== undefined && before !== top && typeof element.animate === 'function') {
-                element.animate([{ transform: `translateY(${before - top}px)` }, { transform: 'none' }], {
-                    duration: GLIDE,
-                    easing: EASE,
-                });
-            }
-
-            tops.current.set(id, top);
-        }
-    }, [key]);
-
-    const row = (id: string) => (element: HTMLElement | null) => {
-        if (element) {
-            rows.current.set(id, element);
-        } else {
-            rows.current.delete(id);
-            tops.current.delete(id);
-        }
-    };
+    const { ref: row, elements: rows } = useSlide(shown, placed);
 
     const grip = (id: string) => ({
         onPointerDown: (event: ReactPointerEvent<HTMLElement>) => {
