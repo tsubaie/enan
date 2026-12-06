@@ -209,6 +209,22 @@
             "reading_changed": "Reading edited",
             "reading_removed": "Reading deleted",
             "targets_changed": "Targets changed"
+        },
+        "notifications": {
+            "title": "Notifications",
+            "empty": "Nothing has arrived for you.",
+            "markAllRead": "Mark all as read",
+            "unread": "{count, plural, =0 {Notifications} one {Notifications, one unread} other {Notifications, {count, number, integer} unread}}",
+            "new": "New",
+            "someone": "Someone",
+            "seeAll": "See all notifications",
+            "taskAssigned": "{actor} assigned you {title}",
+            "taskDueToday": "Due today: {title}",
+            "taskOverdue": "Overdue: {title}",
+            "noteMentioned": "{actor} mentioned you in {title}",
+            "commentMentioned": "{actor} mentioned you in a comment on {title}",
+            "kpiOffTarget": "Off target: {title}",
+            "kpiReadingDue": "Reading due: {title}"
         }
     },
     "people": {
@@ -969,5 +985,19 @@
         "testBody": "This is a test message from {workspace}. Email from Enan is working.",
         "codeSubject": "Your sign-in code for {workspace}",
         "codeExpiry": "It works once and expires in {minutes} minutes. If you did not ask for it, you can ignore this email."
+    },
+    "notifications": {
+        "show": "Show",
+        "showAll": "All",
+        "showUnread": "Unread",
+        "kindFilter": "Kind",
+        "kindAll": "All kinds",
+        "kindTasks": "Tasks",
+        "kindNotes": "Notes",
+        "kindKpis": "KPIs",
+        "kindComments": "Comments",
+        "emptyDescription": "A task given to you, a mention or a reminder will show here.",
+        "noneMatch": "You are caught up.",
+        "noneMatchDescription": "No notification matches these filters."
     }
 }

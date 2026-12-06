@@ -1,5 +1,7 @@
-import { Link, usePage } from '@inertiajs/react';
+import { Link, router, usePage, usePoll } from '@inertiajs/react';
 import {
+    ArrowRight,
+    Bell,
     Ellipsis,
     House,
     Landmark,
@@ -12,7 +14,7 @@ import {
     UserCog,
     UsersRound,
 } from 'lucide-react';
-import { createContext, use, useState, type ReactNode } from 'react';
+import { createContext, use, useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { IntlProvider, useTranslations } from 'use-intl';
 
@@ -23,6 +25,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/Popover';
 import { ToastHost } from '@/components/Toast';
 import { LanguageToggle } from '@/components/LanguageToggle';
 import { Logo } from '@/components/Logo';
+import { NotificationList, type Notice } from '@/components/NotificationList';
 import { cn } from '@/lib/cn';
 import { intlLocale, useCount } from '@/lib/format';
 import { useDocumentLanguage } from '@/lib/useDocumentLanguage';
@@ -89,6 +92,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     const [title, setTitle] = useState<HTMLElement | null>(null);
 
     useDocumentLanguage(locale, dir);
+    useFreshCounts();
 
     return (
         <IntlProvider locale={intlLocale(locale, numerals)} messages={messages} timeZone="UTC">
@@ -109,6 +113,20 @@ export function AppShell({ children }: { children: ReactNode }) {
             </div>
         </IntlProvider>
     );
+}
+
+// NOTIF-B04, TASKS-B17: the shell's numbers are asked for again every minute, and when the reader
+// comes back to the window.
+function useFreshCounts() {
+    usePoll(60_000, { only: ['nav'] });
+
+    useEffect(() => {
+        const refresh = () => router.reload({ only: ['nav'] });
+
+        window.addEventListener('focus', refresh);
+
+        return () => window.removeEventListener('focus', refresh);
+    }, []);
 }
 
 // The app's receipts (Undo after a delete) stand in one place, on every page.
@@ -183,9 +201,12 @@ function MobileNav() {
     const { locale, user } = props;
     const { pending, choose } = useLanguageChoice();
     const [moreOpen, setMoreOpen] = useState(false);
+    const count = useCount();
+    const unread = props.nav?.notifications ?? 0;
     const path = url.split('?')[0] ?? '/';
     const inOverflow =
         mobileOverflow.some(({ href }) => isPathActive(path, href)) ||
+        isPathActive(path, '/notifications') ||
         isPathActive(path, '/admin') ||
         isPathActive(path, '/account');
     const tabClass =
@@ -218,11 +239,19 @@ function MobileNav() {
                     className={tabClass}
                     onClick={() => setMoreOpen(true)}
                 >
-                    <Ellipsis
-                        className="size-[19px] shrink-0 group-aria-[current=page]/nav:text-accent"
-                        strokeWidth={2}
-                        aria-hidden={true}
-                    />
+                    <span className="relative">
+                        <Ellipsis
+                            className="size-[19px] shrink-0 group-aria-[current=page]/nav:text-accent"
+                            strokeWidth={2}
+                            aria-hidden={true}
+                        />
+                        {/* NOTIF-B04: a phone has no bell, so the way to the notifications says some are unread. */}
+                        {unread > 0 && (
+                            <span className="absolute -end-1 -top-0.5 size-2 rounded-full bg-accent">
+                                <span className="sr-only">{t('notifications.unread', { count: unread })}</span>
+                            </span>
+                        )}
+                    </span>
                     <span className="max-w-full truncate">{t('moreNav')}</span>
                 </button>
             </nav>
@@ -247,6 +276,20 @@ function MobileNav() {
                                 <span className="min-w-0 truncate">{t(key)}</span>
                             </Link>
                         ))}
+                        <Link
+                            href="/notifications"
+                            aria-current={isPathActive(path, '/notifications') ? 'page' : undefined}
+                            className={sheetLinkClass}
+                            onClick={() => setMoreOpen(false)}
+                        >
+                            <Bell
+                                className="size-[19px] shrink-0 group-aria-[current=page]/nav:text-accent"
+                                strokeWidth={1.75}
+                                aria-hidden={true}
+                            />
+                            <span className="min-w-0 flex-1 truncate">{t('notifications.title')}</span>
+                            {unread > 0 && <CountCircle key={unread}>{count(unread)}</CountCircle>}
+                        </Link>
                         {user?.is_admin && (
                             <Link
                                 href="/admin"
@@ -329,6 +372,7 @@ function Header({ title }: { title: (slot: HTMLElement | null) => void }) {
             </Link>
             <div ref={title} className="flex min-w-0 items-center gap-2 empty:hidden" />
             <div className="ms-auto hidden shrink-0 items-center gap-1 lg:flex">
+                {user && <NotificationBell />}
                 <LanguageToggle
                     current={locale}
                     label={t('language')}
@@ -339,6 +383,90 @@ function Header({ title }: { title: (slot: HTMLElement | null) => void }) {
                 {user && <AccountMenu user={user} />}
             </div>
         </header>
+    );
+}
+
+// NOTIF-B04, B07, ported from Enan's NotificationBell: how many lines are unread, and under it the
+// newest of them, read from the server each time the bell is opened.
+function NotificationBell() {
+    const t = useTranslations('common.notifications');
+    const loading = useTranslations('common')('loading');
+    const { nav, notices } = usePage<SharedProps>().props;
+    const count = useCount();
+    const [open, setOpen] = useState(false);
+    const unread = nav?.notifications ?? 0;
+
+    function toggle(next: boolean) {
+        setOpen(next);
+        if (next) {
+            router.reload({ only: ['notices', 'nav'] });
+        }
+    }
+
+    function openNotice(notice: Notice) {
+        setOpen(false);
+        router.post(`/notifications/${notice.id}/read`);
+    }
+
+    return (
+        <Popover open={open} onOpenChange={toggle}>
+            <PopoverTrigger
+                aria-label={t('unread', { count: unread })}
+                className="relative inline-flex size-9 items-center justify-center rounded-full text-text-muted transition-colors outline-none hover:bg-muted hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50"
+            >
+                <Bell aria-hidden={true} className="size-[19px]" strokeWidth={1.75} />
+                {unread > 0 && (
+                    <span
+                        key={unread}
+                        aria-hidden={true}
+                        className="count-tick absolute -end-0.5 -top-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] leading-4 font-medium text-on-accent tabular-nums"
+                    >
+                        {unread > 99 ? `${count(99)}+` : count(unread)}
+                    </span>
+                )}
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-96 p-1.5">
+                <div className="flex items-center justify-between gap-2 px-2.5 pt-1 pb-1.5">
+                    <p className="font-medium">{t('title')}</p>
+                    {unread > 0 && (
+                        <Link
+                            href="/notifications/read-all"
+                            method="post"
+                            as="button"
+                            only={['notices', 'nav']}
+                            preserveScroll={true}
+                            className="rounded-full px-2 py-1 text-xs text-text-muted transition-colors outline-none hover:bg-muted hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50"
+                        >
+                            {t('markAllRead')}
+                        </Link>
+                    )}
+                </div>
+                {!notices ? (
+                    <p role="status" className="px-4 py-8 text-center text-sm font-light text-text-muted">
+                        {loading}
+                    </p>
+                ) : notices.length === 0 ? (
+                    <div className="grid justify-items-center gap-2 px-4 py-8 text-center">
+                        <span className="inline-flex size-10 items-center justify-center rounded-full bg-accent-soft text-accent">
+                            <Bell aria-hidden={true} className="size-5" strokeWidth={1.75} />
+                        </span>
+                        <p className="text-sm text-text-muted">{t('empty')}</p>
+                    </div>
+                ) : (
+                    <NotificationList notices={notices} className="max-h-[60vh] overflow-y-auto" onOpen={openNotice} />
+                )}
+                <div className="mt-1.5 border-t pt-1.5">
+                    <Link
+                        href="/notifications"
+                        className="flex h-9 items-center justify-center gap-1.5 rounded-lg text-sm font-medium text-accent transition-colors outline-none hover:bg-accent-soft focus-visible:ring-3 focus-visible:ring-ring/50"
+                        onClick={() => setOpen(false)}
+                    >
+                        {t('seeAll')}
+                        <ArrowRight aria-hidden={true} className="size-4 rtl:rotate-180" />
+                    </Link>
+                </div>
+            </PopoverContent>
+        </Popover>
     );
 }
 

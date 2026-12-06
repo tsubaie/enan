@@ -126,4 +126,4 @@ Index `(note_date, created_at, id)`.
 
 ## Out of scope
 
-AI refine, suggest and review; voice memos; types and templates managed in settings; notifications; the Home summary; global search; merging tags; purging the trash; a date-range facet; comments on notes (the original rules them out, ADR 0012).
+AI refine, suggest and review; voice memos; types and templates managed in settings; the Home summary; global search; merging tags; purging the trash; a date-range facet; comments on notes (the original rules them out, ADR 0012).

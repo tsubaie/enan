@@ -404,9 +404,7 @@ function useBulkActions<T extends Entity>(
 // while only the first page is loaded: asking for the list again starts it from its first page, which
 // would take away rows the reader asked for with "Show more".
 function useRefresh(listProp: string, firstPageOnly: boolean) {
-    usePoll(60_000, () =>
-        firstPageOnly ? { only: [listProp, 'counts', 'nav'], reset: [listProp] } : { only: ['counts', 'nav'] },
-    );
+    usePoll(60_000, () => (firstPageOnly ? { only: [listProp, 'counts'], reset: [listProp] } : { only: ['counts'] }));
 }
 
 type RecordProps<D extends Revised, P extends object> = {

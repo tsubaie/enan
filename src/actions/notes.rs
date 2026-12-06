@@ -11,6 +11,7 @@ use serde::Serialize;
 use crate::actions::audit;
 use crate::actions::committees::CommitteeChoice;
 use crate::actions::people::{Assignee, TagCount, distinct};
+use crate::events::NoteMentioned;
 use crate::models::{Committee, Note, NotePolicy, NoteType, Person, User};
 use crate::support::export::{Document, Format};
 use crate::support::markdown;
@@ -357,7 +358,7 @@ pub async fn create(user: &User, input: NewNote) -> laravel::Result<Note> {
         })
         .await?;
 
-        mention(&note, note.content.as_deref()).await?;
+        mention(user, &note, note.content.as_deref()).await?;
 
         Ok(note)
     })
@@ -365,7 +366,7 @@ pub async fn create(user: &User, input: NewNote) -> laravel::Result<Note> {
 }
 
 /// NOTES-B08: the note's participants become the people its content mentions, no more and no fewer.
-async fn mention(note: &Note, content: Option<&str>) -> laravel::Result<()> {
+async fn mention(user: &User, note: &Note, content: Option<&str>) -> laravel::Result<()> {
     let content = content.unwrap_or_default();
     // Someone in the trash stays a participant while the content names them (NOTES-I04).
     let people = match content.contains('@') {
@@ -373,7 +374,17 @@ async fn mention(note: &Note, content: Option<&str>) -> laravel::Result<()> {
         false => Vec::new(),
     };
 
-    note.people().sync(mentioned(content, &people)).await?;
+    let changes = note.people().sync(mentioned(content, &people)).await?;
+
+    if !changes.attached.is_empty() {
+        NoteMentioned {
+            note_id: note.id,
+            person_ids: changes.attached,
+            actor_id: user.id,
+        }
+        .dispatch()
+        .await?;
+    }
 
     Ok(())
 }
@@ -438,7 +449,7 @@ pub async fn update(user: &User, note: &Note, input: EditNote) -> laravel::Resul
             audit::record_diff(user, action, note.id, diff).await?;
         }
         if rewritten {
-            mention(note, content).await?;
+            mention(user, note, content).await?;
         }
 
         Ok(true)

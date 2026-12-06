@@ -83,7 +83,7 @@ Invariants:
 
 | TASKS-B10 | **Owner.** A task is given to one assignable person, or to nobody: `owner_id` on create and on a save, refused unless it names a live person with `is_assignable` (PEOPLE-I03). The list row and the record carry `owner { id, name, full_name, color_hue, initials, deleted }`, and the page carries `assignees`, the people the picker offers. Changing the owner is audited as `task.owner_changed`. A subtask is given to a person and a day the same way: the eye on an open checklist line opens a dialog with its owner and due date, "Make a task" and Move to trash, and the line then shows the due wording and the owner's mark. A person's task counts and assigned tasks include the subtasks given to them; in the person's record a subtask line names its task and opens that task's record. | People |
 
-Deferred with their modules: source notes (B16 in the original), links (B14), AI breakdown (B13), notifications, Home summaries.
+Deferred with their modules: source notes (B16 in the original), links (B14), AI breakdown (B13), Home summaries. Notifications are in [notifications.md](notifications.md).
 
 ## Routes
 
@@ -144,4 +144,4 @@ Handlers only authorize, validate, call one function of `actions::tasks`, and re
 
 ## Out of scope
 
-Recurring tasks, reminders, attachments, time tracking. Editing a comment, replies, and reactions other than the thumbs-up.
+Recurring tasks, attachments, time tracking. Editing a comment, replies, and reactions other than the thumbs-up.

@@ -57,7 +57,7 @@ Four tables (migration `2026_12_06_000005_create_kpis_table`). Every one has a u
 | KPIS-B26 | **Comparison period**: one choice above the list (EP-B28) reads every tile, count and view against the previous or the next period: each at that period's own reading against that period's own target, without the freshness rules. "Needs attention first" keeps ranking by today's reading. One reading of the scorecard considers at most 500 live KPIs, and apart from them 500 deleted ones. |
 | KPIS-B27 | **Custom order**: with no sort chosen the scorecard is in the workspace's own order. A tile has two buttons (EP-B46) that move it one place earlier or later within its objective; the two KPIs take the places they held, and a toast says the order was saved, or was not. |
 | KPIS-B28 | **Units**: every reading and target is written with its unit through one catalog string a unit. |
-| KPIS-B30 | **Reminders** (the stored half): a KPI carries `reminders_enabled`, on by default, set beside its owner in the record and in the create form. |
+| KPIS-B30 | **Reminders**: a KPI carries `reminders_enabled`, on by default, set beside its owner in the record and in the create form. Once a period its owner is reminded of a missing reading ([notifications.md](notifications.md)). |
 | KPIS-B31 | **Each period is read at its own reading**: a period's figure is the last reading dated inside it up to today. With none, the tile and the sentence say so and name the last reading taken with its age, as a last reading. |
 | KPIS-B33 | **Comments.** A KPI that is not in the trash takes comments, a thumbs-up and a pin exactly as a task does (TASKS-B20, TASKS-B21, EP-B53), with `entity_type` `kpi`. |
 
@@ -95,7 +95,7 @@ The objectives routes are refused with 403 for a member who is not an administra
 - **No strip of featured views** above the list: this application's list has none (EP-B35). Every view is in the rail with its count.
 - **No menu count** of off-target KPIs: it would add several queries to every page, which the list pages' query budget (`tests/task_queries.rs`) does not allow while a status is not stored.
 - **Notes are plain text**, as a person's are; the original's are Markdown.
-- **The reminder hint** says the owner has no workspace login for every owner, since no person is tied to a member yet (PEOPLE-B13).
+- **The reminder hint** still says the owner has no workspace login for every owner, though an owner linked to a member is now reminded (KPIS-B30); the record is not yet told who has a login.
 - **A reorder names the KPIs only**, not their revisions, as a task's subtask order does. Two readers moving the same pair leave them where the last one put them.
 - **Readings and targets are stored as exact decimals** with four places, where the original stores floating-point numbers.
 - **Clearing a target** is part of the same write as the rest of the year, not a request of its own.
@@ -134,7 +134,7 @@ The objectives routes are refused with 403 for a member who is not an administra
 Waiting for the module or the capability each needs:
 
 - **Thresholds preview:** the count of KPIs a threshold change would move (KPIS-B10, KPIS-A06). The thresholds themselves are edited on `/admin/objectives`, under the objectives.
-- **Notifications and members tied to people:** the reminder job and its notification (KPIS-B30), and the hint that a reminder reaches the owner.
+- **The reminder hint:** saying in the record that a reminder reaches the owner.
 - **AI:** the executive brief (KPIS-B32).
 - **Links** on a KPI's record, as in the original's known gaps.
 - **Home and global search:** the scorecard section and the KPI provider.
