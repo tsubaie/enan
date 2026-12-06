@@ -55,6 +55,7 @@ pub mod backups;
 pub mod exports;
 pub mod fonts;
 pub mod google_sign_ins;
+pub mod health;
 pub mod job_retries;
 pub mod jobs;
 pub mod mail_settings;

@@ -27,6 +27,11 @@ pub struct Operations {
     /// ADMIN-B51: the install's own Arabic faces. Empty or missing means Noto Sans Arabic.
     #[env("FONTS_DIR", default = "storage/app/fonts")]
     pub fonts_dir: String,
+    /// ADMIN-B54: the release and the commit the image was built from; the image's build sets both.
+    #[env("ENAN_VERSION")]
+    pub version: Option<String>,
+    #[env("ENAN_REVISION")]
+    pub revision: Option<String>,
 }
 
 // The sections hold secrets, so their debug output names them without their values...

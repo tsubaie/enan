@@ -120,7 +120,7 @@ This is a development preview with no supported release. Data formats and screen
 
 ## Checks
 
-Run these before pushing. CI runs the same checks, but only when started by hand (`gh workflow run CI`):
+Run these before pushing. CI runs the same checks on every pull request and on `main`, builds the container image and smoke-tests it (`scripts/build/smoke-image.sh`), and reports one status, `Gate`:
 
 ```sh
 cargo fmt --check
@@ -131,6 +131,8 @@ npm run check
 npm run test
 npm run build
 ```
+
+Every commit of `main` that passes the Gate is published as `ghcr.io/tsubaie/enan:edge`. A release is a calendar version, `YYYY.M.N`: run the **Prepare release** workflow by hand and it sets the version, tags it, and the **Release** workflow publishes `:YYYY.M.N`, `:YYYY.M`, `:YYYY` and `:latest` for linux/amd64 and linux/arm64.
 
 `AGENTS.md` describes the project layout and conventions, and `.agents/skills/` holds the framework guides for agents.
 

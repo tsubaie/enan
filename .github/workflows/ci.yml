@@ -1,21 +1,59 @@
 name: CI
 
-# Started by hand only (Actions > CI > Run workflow, or `gh workflow run CI`): one developer runs
-# the same checks locally before pushing.
 on:
-    workflow_dispatch:
+    push:
+        branches: [main]
+    pull_request:
+
+concurrency:
+    group: ci-${{ github.ref }}
+    # A newer push cancels checks on other branches, never a run on main: a run cut short there could
+    # leave `edge` behind the commit it already published. On main the next run waits for this one.
+    cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
     contents: read
 
-concurrency:
-    group: ${{ github.workflow }}-${{ github.ref }}
-    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
+# Every job runs on GitHub's hosted runners. To run elsewhere, set the repository variable
+# CI_RUNS_ON (JSON, quotes included), for example ["self-hosted", "linux", "x64"]. Never point a
+# public repository's pull requests at a self-hosted runner you also use for anything else: a pull
+# request from a fork runs its own code there.
 jobs:
+    # Which kinds of files changed. The container image is rebuilt on a pull request only when the
+    # files that shape it changed; a push to main always builds it (the gate below knows the rule).
+    changes:
+        runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
+        permissions:
+            contents: read
+            pull-requests: read
+        outputs:
+            image: ${{ steps.filter.outputs.image }}
+        steps:
+            - uses: actions/checkout@v7
+            - id: filter
+              uses: dorny/paths-filter@v3
+              with:
+                  filters: |
+                      image:
+                        - 'Dockerfile'
+                        - '.dockerignore'
+                        - 'Cargo.toml'
+                        - 'Cargo.lock'
+                        - 'package.json'
+                        - 'package-lock.json'
+                        - 'vite.config.ts'
+                        - 'compose*.yaml'
+                        - 'scripts/build/**'
+                        - 'database/migrations/**'
+                        - 'src/console/**'
+                        - 'src/actions/backups.rs'
+                        - 'src/http/handlers/health.rs'
+                        - '.github/workflows/ci.yml'
+
     rust:
         name: Rust
-        runs-on: ubuntu-latest
+        runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
+        timeout-minutes: 45
         env:
             CARGO_TERM_COLOR: always
             CARGO_INCREMENTAL: 0
@@ -63,7 +101,8 @@ jobs:
 
     frontend:
         name: Frontend
-        runs-on: ubuntu-latest
+        runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
+        timeout-minutes: 15
         steps:
             - uses: actions/checkout@v7
 
@@ -89,3 +128,109 @@ jobs:
 
             - name: Build assets
               run: npm run build
+
+    # The container image, one job for both purposes. On a pull request it proves the Dockerfile
+    # still builds (kept local, never published). On a push to main it builds the production image
+    # (linux/amd64) and publishes it to GHCR tagged with the commit only. Either way it is then
+    # smoke-tested (scripts/build/smoke-image.sh). Channel tags move later, once the gate has
+    # passed (publish, below, and release.yml).
+    # shortcut: Docker's layer cache keeps the dependency layers but not Cargo's build cache, so the
+    # release build compiles every crate each time; add cargo-chef when this job is what is waited for.
+    docker:
+        name: Container image
+        needs: changes
+        if: github.event_name == 'push' || needs.changes.outputs.image == 'true'
+        runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
+        timeout-minutes: 60
+        permissions:
+            contents: read
+            packages: write
+        env:
+            PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+            IMAGE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('ghcr.io/{0}:{1}', github.repository, github.sha) || 'enan-ci:pr' }}
+        steps:
+            - uses: actions/checkout@v7
+            - uses: docker/setup-buildx-action@v3
+            - name: Image identity
+              id: identity
+              run: echo "version=$(node -p "require('./package.json').version || '0.0.0'")" >> "$GITHUB_OUTPUT"
+            - if: env.PUBLISH == 'true'
+              uses: docker/login-action@v3
+              with:
+                  registry: ghcr.io
+                  username: ${{ github.actor }}
+                  password: ${{ secrets.GITHUB_TOKEN }}
+            - uses: docker/build-push-action@v6
+              with:
+                  context: .
+                  platforms: linux/amd64
+                  build-args: |
+                      ENAN_VERSION=${{ steps.identity.outputs.version }}
+                      ENAN_REVISION=${{ github.sha }}
+                  # Only the commit. An image that fails a check below must never become `edge` or `latest`.
+                  tags: ${{ env.IMAGE }}
+                  # `source` links the package to this repository.
+                  labels: |
+                      org.opencontainers.image.source=https://github.com/${{ github.repository }}
+                      org.opencontainers.image.version=${{ steps.identity.outputs.version }}
+                      org.opencontainers.image.revision=${{ github.sha }}
+                  cache-from: type=gha,scope=runtime
+                  # Only main writes the cache.
+                  cache-to: ${{ env.PUBLISH == 'true' && 'type=gha,scope=runtime,mode=max' || '' }}
+                  push: ${{ env.PUBLISH == 'true' }}
+                  # A pull request's image stays in the runner's Docker, for the smoke test.
+                  load: ${{ env.PUBLISH != 'true' }}
+                  # No attestation manifests: they show up as untagged package versions.
+                  provenance: false
+            - name: Smoke-test the image
+              run: scripts/build/smoke-image.sh "$IMAGE" linux/amd64 "${{ github.sha }}"
+
+    # One status to require on the branch: it fails if any group above failed or was skipped. The
+    # image may be skipped only on a pull request whose changes do not touch it.
+    gate:
+        name: Gate
+        runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
+        needs: [changes, rust, frontend, docker]
+        if: always()
+        steps:
+            - name: Check the groups
+              env:
+                  CHANGES_RESULT: ${{ needs.changes.result }}
+                  IMAGE_CHANGED: ${{ needs.changes.outputs.image }}
+                  RUST_RESULT: ${{ needs.rust.result }}
+                  FRONTEND_RESULT: ${{ needs.frontend.result }}
+                  DOCKER_RESULT: ${{ needs.docker.result }}
+                  EVENT: ${{ github.event_name }}
+              run: |
+                  echo "changes=$CHANGES_RESULT image-changed=$IMAGE_CHANGED rust=$RUST_RESULT frontend=$FRONTEND_RESULT docker=$DOCKER_RESULT event=$EVENT"
+                  test "$CHANGES_RESULT" = success
+                  test "$RUST_RESULT" = success
+                  test "$FRONTEND_RESULT" = success
+                  if [ "$EVENT" = push ] || [ "$IMAGE_CHANGED" = true ]; then
+                    test "$DOCKER_RESULT" = success
+                  else
+                    test "$DOCKER_RESULT" = skipped
+                  fi
+
+    # ADMIN-B54: the `edge` channel follows main, but only to an image that passed every check.
+    # Releases move the version tags and `latest` (release.yml).
+    publish:
+        name: Publish edge
+        needs: [gate]
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
+        timeout-minutes: 10
+        permissions:
+            contents: read
+            packages: write
+        steps:
+            - uses: docker/setup-buildx-action@v3
+            - uses: docker/login-action@v3
+              with:
+                  registry: ghcr.io
+                  username: ${{ github.actor }}
+                  password: ${{ secrets.GITHUB_TOKEN }}
+            - name: Move edge to this commit
+              run: |
+                  image=ghcr.io/${{ github.repository }}
+                  docker buildx imagetools create --tag "$image:edge" "$image:${{ github.sha }}"
