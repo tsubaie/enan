@@ -1,3 +1,4 @@
+import type { Mentionable } from '@/components/markdown/mentions';
 import { Building2, Mail, Phone, Tag, UsersRound } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
@@ -26,9 +27,21 @@ type Props = {
     organizations: string[];
     /** Today in the workspace's timezone, `YYYY-MM-DD`. */
     today: string;
+    /** EP-B54: everyone a comment can mention. */
+    mentionable: Mentionable[];
 } & Pick<SharedProps, 'user'>;
 
-export default function Index({ people, counts, filters, detail, tags, organizations, today, user }: Props) {
+export default function Index({
+    people,
+    counts,
+    filters,
+    detail,
+    tags,
+    organizations,
+    today,
+    user,
+    mentionable,
+}: Props) {
     const t = useTranslations();
     const names = tags.map((row) => row.tag);
     const views = usePersonViews();
@@ -70,7 +83,14 @@ export default function Index({ people, counts, filters, detail, tags, organizat
             }
             readOnly={(person) => person.deleted_at !== null}
             record={(person, api) => (
-                <PersonDetail person={person} today={today} tags={names} api={api} me={user?.name} />
+                <PersonDetail
+                    person={person}
+                    today={today}
+                    tags={names}
+                    api={api}
+                    me={user?.name}
+                    mentionable={mentionable}
+                />
             )}
             createForm={(api) => <CreatePerson api={api} />}
         />

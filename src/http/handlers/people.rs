@@ -62,6 +62,7 @@ pub async fn index(
             filters => applied,
             detail => inertia::lazy(async move || open_record(&user, filters.panel).await),
             tags => inertia::lazy(actions::people::tags),
+            mentionable => inertia::lazy(actions::people::directory),
             organizations => inertia::lazy(actions::people::organizations),
             today => today()?,
             messages => Locale::of(&request).messages(&["common", "people", "tasks", "errors"]),

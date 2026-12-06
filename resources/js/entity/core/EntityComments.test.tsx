@@ -146,3 +146,39 @@ it('EP-B53: the count of what is left shows only near the limit of 1,000 charact
 
     expect(box.getAttribute('aria-describedby')).toBe(left.parentElement?.id);
 });
+
+it('EP-B54: a typed @ offers the people, Enter writes the one chosen and does not post, and a mention reads as a pill', async () => {
+    const submit = vi.fn<(body: string) => Promise<void>>().mockResolvedValue();
+    const person = (full_name: string) => ({ id: full_name, full_name, color_hue: null, initials: null });
+
+    const { container } = renderWithMessages(
+        <EntityComments
+            comments={[comment('a', 'Thanks @Sara for the figures')]}
+            canComment={true}
+            submit={submit}
+            people={[person('Ali Hassan'), person('Sara')]}
+        />,
+    );
+    const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Write a comment…' });
+
+    // A comment already written names Sara, and shows her as a pill.
+    expect(container.querySelector('mark.mention')?.textContent).toBe('Sara');
+
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: 'Ask @ali' } });
+
+    // Only who is there is offered: a comment adds nobody to the directory.
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['AHAli Hassan']);
+
+    fireEvent.keyDown(box, { key: 'Enter' });
+
+    expect(submit).not.toHaveBeenCalled();
+    expect(box.value).toBe('Ask @Ali Hassan\u2001 ');
+
+    await act(async () => {
+        fireEvent.keyDown(box, { key: 'Enter' });
+    });
+
+    // The room the box keeps after a mention is not part of the comment.
+    expect(submit).toHaveBeenCalledExactlyOnceWith('Ask @Ali Hassan');
+});

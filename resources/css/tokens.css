@@ -686,7 +686,8 @@ mark.mention-typed > span:first-child::before {
     content: '';
     mask: var(--figure) center / 0.72em no-repeat;
 }
-.markdown mark {
+.markdown mark,
+mark.mention {
     display: inline-flex;
     align-items: center;
     gap: 0.3em;
@@ -698,7 +699,8 @@ mark.mention-typed > span:first-child::before {
     white-space: nowrap;
     vertical-align: baseline;
 }
-.markdown mark > i {
+.markdown mark > i,
+mark.mention > i {
     flex: none;
     width: 0.9em;
     height: 0.9em;
