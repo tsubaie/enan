@@ -1,3 +1,4 @@
+use laravel::numeric::Decimal;
 use laravel::prelude::Enum;
 use laravel::time::civil::Date;
 use serde::{Deserialize, Serialize};
@@ -60,24 +61,38 @@ impl Compare {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
 pub struct Band {
-    pub on: f64,
-    pub near: f64,
+    pub on: Decimal,
+    pub near: Decimal,
 }
 
 /// KPIS-I04: when a ratio of reading to target counts as on target, and as near it.
-#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
 pub struct Thresholds {
     pub higher: Band,
     pub lower: Band,
 }
 
+fn dec(text: &str) -> Decimal {
+    text.parse().expect("valid decimal constant")
+}
+
+fn to_f64(value: &Decimal) -> f64 {
+    value.to_f64().unwrap_or_default()
+}
+
 impl Default for Thresholds {
     fn default() -> Self {
         Self {
-            higher: Band { on: 0.99, near: 0.85 },
-            lower: Band { on: 1.01, near: 1.18 },
+            higher: Band {
+                on: dec("0.99"),
+                near: dec("0.85"),
+            },
+            lower: Band {
+                on: dec("1.01"),
+                near: dec("1.18"),
+            },
         }
     }
 }
@@ -115,17 +130,17 @@ impl Period {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Point {
     pub date: Date,
-    pub value: f64,
+    pub value: Decimal,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Target {
     pub year: i32,
     pub period: i32,
-    pub value: f64,
+    pub value: Decimal,
 }
 
 impl Target {
@@ -147,7 +162,7 @@ pub struct Facts {
 }
 
 /// When and how a scorecard is read: the workspace's day, its thresholds, and the compared period (KPIS-B26).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct MeasuredAt {
     pub today: Date,
     pub thresholds: Thresholds,
@@ -184,11 +199,11 @@ pub struct PeriodView {
 
 /// KPIS-B01.
 pub fn status(
-    current: Option<Point>,
-    target: Option<f64>,
+    current: Option<&Point>,
+    target: Option<&Decimal>,
     direction: Direction,
     frequency: Frequency,
-    thresholds: Thresholds,
+    thresholds: &Thresholds,
     today: Date,
 ) -> Status {
     let Some(current) = current else {
@@ -208,24 +223,35 @@ pub fn status(
     let Some(target) = target else {
         return Status::NoTarget;
     };
-    let value = current.value;
+    let value = &current.value;
+    let zero = Decimal::from(0);
     let higher = direction == Direction::Higher;
 
     // No "near" band without a ratio of same-signed values...
-    if target == 0.0 || value == 0.0 || (value < 0.0) != (target < 0.0) {
+    if target.is_zero() || value.is_zero() || (value < &zero) != (target < &zero) {
         let met = if higher { value >= target } else { value <= target };
 
         return if met { Status::OnTarget } else { Status::OffTarget };
     }
 
-    // Both negative, the ratio is inverted, so a reading that gets worse never moves towards on target.
-    let ratio = if target < 0.0 { target / value } else { value / target };
-    let band = if higher { thresholds.higher } else { thresholds.lower };
-    let within = |limit: f64| if higher { ratio >= limit } else { ratio <= limit };
+    // Exact decimal comparison via cross-multiplication (avoids repeating-decimal rounding).
+    // Both negative flips the inequality when multiplying by the negative denominator.
+    let band = if higher { &thresholds.higher } else { &thresholds.lower };
+    let within = |limit: &Decimal| {
+        if target < &zero {
+            let bound = limit * value;
 
-    if within(band.on) {
+            if higher { target <= &bound } else { target >= &bound }
+        } else {
+            let bound = limit * target;
+
+            if higher { value >= &bound } else { value <= &bound }
+        }
+    };
+
+    if within(&band.on) {
         Status::OnTarget
-    } else if within(band.near) {
+    } else if within(&band.near) {
         Status::NearTarget
     } else {
         Status::OffTarget
@@ -233,10 +259,11 @@ pub fn status(
 }
 
 /// KPIS-B03: 100 percent means on target in both directions; capped at 999 percent.
-pub fn achievement(current: Option<f64>, target: Option<f64>, direction: Direction) -> Option<f64> {
+pub fn achievement(current: Option<&Decimal>, target: Option<&Decimal>, direction: Direction) -> Option<f64> {
     let (current, target) = (current?, target?);
+    let zero = Decimal::from(0);
 
-    if target <= 0.0 || current <= 0.0 {
+    if target <= &zero || current <= &zero {
         return None;
     }
 
@@ -245,18 +272,18 @@ pub fn achievement(current: Option<f64>, target: Option<f64>, direction: Directi
         Direction::Lower => target / current,
     };
 
-    Some(ratio.min(9.99))
+    Some(to_f64(&ratio.min(dec("9.99"))))
 }
 
 /// KPIS-B04.
-pub fn percent_change(current: Option<f64>, previous: Option<f64>) -> Option<f64> {
+pub fn percent_change(current: Option<&Decimal>, previous: Option<&Decimal>) -> Option<f64> {
     let (current, previous) = (current?, previous?);
 
-    (previous != 0.0).then(|| (current - previous) / previous.abs())
+    (!previous.is_zero()).then(|| to_f64(&((current - previous) / previous.abs())))
 }
 
 /// KPIS-B02: the current period's target, else the earliest future one, else none.
-pub fn effective_target(targets: &[Target], period: Period, frequency: Frequency) -> Option<Target> {
+pub fn effective_target(targets: &[Target], period: Period, frequency: Frequency) -> Option<&Target> {
     let now = period.index(frequency);
 
     targets
@@ -264,57 +291,63 @@ pub fn effective_target(targets: &[Target], period: Period, frequency: Frequency
         // KPIS-I02: a period the cadence does not have would index as another period's.
         .filter(|target| target.period <= frequency.periods_per_year() && target.at().index(frequency) >= now)
         .min_by_key(|target| target.at().index(frequency))
-        .copied()
 }
 
 impl Facts {
     /// The last reading taken up to today.
-    pub fn current(&self, today: Date) -> Option<Point> {
+    pub fn current(&self, today: Date) -> Option<&Point> {
         self.readings
             .iter()
             .filter(|point| point.date <= today)
             .max_by_key(|point| point.date)
-            .copied()
     }
 
     /// KPIS-B31: a period's figure is the last reading dated inside it, never an older one carried forward.
-    pub fn value_in(&self, period: Period, today: Date) -> Option<f64> {
+    pub fn value_in(&self, period: Period, today: Date) -> Option<&Decimal> {
         self.readings
             .iter()
             .filter(|point| point.date <= today && Period::of(point.date, self.frequency) == period)
             .max_by_key(|point| point.date)
-            .map(|point| point.value)
+            .map(|point| &point.value)
     }
 
-    fn target_in(&self, period: Period) -> Option<f64> {
+    fn target_in(&self, period: Period) -> Option<&Decimal> {
         self.targets
             .iter()
             .find(|target| target.at() == period)
-            .map(|target| target.value)
+            .map(|target| &target.value)
     }
 
     /// A period other than the effective one: read at its own figure, against its own target, without freshness.
-    fn neighbour(&self, at: MeasuredAt, period: Period, target: Option<f64>) -> (Option<f64>, Option<f64>, Status) {
+    fn neighbour(
+        &self,
+        at: &MeasuredAt,
+        period: Period,
+        target: Option<&Decimal>,
+    ) -> (Option<f64>, Option<f64>, Status) {
         let Some(value) = self.value_in(period, at.today) else {
             return (None, None, Status::NoData);
         };
-        let read_today = Point { date: at.today, value };
+        let read_today = Point {
+            date: at.today,
+            value: value.clone(),
+        };
 
         (
-            Some(value),
+            Some(to_f64(value)),
             achievement(Some(value), target, self.direction),
             status(
-                Some(read_today),
+                Some(&read_today),
                 target,
                 self.direction,
                 self.frequency,
-                at.thresholds,
+                &at.thresholds,
                 at.today,
             ),
         )
     }
 
-    pub fn meta(&self, at: MeasuredAt) -> Meta {
+    pub fn meta(&self, at: &MeasuredAt) -> Meta {
         let current = self.current(at.today);
         let now = Period::of(at.today, self.frequency);
         let period = now.shift(at.offset, self.frequency);
@@ -322,46 +355,53 @@ impl Facts {
         let target = if at.offset == 0 {
             effective_target(&self.targets, period, self.frequency)
         } else {
-            self.targets.iter().find(|target| target.at() == period).copied()
+            self.targets.iter().find(|target| target.at() == period)
         };
-        let goal = target.map(|target| target.value);
+        let goal = target.map(|target| &target.value);
         let previous = self.value_in(now.shift(-1, self.frequency), at.today);
 
-        let (value, achieved, status) = if at.offset == 0 {
-            let status = status(current, goal, self.direction, self.frequency, at.thresholds, at.today);
+        let (value_dec, value, achieved, status) = if at.offset == 0 {
+            let status = status(current, goal, self.direction, self.frequency, &at.thresholds, at.today);
             // KPIS-B31: a reading from an earlier period is not this period's figure.
             let counts = !matches!(status, Status::Stale | Status::NoData);
-            let value = current.filter(|_| counts).map(|point| point.value);
+            let value_dec = current.filter(|_| counts).map(|point| &point.value);
 
-            (value, achievement(value, goal, self.direction), status)
+            (
+                value_dec,
+                value_dec.map(to_f64),
+                achievement(value_dec, goal, self.direction),
+                status,
+            )
         } else {
-            self.neighbour(at, period, goal)
+            let (value, achieved, status) = self.neighbour(at, period, goal);
+
+            (None, value, achieved, status)
         };
 
         Meta {
-            current: current.map(|point| point.value),
+            current: current.map(|point| to_f64(&point.value)),
             current_date: current.map(|point| point.date),
             value,
-            previous,
+            previous: previous.map(to_f64),
             // KPIS-B04: a period with no figure of its own has no movement to report either. Under a
             // compared period the move stays the latest reading's against last period, as in the original.
             percent_change: percent_change(
                 if at.offset == 0 {
-                    value
+                    value_dec
                 } else {
-                    current.map(|point| point.value)
+                    current.map(|point| &point.value)
                 },
                 previous,
             ),
-            effective_target: goal,
-            effective_target_period: target.map(|target| target.at()),
+            effective_target: goal.map(to_f64),
+            effective_target_period: target.map(Target::at),
             status,
             achievement: achieved,
         }
     }
 
     /// KPIS-B03: the effective period with the one either side. The middle one repeats the row's own answer.
-    pub fn periods(&self, at: MeasuredAt, meta: &Meta) -> Vec<PeriodView> {
+    pub fn periods(&self, at: &MeasuredAt, meta: &Meta) -> Vec<PeriodView> {
         let base = meta
             .effective_target_period
             .unwrap_or_else(|| Period::of(at.today, self.frequency));
@@ -381,7 +421,7 @@ impl Facts {
                     year: slot.year,
                     period: slot.period,
                     value,
-                    target,
+                    target: target.map(to_f64),
                     achievement,
                     status,
                 }
@@ -390,7 +430,7 @@ impl Facts {
     }
 
     /// KPIS-B05: every period that holds a reading up to today, oldest first, each read against its own target.
-    pub fn history(&self, at: MeasuredAt) -> Vec<PeriodView> {
+    pub fn history(&self, at: &MeasuredAt) -> Vec<PeriodView> {
         let mut slots: Vec<Period> = self
             .readings
             .iter()
@@ -411,7 +451,7 @@ impl Facts {
                     year: slot.year,
                     period: slot.period,
                     value,
-                    target,
+                    target: target.map(to_f64),
                     achievement,
                     status,
                 }

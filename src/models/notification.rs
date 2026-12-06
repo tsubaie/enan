@@ -1,5 +1,5 @@
 use laravel::auth::{Access, policy};
-use laravel::model::model;
+use laravel::model::{BelongsTo, model};
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::models::User;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Enum)]
 pub enum NotificationKind {
     #[serde(rename = "task.assigned")]
     TaskAssigned,
@@ -26,7 +26,7 @@ pub enum NotificationKind {
 }
 
 /// The kind of record a line is about, named as the comments table names them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
 pub enum NotificationSubject {
     Task,
@@ -48,6 +48,9 @@ pub struct Notification {
     pub read_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+
+    #[belongs_to(foreign_key = "actor_id")]
+    pub actor: BelongsTo<Option<User>>,
 }
 
 /// NOTIF-I03: a line is its member's alone; to anyone else it does not exist.

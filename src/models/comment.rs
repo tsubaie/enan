@@ -1,5 +1,5 @@
 use laravel::auth::policy;
-use laravel::model::model;
+use laravel::model::{BelongsTo, HasMany, model};
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
 
@@ -15,6 +15,11 @@ pub struct Comment {
     pub pinned_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+
+    #[belongs_to(foreign_key = "created_by")]
+    pub author: BelongsTo<Option<User>>,
+    #[has_many]
+    pub likes: HasMany<CommentLike>,
 }
 
 impl Comment {

@@ -323,9 +323,9 @@ pub async fn detail(mut kpi: Kpi, viewer: &User, can_comment: bool) -> laravel::
         readings: readings.iter().map(point).collect(),
         targets: targets.iter().map(target).collect(),
     };
-    let meta = facts.meta(at);
-    let periods = facts.periods(at, &meta);
-    let history = facts.history(at);
+    let meta = facts.meta(&at);
+    let periods = facts.periods(&at, &meta);
+    let history = facts.history(&at);
 
     Ok(KpiDetail {
         notes: kpi.notes.clone(),
@@ -797,7 +797,7 @@ async fn status(kpi: &Kpi) -> laravel::Result<Status> {
         targets: targets.iter().map(target).collect(),
     };
 
-    Ok(facts.meta(at).status)
+    Ok(facts.meta(&at).status)
 }
 
 async fn measured_at(period: Option<Compare>) -> laravel::Result<MeasuredAt> {
@@ -826,16 +826,21 @@ async fn measured(query: &KpiQuery) -> laravel::Result<Vec<Ranked>> {
     let mut kpis = candidates(Kpi::live()).await?;
     kpis.extend(candidates(Kpi::trashed()).await?);
 
+    if kpis.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let kpi_ids: Vec<Uuid> = kpis.iter().map(|kpi| kpi.id).collect();
     // KPIS-I03: a KPI in the trash is read with what its deletion hid, and nothing removed before it.
     let hidden: Vec<Uuid> = kpis
         .iter()
         .filter_map(|kpi| kpi.deleted_at.and(kpi.deleted_op_id))
         .collect();
 
-    // shortcut: reads every live reading and target up to today, which suits a scorecard of tens of KPIs; window it in SQL (the last eight a KPI, and everything since last year) when one holds thousands of readings.
+    // shortcut: reads every live reading and target up to today for the candidate KPIs, which suits a scorecard of tens of KPIs; window it in SQL (the last eight a KPI, and everything since last year) when one holds thousands of readings.
     let mut readings: HashMap<Uuid, Vec<Point>> = HashMap::new();
     for reading in KpiReading::query()
-        .filter(KpiReading::reading_date.le(at.today))
+        .filter(KpiReading::kpi_id.is_in(&kpi_ids) & KpiReading::reading_date.le(at.today))
         .filter(match hidden.is_empty() {
             true => KpiReading::live(),
             false => KpiReading::live() | KpiReading::deleted_op_id.is_in(&hidden),
@@ -848,7 +853,7 @@ async fn measured(query: &KpiQuery) -> laravel::Result<Vec<Ranked>> {
 
     let mut targets: HashMap<Uuid, Vec<Target>> = HashMap::new();
     for row in KpiTarget::query()
-        .filter(KpiTarget::year.ge(i32::from(at.today.year()) - 1))
+        .filter(KpiTarget::kpi_id.is_in(&kpi_ids) & KpiTarget::year.ge(i32::from(at.today.year()) - 1))
         .filter(match hidden.is_empty() {
             true => KpiTarget::live(),
             false => KpiTarget::live() | KpiTarget::deleted_op_id.is_in(&hidden),
@@ -868,11 +873,18 @@ async fn measured(query: &KpiQuery) -> laravel::Result<Vec<Ranked>> {
                 readings: readings.remove(&kpi.id).unwrap_or_default(),
                 targets: targets.remove(&kpi.id).unwrap_or_default(),
             };
-            let meta = facts.meta(at);
+            let meta = facts.meta(&at);
             let rank = if at.offset == 0 {
                 severity(meta.status)
             } else {
-                severity(facts.meta(MeasuredAt { offset: 0, ..at }).status)
+                severity(
+                    facts
+                        .meta(&MeasuredAt {
+                            offset: 0,
+                            ..at.clone()
+                        })
+                        .status,
+                )
             };
 
             Ranked {
@@ -1051,7 +1063,7 @@ fn number(value: &Decimal) -> f64 {
 fn point(reading: &KpiReading) -> Point {
     Point {
         date: reading.reading_date,
-        value: number(&reading.value),
+        value: reading.value.clone(),
     }
 }
 
@@ -1059,6 +1071,6 @@ fn target(row: &KpiTarget) -> Target {
     Target {
         year: row.year,
         period: row.period,
-        value: number(&row.target_value),
+        value: row.target_value.clone(),
     }
 }

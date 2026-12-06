@@ -3,7 +3,7 @@ use app::http::handlers::{
     account, account_emails, account_other_sessions, account_passwords, account_preferences, account_sessions, home,
     sessions,
 };
-use app::models::{Person, Role, Setting, User};
+use app::models::{LoginSession, Person, Role, Setting, User};
 use laravel::model::update;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
@@ -161,14 +161,7 @@ async fn acct_b02_changing_the_password_takes_the_current_one_and_keeps_this_ses
         .await?
         .assert_redirect_back_with_errors(&["password"]);
 
-    let (owner, now) = (user.id, laravel::now());
-
-    laravel::db::query!(
-        "INSERT INTO sessions (id, user_id, ip_address, user_agent, payload, last_activity)
-         VALUES ('elsewhere', {owner}, '10.0.0.1', 'Firefox', '', {now})"
-    )
-    .insert()
-    .await?;
+    LoginSession::factory().named("elsewhere").of(&user).create().await?;
 
     let response = app
         .put(route!(account_passwords::update)?)
@@ -223,21 +216,12 @@ async fn acct_b02_five_wrong_current_passwords_close_the_check(app: Application)
 async fn acct_b03_only_ones_own_other_sessions_can_be_ended(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
     let other = User::factory().create().await?;
-    let row = async |id: &str, owner: &User| -> laravel::Result<()> {
-        let (owner, now) = (owner.id, laravel::now());
-
-        laravel::db::query!(
-            "INSERT INTO sessions (id, user_id, ip_address, user_agent, payload, last_activity)
-             VALUES ({id}, {owner}, '10.0.0.1', 'Firefox', '', {now})"
-        )
-        .insert()
+    LoginSession::factory()
+        .named("mine-elsewhere")
+        .of(&user)
+        .create()
         .await?;
-
-        Ok(())
-    };
-
-    row("mine-elsewhere", &user).await?;
-    row("theirs", &other).await?;
+    LoginSession::factory().named("theirs").of(&other).create().await?;
 
     app.get(route!(account::show)?)
         .acting_as(&user)
@@ -259,7 +243,7 @@ async fn acct_b03_only_ones_own_other_sessions_can_be_ended(app: Application) ->
         .await
         .assert_redirect_back_without_errors();
 
-    row("mine-again", &user).await?;
+    LoginSession::factory().named("mine-again").of(&user).create().await?;
     app.delete(route!(account_other_sessions::destroy)?)
         .from("/")
         .acting_as(&user)

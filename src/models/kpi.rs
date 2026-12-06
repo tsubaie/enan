@@ -1,6 +1,6 @@
 use laravel::auth::policy;
 use laravel::db::Condition;
-use laravel::model::{BelongsTo, Faker, IntoCreate, create, factory, model};
+use laravel::model::{BelongsTo, Faker, HasMany, IntoCreate, create, factory, model};
 use laravel::numeric::Decimal;
 use laravel::prelude::*;
 use laravel::str::Uuid;
@@ -88,6 +88,10 @@ pub struct Kpi {
     pub objective: BelongsTo<Option<Objective>>,
     #[belongs_to(foreign_key = "owner_id")]
     pub owner: BelongsTo<Option<Person>>,
+    #[has_many]
+    pub readings: HasMany<KpiReading>,
+    #[has_many]
+    pub targets: HasMany<KpiTarget>,
 }
 
 impl Kpi {

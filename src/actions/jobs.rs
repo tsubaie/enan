@@ -1,7 +1,4 @@
-use std::collections::HashMap;
-
 use laravel::process;
-use laravel::str::Uuid;
 use laravel::time::{Timestamp, ToSpan};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -58,21 +55,9 @@ pub async fn list() -> laravel::Result<Vec<JobRow>> {
         )
         .order_by(AuditEntry::id.desc())
         .limit(200)
+        .with(AuditEntry::actor)
         .get()
         .await?;
-
-    let actor_ids: Vec<Uuid> = completed.iter().filter_map(|entry| entry.actor_id).collect();
-    let actors: HashMap<Uuid, String> = if actor_ids.is_empty() {
-        HashMap::new()
-    } else {
-        User::query()
-            .filter(User::id.is_in(actor_ids))
-            .get()
-            .await?
-            .into_iter()
-            .map(|user| (user.id, user.name))
-            .collect()
-    };
 
     let mut history: Vec<JobRow> = failed
         .into_iter()
@@ -105,7 +90,11 @@ pub async fn list() -> laravel::Result<Vec<JobRow>> {
                 .as_ref()
                 .and_then(|details| details.get("duration_ms"))
                 .and_then(Value::as_u64);
-            let actor = entry.actor_id.and_then(|id| actors.get(&id).cloned());
+            let actor = entry
+                .actor
+                .try_loaded()
+                .and_then(Option::as_ref)
+                .map(|user| user.name.clone());
 
             JobRow {
                 id: entry.id.to_string(),

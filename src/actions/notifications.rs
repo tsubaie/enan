@@ -140,6 +140,7 @@ pub async fn feed(user: &User, query: FeedQuery) -> laravel::Result<Feed> {
         .order_by(Notification::created_at.desc())
         .order_by(Notification::id.desc())
         .limit(FEED)
+        .with(Notification::actor)
         .get()
         .await?;
 
@@ -156,6 +157,7 @@ pub async fn preview(user: Uuid) -> laravel::Result<Vec<Notice>> {
         .order_by(Notification::created_at.desc())
         .order_by(Notification::id.desc())
         .limit(PREVIEW)
+        .with(Notification::actor)
         .get()
         .await?;
 
@@ -201,28 +203,6 @@ pub async fn clear(kinds: &[NotificationKind], subject_id: Uuid) -> laravel::Res
         .await?;
 
     Ok(())
-}
-
-/// Whether this person was already sent a reminder of this kind for the record since then, read or not.
-pub async fn reminded_since(
-    kind: NotificationKind,
-    subject_id: Uuid,
-    person: Uuid,
-    since: Timestamp,
-) -> laravel::Result<bool> {
-    let member = Person::query()
-        .select_column(Person::user_id)
-        .filter(Person::id.eq(person));
-
-    Notification::query()
-        .filter(
-            Notification::kind.eq(kind)
-                & Notification::subject_id.eq(subject_id)
-                & Notification::user_id.is_in(member)
-                & Notification::created_at.ge(since),
-        )
-        .exists()
-        .await
 }
 
 /// NOTIF-B13.
@@ -302,21 +282,16 @@ async fn notices(rows: Vec<Notification>) -> laravel::Result<Vec<Notice>> {
         .await?;
     titles.extend(people.into_iter().map(|person| (person.id, person.name().to_owned())));
 
-    let actors: Vec<Uuid> = rows.iter().filter_map(|row| row.actor_id).collect();
-    let names: HashMap<Uuid, String> = User::query()
-        .filter(User::id.is_in(&actors))
-        .get()
-        .await?
-        .into_iter()
-        .map(|user| (user.id, user.name))
-        .collect();
-
     Ok(rows
         .into_iter()
         .filter_map(|row| {
             Some(Notice {
                 title: titles.get(&row.subject_id)?.clone(),
-                actor: row.actor_id.and_then(|id| names.get(&id).cloned()),
+                actor: row
+                    .actor
+                    .try_loaded()
+                    .and_then(Option::as_ref)
+                    .map(|user| user.name.clone()),
                 id: row.id,
                 kind: row.kind,
                 created_at: row.created_at,
