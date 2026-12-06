@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Check, CornerLeftUp, Ellipsis, Eye, GripVertical, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, CornerLeftUp, Ellipsis, Eye, GripVertical, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslations } from 'use-intl';
 
@@ -20,7 +20,11 @@ import { DueDateField, OwnerSelect } from './TaskPickers';
 import { TaskToggle } from './TaskToggle';
 import type { Assignee, Subtask, TaskPatch, TaskRecord } from './types';
 
-const dueInk = { danger: 'text-danger', accent: 'text-accent', muted: 'text-text-muted' };
+const duePill = {
+    danger: 'bg-danger/12 text-danger',
+    accent: 'bg-accent/14 text-accent',
+    muted: 'bg-text/[0.06] text-text-muted',
+};
 
 // TASKS-B08: the record's checklist. Each line is a task of its own, so its toggle, its title, its
 // place, "Make a task" and the trash each write that one subtask, and the record is asked for
@@ -105,6 +109,8 @@ export function Subtasks({ task, today, people }: { task: TaskRecord; today: str
         return null;
     }
 
+    const draggable = !readOnly && open.length > 1;
+
     // `place` is the line's place among the open lines; a completed line has none and is not moved.
     const line = (subtask: Subtask, place: number | null) => (
         <li
@@ -112,46 +118,47 @@ export function Subtasks({ task, today, people }: { task: TaskRecord; today: str
             ref={place === null ? undefined : drag.row(subtask.id)}
             style={place === null ? undefined : drag.style(subtask.id)}
             className={cn(
-                'group/subtask flex min-h-8 min-w-0 items-center rounded-lg',
-                drag.dragging === subtask.id && 'relative z-10 bg-surface-raised shadow-lg ring-1 ring-border',
+                'group/subtask flex min-h-10 min-w-0 items-center gap-1 px-1.5 py-1 transition-colors hover:bg-text/[0.04]',
+                drag.dragging === subtask.id &&
+                    'relative z-10 rounded-xl bg-surface-raised shadow-lg ring-1 ring-border',
             )}
         >
+            {draggable && (
+                // Drag handle leads the row on hover; on touch the menu's Move up/down takes over.
+                <span
+                    aria-hidden={true}
+                    title={place !== null ? common('dragToReorder') : undefined}
+                    className={cn(
+                        'flex w-5 shrink-0 items-center justify-center text-text-muted/60 transition-opacity pointer-coarse:hidden',
+                        place !== null
+                            ? 'cursor-grab touch-none opacity-0 group-focus-within/subtask:opacity-100 group-hover/subtask:opacity-100 hover:text-text active:cursor-grabbing'
+                            : 'pointer-events-none opacity-0',
+                    )}
+                    {...(place !== null ? drag.grip(subtask.id) : {})}
+                >
+                    <GripVertical className="size-3.5" />
+                </span>
+            )}
             {!readOnly && <TaskToggle task={subtask} subtask={true} />}
             <SubtaskTitle
                 subtask={subtask}
                 readOnly={readOnly}
                 save={(title) => run(() => act('patch', `/tasks/${subtask.id}`, { revision: subtask.revision, title }))}
             />
-            {place !== null && <SubtaskFacts subtask={subtask} due={dueLabel(subtask)} />}
             {!readOnly && (
-                // At rest the line is its text. The controls arrive with the pointer or the
-                // keyboard, and stay where nothing hovers.
                 <span className="flex shrink-0 items-center opacity-0 transition-opacity group-focus-within/subtask:opacity-100 group-hover/subtask:opacity-100 has-[[data-popup-open]]:opacity-100 pointer-coarse:opacity-100">
-                    {place !== null && open.length > 1 && (
-                        // Dragging is the pointer's shortcut; the menu moves a line by keyboard or one press.
-                        // On touch there is no grip: a drag there fights the sheet's own scroll, and it
-                        // would stand on every line. The menu's "Move up" and "Move down" do it.
-                        <span
-                            aria-hidden={true}
-                            title={common('dragToReorder')}
-                            className="flex size-8 cursor-grab touch-none items-center justify-center rounded-full text-text-muted hover:bg-muted active:cursor-grabbing pointer-coarse:hidden"
-                            {...drag.grip(subtask.id)}
-                        >
-                            <GripVertical className="size-4" />
-                        </span>
-                    )}
                     <Menu>
                         <MenuTrigger
                             render={
                                 <Button
                                     variant="ghost"
                                     size="icon-sm"
-                                    className="rounded-full text-text-muted pointer-coarse:size-10"
+                                    className="size-7 rounded-full text-text-muted hover:text-text pointer-coarse:size-10"
                                     aria-label={common('actionsFor', { name: subtask.title })}
                                 />
                             }
                         >
-                            <Ellipsis className="size-4" />
+                            <Ellipsis className="size-3.5" />
                         </MenuTrigger>
                         <MenuContent>
                             {place !== null && (
@@ -181,15 +188,16 @@ export function Subtasks({ task, today, people }: { task: TaskRecord; today: str
                     </Menu>
                 </span>
             )}
+            {place !== null && <SubtaskFacts subtask={subtask} due={dueLabel(subtask)} />}
             {!readOnly && place !== null && (
                 <Button
                     variant="ghost"
                     size="icon-sm"
-                    className="shrink-0 rounded-full text-text-muted pointer-coarse:size-10"
+                    className="size-7 shrink-0 rounded-full text-text-muted/45 transition-colors group-hover/subtask:text-text-muted hover:text-text pointer-coarse:size-10"
                     aria-label={`${t('subtaskDetails')}: ${subtask.title}`}
                     onClick={() => setDetailsOf(subtask.id)}
                 >
-                    <Eye className="size-4" />
+                    <Eye className="size-3.5" />
                 </Button>
             )}
         </li>
@@ -209,55 +217,61 @@ export function Subtasks({ task, today, people }: { task: TaskRecord; today: str
                     >
                         <progress
                             aria-hidden={true}
-                            className="h-1 w-14 text-accent"
+                            className="h-1.5 w-16 rounded-full text-accent"
                             value={completed.length}
                             max={subtasks.length}
                         />
-                        {t('progressShort', { done: completed.length, total: subtasks.length })}
+                        <span className="rounded-md bg-text/8 px-1.5 py-px text-[0.6875rem] font-medium">
+                            {t('progressShort', { done: completed.length, total: subtasks.length })}
+                        </span>
                     </span>
                 )
             }
         >
-            {lines.length > 0 && (
-                <ul className="record-lines grid min-w-0">
-                    {lines.map((subtask) => line(subtask, open.indexOf(subtask)))}
-                </ul>
-            )}
-            {!readOnly && (
-                <AddSubtask
-                    label={t('subtaskTitle')}
-                    // A list shows what the empty line is for; before the first one, it says so.
-                    placeholder={subtasks.length === 0 ? t('addSubtask') : undefined}
-                    add={(title) => run(() => act('post', '/tasks', { title, parent_id: task.id }))}
-                />
-            )}
-            {/* What is left is the work. Of what is done the first line shows; the next is only a
-                picture of itself, inside the button that opens the rest (FoldMore). */}
-            {completed.length > 0 && (
-                <>
-                    <ul className="record-lines grid min-w-0">
-                        {(showDone || !folds ? completed : completed.slice(0, 1)).map((subtask) => line(subtask, null))}
+            <div className="grid min-w-0 divide-y divide-text/[0.06] overflow-hidden rounded-2xl bg-text/[0.03] ring-1 ring-text/[0.08]">
+                {lines.length > 0 && (
+                    <ul className="record-lines grid min-w-0 divide-y divide-text/[0.06]">
+                        {lines.map((subtask) => line(subtask, open.indexOf(subtask)))}
                     </ul>
-                    {folds && (
-                        <FoldMore
-                            open={showDone}
-                            toggle={() => setShowDone(!showDone)}
-                            peek={
-                                <span className="flex min-h-8 min-w-0 items-center">
-                                    <span className="flex w-11 shrink-0 justify-center">
-                                        <span className="flex size-4 items-center justify-center rounded-full bg-accent text-background">
-                                            <Check className="size-[11px]" strokeWidth={3} />
+                )}
+                {!readOnly && (
+                    <AddSubtask
+                        label={t('subtaskTitle')}
+                        placeholder={t('addSubtask')}
+                        indent={draggable}
+                        add={(title) => run(() => act('post', '/tasks', { title, parent_id: task.id }))}
+                    />
+                )}
+                {/* What is left is the work. Of what is done the first line shows; the next is only a
+                    picture of itself, inside the button that opens the rest (FoldMore). */}
+                {completed.length > 0 && (
+                    <div className="grid min-w-0 bg-text/[0.015]">
+                        <ul className="record-lines grid min-w-0 divide-y divide-text/[0.05]">
+                            {(showDone || !folds ? completed : completed.slice(0, 1)).map((subtask) =>
+                                line(subtask, null),
+                            )}
+                        </ul>
+                        {folds && (
+                            <FoldMore
+                                open={showDone}
+                                toggle={() => setShowDone(!showDone)}
+                                peek={
+                                    <span className="flex min-h-9 min-w-0 items-center px-1.5">
+                                        <span className="flex w-11 shrink-0 justify-center">
+                                            <span className="flex size-4 items-center justify-center rounded-full bg-accent text-background">
+                                                <Check className="size-[11px]" strokeWidth={3} />
+                                            </span>
                                         </span>
+                                        <bdi className="min-w-0 flex-1 truncate px-2 text-sm text-text-muted line-through">
+                                            {completed[1]?.title}
+                                        </bdi>
                                     </span>
-                                    <bdi className="min-w-0 flex-1 truncate px-2 text-sm text-text-muted line-through">
-                                        {completed[1]?.title}
-                                    </bdi>
-                                </span>
-                            }
-                        />
-                    )}
-                </>
-            )}
+                                }
+                            />
+                        )}
+                    </div>
+                )}
+            </div>
             {detailed && (
                 <SubtaskDetails
                     subtask={detailed}
@@ -311,15 +325,22 @@ export function Subtasks({ task, today, people }: { task: TaskRecord; today: str
 
 // What the line says of itself at rest: when it is due and whose it is.
 function SubtaskFacts({ subtask, due }: { subtask: Subtask; due: ReturnType<ReturnType<typeof useDueLabel>> }) {
+    if (!due && !subtask.owner) {
+        return null;
+    }
+
     return (
-        <>
+        <span className="flex shrink-0 items-center gap-1.5 pe-1">
             {due && (
-                <span title={due.absolute} className={cn('shrink-0 px-1 text-xs', dueInk[due.tone])}>
+                <span
+                    title={due.absolute}
+                    className={cn('rounded-full px-2 py-0.5 text-[0.6875rem] font-medium', duePill[due.tone])}
+                >
                     {due.label}
                 </span>
             )}
             {subtask.owner && (
-                <span title={subtask.owner.name} className="shrink-0 px-1">
+                <span title={subtask.owner.name} className="shrink-0">
                     <Avatar
                         name={subtask.owner.full_name}
                         hue={subtask.owner.color_hue}
@@ -329,7 +350,7 @@ function SubtaskFacts({ subtask, due }: { subtask: Subtask; due: ReturnType<Retu
                     <span className="sr-only">{subtask.owner.name}</span>
                 </span>
             )}
-        </>
+        </span>
     );
 }
 
@@ -429,19 +450,25 @@ function SubtaskTitle({ subtask, readOnly, save }: TitleProps) {
     );
 }
 
-type AddProps = { label: string; placeholder: string | undefined; add: (title: string) => Promise<void> };
+type AddProps = {
+    label: string;
+    placeholder: string | undefined;
+    indent: boolean;
+    add: (title: string) => Promise<void>;
+};
 
 // Enter adds the line and keeps the field, so a checklist is typed one line after another. It is
 // a write on the open record like the lines above it, not a form that is filled in and then sent.
-function AddSubtask({ label, placeholder, add }: AddProps) {
+function AddSubtask({ label, placeholder, indent, add }: AddProps) {
     const [title, setTitle] = useState('');
 
-    // The checklist's next line, already there: an empty ring and a place to type. Enter adds it
+    // The checklist's next line, already there: a quiet plus and a place to type. Enter adds it
     // and keeps the caret, so several are typed in a row.
     return (
-        <div className="record-line-new flex min-h-8 min-w-0 items-center rounded-lg">
-            <span aria-hidden={true} className="flex w-11 shrink-0 justify-center">
-                <span className="size-4 rounded-full border border-dashed border-text-muted" />
+        <div className="record-line-new flex min-h-10 min-w-0 items-center gap-1 px-1.5 py-1 transition-colors hover:bg-text/[0.04]">
+            {indent && <span aria-hidden={true} className="w-5 shrink-0 pointer-coarse:hidden" />}
+            <span aria-hidden={true} className="flex w-11 shrink-0 justify-center text-text-muted/65">
+                <Plus className="size-4" />
             </span>
             <Input
                 value={title}
@@ -449,7 +476,7 @@ function AddSubtask({ label, placeholder, add }: AddProps) {
                 enterKeyHint="enter"
                 aria-label={label}
                 placeholder={placeholder}
-                className="plaintext h-8 min-w-0 flex-1 border-transparent bg-transparent px-2 dark:bg-transparent"
+                className="plaintext h-8 min-w-0 flex-1 border-transparent bg-transparent px-2 text-[0.8125rem] placeholder:text-text-muted/50 dark:bg-transparent"
                 onChange={(event) => setTitle(event.target.value)}
                 onKeyDown={(event) => {
                     const next = title.trim();
