@@ -396,6 +396,36 @@ impl Facts {
             })
             .collect()
     }
+
+    /// KPIS-B05: every period that holds a reading up to today, oldest first, each read against its own target.
+    pub fn history(&self, at: MeasuredAt) -> Vec<PeriodView> {
+        let mut slots: Vec<Period> = self
+            .readings
+            .iter()
+            .filter(|point| point.date <= at.today)
+            .map(|point| Period::of(point.date, self.frequency))
+            .collect();
+
+        slots.sort_by_key(|slot| slot.index(self.frequency));
+        slots.dedup();
+
+        slots
+            .into_iter()
+            .map(|slot| {
+                let target = self.target_in(slot);
+                let (value, achievement, status) = self.neighbour(at, slot, target);
+
+                PeriodView {
+                    year: slot.year,
+                    period: slot.period,
+                    value,
+                    target,
+                    achievement,
+                    status,
+                }
+            })
+            .collect()
+    }
 }
 
 /// KPIS-B07: what needs attention first. "No target" outranks "on target": unanswered is not healthy.

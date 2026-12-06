@@ -74,6 +74,8 @@ export type KpiRecord = Kpi & {
     readings: Reading[];
     targets: Target[];
     periods: PeriodView[];
+    /** KPIS-B05: the periods the shown readings fall in, each with its own status. */
+    history: PeriodView[];
     activity: Activity[];
     comments: Comment[];
     can_comment: boolean;

@@ -290,7 +290,11 @@ async fn kpis_b03_the_record_carries_its_readings_targets_and_three_periods(app:
         .has_count("detail.periods", 3)
         .equals("detail.periods.0.status", "off_target")
         .equals("detail.periods.1.status", "near_target")
-        .equals("detail.periods.2.status", "no_data");
+        .equals("detail.periods.2.status", "no_data")
+        // KPIS-B05: each period that holds a reading up to today, against its own target.
+        .has_count("detail.history", 2)
+        .equals("detail.history.0.status", "off_target")
+        .equals("detail.history.1.status", "near_target");
 
     Ok(())
 }

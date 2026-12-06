@@ -97,9 +97,10 @@ export function KpiDetail({ kpi, today, people, objectives, api, me }: Props) {
                     </PropertySheet>
                 </fieldset>
             </div>
-            <RecordSection title={t('trend')}>
+            {/* The chart says what it is; its name is kept for a screen reader. */}
+            <section aria-label={t('trend')} className="min-w-0">
                 <KpiTrend kpi={kpi} today={today} />
-            </RecordSection>
+            </section>
             <Maintenance kpi={kpi} today={today} editable={!deleted} />
             <Fold title={t('definition')}>
                 <fieldset disabled={deleted} data-autosave={true} className="grid min-w-0 gap-6">
@@ -323,6 +324,15 @@ function KpiTrend({ kpi, today }: { kpi: KpiRecord; today: string }) {
     const locale = useLocale();
     const key = (period: { year: number; period: number }) => `${period.year}-${period.period}`;
     const targets = new Map(kpi.targets.map((row) => [key(row), row.target_value]));
+    // KPIS-B05: each bar takes the colour of its own period's status, worked out by the server.
+    const tones = new Map(
+        kpi.history.map((row) => {
+            const tone = labels.tone(row.status);
+
+            // A period with nothing to be judged against is the plain series colour, not grey.
+            return [key(row), tone === 'neutral' ? ('series' as const) : tone];
+        }),
+    );
     const readings = new Map<string, number>();
 
     // Newest first, so the first reading met in a period is the one it closed on.
@@ -338,8 +348,6 @@ function KpiTrend({ kpi, today }: { kpi: KpiRecord; today: string }) {
         return <p className="px-2 text-sm text-text-muted">{t('notEnoughReadings')}</p>;
     }
 
-    const tone = labels.tone(kpi.meta.status);
-
     return (
         <TrendChart
             series={trendSpan(
@@ -352,8 +360,8 @@ function KpiTrend({ kpi, today }: { kpi: KpiRecord; today: string }) {
                 label: labels.period(at, kpi.frequency),
                 value: readings.get(key(at)) ?? null,
                 target: targets.get(key(at)) ?? null,
+                tone: tones.get(key(at)),
             }))}
-            tone={tone === 'neutral' ? 'series' : tone}
             rtl={locale === 'ar'}
             labels={{
                 period: t('period'),
