@@ -1,20 +1,29 @@
+# At most one pull request per ecosystem and kind a month: minor and patch updates together, and
+# major updates (which may need code changes) together, for Rust and npm; every action in one.
 version: 2
 updates:
     - package-ecosystem: cargo
       directory: /
       schedule:
-          interval: weekly
+          interval: monthly
       groups:
           minor-and-patch:
               update-types: [minor, patch]
+          major:
+              update-types: [major]
     - package-ecosystem: npm
       directory: /
       schedule:
-          interval: weekly
+          interval: monthly
       groups:
           minor-and-patch:
               update-types: [minor, patch]
+          major:
+              update-types: [major]
     - package-ecosystem: github-actions
       directory: /
       schedule:
-          interval: weekly
+          interval: monthly
+      groups:
+          actions:
+              patterns: ['*']
