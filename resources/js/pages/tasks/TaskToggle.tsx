@@ -18,17 +18,19 @@ type Props = {
     onCompleted?: (() => void) | undefined;
     /** A line of a checklist: its receipt says so. */
     subtask?: boolean;
+    /** The page prop a completion asks for again: Home's summary rather than the task list. */
+    list?: string;
 };
 
 // Ported from Enan's TaskToggle (TASKS-B02a, B02b). Completing is reversible, so it reports itself
 // with an Undo that puts the task, and every subtask the same operation completed, back to the
 // status each held. Reopening is the reader's own command in the other direction and carries no
 // toast: it is not an undo, and it lands on next action wherever the task came from.
-export function TaskToggle({ task, onCompleted, subtask = false }: Props) {
+export function TaskToggle({ task, onCompleted, subtask = false, list = 'tasks' }: Props) {
     const t = useTranslations('tasks');
     const errors = useTranslations('errors');
     const common = useTranslations('common');
-    const act = useAction('tasks');
+    const act = useAction(list);
     const offerUndo = useUndoToast();
     const notice = useNotice();
     const [pending, setPending] = useState(false);

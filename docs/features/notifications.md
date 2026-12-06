@@ -63,6 +63,7 @@ Index `(user_id, read_at, created_at)`. Unique `(user_id, kind, subject_id)` whe
 | NOTIF-B17 | **`kpi.off_target`**: a reading added, overwritten or deleted, or a change of targets, moves a KPI from any other status to off target; its owner is told. |
 | NOTIF-B18 | **`task.due_today`**: from 04:00 in the workspace's time zone, the owner of an open task due that day is told, once. The run repeats each hour for the rest of the day and writes nothing more, so an hour the scheduler missed is caught up. |
 | NOTIF-B19 | **`task.overdue`**: in the same run, the owner of an open task up to 30 days late is told once, not again each morning it stays late. A task given to someone else while late tells its new owner too. A run that was missed is caught up by the next. |
+| NOTIF-B20 | While the bell's newest lines are read, the popover shows three placeholder lines in their shape, and a changed filter on the notifications page shows the feed's placeholder lines until the new lines arrive (EP-B56). |
 | KPIS-B30 | **`kpi.reading_due`**: in a run at the same hour, the owner of a live KPI with reminders on and no reading dated in the current period is told once a period. |
 
 ## How a line is written

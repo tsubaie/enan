@@ -10,6 +10,9 @@ import { useCount } from '@/lib/format';
 
 import type { Entity, Group, Selection } from './types';
 import { rowMotionClass, useRowMotion } from './use-row-motion';
+import { useSlide } from './use-slide';
+
+const TILE_SLIDE = 260;
 
 /** EP-B15: what a module's list says before its first record. */
 export type EmptyCopy = {
@@ -67,6 +70,13 @@ export function EntityList<T extends Entity>(props: Props<T>) {
     const { items, current, row, lead, open, selection, tiles, corner } = props;
     const t = useTranslations('common');
     const rows = useRowMotion(items, props.pending ?? false);
+    // KPIS-B27: tiles that change places slide there, on both axes of the grid; a tile travels
+    // further than a list row, so it takes a little longer.
+    const { ref: slide } = useSlide(
+        items.map((item) => item.id),
+        undefined,
+        TILE_SLIDE,
+    );
 
     if (rows.length === 0) {
         return <Empty {...props} />;
@@ -103,6 +113,7 @@ export function EntityList<T extends Entity>(props: Props<T>) {
                             {/* EP-B14: in a grid the heading spans every track, beside the tiles it heads. */}
                             {heading && <li className="col-span-full min-w-0">{heading}</li>}
                             <li
+                                ref={leaving ? undefined : slide(item.id)}
                                 className={cn('min-w-0', rowMotionClass({ leaving, entering }))}
                                 inert={leaving}
                                 data-group-tail={group ? groupTail(items, props.group, item) : undefined}

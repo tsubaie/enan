@@ -8,10 +8,15 @@ import { renderWithMessages } from '@/testing/render';
 import { TaskToggle } from './TaskToggle';
 
 const act_ = vi.hoisted(() => vi.fn<(method: string, url: string, data?: Record<string, unknown>) => Promise<void>>());
+const actionFor = vi.hoisted(() => vi.fn<(list: string) => void>());
 
 vi.mock('@/entity/adapter/useAction', async () => ({
     SaveError: (await import('@/entity/core/save-queue')).SaveError,
-    useAction: () => act_,
+    useAction: (list: string) => {
+        actionFor(list);
+
+        return act_;
+    },
 }));
 
 const task = { id: 'a', title: 'Send the board pack', revision: 4, status: 'inbox' as const };
@@ -30,10 +35,27 @@ const click = async (name: string | RegExp, role = 'button') => {
     });
 };
 
-beforeEach(() => act_.mockReset().mockResolvedValue());
+beforeEach(() => {
+    act_.mockReset().mockResolvedValue();
+    actionFor.mockReset();
+});
 afterEach(cleanup);
 
 describe('TaskToggle', () => {
+    it('HOME-B08: on Home, a completion asks for the home summary again rather than the task list', async () => {
+        mount({ list: 'home' });
+        await click('Complete Send the board pack', 'checkbox');
+
+        expect(actionFor).toHaveBeenLastCalledWith('home');
+        expect(act_.mock.calls[0]?.slice(0, 2)).toEqual(['post', '/tasks/a/completion']);
+    });
+
+    it('a task list refreshes its own rows by default', () => {
+        mount();
+
+        expect(actionFor).toHaveBeenLastCalledWith('tasks');
+    });
+
     it('TASKS-B02a: completing posts the revision and an operation id, then offers Undo for that operation', async () => {
         const onCompleted = vi.fn<() => void>();
 

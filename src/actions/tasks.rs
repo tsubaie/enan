@@ -15,9 +15,11 @@ use crate::models::{Committee, Note, Person, Task, TaskPolicy, TaskPriority, Tas
 use crate::support::tasks::{Band, TaskSort, TaskView, band_of, normalize, search_text, today};
 
 mod completion;
+mod home;
 mod subtasks;
 
 pub use completion::{complete, reopen, undo as undo_completion};
+pub use home::{TaskHome, home};
 pub use subtasks::{GroupTasks, Grouping, OrderSubtasks, Progress, PromoteTask, Subtask, group, promote, reorder};
 
 const PAGE: u64 = 20;

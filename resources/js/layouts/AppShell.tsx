@@ -26,11 +26,14 @@ import { ToastHost } from '@/components/Toast';
 import { LanguageToggle } from '@/components/LanguageToggle';
 import { Logo } from '@/components/Logo';
 import { NotificationList, type Notice } from '@/components/NotificationList';
+import { Skeleton, SkeletonRows } from '@/components/Skeleton';
 import { cn } from '@/lib/cn';
 import { intlLocale, useCount } from '@/lib/format';
 import { useDocumentLanguage } from '@/lib/useDocumentLanguage';
 import { useLanguageChoice } from '@/lib/useLanguageChoice';
 import type { SharedProps } from '@/types/shared';
+
+import { PageSkeleton, useArriving } from './PageSkeleton';
 
 // Ported from Enan's AppShell (ADR 0086): one persistent shell around every page. From 1024 px the
 // menu and the page are two panels inset from the window; below it the page fills the screen under
@@ -105,7 +108,9 @@ export function AppShell({ children }: { children: ReactNode }) {
                         className="min-h-0 min-w-0 flex-1 overflow-y-auto pb-[var(--mobile-nav-clear)] lg:pb-0"
                     >
                         <TitleSlot value={title}>
-                            <Toasts>{children}</Toasts>
+                            <Toasts>
+                                <Arriving>{children}</Arriving>
+                            </Toasts>
                         </TitleSlot>
                     </main>
                 </div>
@@ -113,6 +118,14 @@ export function AppShell({ children }: { children: ReactNode }) {
             </div>
         </IntlProvider>
     );
+}
+
+// EP-B56: while another page of the shell is on its way, its shape stands in for the old page.
+function Arriving({ children }: { children: ReactNode }) {
+    const shape = useArriving();
+    const loading = useTranslations('common')('loading');
+
+    return shape ? <PageSkeleton shape={shape} label={loading} /> : children;
 }
 
 // NOTIF-B04, TASKS-B17: the shell's numbers are asked for again every minute, and when the reader
@@ -450,9 +463,10 @@ function NotificationBell() {
                     )}
                 </div>
                 {!notices ? (
-                    <p role="status" className="px-4 py-8 text-center text-sm font-light text-text-muted">
-                        {loading}
-                    </p>
+                    // NOTIF-B20: the newest lines' shape while they are read.
+                    <Skeleton label={loading}>
+                        <SkeletonRows count={3} mark={true} />
+                    </Skeleton>
                 ) : notices.length === 0 ? (
                     <div className="grid justify-items-center gap-2 px-4 py-8 text-center">
                         <span className="inline-flex size-10 items-center justify-center rounded-full bg-accent-soft text-accent">
