@@ -2,6 +2,9 @@
 services:
     postgres:
         image: postgres:19
+        # The test suite resets its 32 parallel databases at once, each dropping every table in one
+        # statement; the default lock table (128 per connection) runs out ("out of shared memory").
+        command: ['postgres', '-c', 'max_locks_per_transaction=1024']
         environment:
             POSTGRES_USER: enan
             POSTGRES_DB: enan
