@@ -103,8 +103,8 @@ Indexes: `(status, deleted_at)`; unique on `lower(name)` where `deleted_at` is n
 
 ## Tests
 
-- `tests/committees.rs`: every endpoint as a guest, with invalid input, and working, with the database state: create, the name rule, the list with its views, scope, search and sorts, the stats, saving, archiving, the trash and restore, reorder, activity.
-- `tests/committee_work.rs`: the committee on tasks and notes: create, move, clear, the facet, and what an archived or trashed committee refuses and keeps.
+- `tests/suite/committees.rs`: every endpoint as a guest, with invalid input, and working, with the database state: create, the name rule, the list with its views, scope, search and sorts, the stats, saving, archiving, the trash and restore, reorder, activity.
+- `tests/suite/committee_work.rs`: the committee on tasks and notes: create, move, clear, the facet, and what an archived or trashed committee refuses and keeps.
 - `resources/js/pages/committees/*.test.tsx`: the card, the create form, the record's tabs.
 
 ## Out of scope

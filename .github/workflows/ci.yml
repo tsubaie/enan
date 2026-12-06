@@ -62,10 +62,6 @@ jobs:
         steps:
             - uses: actions/checkout@v7
 
-            # Every file under tests/ links the whole application (about 300 MB each), which fills the runner's disk.
-            - name: Free disk space
-              run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-
             - uses: dtolnay/rust-toolchain@stable
               with:
                   components: rustfmt, clippy

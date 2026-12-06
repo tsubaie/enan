@@ -25,7 +25,7 @@ No table of its own. The account is the member's row in `users`; a preference is
 - ACCT-B03 **Sessions.** The member sees where they are signed in, with the device, the last-seen time and which one is this device; they can sign one other device out, or all of them. The list needs `SESSION_DRIVER=database`.
 - ACCT-B04 **Preferences.** Theme, language and numerals, each with "Use the workspace default". Clearing one removes its row. The theme and the language reload the page.
 - ACCT-B05 **The linked person** is shown, not edited, with a link to the directory; without one the page says so and links to People (ACCT-A05).
-- ACCT-B07 An account cannot delete or deactivate itself: there is no such control here, and `/admin/users` refuses an administrator's own deactivation (`tests/admin_users.rs`).
+- ACCT-B07 An account cannot delete or deactivate itself: there is no such control here, and `/admin/users` refuses an administrator's own deactivation (`tests/suite/admin_users.rs`).
 - ACCT-B08 The page is at `/account`, reached from the avatar menu.
 
 ## Routes
@@ -49,7 +49,7 @@ No table of its own. The account is the member's row in `users`; a preference is
 
 ## Tests
 
-`tests/account.rs`: ACCT-B01, B02, B03, B04, B05, B08, with ACCT-I01 and ACCT-I02 in the B01 and B03 tests.
+`tests/suite/account.rs`: ACCT-B01, B02, B03, B04, B05, B08, with ACCT-I01 and ACCT-I02 in the B01 and B03 tests.
 
 ## Out of scope
 
