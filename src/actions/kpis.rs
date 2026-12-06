@@ -13,6 +13,7 @@ use serde::Serialize;
 
 use crate::actions::tasks::Owner;
 use crate::actions::{audit, comments};
+use crate::events::{KpiLeftOffTarget, KpiReadingRecorded, KpiWentOffTarget};
 use crate::models::{Direction, Frequency, Kpi, KpiPolicy, KpiReading, KpiTarget, Objective, Person, Unit, User};
 use crate::support::kpis::{
     Compare, Facts, KpiSort, KpiView, MeasuredAt, Meta, PeriodView, Point, Status, Target, needs_attention,
@@ -531,6 +532,7 @@ pub async fn add_reading(user: &User, kpi: &Kpi, input: NewReading) -> laravel::
 
     // KPIS-I01: read and written in one transaction, so two readings of one date cannot both miss the other.
     db::transaction(async |_| {
+        let before = status(kpi).await?;
         let existing = KpiReading::query()
             .filter(
                 KpiReading::kpi_id.eq(kpi.id) & KpiReading::reading_date.eq(input.reading_date) & KpiReading::live(),
@@ -564,6 +566,9 @@ pub async fn add_reading(user: &User, kpi: &Kpi, input: NewReading) -> laravel::
                 audit::record(user, "kpi.reading_added", kpi.id, None).await?;
             }
         }
+
+        KpiReadingRecorded { kpi_id: kpi.id }.dispatch().await?;
+        follow_status(user, kpi, before).await?;
 
         Ok(ReadingWrite::Done)
     })
@@ -600,6 +605,7 @@ pub async fn edit_reading(
 
 pub async fn remove_reading(user: &User, kpi: &Kpi, reading: &KpiReading) -> laravel::Result<()> {
     db::transaction(async |_| {
+        let before = status(kpi).await?;
         let removed = KpiReading::query()
             .filter(KpiReading::id.eq(reading.id) & KpiReading::live())
             .update()
@@ -612,6 +618,7 @@ pub async fn remove_reading(user: &User, kpi: &Kpi, reading: &KpiReading) -> lar
         // A request that arrives twice has nothing left to remove, and must not audit the first one again.
         if removed > 0 {
             audit::record(user, "kpi.reading_removed", kpi.id, None).await?;
+            follow_status(user, kpi, before).await?;
         }
 
         Ok(())
@@ -636,6 +643,7 @@ pub async fn set_targets(user: &User, kpi: &Kpi, input: SetTargets) -> laravel::
     }
 
     db::transaction(async |_| {
+        let before = status(kpi).await?;
         let mut changed = false;
 
         for item in input.items {
@@ -685,6 +693,7 @@ pub async fn set_targets(user: &User, kpi: &Kpi, input: SetTargets) -> laravel::
         // History names a change, not a press of the button.
         if changed {
             audit::record(user, "kpi.targets_changed", kpi.id, None).await?;
+            follow_status(user, kpi, before).await?;
         }
 
         Ok(TargetsWrite::Done)
@@ -743,6 +752,44 @@ impl KpiRow {
             meta,
         }
     }
+}
+
+/// NOTIF-B17: a write that moves a KPI into or out of off target says so, once it is saved.
+async fn follow_status(user: &User, kpi: &Kpi, before: Status) -> laravel::Result<()> {
+    match (before == Status::OffTarget, status(kpi).await? == Status::OffTarget) {
+        (false, true) => {
+            KpiWentOffTarget {
+                kpi_id: kpi.id,
+                actor_id: user.id,
+            }
+            .dispatch()
+            .await
+        }
+        (true, false) => KpiLeftOffTarget { kpi_id: kpi.id }.dispatch().await,
+        _ => Ok(()),
+    }
+}
+
+/// The status the scorecard shows for this KPI today.
+async fn status(kpi: &Kpi) -> laravel::Result<Status> {
+    let at = measured_at(None).await?;
+    let readings = KpiReading::query()
+        .filter(KpiReading::kpi_id.eq(kpi.id) & KpiReading::live() & KpiReading::reading_date.le(at.today))
+        .get()
+        .await?;
+    let targets = KpiTarget::query()
+        .filter(KpiTarget::kpi_id.eq(kpi.id) & KpiTarget::live())
+        .get()
+        .await?;
+
+    let facts = Facts {
+        direction: kpi.direction,
+        frequency: kpi.frequency,
+        readings: readings.iter().map(point).collect(),
+        targets: targets.iter().map(target).collect(),
+    };
+
+    Ok(facts.meta(at).status)
 }
 
 async fn measured_at(period: Option<Compare>) -> laravel::Result<MeasuredAt> {

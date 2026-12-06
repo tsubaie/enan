@@ -10,6 +10,7 @@ use serde::Serialize;
 
 use crate::actions::committees::CommitteeChoice;
 use crate::actions::{audit, comments};
+use crate::events::TaskAssigned;
 use crate::models::{Committee, Note, Person, Task, TaskPolicy, TaskPriority, TaskStatus, User};
 use crate::support::tasks::{Band, TaskSort, TaskView, band_of, normalize, search_text, today};
 
@@ -403,6 +404,16 @@ pub async fn create(user: &User, input: NewTask) -> laravel::Result<Option<Task>
         task => task,
     }?;
 
+    if let Some(owner_id) = task.owner_id {
+        TaskAssigned {
+            task_id: task.id,
+            owner_id,
+            actor_id: user.id,
+        }
+        .dispatch()
+        .await?;
+    }
+
     Ok(Some(task))
 }
 
@@ -480,9 +491,11 @@ pub async fn update(user: &User, task: &Task, input: EditTask) -> laravel::Resul
             ));
         }
     }
+    let mut assigned = None;
     if let Some(next) = input.owner_id.present() {
         save = save.owner_id(*next);
         if *next != task.owner_id {
+            assigned = *next;
             let from = audit::person_name(task.owner_id).await?;
             let to = audit::person_name(*next).await?;
             changed.push(("task.owner_changed", named().diff("owner", from, to)));
@@ -507,6 +520,15 @@ pub async fn update(user: &User, task: &Task, input: EditTask) -> laravel::Resul
 
         for (action, diff) in changed {
             audit::record_diff(user, action, task.id, diff).await?;
+        }
+        if let Some(owner_id) = assigned {
+            TaskAssigned {
+                task_id: task.id,
+                owner_id,
+                actor_id: user.id,
+            }
+            .dispatch()
+            .await?;
         }
 
         Ok(Write::Done)

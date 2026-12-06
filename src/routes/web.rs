@@ -16,7 +16,8 @@ use crate::http::handlers::{
     task_restorations, task_subtask_orders, tasks,
 };
 use crate::http::handlers::{
-    kpi_orders, kpi_readings, kpi_restorations, kpi_targets, kpis, objective_orders, objectives,
+    kpi_orders, kpi_readings, kpi_restorations, kpi_targets, kpis, notification_read_all, notification_reads,
+    notifications, objective_orders, objectives,
 };
 use crate::http::middleware::ensure_active;
 
@@ -116,6 +117,9 @@ pub fn routes(route: &mut Router) {
         route.delete("/comments/{comment}/like", comment_likes::destroy);
         route.post("/comments/{comment}/pin", comment_pins::store);
         route.delete("/comments/{comment}/pin", comment_pins::destroy);
+        route.get("/notifications", notifications::index);
+        route.post("/notifications/read-all", notification_read_all::store);
+        route.post("/notifications/{notification}/read", notification_reads::store);
         route.delete("/logout", sessions::destroy);
     });
 

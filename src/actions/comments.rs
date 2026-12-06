@@ -7,7 +7,9 @@ use laravel::time::Timestamp;
 use serde::Serialize;
 
 use crate::config::workspace::Workspace;
-use crate::models::{Comment, CommentLike, User};
+use crate::events::CommentMentioned;
+use crate::models::{Comment, CommentLike, NotificationSubject, Person, User};
+use crate::support::notes::mentioned;
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -41,6 +43,8 @@ pub struct Posted {
 }
 
 pub async fn add(user: &User, input: NewComment) -> laravel::Result<()> {
+    let mentions = mentions(&input).await?;
+
     create!(Comment {
         entity_type: input.entity_type,
         entity_id: input.entity_id,
@@ -49,7 +53,36 @@ pub async fn add(user: &User, input: NewComment) -> laravel::Result<()> {
     })
     .await?;
 
+    if let Some((subject_type, person_ids)) = mentions {
+        CommentMentioned {
+            subject_type,
+            subject_id: input.entity_id,
+            person_ids,
+            actor_id: user.id,
+        }
+        .dispatch()
+        .await?;
+    }
+
     Ok(())
+}
+
+/// EP-B54: the people a comment names, read the way a note's mentions are (NOTES-B08).
+async fn mentions(input: &NewComment) -> laravel::Result<Option<(NotificationSubject, Vec<Uuid>)>> {
+    let subject = match input.entity_type.as_str() {
+        "task" => NotificationSubject::Task,
+        "person" => NotificationSubject::Person,
+        "kpi" => NotificationSubject::Kpi,
+        _ => return Ok(None),
+    };
+    if !input.body.contains('@') {
+        return Ok(None);
+    }
+
+    let people = Person::query().filter(Person::live()).get().await?;
+    let named = mentioned(&input.body, &people);
+
+    Ok((!named.is_empty()).then_some((subject, named)))
 }
 
 /// EP-B55: the comment is gone for good, and its thumbs-ups with it (the table's own cascade).

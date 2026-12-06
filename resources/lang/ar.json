@@ -209,6 +209,22 @@
             "reading_changed": "تعديل قراءة",
             "reading_removed": "حذف قراءة",
             "targets_changed": "تغيير المستهدفات"
+        },
+        "notifications": {
+            "title": "الإشعارات",
+            "empty": "لم يصلك شيء بعد.",
+            "markAllRead": "تعليم الكل كمقروء",
+            "unread": "{count, plural, =0 {الإشعارات} one {الإشعارات، واحد غير مقروء} two {الإشعارات، اثنان غير مقروءين} few {الإشعارات، {count, number, integer} غير مقروءة} many {الإشعارات، {count, number, integer} غير مقروءًا} other {الإشعارات، {count, number, integer} غير مقروء}}",
+            "new": "جديد",
+            "someone": "أحدهم",
+            "seeAll": "عرض كل الإشعارات",
+            "taskAssigned": "أسند إليك {actor} المهمة {title}",
+            "taskDueToday": "تستحق اليوم: {title}",
+            "taskOverdue": "متأخرة: {title}",
+            "noteMentioned": "ذكرك {actor} في {title}",
+            "commentMentioned": "ذكرك {actor} في تعليق على {title}",
+            "kpiOffTarget": "خارج المستهدف: {title}",
+            "kpiReadingDue": "قراءة مستحقة: {title}"
         }
     },
     "people": {
@@ -969,5 +985,19 @@
         "testBody": "هذه رسالة تجريبية من {workspace}. البريد من عنان يعمل.",
         "codeSubject": "رمز دخولك إلى {workspace}",
         "codeExpiry": "يصلح مرة واحدة وتنتهي صلاحيته خلال {minutes} دقائق. إن لم تطلبه فتجاهل هذه الرسالة."
+    },
+    "notifications": {
+        "show": "عرض",
+        "showAll": "الكل",
+        "showUnread": "غير المقروءة",
+        "kindFilter": "النوع",
+        "kindAll": "كل الأنواع",
+        "kindTasks": "المهام",
+        "kindNotes": "الملاحظات",
+        "kindKpis": "المؤشرات",
+        "kindComments": "التعليقات",
+        "emptyDescription": "تظهر هنا المهام المسندة إليك والإشارات إليك والتذكيرات.",
+        "noneMatch": "لا جديد عليك.",
+        "noneMatchDescription": "لا يوجد إشعار يطابق هذه الفلاتر."
     }
 }

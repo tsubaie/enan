@@ -1,6 +1,7 @@
 import type { AbstractIntlMessages } from 'use-intl';
 
 import type { Language } from '@/components/LanguageToggle';
+import type { Notice } from '@/components/NotificationList';
 
 /** The props HandleInertiaRequests::share sends with every page. */
 export type SharedProps = {
@@ -17,5 +18,7 @@ export type SharedProps = {
     dir: 'ltr' | 'rtl';
     messages: AbstractIntlMessages;
     /** TASKS-B17: what the sidebar says beside its destinations; absent for a guest. */
-    nav?: { tasks: number } | null;
+    nav?: { tasks: number; notifications: number } | null;
+    /** NOTIF-B07: the bell's lines, sent only when the bell asks for them. */
+    notices?: Notice[] | null;
 };

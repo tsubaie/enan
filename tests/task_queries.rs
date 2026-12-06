@@ -44,7 +44,8 @@ async fn the_list_page_asks_the_same_few_questions_however_long_it_is(app: Appli
     // One since each task names its committee (COMM-B03): one more eager load, whatever the number of rows.
     // One of these reads the workspace's settings (time zone, name, wallpaper, theme) for the request: ADMIN-B07.
     // One reads the directory a comment mentions people from (EP-B54), whatever the number of rows.
-    assert!(long <= 11, "the list page ran {long} queries");
+    // One counts the reader's unread notifications for the bell (NOTIF-B04).
+    assert!(long <= 12, "the list page ran {long} queries");
 
     Ok(())
 }

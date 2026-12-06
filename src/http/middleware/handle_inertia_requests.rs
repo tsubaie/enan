@@ -1,6 +1,7 @@
 use laravel::context;
 use laravel::inertia::{self, Props, props};
 use laravel::prelude::*;
+use laravel::str::Uuid;
 
 use crate::actions;
 use crate::http::middleware::{ARABIC_NUMERALS, NAME, THEME, USER_NUMERALS, WALLPAPER};
@@ -12,16 +13,19 @@ pub struct HandleInertiaRequests;
 #[derive(serde::Serialize)]
 struct Nav {
     tasks: u64,
+    /// NOTIF-B04: the bell's number.
+    notifications: u64,
 }
 
-async fn nav(signed_in: bool) -> laravel::Result<Option<Nav>> {
-    if !signed_in {
+async fn nav(user: Option<Uuid>) -> laravel::Result<Option<Nav>> {
+    let Some(user) = user else {
         return Ok(None);
-    }
+    };
 
-    let tasks = actions::tasks::open_count().await?;
-
-    Ok(Some(Nav { tasks }))
+    Ok(Some(Nav {
+        tasks: actions::tasks::open_count().await?,
+        notifications: actions::notifications::unread_count(user).await?,
+    }))
 }
 
 impl inertia::Middleware for HandleInertiaRequests {
@@ -29,7 +33,7 @@ impl inertia::Middleware for HandleInertiaRequests {
         let locale = Locale::of(request);
         let user: Option<User> = request.user().await?;
 
-        let signed_in = user.is_some();
+        let user_id = user.as_ref().map(|user| user.id);
         let setting =
             |key: &str, otherwise: &str| context::get_hidden::<String>(key).unwrap_or_else(|| otherwise.to_owned());
         let numerals = match context::get_hidden::<String>(USER_NUMERALS).as_deref() {
@@ -55,7 +59,12 @@ impl inertia::Middleware for HandleInertiaRequests {
             dir => locale.dir(),
             messages => locale.messages(&["common", "home", "errors"]),
             // TASKS-B17: counted when the page renders, after the handler's own writes...
-            nav => inertia::lazy(async move || nav(signed_in).await),
+            nav => inertia::lazy(async move || nav(user_id).await),
+            // NOTIF-B07: the bell's lines, read only when the bell is opened.
+            notices => inertia::optional(async move || match user_id {
+                Some(user) => actions::notifications::preview(user).await.map(Some),
+                None => Ok(None),
+            }),
         })
     }
 

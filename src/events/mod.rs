@@ -1,0 +1,48 @@
+use laravel::event::Event;
+use laravel::str::Uuid;
+
+use crate::models::NotificationSubject;
+
+/// A task was given to someone other than whoever held it.
+#[derive(Event)]
+pub struct TaskAssigned {
+    pub task_id: Uuid,
+    pub owner_id: Uuid,
+    pub actor_id: Uuid,
+}
+
+/// A note's content came to mention people it did not mention before.
+#[derive(Event)]
+pub struct NoteMentioned {
+    pub note_id: Uuid,
+    pub person_ids: Vec<Uuid>,
+    pub actor_id: Uuid,
+}
+
+/// A comment written on a record mentions people.
+#[derive(Event)]
+pub struct CommentMentioned {
+    pub subject_type: NotificationSubject,
+    pub subject_id: Uuid,
+    pub person_ids: Vec<Uuid>,
+    pub actor_id: Uuid,
+}
+
+/// A reading or a target moved a KPI from any other status to off target.
+#[derive(Event)]
+pub struct KpiWentOffTarget {
+    pub kpi_id: Uuid,
+    pub actor_id: Uuid,
+}
+
+/// A reading or a target moved a KPI from off target to any other status.
+#[derive(Event)]
+pub struct KpiLeftOffTarget {
+    pub kpi_id: Uuid,
+}
+
+/// A reading was added to a KPI, or one of a date was overwritten.
+#[derive(Event)]
+pub struct KpiReadingRecorded {
+    pub kpi_id: Uuid,
+}

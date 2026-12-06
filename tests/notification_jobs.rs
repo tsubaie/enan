@@ -1,0 +1,213 @@
+use app::actions::notifications::emit;
+use app::actions::{reminders, settings};
+use app::http::handlers::notification_read_all;
+use app::jobs::{PurgeNotifications, SendKpiReminders, SendTaskReminders};
+use app::models::{Kpi, KpiReading, Notification, NotificationKind, NotificationSubject, Person, Task, User};
+use laravel::model::create;
+use laravel::numeric::Decimal;
+use laravel::testing::prelude::*;
+use laravel::time::Timestamp;
+use laravel::time::civil::date;
+
+async fn member(name: &'static str) -> laravel::Result<(User, Person)> {
+    let user = User::factory().create().await?;
+    let person = create!(Person::factory().named(name).assignable() { user_id: user.id }).await?;
+
+    Ok((user, person))
+}
+
+async fn kinds(user: &User) -> laravel::Result<Vec<NotificationKind>> {
+    Ok(Notification::query()
+        .filter(Notification::user_id.eq(user.id))
+        .order_by(Notification::kind)
+        .get()
+        .await?
+        .into_iter()
+        .map(|line| line.kind)
+        .collect())
+}
+
+async fn read_all(app: &Application, user: &User) {
+    app.post(route!(notification_read_all::store).unwrap())
+        .acting_as(user)
+        .json(json!({}))
+        .await
+        .assert_redirect();
+}
+
+#[laravel::test]
+async fn notif_b18_an_open_tasks_owner_hears_on_the_day_it_is_due_and_once_when_it_is_late(
+    app: Application,
+) -> laravel::Result<()> {
+    let (owner, person) = member("Amal Hassan").await?;
+    let today = laravel::now().date();
+    Task::factory().owned_by(&person).due(today).create().await?;
+    Task::factory()
+        .owned_by(&person)
+        .due(today.saturating_sub(3.days()))
+        .create()
+        .await?;
+    // Not news: done, due later, too long late, or nobody's.
+    Task::factory()
+        .owned_by(&person)
+        .due(today)
+        .completed()
+        .create()
+        .await?;
+    Task::factory()
+        .owned_by(&person)
+        .due(today.saturating_add(1.days()))
+        .create()
+        .await?;
+    Task::factory()
+        .owned_by(&person)
+        .due(today.saturating_sub(31.days()))
+        .create()
+        .await?;
+    Task::factory().due(today).create().await?;
+
+    app.job(SendTaskReminders).await.assert_succeeded();
+    app.job(SendTaskReminders).await.assert_succeeded();
+
+    let expected = vec![NotificationKind::TaskDueToday, NotificationKind::TaskOverdue];
+    assert_eq!(kinds(&owner).await?, expected);
+
+    // NOTIF-B19: told and read, a task is not told of again.
+    read_all(&app, &owner).await;
+    app.job(SendTaskReminders).await.assert_succeeded();
+
+    assert_eq!(kinds(&owner).await?, expected);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn kpis_b30_the_owner_of_a_kpi_with_no_reading_this_period_is_reminded_once(
+    app: Application,
+) -> laravel::Result<()> {
+    let (owner, person) = member("Amal Hassan").await?;
+    create!(Kpi::factory() { owner_id: person.id }).await?;
+    create!(Kpi::factory() { owner_id: person.id, reminders_enabled: false }).await?;
+    let measured = create!(Kpi::factory() { owner_id: person.id }).await?;
+    create!(KpiReading {
+        kpi_id: measured.id,
+        reading_date: laravel::now().date(),
+        value: "5".parse::<Decimal>()?,
+    })
+    .await?;
+
+    app.job(SendKpiReminders).await.assert_succeeded();
+    app.job(SendKpiReminders).await.assert_succeeded();
+
+    assert_eq!(kinds(&owner).await?, vec![NotificationKind::KpiReadingDue]);
+
+    read_all(&app, &owner).await;
+    app.job(SendKpiReminders).await.assert_succeeded();
+
+    assert_eq!(kinds(&owner).await?.len(), 1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn notif_b13_a_read_line_is_kept_thirty_days_and_an_unread_one_a_hundred_and_eighty(
+    app: Application,
+) -> laravel::Result<()> {
+    let (reader, reading) = member("Amal Hassan").await?;
+    let (sleeper, sleeping) = member("Sara Ali").await?;
+    let task = Task::factory().create().await?;
+    emit(
+        None,
+        NotificationKind::TaskDueToday,
+        (NotificationSubject::Task, task.id),
+        &[reading.id, sleeping.id],
+    )
+    .await?;
+    read_all(&app, &reader).await;
+
+    app.travel(29.days());
+    app.job(PurgeNotifications).await.assert_succeeded();
+    assert_eq!(Notification::query().count().await?, 2);
+
+    app.travel(2.days());
+    app.job(PurgeNotifications).await.assert_succeeded();
+    app.job(PurgeNotifications).await.assert_succeeded();
+    assert_eq!(kinds(&reader).await?.len(), 0);
+    assert_eq!(kinds(&sleeper).await?.len(), 1);
+
+    app.travel(150.days());
+    app.job(PurgeNotifications).await.assert_succeeded();
+    assert_eq!(Notification::query().count().await?, 0);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn notif_b18_the_reminders_follow_the_workspaces_clock_not_utc(app: Application) -> laravel::Result<()> {
+    let (owner, person) = member("Amal Hassan").await?;
+    settings::write(None, "workspace.timezone", &json!("Asia/Riyadh")).await?;
+    Task::factory()
+        .owned_by(&person)
+        .due(date(2026, 12, 11))
+        .create()
+        .await?;
+
+    // 22:30 UTC on the 10th is 01:30 on the 11th in Riyadh: the day has turned, the morning has not come.
+    app.travel_to("2026-12-10T22:30:00Z".parse::<Timestamp>()?);
+    assert!(!reminders::is_due().await?);
+
+    // 01:00 UTC is 04:00 in Riyadh, and every hour after it still asks (a missed run is caught up).
+    app.travel_to("2026-12-11T01:00:00Z".parse::<Timestamp>()?);
+    assert!(reminders::is_due().await?);
+    app.travel_to("2026-12-11T09:00:00Z".parse::<Timestamp>()?);
+    assert!(reminders::is_due().await?);
+
+    app.travel_to("2026-12-10T22:30:00Z".parse::<Timestamp>()?);
+    app.job(SendTaskReminders).await.assert_succeeded();
+
+    assert_eq!(kinds(&owner).await?, vec![NotificationKind::TaskDueToday]);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn kpis_b30_a_reading_dated_ahead_does_not_stand_for_this_period(app: Application) -> laravel::Result<()> {
+    let (owner, person) = member("Amal Hassan").await?;
+    let kpi = create!(Kpi::factory() { owner_id: person.id }).await?;
+    create!(KpiReading {
+        kpi_id: kpi.id,
+        reading_date: laravel::now().date().saturating_add(1.days()),
+        value: "5".parse::<Decimal>()?,
+    })
+    .await?;
+
+    app.job(SendKpiReminders).await.assert_succeeded();
+
+    assert_eq!(kinds(&owner).await?, vec![NotificationKind::KpiReadingDue]);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn notif_b19_a_late_task_given_to_someone_else_tells_its_new_owner(app: Application) -> laravel::Result<()> {
+    let (first, first_person) = member("Amal Hassan").await?;
+    let (second, second_person) = member("Sara Ali").await?;
+    let task = Task::factory()
+        .owned_by(&first_person)
+        .due(laravel::now().date().saturating_sub(2.days()))
+        .create()
+        .await?;
+
+    app.job(SendTaskReminders).await.assert_succeeded();
+    Task::query()
+        .filter(Task::id.eq(task.id))
+        .update()
+        .owner_id(second_person.id)
+        .await?;
+    app.job(SendTaskReminders).await.assert_succeeded();
+
+    assert_eq!(kinds(&first).await?, vec![NotificationKind::TaskOverdue]);
+    assert_eq!(kinds(&second).await?, vec![NotificationKind::TaskOverdue]);
+
+    Ok(())
+}
