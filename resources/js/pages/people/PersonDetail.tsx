@@ -15,6 +15,7 @@ import { TextValue } from '@/components/TextValue';
 import { useComments } from '@/entity/adapter/useComments';
 import { EntityComments } from '@/entity/core/EntityComments';
 import type { RecordApi } from '@/entity/core/types';
+import type { Mentionable } from '@/components/markdown/mentions';
 import { cn } from '@/lib/cn';
 import { useNoteDate } from '@/pages/notes/date-label';
 import { useDueLabel } from '@/pages/tasks/due-label';
@@ -29,6 +30,8 @@ type Props = {
     api: RecordApi<PersonPatch>;
     /** The signed-in member's name. */
     me?: string | undefined;
+    /** EP-B54: everyone a comment can mention. */
+    mentionable?: Mentionable[] | undefined;
 };
 
 // Two strips of four: who they are to the workspace, then how they are addressed and reached.
@@ -47,7 +50,7 @@ const labels = {
 // Ported from Enan's PersonDetail: the person's mark beside their name, which is the editable
 // heading (PEOPLE-B12); then the properties as one strip of facts, each saving on its own; their
 // notes; the tasks they hold; and the comments.
-export function PersonDetail({ person, today, tags, api, me }: Props) {
+export function PersonDetail({ person, today, tags, api, me, mentionable }: Props) {
     const t = useTranslations('people');
     const common = useTranslations('common');
     const errors = useTranslations('errors');
@@ -153,6 +156,7 @@ export function PersonDetail({ person, today, tags, api, me }: Props) {
                 canComment={person.can_comment}
                 maxPinned={person.max_pinned_comments}
                 me={me}
+                people={mentionable}
                 {...comments}
             />
         </div>

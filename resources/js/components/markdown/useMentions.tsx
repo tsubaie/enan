@@ -7,7 +7,8 @@ import { applyEdit } from './keys';
 import { MentionMenu } from './MentionMenu';
 import { ROOM, insertMention, mentionAt, mentionSpans, mentionable, type Mentionable } from './mentions';
 
-export type Mentions = { people: Mentionable[]; add: (name: string) => Promise<unknown> };
+/** Without `add`, a name that is nobody's is not offered: the field mentions only who is there. */
+export type Mentions = { people: Mentionable[]; add?: (name: string) => Promise<unknown> };
 
 type Options = {
     mentions: Mentions | undefined;
@@ -47,7 +48,11 @@ export function useMentions({ mentions, names, draft, setDraft, editing, box, pa
     const offered = mention && mention.at !== closed ? mentionable(mentions?.people ?? [], mention.query) : [];
     const typed = mention?.query.trim() ?? '';
     const addable =
-        mention && mention.at !== closed && typed && !offered.some((person) => person.full_name === typed)
+        mention &&
+        mentions?.add &&
+        mention.at !== closed &&
+        typed &&
+        !offered.some((person) => person.full_name === typed)
             ? typed
             : null;
     const lines = offered.length + (addable ? 1 : 0);
@@ -126,7 +131,7 @@ export function useMentions({ mentions, names, draft, setDraft, editing, box, pa
         // A new name is a person first: the save that follows finds them by it.
         if (!person) {
             try {
-                await mentions?.add(name);
+                await mentions?.add?.(name);
             } catch {
                 return;
             }

@@ -15,6 +15,7 @@ import { TrendChart } from '@/components/TrendChart';
 import { useComments } from '@/entity/adapter/useComments';
 import { EntityComments } from '@/entity/core/EntityComments';
 import type { RecordApi } from '@/entity/core/types';
+import type { Mentionable } from '@/components/markdown/mentions';
 import { cn } from '@/lib/cn';
 import { usePlainDate } from '@/lib/format';
 import { OwnerSelect } from '@/pages/tasks/TaskPickers';
@@ -43,6 +44,8 @@ type Props = {
     api: RecordApi<KpiPatch>;
     /** The signed-in member's name, for the mark beside the comment being written. */
     me?: string | undefined;
+    /** EP-B54: everyone a comment can mention. */
+    mentionable?: Mentionable[] | undefined;
 };
 
 type Save = (patch: KpiPatch) => void;
@@ -52,7 +55,7 @@ type Save = (patch: KpiPatch) => void;
 // owner's own words on why it moved, who holds it, then the trend. What a KPI is maintained from
 // (its readings and its year of targets) opens in a dialog, and the definition, set once, folds
 // away at the end.
-export function KpiDetail({ kpi, today, people, objectives, api, me }: Props) {
+export function KpiDetail({ kpi, today, people, objectives, api, me, mentionable }: Props) {
     const t = useTranslations('kpis');
     const common = useTranslations('common');
     const deleted = kpi.deleted_at !== null;
@@ -121,6 +124,7 @@ export function KpiDetail({ kpi, today, people, objectives, api, me }: Props) {
                 canComment={kpi.can_comment}
                 maxPinned={kpi.max_pinned_comments}
                 me={me}
+                people={mentionable}
                 {...comments}
             />
         </div>

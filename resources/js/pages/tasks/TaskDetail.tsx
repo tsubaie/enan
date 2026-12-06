@@ -9,6 +9,7 @@ import { RecordTitleField, recordTitle } from '@/components/RecordTitleField';
 import { useComments } from '@/entity/adapter/useComments';
 import { EntityComments } from '@/entity/core/EntityComments';
 import type { RecordApi } from '@/entity/core/types';
+import type { Mentionable } from '@/components/markdown/mentions';
 import { cn } from '@/lib/cn';
 import { CommitteeSelect } from '@/pages/committees/CommitteePicker';
 import type { CommitteeChoice } from '@/pages/committees/types';
@@ -26,11 +27,13 @@ type Props = {
     committees: CommitteeChoice[];
     api: RecordApi<TaskPatch>;
     /** The signed-in member's name. */ me?: string | undefined;
+    /** EP-B54: everyone a comment can mention. */
+    mentionable?: Mentionable[] | undefined;
 };
 
 // The record reads as a record (EP-B25): the title is its heading and the place it is edited, the
 // properties are facts that become controls on contact, and each change saves on its own.
-export function TaskDetail({ task, today, people, committees, api, me }: Props) {
+export function TaskDetail({ task, today, people, committees, api, me, mentionable }: Props) {
     const t = useTranslations('tasks');
     const common = useTranslations('common');
     const comments = useComments('task', task.id, 'tasks');
@@ -137,6 +140,7 @@ export function TaskDetail({ task, today, people, committees, api, me }: Props) 
                 canComment={task.can_comment}
                 maxPinned={task.max_pinned_comments}
                 me={me}
+                people={mentionable}
                 {...comments}
             />
         </div>

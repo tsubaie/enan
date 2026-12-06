@@ -1,3 +1,4 @@
+import type { Mentionable } from '@/components/markdown/mentions';
 import { CalendarDays, CircleCheck, Flag, ListTodo, UserRound } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
@@ -29,11 +30,23 @@ type Props = {
     today: string;
     /** TASKS-B10: the people a task can be given to. */
     assignees: Assignee[];
+    /** EP-B54: everyone a comment can mention. */
+    mentionable: Mentionable[];
     /** The active committees, and the one the list is narrowed to. */
     committees: CommitteeChoice[];
 } & Pick<SharedProps, 'user'>;
 
-export default function Index({ tasks, counts, filters, detail, today, assignees, committees, user }: Props) {
+export default function Index({
+    tasks,
+    counts,
+    filters,
+    detail,
+    today,
+    assignees,
+    mentionable,
+    committees,
+    user,
+}: Props) {
     const t = useTranslations();
     const views = useTaskViews();
     const sorts = useTaskSorts();
@@ -86,6 +99,7 @@ export default function Index({ tasks, counts, filters, detail, today, assignees
                     committees={committees}
                     api={api}
                     me={user?.name}
+                    mentionable={mentionable}
                 />
             )}
             createForm={(api) => (

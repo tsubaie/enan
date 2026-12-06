@@ -1,3 +1,4 @@
+import type { Mentionable } from '@/components/markdown/mentions';
 import { Link } from '@inertiajs/react';
 import { CalendarRange, Flag, Gauge, Target, TrendingUp } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -30,6 +31,8 @@ type Props = {
     categories: string[];
     /** The people a KPI can be given to. */
     assignees: Assignee[];
+    /** EP-B54: everyone a comment can mention. */
+    mentionable: Mentionable[];
     /** The reader may add, rename, order and delete objectives. */
     manages_objectives: boolean;
     /** Today in the workspace's timezone, `YYYY-MM-DD`. */
@@ -99,6 +102,7 @@ export default function Index(props: Props) {
                     objectives={objectives}
                     api={api}
                     me={props.user?.name}
+                    mentionable={props.mentionable}
                 />
             )}
             createForm={(api) => <CreateKpi api={api} people={assignees} objectives={objectives} />}

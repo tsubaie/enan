@@ -1,5 +1,5 @@
 import { ArrowUp, Pin, ThumbsUp } from 'lucide-react';
-import { useId, useState } from 'react';
+import { Fragment, useId, useRef, useState } from 'react';
 import { useFormatter, useTranslations } from 'use-intl';
 
 import { Button } from '@/components/Button';
@@ -7,6 +7,8 @@ import { FoldMore } from '@/components/FoldMore';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/Popover';
 import { RecordSection } from '@/components/RecordSection';
 import { Textarea } from '@/components/Textarea';
+import { mentionSpans, unroomed, type Mentionable } from '@/components/markdown/mentions';
+import { useMentions } from '@/components/markdown/useMentions';
 import { cn } from '@/lib/cn';
 
 import type { Comment } from './types';
@@ -26,6 +28,8 @@ type Props = {
     pin?: Mark;
     /** How many pins the record holds. One more takes the oldest one's place, after the reader agrees. */
     maxPinned?: number;
+    /** EP-B54: the people a typed `@` offers, and whose names read as pills in a comment. */
+    people?: Mentionable[] | undefined;
 };
 
 type Mark = (comment: Comment, on: boolean) => Promise<void>;
@@ -49,8 +53,9 @@ const inset = 'ps-13 pe-4';
 // leads the part, beside the writer's own mark; the comments follow, newest first, as plain text,
 // a size smaller than the capsule and set in under it. More than two fold: the first shows, and
 // the second dissolves into "Show more" (FoldMore).
-export function EntityComments({ comments, canComment, submit, me, like, pin, maxPinned = 1 }: Props) {
+export function EntityComments({ comments, canComment, submit, me, like, pin, maxPinned = 1, people }: Props) {
     const t = useTranslations('common');
+    const names = people?.map((person) => person.full_name) ?? [];
     const [open, setOpen] = useState(false);
     const pinned = comments.filter((comment) => comment.pinned).length;
     // Folded, the first comment shows: the pinned one when there is one, since pins lead the list.
@@ -73,12 +78,13 @@ export function EntityComments({ comments, canComment, submit, me, like, pin, ma
                 )
             }
         >
-            {canComment && <Composer submit={submit} me={me} />}
+            {canComment && <Composer submit={submit} me={me} people={people} />}
             {comments.length > 0 && (
                 <ul className={cn('grid min-w-0 pt-3', inset)}>
                     {shown.map((comment) => (
                         <li key={comment.id} className="group/comment">
                             <Line
+                                names={names}
                                 comment={comment}
                                 like={canComment ? like : undefined}
                                 pin={canComment ? pin : undefined}
@@ -94,7 +100,7 @@ export function EntityComments({ comments, canComment, submit, me, like, pin, ma
                     toggle={() => setOpen(!open)}
                     peek={
                         <span className={inset}>
-                            <Line comment={comments[SHOWN]!} brief={true} />
+                            <Line comment={comments[SHOWN]!} names={names} brief={true} />
                         </span>
                     }
                 />
@@ -125,11 +131,13 @@ type LineProps = {
     replaces?: number;
     /** One line of the text, for the picture inside "Show more". */
     brief?: boolean;
+    /** EP-B54: the names that read as mentions after an `@`. */
+    names: string[];
 };
 
 // A comment is read, not operated: its mark, name and time are a size under the writer's own
 // capsule above.
-function Line({ comment, like, pin, replaces = 0, brief = false }: LineProps) {
+function Line({ comment, like, pin, replaces = 0, brief = false, names }: LineProps) {
     const t = useTranslations('common');
     const [busy, setBusy] = useState(false);
     const [asking, setAsking] = useState(false);
@@ -254,21 +262,55 @@ function Line({ comment, like, pin, replaces = 0, brief = false }: LineProps) {
                         brief ? 'truncate' : 'wrap-anywhere whitespace-pre-wrap',
                     )}
                 >
-                    {comment.body}
+                    <Body text={comment.body} names={names} />
                 </span>
             </span>
         </span>
     );
 }
 
-function Composer({ submit, me }: Pick<Props, 'submit' | 'me'>) {
+// EP-B54: a mention is its text, `@Name`, and reads as the pill a note draws: a small figure, then the name.
+function Body({ text, names }: { text: string; names: string[] }) {
+    const spans = mentionSpans(text, names);
+
+    return (
+        <>
+            {spans.map((span, index) => (
+                <Fragment key={span.start}>
+                    {text.slice(spans[index - 1]?.end ?? 0, span.start)}
+                    <mark className="mention">
+                        <i aria-hidden={true} />
+                        <bdi>{text.slice(span.start + 1, span.end)}</bdi>
+                    </mark>
+                </Fragment>
+            ))}
+            {text.slice(spans.at(-1)?.end ?? 0)}
+        </>
+    );
+}
+
+function Composer({ submit, me, people }: Pick<Props, 'submit' | 'me' | 'people'>) {
     const t = useTranslations('common');
+    const box = useRef<HTMLTextAreaElement>(null);
+    // The text as the box holds it: with the room after each mention (`ROOM`), which is not posted.
     const [draft, setDraft] = useState('');
+    const [focused, setFocused] = useState(false);
     const [pending, setPending] = useState(false);
-    const body = draft.trim();
+    const written = unroomed(draft);
+    const body = written.trim();
     const counter = useId();
-    const left = LIMIT - draft.length;
-    const near = draft.length >= NEAR;
+    const left = LIMIT - written.length;
+    const near = written.length >= NEAR;
+    const mention = useMentions({
+        mentions: people && { people },
+        names: people?.map((person) => person.full_name) ?? [],
+        draft,
+        setDraft,
+        editing: focused,
+        box,
+        // The box's own padding and bidi, which the copy behind it shares to line up.
+        pad: 'plaintext px-0 py-1',
+    });
 
     async function post() {
         if (body === '' || pending) {
@@ -301,30 +343,53 @@ function Composer({ submit, me }: Pick<Props, 'submit' | 'me'>) {
                 </span>
             )}
             <div className="flex min-w-0 flex-1 items-end gap-1 rounded-[1.25rem] bg-text/6 py-1 ps-3.5 pe-1 ring-1 ring-text/8 transition-colors focus-within:bg-text/9 focus-within:ring-text/20">
-                <Textarea
-                    value={draft}
-                    rows={1}
-                    maxLength={LIMIT}
-                    aria-describedby={near ? counter : undefined}
-                    enterKeyHint="send"
-                    aria-label={t('comments.write')}
-                    placeholder={t('comments.write')}
-                    className="plaintext min-h-0 flex-1 resize-none border-transparent bg-transparent px-0 py-1 leading-6 focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent"
-                    onChange={(event) => setDraft(event.target.value)}
-                    onKeyDown={(event) => {
-                        // Enter posts, as in a conversation; Shift+Enter is a new line. Enter that
-                        // only confirms a composed character (Arabic, CJK input) posts nothing.
-                        if (event.key !== 'Enter' || event.shiftKey || event.altKey) {
-                            return;
-                        }
+                {/* The box and the copy of its text behind it, which is what draws a mention as a pill. */}
+                <div className="relative min-w-0 flex-1 text-base leading-6 md:text-sm">
+                    {mention.layer}
+                    <Textarea
+                        ref={box}
+                        value={draft}
+                        rows={1}
+                        maxLength={LIMIT + draft.length - written.length}
+                        aria-describedby={near ? counter : undefined}
+                        enterKeyHint="send"
+                        aria-label={t('comments.write')}
+                        placeholder={t('comments.write')}
+                        className={cn(
+                            'plaintext relative min-h-0 resize-none border-transparent bg-transparent px-0 py-1 leading-6 focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent',
+                            // Over its copy, which shows the words: see MarkdownField.
+                            people &&
+                                'text-transparent caret-text [word-spacing:0.22em] selection:bg-accent/35 selection:text-transparent',
+                        )}
+                        {...mention.field}
+                        onChange={(event) => {
+                            setDraft(event.target.value);
+                            mention.changed(event.target);
+                        }}
+                        onSelect={(event) => mention.selected(event.currentTarget)}
+                        onFocus={() => setFocused(true)}
+                        onBlur={() => setFocused(false)}
+                        onKeyDown={(event) => {
+                            // EP-B54: the list's keys, and a mention's, come before posting.
+                            if (mention.keyDown(event)) {
+                                return;
+                            }
 
-                        event.preventDefault();
+                            // Enter posts, as in a conversation; Shift+Enter is a new line. Enter that
+                            // only confirms a composed character (Arabic, CJK input) posts nothing.
+                            if (event.key !== 'Enter' || event.shiftKey || event.altKey) {
+                                return;
+                            }
 
-                        if (!event.nativeEvent.isComposing && !event.repeat) {
-                            void post();
-                        }
-                    }}
-                />
+                            event.preventDefault();
+
+                            if (!event.nativeEvent.isComposing && !event.repeat) {
+                                void post();
+                            }
+                        }}
+                    />
+                    {mention.list}
+                </div>
                 {near && (
                     <span
                         id={counter}

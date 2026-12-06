@@ -556,7 +556,7 @@ pub async fn assignable() -> laravel::Result<Vec<Assignee>> {
     Ok(people.into_iter().map(Assignee::from).collect())
 }
 
-/// NOTES-B08: everyone a note can mention.
+/// NOTES-B08, EP-B54: everyone a note or a comment can mention.
 pub async fn directory() -> laravel::Result<Vec<Assignee>> {
     let people = Person::query()
         .filter(Person::live())
