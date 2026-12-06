@@ -1,6 +1,7 @@
 use laravel::console::{Console, command};
 use laravel::schedule::{self, Schedule};
 
+use crate::actions::updater::Updater;
 use crate::actions::{backups, reminders};
 use crate::jobs::{CreateBackup, PurgeNotifications, PurgeTrash, SendKpiReminders, SendTaskReminders};
 
@@ -16,6 +17,17 @@ fn schedule(schedule: &mut Schedule) {
     // NOTIF-B18, KPIS-B30: reminders go out in the workspace's morning, so each hour asks whether it is.
     schedule.job(SendTaskReminders).hourly().when(reminders::is_due);
     schedule.job(SendKpiReminders).hourly().when(reminders::is_due);
+}
+
+/// Announce and install new images of the app (ADMIN-B56). Run by the `updater` service, which
+/// alone is given the Docker socket.
+#[command("updater:run")]
+pub async fn run_updater(console: &mut Console) -> laravel::Result<u8> {
+    console.info("Watching the app's channel for new images.");
+
+    Updater::from_env().run().await?;
+
+    Ok(0)
 }
 
 /// Write a backup now, as the nightly schedule does, and print its ID as JSON.

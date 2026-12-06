@@ -15,6 +15,7 @@ mod job;
 mod mail_settings;
 mod session;
 mod setting;
+mod update;
 mod workspace_setup;
 
 pub use audit::{AuditEntry, AuditEntryPolicy};
@@ -27,6 +28,7 @@ pub use objective::{Objective, ObjectiveFactory, ObjectivePolicy};
 pub use person::{Person, PersonFactory, PersonKind, PersonPolicy};
 pub use task::{Task, TaskFactory, TaskPolicy, TaskPriority, TaskStatus};
 pub use task_completion::{TaskCompletion, TaskCompletionItem};
+pub use update::UpdatePolicy;
 pub use user::{Role, User, UserFactory, UserPolicy};
 
 pub use backup::{Backup, BackupFile, BackupPolicy};

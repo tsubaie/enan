@@ -1,0 +1,352 @@
+import { Head } from '@inertiajs/react';
+import { CircleCheck, Download, LoaderCircle, RefreshCw, TriangleAlert } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { useTranslations } from 'use-intl';
+
+import { Button } from '@/components/Button';
+import { adminLayout } from '@/layouts/AdminLayout';
+import { cn } from '@/lib/cn';
+import { useDateTime, useRelativeTime } from '@/lib/format';
+
+import { useWrite } from './write';
+
+type Image = { id: string; version?: string; revision?: string };
+type Step = 'backup' | 'switch' | 'verify';
+type Status = {
+    state: 'checking' | 'checked' | 'available' | 'updating' | 'updated' | 'rolled_back' | 'rollback_failed' | '';
+    step?: Step;
+    running: Image | null;
+    candidate: Image | null;
+    error?: string;
+    backup?: string;
+    restore_command?: string;
+    log?: string;
+    started_at: string | null;
+    finished_at: string | null;
+    last_check_at: string | null;
+    interval_seconds: number;
+};
+type Props = { update: Status | null };
+
+const steps: Step[] = ['backup', 'switch', 'verify'];
+// Where the bar starts and stops for each step, so it moves on while the updater works.
+const bands: Record<Step, [number, number]> = { backup: [8, 40], switch: [40, 70], verify: [70, 95] };
+// The updater reads requests every five seconds; a minute without an answer means it is not there.
+const NO_ANSWER_MS = 60_000;
+
+const box = 'entity-glass glass-static rounded-2xl border border-border/60 bg-bg/50 p-5';
+
+/** What a version is called: its release, else the start of its image id. */
+function named(image: Image | null | undefined, unknown: string) {
+    return image?.version ?? image?.id.replace('sha256:', '').slice(0, 12) ?? unknown;
+}
+
+// ADMIN-B56 to ADMIN-B59: the running version, a new one with Install now, and while it installs the
+// same progress bar as a backup; when it finishes, a note to reload the page onto the new version.
+export default function Updates({ update }: Props) {
+    const t = useTranslations('admin');
+    const dateTime = useDateTime();
+    const relative = useRelativeTime();
+    const { send, pending } = useWrite();
+    const [status, setStatus] = useState(update);
+    // What this page asked for, and when: the poll runs until the updater has answered it.
+    const [asked, setAsked] = useState<{ what: 'check' | 'install'; at: number } | null>(null);
+    const [reconnecting, setReconnecting] = useState(false);
+    const [noAnswer, setNoAnswer] = useState(false);
+    const [progress, setProgress] = useState(0);
+    // Set once this page saw an update under way, so its end is announced here and not on a later visit.
+    const watched = useRef(update?.state === 'updating');
+
+    const updating = status?.state === 'updating' || asked?.what === 'install';
+    const finished = watched.current && status?.state === 'updated';
+    const polling = updating || asked !== null;
+
+    useEffect(() => {
+        if (!polling) {
+            return;
+        }
+
+        const poll = window.setInterval(async () => {
+            try {
+                const response = await fetch('/admin/updates/status', { headers: { Accept: 'application/json' } });
+                // While the new version starts, the proxy answers in its place.
+                if (!response.ok) {
+                    throw new Error(String(response.status));
+                }
+                const next = (await response.json()) as Status | null;
+                setReconnecting(false);
+                setStatus(next);
+                if (next?.state === 'updating') {
+                    watched.current = true;
+                }
+                setAsked((current) => {
+                    if (!current) {
+                        return null;
+                    }
+                    const answered =
+                        current.what === 'check'
+                            ? next?.last_check_at && Date.parse(next.last_check_at) >= current.at - 1000
+                            : next && next.state !== 'available';
+                    if (answered) {
+                        setNoAnswer(false);
+                        return null;
+                    }
+                    setNoAnswer(Date.now() - current.at > NO_ANSWER_MS);
+                    return current;
+                });
+            } catch {
+                setReconnecting(true);
+            }
+        }, 1500);
+
+        return () => window.clearInterval(poll);
+    }, [polling]);
+
+    // Smoothly advance the bar inside the current step's band, as the backup bar does.
+    useEffect(() => {
+        if (!updating) {
+            return;
+        }
+        const [from, to] = bands[status?.step ?? 'backup'];
+        setProgress((current) => Math.max(current, status?.step ? from : 3));
+        const tick = window.setInterval(() => {
+            setProgress((current) =>
+                current < to ? Math.min(to, current + Math.max(0.4, (to - current) * 0.06)) : to,
+            );
+        }, 400);
+
+        return () => window.clearInterval(tick);
+    }, [updating, status?.step]);
+
+    const ask = (what: 'check' | 'install') => {
+        setNoAnswer(false);
+        setAsked({ what, at: Date.now() });
+        if (what === 'install' && status?.candidate) {
+            watched.current = true;
+            setProgress(3);
+            send({ url: '/admin/updates', method: 'post', data: { id: status.candidate.id } });
+        } else {
+            send({ url: '/admin/updates/check', method: 'post' });
+        }
+    };
+
+    if (!status) {
+        return (
+            <>
+                <Head title={t('updates')} />
+                <Notice
+                    title={t('updaterNotRunning')}
+                    body={t('updaterNotRunningHelp')}
+                    command="docker compose up -d updater"
+                />
+            </>
+        );
+    }
+
+    const unknown = t('updateVersionUnknown');
+    const stalled =
+        status.last_check_at !== null &&
+        Date.now() - Date.parse(status.last_check_at) > 3 * status.interval_seconds * 1000;
+    const stepIndex = status.step ? steps.indexOf(status.step) : -1;
+
+    return (
+        <>
+            <Head title={t('updates')} />
+            <div className="grid max-w-3xl gap-5">
+                {stalled && (
+                    <Notice
+                        title={t('updaterStalled')}
+                        body={t('updaterStalledHelp')}
+                        command="docker compose logs --tail 50 updater"
+                    />
+                )}
+
+                {updating && (
+                    <div
+                        role="status"
+                        className="grid gap-2.5 rounded-2xl border border-accent/25 bg-accent/[0.06] p-4"
+                    >
+                        <div className="flex items-center justify-between gap-3 text-xs font-medium">
+                            <span className="flex items-center gap-2 text-accent">
+                                <LoaderCircle className="size-4 shrink-0 animate-spin" aria-hidden={true} />
+                                {status.step ? t(`updateProgress_${status.step}`) : t('updateInstallStarting')}
+                            </span>
+                            <span className="text-text-muted tabular-nums">{Math.round(progress)}%</span>
+                        </div>
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-text/[0.08]">
+                            <div
+                                className="h-full rounded-full bg-accent transition-[width] duration-300 ease-out"
+                                style={{ width: `${progress}%` }}
+                            />
+                        </div>
+                        {status.step && (
+                            <p className="text-xs text-text-muted">
+                                {t('updateStepProgress', { current: stepIndex + 1, total: steps.length })} ·{' '}
+                                {t(`updateProgressDetail_${status.step}`)}
+                            </p>
+                        )}
+                        {reconnecting && <p className="text-xs text-text-muted">{t('updateReconnectingNotice')}</p>}
+                    </div>
+                )}
+
+                {finished && (
+                    <div
+                        role="status"
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-success/30 bg-success/[0.08] p-4"
+                    >
+                        <span className="grid gap-0.5">
+                            <span className="flex items-center gap-2 text-sm font-medium text-success">
+                                <CircleCheck className="size-4 shrink-0" aria-hidden={true} />
+                                {t('updateCompletedTitle')}
+                            </span>
+                            <span className="text-xs text-text-muted">
+                                {t('updateCompletedRunning')} <bdi dir="ltr">{named(status.running, unknown)}</bdi>
+                            </span>
+                        </span>
+                        <Button
+                            size="sm"
+                            className="h-8 rounded-full px-3.5 text-xs"
+                            onClick={() => window.location.reload()}
+                        >
+                            {t('updateReloadPage')}
+                        </Button>
+                    </div>
+                )}
+
+                {!updating && status.state === 'available' && status.candidate && (
+                    <section className={cn(box, 'border-accent/30')}>
+                        <h2 className="flex items-center gap-2 text-sm font-medium">
+                            <Download className="size-4 text-accent" aria-hidden={true} />
+                            {t('updateAvailableTitle')}
+                        </h2>
+                        <p className="mt-1 text-xs text-text-muted">
+                            {t('updateCandidate')} <bdi dir="ltr">{named(status.candidate, unknown)}</bdi>
+                        </p>
+                        <p className="mt-2 text-xs leading-relaxed text-text-muted">{t('updateAvailableHelp')}</p>
+                        <Button
+                            size="sm"
+                            className="mt-4 h-8 rounded-full px-3.5 text-xs"
+                            disabled={pending}
+                            onClick={() => ask('install')}
+                        >
+                            {t('updateInstallNow')}
+                        </Button>
+                    </section>
+                )}
+
+                {!updating && (status.state === 'rolled_back' || status.state === 'rollback_failed') && (
+                    <section className={cn(box, 'border-danger/30')}>
+                        <h2 className="flex items-center gap-2 text-sm font-medium text-danger">
+                            <TriangleAlert className="size-4" aria-hidden={true} />
+                            {status.state === 'rolled_back'
+                                ? t('updateOutcomeRolledBack')
+                                : t('updateOutcomeRollbackFailed')}
+                        </h2>
+                        {status.step && (
+                            <p className="mt-1 text-xs text-text-muted">
+                                {t('updateFailedAt', { step: t(`updateStep_${status.step}`) })}
+                            </p>
+                        )}
+                        {status.error && (
+                            <pre className="mt-2 text-xs whitespace-pre-wrap text-text-muted">{status.error}</pre>
+                        )}
+                        {status.state === 'rolled_back' && status.step !== 'backup' && (
+                            <p className="mt-2 text-xs leading-relaxed text-text-muted">{t('updateRolledBackHelp')}</p>
+                        )}
+                        {status.restore_command && status.step !== 'backup' && (
+                            <>
+                                <p className="mt-2 text-xs text-text-muted">{t('updateRestoreHelp')}</p>
+                                <Command>{status.restore_command}</Command>
+                            </>
+                        )}
+                        {status.log && (
+                            <details className="mt-3 text-xs">
+                                <summary className="cursor-pointer text-text-muted">{t('updateLog')}</summary>
+                                <Command>{status.log}</Command>
+                            </details>
+                        )}
+                    </section>
+                )}
+
+                <section className={box}>
+                    <dl className="grid gap-3 text-sm sm:grid-cols-3">
+                        <div>
+                            <dt className="text-xs text-text-muted">{t('updateRunning')}</dt>
+                            <dd className="mt-0.5 font-medium">
+                                <bdi dir="ltr">{named(status.running, unknown)}</bdi>
+                            </dd>
+                        </div>
+                        <div>
+                            <dt className="text-xs text-text-muted">{t('updateLastCheck')}</dt>
+                            <dd className="mt-0.5">
+                                {status.last_check_at ? (
+                                    <time dateTime={status.last_check_at} title={dateTime(status.last_check_at)}>
+                                        {relative(status.last_check_at)}
+                                    </time>
+                                ) : (
+                                    t('updateNever')
+                                )}
+                            </dd>
+                        </div>
+                        <div>
+                            <dt className="text-xs text-text-muted">{t('updateLastResult')}</dt>
+                            <dd className="mt-0.5">
+                                {status.state ? t(`updateState_${status.state}`) : t('updateNever')}
+                            </dd>
+                        </div>
+                    </dl>
+                    {status.state !== 'rolled_back' && status.state !== 'rollback_failed' && status.error && (
+                        <p className="mt-3 text-xs text-danger">{status.error}</p>
+                    )}
+                    <div className="mt-4 flex flex-wrap items-center gap-3">
+                        <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-8 rounded-full px-3.5 text-xs"
+                            disabled={pending || polling}
+                            onClick={() => ask('check')}
+                        >
+                            <RefreshCw
+                                className={cn('size-3.5', asked?.what === 'check' && 'animate-spin')}
+                                aria-hidden={true}
+                            />
+                            {t('updateCheckNow')}
+                        </Button>
+                        {asked?.what === 'check' && (
+                            <span role="status" className="text-xs text-text-muted">
+                                {t('updateWaiting_check')}
+                            </span>
+                        )}
+                    </div>
+                    {noAnswer && <p className="mt-3 text-xs text-text-muted">{t('updateNoAnswer')}</p>}
+                </section>
+            </div>
+        </>
+    );
+}
+
+Updates.layout = adminLayout;
+
+function Notice({ title, body, command }: { title: string; body: string; command: string }) {
+    return (
+        <section className={cn(box, 'max-w-3xl')}>
+            <h2 className="flex items-center gap-2 text-sm font-medium">
+                <TriangleAlert className="size-4 text-warning" aria-hidden={true} />
+                {title}
+            </h2>
+            <p className="mt-1.5 text-xs leading-relaxed text-text-muted">{body}</p>
+            <Command>{command}</Command>
+        </section>
+    );
+}
+
+function Command({ children }: { children: string }) {
+    return (
+        <pre
+            dir="ltr"
+            className="mt-2 overflow-x-auto rounded-xl bg-text/[0.05] px-3 py-2 text-start font-mono text-xs whitespace-pre-wrap"
+        >
+            {children}
+        </pre>
+    );
+}

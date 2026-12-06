@@ -1,0 +1,267 @@
+//! ADMIN-B56: what the updater remembers and reports, and how a container is made again on a new
+//! image. Nothing here talks to Docker; `actions::updater` does.
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use laravel::time::Timestamp;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+
+/// An app image, by what Docker and its labels say about it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Image {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<String>,
+}
+
+impl Image {
+    /// From Docker's `GET /images/{name}/json`.
+    pub fn of(inspected: &Value) -> Self {
+        let label = |name: &str| {
+            inspected["Config"]["Labels"][name]
+                .as_str()
+                .filter(|text| !text.is_empty())
+                .map(str::to_owned)
+        };
+
+        Self {
+            id: inspected["Id"].as_str().unwrap_or_default().to_owned(),
+            version: label("org.opencontainers.image.version"),
+            revision: label("org.opencontainers.image.revision"),
+        }
+    }
+}
+
+/// Where an update stands. Anything but idle at start means the updater stopped during an update,
+/// and recovery finishes or reverses it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Phase {
+    #[default]
+    Idle,
+    /// The previous container is stopped and renamed, or about to be.
+    Switching,
+    /// The new container exists and is being checked.
+    Verifying,
+}
+
+/// The updater's own memory (`state.json`), written before every step that changes Docker.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct State {
+    pub phase: Phase,
+    pub target: Option<Image>,
+    pub previous: Option<Image>,
+    /// The container the update replaces, renamed to `name` + `PREVIOUS` until the new one is verified.
+    pub previous_container: Option<String>,
+    pub name: Option<String>,
+    pub backup: Option<String>,
+}
+
+pub const PREVIOUS: &str = "-enan-previous";
+/// A new updater, started by the one it replaces, carries this suffix until it has taken over.
+pub const NEXT: &str = "-enan-next";
+
+/// What an administrator reads (`status.json`). It holds no secrets.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Status {
+    /// `checking`, `checked`, `available`, `updating`, `updated`, `rolled_back` or `rollback_failed`.
+    pub state: String,
+    /// While updating, or where a failed update stopped: `download`, `backup`, `switch` or `verify`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<String>,
+    pub running: Option<Image>,
+    pub candidate: Option<Image>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// The backup taken before the last update, and how to restore it by hand.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restore_command: Option<String>,
+    /// The new container's last lines, when it was rolled back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub log: Option<String>,
+    pub started_at: Option<Timestamp>,
+    pub finished_at: Option<Timestamp>,
+    pub last_check_at: Option<Timestamp>,
+    /// How often the updater checks, so a reader can tell when it has stopped.
+    pub interval_seconds: u64,
+}
+
+/// What Administration asks of the updater: a file in the commands folder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "command", rename_all = "snake_case")]
+pub enum Command {
+    Check,
+    /// Install the announced image; `id` is the one the administrator saw.
+    Install {
+        id: String,
+    },
+}
+
+/// The folder the app and the updater share: `status.json`, `state.json` and `commands/`.
+#[derive(Debug, Clone)]
+pub struct Store {
+    pub dir: PathBuf,
+}
+
+impl Store {
+    pub fn status(&self) -> Option<Status> {
+        self.read("status.json")
+    }
+
+    pub fn state(&self) -> State {
+        self.read("state.json").unwrap_or_default()
+    }
+
+    pub fn read<T: for<'de> Deserialize<'de>>(&self, name: &str) -> Option<T> {
+        serde_json::from_slice(&fs::read(self.dir.join(name)).ok()?).ok()
+    }
+
+    /// Replaces a file atomically, so a reader never sees half of it.
+    pub fn write<T: Serialize>(&self, name: &str, value: &T) -> io::Result<()> {
+        fs::create_dir_all(&self.dir)?;
+
+        let temporary = self.dir.join(format!(".{name}.tmp"));
+
+        fs::write(&temporary, serde_json::to_vec_pretty(value)?)?;
+        fs::rename(temporary, self.dir.join(name))
+    }
+
+    /// Leaves a request for the updater, which answers within a few seconds.
+    pub fn ask(&self, command: &Command) -> io::Result<()> {
+        let commands = Store { dir: self.commands() };
+
+        commands.write(&format!("{}.json", laravel::str::uuid7()), command)
+    }
+
+    /// The requests waiting, oldest first, each removed as it is read.
+    pub fn take_commands(&self) -> Vec<Command> {
+        let mut files: Vec<PathBuf> = fs::read_dir(self.commands())
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| Some(entry.ok()?.path()))
+            .filter(|path| path.extension().is_some_and(|extension| extension == "json"))
+            .collect();
+        files.sort();
+
+        files
+            .into_iter()
+            .filter_map(|path| {
+                let command = serde_json::from_slice(&fs::read(&path).ok()?).ok();
+                let _ = fs::remove_file(&path);
+
+                command
+            })
+            .collect()
+    }
+
+    pub fn commands(&self) -> PathBuf {
+        self.dir.join("commands")
+    }
+}
+
+/// The container settings an image supplies. A container inspect shows them merged with what
+/// compose set, so a value equal to the old image's own came from the image and is dropped: the
+/// new image then supplies its own.
+const IMAGE_DEFAULTS: &[&str] = &[
+    "Cmd",
+    "Entrypoint",
+    "WorkingDir",
+    "User",
+    "ExposedPorts",
+    "Volumes",
+    "StopSignal",
+    "Healthcheck",
+    "Shell",
+    "OnBuild",
+];
+
+/// Where compose records the image a container was created from. A container whose label differs
+/// from what its service resolves to now is recreated by the next `docker compose up`.
+const COMPOSE_IMAGE: &str = "com.docker.compose.image";
+
+/// The body of `POST /containers/create` for a container like `old` (its inspect) on a new image:
+/// every setting the operator or compose gave it, and none the old image (its inspect) gave it.
+pub fn recreation(old: &Value, old_image: &Value, new_image: &Image) -> Value {
+    let id = old["Id"].as_str().unwrap_or_default();
+    let mut config: Map<String, Value> = old["Config"].as_object().cloned().unwrap_or_default();
+    let from_image = &old_image["Config"];
+
+    for key in IMAGE_DEFAULTS {
+        if config.get(*key).is_some_and(|value| *value == from_image[*key]) {
+            config.remove(*key);
+        }
+    }
+
+    let image_env: Vec<&Value> = from_image["Env"].as_array().into_iter().flatten().collect();
+    let env: Vec<Value> = old["Config"]["Env"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|entry| !image_env.contains(entry))
+        .cloned()
+        .collect();
+    config.insert("Env".to_owned(), Value::Array(env));
+
+    let mut labels: Map<String, Value> = old["Config"]["Labels"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(key, value)| from_image["Labels"].get(key.as_str()) != Some(*value))
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect();
+    // shortcut: compose records the image id here with Docker's classic image store; with the
+    // containerd store it records a manifest digest, and compose then recreates the container once.
+    if labels.get(COMPOSE_IMAGE) == Some(&old_image["Id"]) {
+        labels.insert(COMPOSE_IMAGE.to_owned(), json!(new_image.id));
+    }
+    config.insert("Labels".to_owned(), Value::Object(labels));
+    // The name compose uses: the pull moved it to the new image.
+    config.insert("Image".to_owned(), old["Config"]["Image"].clone());
+
+    // Docker names a container's host, and gives it an alias, after its twelve-letter short id.
+    let short_id = |text: &str| text.len() == 12 && id.starts_with(text);
+    if config.get("Hostname").and_then(Value::as_str).is_some_and(short_id) {
+        config.remove("Hostname");
+    }
+
+    let endpoints: Map<String, Value> = old["NetworkSettings"]["Networks"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(network, endpoint)| {
+            let aliases: Vec<&Value> = endpoint["Aliases"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|alias| !alias.as_str().is_some_and(short_id))
+                .collect();
+
+            (
+                network.clone(),
+                json!({
+                    "Aliases": aliases,
+                    "IPAMConfig": endpoint["IPAMConfig"],
+                    "Links": endpoint["Links"],
+                    "DriverOpts": endpoint["DriverOpts"],
+                }),
+            )
+        })
+        .collect();
+
+    config.insert("HostConfig".to_owned(), old["HostConfig"].clone());
+    config.insert("NetworkingConfig".to_owned(), json!({ "EndpointsConfig": endpoints }));
+
+    Value::Object(config)
+}
+
+/// The folder a store lives in, for a caller that only has a path.
+pub fn store(dir: &Path) -> Store {
+    Store { dir: dir.to_owned() }
+}

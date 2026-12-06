@@ -20,4 +20,5 @@ pub mod settings;
 pub mod setup;
 pub mod sign_in_methods;
 pub mod trash;
+pub mod updater;
 pub mod users;

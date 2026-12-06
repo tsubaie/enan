@@ -1,0 +1,603 @@
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use app::actions::updater::Updater;
+use app::http::handlers::{update_checks, update_statuses, updates};
+use app::models::{AuditEntry, User};
+use app::support::updater::{Command, Image, PREVIOUS, Phase, State, Status, Store, recreation};
+use laravel::process::{self, Invocation};
+use laravel::testing::prelude::*;
+use serde_json::{Value, json};
+
+const OLD: &str = "sha256:old";
+const NEW: &str = "sha256:new";
+const CHANNEL: &str = "ghcr.io/tsubaie/enan:edge";
+
+#[derive(Clone)]
+struct Container {
+    name: String,
+    image: String,
+    service: &'static str,
+    running: bool,
+    address: String,
+}
+
+/// A stand-in for Docker: the containers and images of one compose project, and what was asked of it.
+#[derive(Default)]
+struct World {
+    containers: BTreeMap<String, Container>,
+    /// What the channel's tag names locally, and what a pull moves it to.
+    channel: String,
+    registry: String,
+    /// Whether a container made on the new image answers `/health`.
+    new_image_starts: bool,
+    backup_fails: bool,
+    calls: Vec<String>,
+}
+
+impl World {
+    fn installed() -> Self {
+        let container = |name: &str, service: &'static str, address: &str| Container {
+            name: name.to_owned(),
+            image: OLD.to_owned(),
+            service,
+            running: true,
+            address: address.to_owned(),
+        };
+
+        Self {
+            containers: BTreeMap::from([
+                ("app1".to_owned(), container("enan-app-1", "app", "10.0.0.2")),
+                (
+                    "updater1".to_owned(),
+                    container("enan-updater-1", "updater", "10.0.0.3"),
+                ),
+            ]),
+            channel: OLD.to_owned(),
+            registry: OLD.to_owned(),
+            new_image_starts: true,
+            ..Self::default()
+        }
+    }
+
+    fn id_of(&self, name_or_id: &str) -> Option<String> {
+        self.containers
+            .iter()
+            .find(|(id, container)| *id == name_or_id || container.name == name_or_id)
+            .map(|(id, _)| id.clone())
+    }
+
+    fn inspect(&self, id: &str) -> Value {
+        let container = &self.containers[id];
+
+        json!({
+            "Id": id,
+            "Name": format!("/{}", container.name),
+            "Image": container.image,
+            "State": { "Running": container.running },
+            "Config": {
+                "Image": CHANNEL,
+                "Hostname": id,
+                "Env": ["APP_URL=https://office.example", "SERVER_PORT=8000"],
+                "Cmd": ["sh", "-c", "serve"],
+                "Labels": {
+                    "com.docker.compose.project": "enan",
+                    "com.docker.compose.service": container.service,
+                    "com.docker.compose.image": container.image,
+                    "org.opencontainers.image.revision": revision_of(&container.image),
+                },
+            },
+            "HostConfig": { "RestartPolicy": { "Name": "unless-stopped" } },
+            "NetworkSettings": { "Networks": { "enan_default": {
+                "IPAddress": container.address,
+                "Aliases": [container.service, id],
+            } } },
+        })
+    }
+
+    fn answer(&mut self, method: &str, path: &str, body: Option<Value>) -> (u16, String) {
+        let (path, query) = path.split_once('?').unwrap_or((path, ""));
+        let parts: Vec<&str> = path.trim_start_matches('/').split('/').collect();
+        let ok = |value: Value| (200, value.to_string());
+        let missing = (404, json!({ "message": "no such thing" }).to_string());
+
+        self.calls.push(format!("{method} {path}"));
+
+        match (method, parts.as_slice()) {
+            ("GET", ["containers", "json"]) => ok(self
+                .containers
+                .iter()
+                .filter(|(_, container)| container.service == "app")
+                .map(|(id, container)| json!({ "Id": id, "Names": [format!("/{}", container.name)] }))
+                .collect()),
+            ("GET", ["containers", name, "json"]) => match self.id_of(name) {
+                Some(id) => ok(self.inspect(&id)),
+                None => missing,
+            },
+            ("GET", ["containers", _, "logs"]) => (200, "the new app said why it stopped".to_owned()),
+            ("GET", ["images", name @ .., "json"]) => {
+                let name = name.join("/");
+                let id = if name == CHANNEL { self.channel.clone() } else { name };
+
+                ok(json!({ "Id": id, "Config": {
+                    "Cmd": ["sh", "-c", "serve"],
+                    "Env": ["SERVER_PORT=8000"],
+                    "Labels": {
+                        "org.opencontainers.image.version": "2026.12.0",
+                        "org.opencontainers.image.revision": revision_of(&id),
+                    },
+                } }))
+            }
+            ("POST", ["images", "create"]) => {
+                self.channel = self.registry.clone();
+                ok(json!({ "status": "up to date" }))
+            }
+            ("POST", ["containers", _, "exec"]) => ok(json!({ "Id": "exec1" })),
+            ("POST", ["exec", _, "start"]) => (200, "\u{1}\u{0}{\"id\":\"backup-1\"}\n".to_owned()),
+            ("GET", ["exec", _, "json"]) => ok(json!({ "ExitCode": i32::from(self.backup_fails) })),
+            ("POST", ["containers", "create"]) => {
+                let name = query.trim_start_matches("name=").to_owned();
+                let service = if name.contains("updater") { "updater" } else { "app" };
+                let id = format!("{service}2");
+
+                assert_eq!(body.as_ref().map(|body| &body["Image"]), Some(&json!(CHANNEL)));
+                self.containers.insert(
+                    id.clone(),
+                    Container {
+                        name,
+                        image: self.channel.clone(),
+                        service,
+                        running: false,
+                        address: "10.0.0.9".to_owned(),
+                    },
+                );
+                ok(json!({ "Id": id }))
+            }
+            ("POST", ["containers", id, action]) => {
+                let Some(id) = self.id_of(id) else { return missing };
+                let container = self.containers.get_mut(&id).expect("the container");
+
+                match *action {
+                    "stop" => container.running = false,
+                    "start" => container.running = true,
+                    "rename" => container.name = query.trim_start_matches("name=").to_owned(),
+                    _ => return missing,
+                }
+                (204, String::new())
+            }
+            ("DELETE", ["containers", id]) => match self.id_of(id) {
+                Some(id) => {
+                    self.containers.remove(&id);
+                    (204, String::new())
+                }
+                None => missing,
+            },
+            _ => missing,
+        }
+    }
+
+    fn health(&self, address: &str) -> Option<Value> {
+        let container = self
+            .containers
+            .values()
+            .find(|container| container.address == address)?;
+        let starts = container.image == OLD || self.new_image_starts;
+
+        (container.running && starts).then(|| json!({ "db": true, "revision": revision_of(&container.image) }))
+    }
+}
+
+fn revision_of(image: &str) -> String {
+    format!("commit-of-{}", image.trim_start_matches("sha256:"))
+}
+
+/// Answers every `curl` the updater runs from the world, and gives the updater a folder of its own.
+fn started(name: &str, world: &Arc<Mutex<World>>) -> (Updater, process::ProcessFake) {
+    let docker = Arc::clone(world);
+    let fake = process::fake().with("curl *", move |curl: &Invocation| {
+        let arguments: Vec<String> = curl
+            .arguments()
+            .iter()
+            .map(|argument| argument.to_string_lossy().into_owned())
+            .collect();
+        let url = arguments
+            .iter()
+            .find(|argument| argument.starts_with("http://"))
+            .expect("a URL");
+        let mut world = docker.lock().expect("the world");
+
+        match url.strip_prefix("http://docker") {
+            Some(path) => {
+                let method = &arguments[arguments.iter().position(|argument| argument == "-X").expect("-X") + 1];
+                let body = arguments
+                    .iter()
+                    .position(|argument| argument == "--data-binary")
+                    .and_then(|at| serde_json::from_str(&arguments[at + 1]).ok());
+                let (code, text) = world.answer(method, path, body);
+
+                process::result().output(format!("{text}\n{code}"))
+            }
+            None => {
+                let address = url.trim_start_matches("http://").split(':').next().unwrap_or_default();
+
+                match world.health(address) {
+                    Some(health) => process::result().output(health.to_string()),
+                    None => process::result().error_output("connection refused").exit_code(7),
+                }
+            }
+        }
+    });
+    let dir: PathBuf = std::env::temp_dir().join(format!("enan-updater-test-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+
+    (
+        Updater {
+            store: Store { dir },
+            socket: "/var/run/docker.sock".to_owned(),
+            service: "app".to_owned(),
+            interval: 86_400,
+            health_timeout: 0,
+            stop_timeout: 35,
+            pause: 1,
+            own: "updater1".to_owned(),
+        },
+        fake,
+    )
+}
+
+fn world_with_release() -> Arc<Mutex<World>> {
+    let mut world = World::installed();
+    world.registry = NEW.to_owned();
+
+    Arc::new(Mutex::new(world))
+}
+
+#[test]
+fn admin_b56_a_container_is_made_again_without_what_its_image_gave_it() {
+    let world = World::installed();
+    let old_image = json!({ "Id": OLD, "Config": {
+        "Cmd": ["sh", "-c", "serve"],
+        "Env": ["SERVER_PORT=8000"],
+        "Labels": { "org.opencontainers.image.revision": revision_of(OLD) },
+    } });
+    let new_image = Image {
+        id: NEW.to_owned(),
+        ..Image::default()
+    };
+
+    let mut old = world.inspect("app1");
+    let id = "4f2a9c1e7b3d".to_owned() + &"0".repeat(52);
+    old["Id"] = json!(id);
+    old["Config"]["Hostname"] = json!(id[..12]);
+    old["NetworkSettings"]["Networks"]["enan_default"]["Aliases"] = json!(["app", id[..12]]);
+
+    let body = recreation(&old, &old_image, &new_image);
+
+    // The image's own command, environment and labels are left to the new image...
+    assert_eq!(body.get("Cmd"), None);
+    assert_eq!(body["Env"], json!(["APP_URL=https://office.example"]));
+    assert_eq!(body["Labels"].get("org.opencontainers.image.revision"), None);
+    // ...and what compose gave the container is kept, with the image compose will find there.
+    assert_eq!(body["Image"], json!(CHANNEL));
+    assert_eq!(body["Labels"]["com.docker.compose.service"], json!("app"));
+    assert_eq!(body["Labels"]["com.docker.compose.image"], json!(NEW));
+    assert_eq!(body["HostConfig"]["RestartPolicy"]["Name"], json!("unless-stopped"));
+    // Docker's own additions (the id as host name and alias) are not carried over.
+    assert_eq!(body.get("Hostname"), None);
+    assert_eq!(
+        body["NetworkingConfig"]["EndpointsConfig"]["enan_default"]["Aliases"],
+        json!(["app"])
+    );
+}
+
+#[test]
+fn admin_b57_a_request_reaches_the_updater_once() {
+    let store = Store {
+        dir: std::env::temp_dir().join(format!("enan-updater-test-{}-commands", std::process::id())),
+    };
+    let _ = std::fs::remove_dir_all(&store.dir);
+
+    store.ask(&Command::Check).expect("a request");
+    store.ask(&Command::Install { id: NEW.to_owned() }).expect("a request");
+
+    assert_eq!(
+        store.take_commands(),
+        vec![Command::Check, Command::Install { id: NEW.to_owned() }]
+    );
+    assert_eq!(store.take_commands(), vec![]);
+}
+
+#[laravel::test]
+async fn admin_b56_a_check_announces_a_new_image_and_nothing_else(_app: Application) -> laravel::Result<()> {
+    let world = Arc::new(Mutex::new(World::installed()));
+    let (updater, _docker) = started("check", &world);
+
+    updater.check().await?;
+    let status = updater.store.status().expect("a status");
+    assert_eq!(status.state, "checked");
+    assert_eq!(status.candidate, None);
+    assert_eq!(status.running.map(|image| image.id), Some(OLD.to_owned()));
+
+    world.lock().expect("the world").registry = NEW.to_owned();
+    updater.check().await?;
+    let status = updater.store.status().expect("a status");
+    assert_eq!(status.state, "available");
+    assert_eq!(
+        status.candidate,
+        Some(Image {
+            id: NEW.to_owned(),
+            version: Some("2026.12.0".to_owned()),
+            revision: Some(revision_of(NEW)),
+        })
+    );
+    // Announcing changes nothing that runs.
+    assert_eq!(world.lock().expect("the world").containers["app1"].image, OLD);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b56_an_install_backs_up_swaps_and_verifies(_app: Application) -> laravel::Result<()> {
+    let world = world_with_release();
+    let (updater, _docker) = started("install", &world);
+
+    updater.check().await?;
+    let replaced = updater.install(NEW).await?;
+
+    let status = updater.store.status().expect("a status");
+    assert_eq!(status.state, "updated");
+    assert_eq!(status.running.map(|image| image.id), Some(NEW.to_owned()));
+    assert_eq!(status.candidate, None);
+    assert_eq!(status.backup.as_deref(), Some("backup-1"));
+    assert_eq!(updater.store.state().phase, Phase::Idle);
+
+    let world = world.lock().expect("the world");
+    // The old container is gone and the new one has its name.
+    assert_eq!(world.containers.get("app1").map(|container| &container.name), None);
+    assert_eq!(world.containers["app2"].name, "enan-app-1");
+    assert!(world.containers["app2"].running);
+    // The backup comes before anything is stopped.
+    let at = |call: &str| world.calls.iter().position(|made| made == call).expect(call);
+    assert!(at("POST /exec/exec1/start") < at("POST /containers/app1/stop"));
+    // The updater ran the old image too, so a new one was started to replace it.
+    assert!(replaced);
+    assert_eq!(world.containers["updater2"].name, "enan-updater-1-enan-next");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b56_an_image_that_does_not_come_up_is_rolled_back(_app: Application) -> laravel::Result<()> {
+    let world = world_with_release();
+    world.lock().expect("the world").new_image_starts = false;
+    let (updater, _docker) = started("rollback", &world);
+
+    updater.check().await?;
+    let replaced = updater.install(NEW).await?;
+
+    let status = updater.store.status().expect("a status");
+    assert_eq!(status.state, "rolled_back");
+    assert_eq!(status.step.as_deref(), Some("verify"));
+    assert!(status.error.unwrap_or_default().contains("not healthy"));
+    assert_eq!(status.log.as_deref(), Some("the new app said why it stopped"));
+    assert_eq!(status.backup.as_deref(), Some("backup-1"));
+    assert_eq!(status.running.map(|image| image.id), Some(OLD.to_owned()));
+    assert!(!replaced);
+
+    let world = world.lock().expect("the world");
+    // The previous container is back under its name and running; the new one is gone.
+    assert_eq!(world.containers["app1"].name, "enan-app-1");
+    assert!(world.containers["app1"].running);
+    assert!(!world.containers.contains_key("app2"));
+    assert!(!world.containers.contains_key("updater2"));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b56_a_failed_backup_leaves_the_app_running(_app: Application) -> laravel::Result<()> {
+    let world = world_with_release();
+    world.lock().expect("the world").backup_fails = true;
+    let (updater, _docker) = started("backup", &world);
+
+    updater.check().await?;
+    updater.install(NEW).await?;
+
+    let status = updater.store.status().expect("a status");
+    assert_eq!(status.state, "rolled_back");
+    assert_eq!(status.step.as_deref(), Some("backup"));
+
+    let world = world.lock().expect("the world");
+    assert!(world.containers["app1"].running);
+    assert!(!world.calls.iter().any(|call| call.ends_with("/stop")));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b56_only_the_announced_image_is_installed(_app: Application) -> laravel::Result<()> {
+    let world = world_with_release();
+    let (updater, _docker) = started("stale", &world);
+
+    updater.check().await?;
+    updater.install("sha256:something-else").await?;
+
+    assert_eq!(updater.store.status().expect("a status").state, "available");
+    assert!(world.lock().expect("the world").containers["app1"].running);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b56_an_interrupted_update_is_finished_or_reversed(_app: Application) -> laravel::Result<()> {
+    let interrupted = |world: &Arc<Mutex<World>>, phase: Phase| {
+        let mut world = world.lock().expect("the world");
+        let app = world.containers.get_mut("app1").expect("the app");
+
+        app.running = false;
+        app.name = format!("enan-app-1{PREVIOUS}");
+
+        State {
+            phase,
+            target: Some(Image {
+                id: NEW.to_owned(),
+                version: None,
+                revision: Some(revision_of(NEW)),
+            }),
+            previous: Some(Image {
+                id: OLD.to_owned(),
+                ..Image::default()
+            }),
+            previous_container: Some("app1".to_owned()),
+            name: Some("enan-app-1".to_owned()),
+            backup: Some("backup-1".to_owned()),
+        }
+    };
+
+    // Stopped after the old container was set aside and before a new one was made: put it back.
+    let world = world_with_release();
+    let (updater, docker) = started("recover-switching", &world);
+    updater
+        .store
+        .write("state.json", &interrupted(&world, Phase::Switching))?;
+    updater.recover().await?;
+    assert_eq!(updater.store.status().expect("a status").state, "rolled_back");
+    assert_eq!(world.lock().expect("the world").containers["app1"].name, "enan-app-1");
+    assert!(world.lock().expect("the world").containers["app1"].running);
+    drop(docker);
+
+    // Stopped while the new container was being checked, and it is healthy: finish.
+    let world = world_with_release();
+    let (updater, _docker) = started("recover-verifying", &world);
+    updater
+        .store
+        .write("state.json", &interrupted(&world, Phase::Verifying))?;
+    {
+        let mut world = world.lock().expect("the world");
+        world.channel = NEW.to_owned();
+        world.containers.insert(
+            "app2".to_owned(),
+            Container {
+                name: "enan-app-1".to_owned(),
+                image: NEW.to_owned(),
+                service: "app",
+                running: true,
+                address: "10.0.0.9".to_owned(),
+            },
+        );
+    }
+    updater.recover().await?;
+    assert_eq!(updater.store.status().expect("a status").state, "updated");
+    assert!(!world.lock().expect("the world").containers.contains_key("app1"));
+
+    Ok(())
+}
+
+fn shared_folder() -> PathBuf {
+    std::env::temp_dir().join(format!("enan-updater-test-{}-shared", std::process::id()))
+}
+
+fn app_with_an_updater() -> Application {
+    app::testing::configure()
+        .with_env("ENAN_UPDATER_DIR", shared_folder().to_string_lossy())
+        .create()
+}
+
+#[laravel::test(app = app_with_an_updater)]
+async fn admin_b57_administration_asks_and_the_updater_answers(app: Application) -> laravel::Result<()> {
+    let store = Store { dir: shared_folder() };
+    let _ = std::fs::remove_dir_all(&store.dir);
+    let admin = User::factory().admin().create().await?;
+    let member = User::factory().create().await?;
+
+    // No updater has written a status: the page says so.
+    app.get(route!(updates::index)?)
+        .acting_as(&admin)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("admin/Updates")
+        .equals("update", Value::Null)
+        .equals("user.update_available", false);
+
+    store.write(
+        "status.json",
+        &Status {
+            state: "available".to_owned(),
+            candidate: Some(Image {
+                id: NEW.to_owned(),
+                ..Image::default()
+            }),
+            ..Status::default()
+        },
+    )?;
+
+    // ADMIN-B58: an administrator is told a release waits; a member is not, and may not ask.
+    app.get(route!(updates::index)?)
+        .acting_as(&admin)
+        .await
+        .assert_inertia()
+        .equals("update.state", "available")
+        .equals("user.update_available", true);
+    app.get("/")
+        .acting_as(&member)
+        .await
+        .assert_inertia()
+        .equals("user.update_available", false);
+    for refused in [
+        app.post(route!(update_checks::store)?)
+            .from("/")
+            .acting_as(&member)
+            .await,
+        app.post(route!(updates::store)?)
+            .from("/")
+            .acting_as(&member)
+            .form(json!({ "id": NEW }))
+            .await,
+        app.get(route!(update_statuses::show)?).acting_as(&member).await,
+    ] {
+        refused.assert_status(403);
+    }
+    assert_eq!(store.take_commands(), vec![]);
+
+    app.post(route!(update_checks::store)?)
+        .from("/")
+        .acting_as(&admin)
+        .await
+        .assert_redirect_back_without_errors();
+    app.post(route!(updates::store)?)
+        .from("/")
+        .acting_as(&admin)
+        .form(json!({ "id": NEW }))
+        .await
+        .assert_redirect_back_without_errors()
+        .assert_session_has("status", "update-started");
+    app.post(route!(updates::store)?)
+        .from("/")
+        .acting_as(&admin)
+        .form(json!({}))
+        .await
+        .assert_redirect_back_with_errors(&["id"]);
+
+    assert_eq!(
+        store.take_commands(),
+        vec![Command::Check, Command::Install { id: NEW.to_owned() }]
+    );
+    assert_eq!(
+        AuditEntry::query()
+            .filter(AuditEntry::action.like("updater.%"))
+            .count()
+            .await?,
+        2
+    );
+
+    // ADMIN-B59: the page follows an update through the status alone.
+    app.get(route!(update_statuses::show)?)
+        .acting_as(&admin)
+        .await
+        .assert_ok()
+        .assert_json_path("state", "available");
+
+    Ok(())
+}

@@ -1,0 +1,732 @@
+//! ADMIN-B56: the update cycle. The `updater` service runs the app's own image with the Docker
+//! socket and `updater:run`; the app never talks to Docker. It announces a new image of the app's
+//! channel, and installs it when Administration asks: back up, swap the container, verify, and put
+//! the previous container back when the new one does not come up.
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+
+use laravel::process::Process;
+use laravel::task;
+use laravel::time::{Span, ToSpan};
+use serde_json::{Value, json};
+
+use crate::actions::audit;
+use crate::config::services::Operations;
+use crate::models::{AuditEntry, User};
+use crate::support::updater::{Command, Image, NEXT, PREVIOUS, Phase, State, Status, Store, recreation};
+
+pub struct Updater {
+    pub store: Store,
+    /// Docker's unix socket.
+    pub socket: String,
+    /// The compose service that is the app.
+    pub service: String,
+    /// Seconds between two checks of the channel.
+    pub interval: u64,
+    /// Seconds a new container has to become healthy.
+    pub health_timeout: u64,
+    /// Seconds a container gets to stop.
+    pub stop_timeout: u64,
+    /// Milliseconds between two looks at the new container while it starts.
+    pub pause: i64,
+    /// This container, as Docker names it: its id or name.
+    pub own: String,
+}
+
+/// Where the app and the updater meet: `storage/app/updater` by default.
+pub fn dir() -> PathBuf {
+    PathBuf::from(&laravel::config().section::<Operations>().updater_dir)
+}
+
+/// ADMIN-B56: what the updater last reported; `None` where no updater runs.
+pub fn status() -> Option<Status> {
+    Store { dir: dir() }.status()
+}
+
+/// ADMIN-B58: a new release waits for Install now.
+pub fn announced() -> bool {
+    status().is_some_and(|status| status.state == "available")
+}
+
+/// ADMIN-B57: Install now names the image the administrator saw.
+#[laravel::input]
+#[validate(authenticated)]
+pub struct InstallUpdate {
+    #[validate(required, max_length(200))]
+    pub id: String,
+}
+
+/// ADMIN-B57: leaves Check now or Install now for the updater, and records who asked.
+pub async fn ask(actor: &User, command: Command) -> laravel::Result<()> {
+    let action = match &command {
+        Command::Check => "updater.update_check",
+        Command::Install { .. } => "updater.update_install",
+    };
+    let about = match &command {
+        Command::Check => serde_json::json!({}),
+        Command::Install { id } => serde_json::json!({ "id": id }),
+    };
+
+    Store { dir: dir() }.ask(&command)?;
+    audit::record_change(Some(actor), action, AuditEntry::WORKSPACE, about).await
+}
+
+impl Updater {
+    pub fn from_env() -> Self {
+        let seconds = |key: &str, otherwise: u64| {
+            std::env::var(key)
+                .ok()
+                .and_then(|text| text.parse().ok())
+                .unwrap_or(otherwise)
+        };
+
+        Self {
+            store: Store { dir: dir() },
+            socket: std::env::var("ENAN_DOCKER_SOCKET").unwrap_or_else(|_| "/var/run/docker.sock".to_owned()),
+            service: std::env::var("ENAN_APP_SERVICE").unwrap_or_else(|_| "app".to_owned()),
+            interval: seconds("ENAN_UPDATE_INTERVAL_SECONDS", 86_400),
+            health_timeout: seconds("ENAN_HEALTH_TIMEOUT_SECONDS", 180),
+            stop_timeout: seconds("ENAN_STOP_TIMEOUT_SECONDS", 35),
+            pause: 3_000,
+            // Docker names a container's host after its id.
+            own: std::env::var("HOSTNAME").unwrap_or_default(),
+        }
+    }
+
+    /// Runs until stopped: takes over from the updater that started this one, finishes or
+    /// reverses an update a restart interrupted, checks at start and every interval, and answers
+    /// Administration's requests within a few seconds.
+    pub async fn run(&self) -> laravel::Result<()> {
+        // The app runs as another user than this updater, and leaves its requests here.
+        fs::create_dir_all(self.store.commands())?;
+        fs::set_permissions(self.store.commands(), fs::Permissions::from_mode(0o777))?;
+
+        self.take_over().await?;
+        self.recover().await?;
+        self.check().await?;
+
+        let mut since_check = 0;
+
+        loop {
+            task::sleep(5.seconds()).await;
+            since_check += 5;
+
+            for command in self.store.take_commands() {
+                match command {
+                    Command::Check => self.check().await?,
+                    Command::Install { id } => {
+                        if self.install(&id).await? {
+                            // Replaced by a new updater: it stops this one.
+                            return std::future::pending().await;
+                        }
+                    }
+                }
+                since_check = 0;
+            }
+
+            if since_check >= self.interval {
+                self.check().await?;
+                since_check = 0;
+            }
+        }
+    }
+
+    /// Pulls the app's channel and announces an image that is not the running one. A failure is
+    /// reported in the status, never raised: the next check tries again.
+    pub async fn check(&self) -> laravel::Result<()> {
+        let mut status = self.store.status().unwrap_or_default();
+
+        status.interval_seconds = self.interval;
+        status.last_check_at = Some(laravel::now().timestamp());
+
+        match self.look().await {
+            Ok((running, candidate)) => {
+                status.running = Some(running);
+                // A finished update's outcome stays until there is something new to say.
+                if candidate.is_some() {
+                    status.state = "available".to_owned();
+                    status.step = None;
+                    status.error = None;
+                } else if matches!(status.state.as_str(), "" | "checking" | "available") {
+                    status.state = "checked".to_owned();
+                    status.error = None;
+                }
+                status.candidate = candidate;
+            }
+            Err(error) => {
+                if matches!(status.state.as_str(), "" | "checking") {
+                    status.state = "checked".to_owned();
+                }
+                status.error = Some(error.to_string());
+            }
+        }
+
+        self.store.write("status.json", &status)?;
+
+        Ok(())
+    }
+
+    /// The running image and, when the channel has moved, the image it moved to.
+    async fn look(&self) -> laravel::Result<(Image, Option<Image>)> {
+        let app = self.app().await?;
+        let reference = app["Config"]["Image"].as_str().unwrap_or_default().to_owned();
+        let running = Image::of(&self.image(app["Image"].as_str().unwrap_or_default()).await?);
+
+        self.pull(&reference).await?;
+
+        let latest = Image::of(&self.image(&reference).await?);
+
+        Ok(if latest.id == running.id {
+            (running, None)
+        } else {
+            (running, Some(latest))
+        })
+    }
+
+    /// Installs the announced image. `true` when a new updater was started to replace this one.
+    pub async fn install(&self, id: &str) -> laravel::Result<bool> {
+        let app = self.app().await?;
+        let reference = app["Config"]["Image"].as_str().unwrap_or_default().to_owned();
+        let target = Image::of(&self.image(&reference).await?);
+        let old_image = self.image(app["Image"].as_str().unwrap_or_default()).await?;
+        let previous = Image::of(&old_image);
+
+        // The channel moved again since the administrator looked, or nothing is new: announce what is true now.
+        if target.id != id || target.id == previous.id {
+            self.check().await?;
+            return Ok(false);
+        }
+
+        let mut status = self.store.status().unwrap_or_default();
+        status.state = "updating".to_owned();
+        status.step = Some("backup".to_owned());
+        status.error = None;
+        status.log = None;
+        status.started_at = Some(laravel::now().timestamp());
+        status.finished_at = None;
+        self.store.write("status.json", &status)?;
+
+        let app_id = app["Id"].as_str().unwrap_or_default().to_owned();
+        let name = app["Name"]
+            .as_str()
+            .unwrap_or_default()
+            .trim_start_matches('/')
+            .to_owned();
+
+        let backup = match self.backup(&app_id).await {
+            Ok(backup) => backup,
+            Err(error) => {
+                // Nothing was touched yet: the app keeps running as it was.
+                status.state = "rolled_back".to_owned();
+                status.error = Some(error.to_string());
+                status.finished_at = Some(laravel::now().timestamp());
+                self.store.write("status.json", &status)?;
+
+                return Ok(false);
+            }
+        };
+
+        status.backup = Some(backup.clone());
+        status.restore_command = Some(format!(
+            "docker compose exec {} ./enan-rust backup:restore {backup}",
+            self.service
+        ));
+        status.step = Some("switch".to_owned());
+        self.store.write("status.json", &status)?;
+
+        let mut state = State {
+            phase: Phase::Switching,
+            target: Some(target.clone()),
+            previous: Some(previous),
+            previous_container: Some(app_id.clone()),
+            name: Some(name.clone()),
+            backup: Some(backup),
+        };
+        self.store.write("state.json", &state)?;
+
+        let switched = async {
+            self.docker(
+                "POST",
+                &format!("/containers/{app_id}/stop?t={}", self.stop_timeout),
+                None,
+            )
+            .await?;
+            self.docker(
+                "POST",
+                &format!("/containers/{app_id}/rename?name={name}{PREVIOUS}"),
+                None,
+            )
+            .await?;
+
+            let created = self
+                .docker(
+                    "POST",
+                    &format!("/containers/create?name={name}"),
+                    Some(recreation(&app, &old_image, &target)),
+                )
+                .await?;
+            let new_id = created["Id"].as_str().unwrap_or_default().to_owned();
+
+            state.phase = Phase::Verifying;
+            self.store.write("state.json", &state)?;
+            self.docker("POST", &format!("/containers/{new_id}/start"), None)
+                .await?;
+
+            status.step = Some("verify".to_owned());
+            self.store.write("status.json", &status)?;
+
+            self.verify(&new_id, &target).await
+        }
+        .await;
+
+        match switched {
+            Ok(()) => {
+                self.complete(&state, status).await?;
+                self.succeed_self(&target).await
+            }
+            Err(error) => {
+                self.roll_back(&state, status, &error.to_string()).await?;
+                Ok(false)
+            }
+        }
+    }
+
+    /// Finishes or reverses an update that a restart of the updater interrupted.
+    pub async fn recover(&self) -> laravel::Result<()> {
+        let state = self.store.state();
+        let (Some(name), Some(previous), Some(target)) = (&state.name, &state.previous_container, &state.target) else {
+            return Ok(());
+        };
+        if state.phase == Phase::Idle {
+            return Ok(());
+        }
+
+        let status = self.store.status().unwrap_or_default();
+        let current = self.docker("GET", &format!("/containers/{name}/json"), None).await.ok();
+        let new_id = current
+            .as_ref()
+            .and_then(|container| container["Id"].as_str())
+            .filter(|id| id != previous);
+
+        match new_id {
+            Some(id) => match self.verify(id, target).await {
+                Ok(()) => self.complete(&state, status).await,
+                Err(error) => self.roll_back(&state, status, &error.to_string()).await,
+            },
+            None => {
+                self.roll_back(&state, status, "the updater stopped before the new container was made")
+                    .await
+            }
+        }
+    }
+
+    /// Waits until the container runs and its `/health` reaches the database and names the image.
+    async fn verify(&self, id: &str, expected: &Image) -> laravel::Result<()> {
+        let started = std::time::Instant::now();
+
+        loop {
+            let waiting_for = match self.docker("GET", &format!("/containers/{id}/json"), None).await {
+                // With a restart policy a container that exits is started again, so a restart is a stop.
+                Ok(container)
+                    if container["State"]["Running"] != json!(true)
+                        || container["State"]["Restarting"] == json!(true)
+                        || container["RestartCount"].as_u64().is_some_and(|count| count > 0) =>
+                {
+                    return Err(laravel::Error::msg("the container stopped"));
+                }
+                Ok(container) => match self.health(&container).await {
+                    Ok(health) if health["db"] != json!(true) => "/health reports db: false".to_owned(),
+                    Ok(health) => match (&expected.revision, health["revision"].as_str()) {
+                        (Some(expected), found) if found != Some(expected.as_str()) => {
+                            format!(
+                                "/health reports revision {}, expected {expected}",
+                                found.unwrap_or("none")
+                            )
+                        }
+                        _ => return Ok(()),
+                    },
+                    Err(error) => error.to_string(),
+                },
+                Err(error) => error.to_string(),
+            };
+
+            if started.elapsed().as_secs() >= self.health_timeout {
+                return Err(laravel::Error::msg(format!(
+                    "not healthy within {} seconds: {waiting_for}",
+                    self.health_timeout
+                )));
+            }
+            task::sleep(self.pause.milliseconds()).await;
+        }
+    }
+
+    /// Removes the replaced container; its image stays as the way back.
+    async fn complete(&self, state: &State, mut status: Status) -> laravel::Result<()> {
+        if let Some(previous) = &state.previous_container {
+            let _ = self
+                .docker("DELETE", &format!("/containers/{previous}?force=1"), None)
+                .await;
+        }
+
+        self.store.write("state.json", &State::default())?;
+
+        status.state = "updated".to_owned();
+        status.step = None;
+        status.error = None;
+        status.running = state.target.clone();
+        status.candidate = None;
+        status.finished_at = Some(laravel::now().timestamp());
+        self.store.write("status.json", &status)?;
+
+        Ok(())
+    }
+
+    /// Puts the previous container back after a failed switch or verification. The database is
+    /// never restored: the status names the backup and the command, for a person.
+    async fn roll_back(&self, state: &State, mut status: Status, cause: &str) -> laravel::Result<()> {
+        let (Some(name), Some(previous)) = (&state.name, &state.previous_container) else {
+            return Ok(());
+        };
+
+        let reversed = async {
+            if let Ok(current) = self.docker("GET", &format!("/containers/{name}/json"), None).await
+                && let Some(id) = current["Id"].as_str().filter(|id| id != previous)
+            {
+                status.log = self.logs(id).await.ok();
+                // Stopped first, so it gets its grace period rather than the kill a forced remove sends.
+                let _ = self
+                    .docker("POST", &format!("/containers/{id}/stop?t={}", self.stop_timeout), None)
+                    .await;
+                self.docker("DELETE", &format!("/containers/{id}?force=1"), None)
+                    .await?;
+            }
+
+            // Already back under its own name when the rename never happened.
+            let _ = self
+                .docker("POST", &format!("/containers/{previous}/rename?name={name}"), None)
+                .await;
+            self.docker("POST", &format!("/containers/{previous}/start"), None)
+                .await
+        }
+        .await;
+
+        status.finished_at = Some(laravel::now().timestamp());
+        status.running = state.previous.clone();
+
+        match reversed {
+            Ok(_) => {
+                self.store.write("state.json", &State::default())?;
+                status.state = "rolled_back".to_owned();
+                status.error = Some(cause.to_owned());
+            }
+            // The phase is kept: the next start of the updater tries to put the container back again.
+            Err(error) => {
+                status.state = "rollback_failed".to_owned();
+                status.error = Some(format!("{cause}; rolling back also failed: {error}"));
+            }
+        }
+
+        self.store.write("status.json", &status)?;
+
+        Ok(())
+    }
+
+    /// The app's image is the updater's too. When this container still runs the previous one, a
+    /// new updater is started on the new image; it stops this one and takes its name (`take_over`).
+    async fn succeed_self(&self, target: &Image) -> laravel::Result<bool> {
+        let own = self
+            .docker("GET", &format!("/containers/{}/json", self.own), None)
+            .await?;
+
+        if own["Image"].as_str() == Some(target.id.as_str()) || own["Config"]["Image"] == Value::Null {
+            return Ok(false);
+        }
+
+        let name = own["Name"].as_str().unwrap_or_default().trim_start_matches('/');
+        let own_image = self.image(own["Image"].as_str().unwrap_or_default()).await?;
+        let created = self
+            .docker(
+                "POST",
+                &format!("/containers/create?name={name}{NEXT}"),
+                Some(recreation(&own, &own_image, target)),
+            )
+            .await?;
+
+        self.docker(
+            "POST",
+            &format!("/containers/{}/start", created["Id"].as_str().unwrap_or_default()),
+            None,
+        )
+        .await?;
+
+        Ok(true)
+    }
+
+    /// A new updater's first act: stop and remove the one that started it, and take its name.
+    async fn take_over(&self) -> laravel::Result<()> {
+        let own = self
+            .docker("GET", &format!("/containers/{}/json", self.own), None)
+            .await?;
+        let Some(name) = own["Name"]
+            .as_str()
+            .and_then(|name| name.trim_start_matches('/').strip_suffix(NEXT))
+        else {
+            return Ok(());
+        };
+
+        if self
+            .docker("GET", &format!("/containers/{name}/json"), None)
+            .await
+            .is_ok()
+        {
+            let _ = self
+                .docker("POST", &format!("/containers/{name}/stop?t=10"), None)
+                .await;
+            self.docker("DELETE", &format!("/containers/{name}?force=1"), None)
+                .await?;
+        }
+        self.docker("POST", &format!("/containers/{}/rename?name={name}", self.own), None)
+            .await?;
+
+        Ok(())
+    }
+
+    /// The app's container: the compose service beside this one.
+    async fn app(&self) -> laravel::Result<Value> {
+        let own = self
+            .docker("GET", &format!("/containers/{}/json", self.own), None)
+            .await?;
+        let project = own["Config"]["Labels"]["com.docker.compose.project"]
+            .as_str()
+            .ok_or_else(|| laravel::Error::msg("the updater is not a compose service; it cannot find the app"))?;
+        let filters = json!({ "label": [
+            format!("com.docker.compose.project={project}"),
+            format!("com.docker.compose.service={}", self.service),
+        ]});
+        let found = self
+            .docker(
+                "GET",
+                &format!("/containers/json?all=1&filters={}", urlencode(&filters.to_string())),
+                None,
+            )
+            .await?;
+        // Not the container an unfinished update set aside.
+        let id = found
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|container| {
+                !container["Names"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .any(|name| name.as_str().is_some_and(|name| name.ends_with(PREVIOUS)))
+            })
+            .and_then(|container| container["Id"].as_str())
+            .ok_or_else(|| laravel::Error::msg(format!("no container of the service {}", self.service)))?;
+
+        self.docker("GET", &format!("/containers/{id}/json"), None).await
+    }
+
+    async fn image(&self, name: &str) -> laravel::Result<Value> {
+        self.docker("GET", &format!("/images/{name}/json"), None).await
+    }
+
+    /// Downloads whatever the reference names now. Slow on a new release, so it has its own deadline.
+    async fn pull(&self, reference: &str) -> laravel::Result<()> {
+        let (repository, tag) = match reference.rsplit_once(':') {
+            Some((repository, tag)) if !tag.contains('/') => (repository, tag),
+            _ => (reference, "latest"),
+        };
+        let path = format!(
+            "/images/create?fromImage={}&tag={}",
+            urlencode(repository),
+            urlencode(tag)
+        );
+        let (code, body) = self.request("POST", &path, None, 30.minutes()).await?;
+
+        // Docker answers 200 and reports a failed pull in the stream.
+        if code >= 300 || body.contains("\"error\"") {
+            return Err(laravel::Error::msg(format!(
+                "pulling {reference} failed: {}",
+                tail(&body, 3)
+            )));
+        }
+
+        Ok(())
+    }
+
+    /// Runs the app's own backup command in its container and returns the backup's id.
+    async fn backup(&self, container: &str) -> laravel::Result<String> {
+        let exec = self
+            .docker(
+                "POST",
+                &format!("/containers/{container}/exec"),
+                Some(json!({ "Cmd": ["./enan-rust", "backup:create"], "AttachStdout": true, "AttachStderr": true })),
+            )
+            .await?;
+        let exec_id = exec["Id"].as_str().unwrap_or_default();
+        let (_, output) = self
+            .request(
+                "POST",
+                &format!("/exec/{exec_id}/start"),
+                Some(json!({ "Detach": false })),
+                30.minutes(),
+            )
+            .await?;
+        let finished = self.docker("GET", &format!("/exec/{exec_id}/json"), None).await?;
+
+        if finished["ExitCode"] != json!(0) {
+            return Err(laravel::Error::msg(format!(
+                "backup:create failed: {}",
+                tail(&output, 5)
+            )));
+        }
+
+        // The stream frames each line with a binary header, so the id is searched for, not parsed.
+        output
+            .rsplit_once("{\"id\":\"")
+            .and_then(|(_, rest)| rest.split('"').next())
+            .filter(|id| !id.is_empty())
+            .map(str::to_owned)
+            .ok_or_else(|| laravel::Error::msg("backup:create printed no backup id"))
+    }
+
+    async fn logs(&self, container: &str) -> laravel::Result<String> {
+        let (_, output) = self
+            .request(
+                "GET",
+                &format!("/containers/{container}/logs?stdout=1&stderr=1&tail=50"),
+                None,
+                1.minutes(),
+            )
+            .await?;
+
+        // Each line carries an eight-byte header; what is not text is dropped.
+        Ok(output
+            .chars()
+            .filter(|letter| !letter.is_control() || *letter == '\n')
+            .collect())
+    }
+
+    /// The container's `/health`, asked on a network this container shares with it.
+    async fn health(&self, container: &Value) -> laravel::Result<Value> {
+        let own = self
+            .docker("GET", &format!("/containers/{}/json", self.own), None)
+            .await?;
+        let shared = |network: &&String| own["NetworkSettings"]["Networks"].get(network.as_str()).is_some();
+        let networks = container["NetworkSettings"]["Networks"].as_object();
+        let address = networks
+            .into_iter()
+            .flat_map(|networks| networks.iter())
+            .filter(|(network, _)| shared(network))
+            .find_map(|(_, endpoint)| endpoint["IPAddress"].as_str().filter(|address| !address.is_empty()))
+            .ok_or_else(|| laravel::Error::msg("the new container shares no network with the updater"))?;
+        // Outside local development the app answers only for the host in APP_URL.
+        let host = laravel::config()
+            .app
+            .url
+            .split("://")
+            .last()
+            .unwrap_or_default()
+            .to_owned();
+        let result = Process::new([
+            "curl".to_owned(),
+            "-sS".to_owned(),
+            "-m".to_owned(),
+            "5".to_owned(),
+            "-H".to_owned(),
+            format!("Host: {host}"),
+            format!("http://{address}:8000/health"),
+        ])
+        .run()
+        .await?;
+
+        if result.failed() {
+            return Err(laravel::Error::msg(format!(
+                "/health: {}",
+                result.error_output().trim()
+            )));
+        }
+
+        Ok(serde_json::from_str(&result.output())?)
+    }
+
+    /// One call of Docker's API that must succeed, as JSON (null for an empty answer).
+    async fn docker(&self, method: &str, path: &str, body: Option<Value>) -> laravel::Result<Value> {
+        let (code, text) = self.request(method, path, body, 2.minutes()).await?;
+
+        if code >= 300 {
+            let message = serde_json::from_str::<Value>(&text)
+                .ok()
+                .and_then(|answer| answer["message"].as_str().map(str::to_owned))
+                .unwrap_or(text);
+
+            return Err(laravel::Error::msg(format!(
+                "Docker answered {code} to {method} {path}: {message}"
+            )));
+        }
+
+        Ok(serde_json::from_str(&text).unwrap_or(Value::Null))
+    }
+
+    /// curl is in the image and speaks to a unix socket, so Docker needs no client library here.
+    async fn request(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<Value>,
+        deadline: Span,
+    ) -> laravel::Result<(u16, String)> {
+        let mut command = vec![
+            "curl".to_owned(),
+            "-sS".to_owned(),
+            "--unix-socket".to_owned(),
+            self.socket.clone(),
+            "-X".to_owned(),
+            method.to_owned(),
+            format!("http://docker{path}"),
+            "-w".to_owned(),
+            "\n%{http_code}".to_owned(),
+        ];
+        if let Some(body) = body {
+            command.extend([
+                "-H".to_owned(),
+                "Content-Type: application/json".to_owned(),
+                "--data-binary".to_owned(),
+                body.to_string(),
+            ]);
+        }
+
+        let result = Process::new(command).timeout(deadline).run().await?;
+
+        if result.failed() {
+            return Err(laravel::Error::msg(format!(
+                "Docker did not answer {method} {path}: {}",
+                result.error_output().trim()
+            )));
+        }
+
+        let output = result.output().into_owned();
+        let (text, code) = output.rsplit_once('\n').unwrap_or(("", output.as_str()));
+
+        Ok((code.trim().parse().unwrap_or(0), text.to_owned()))
+    }
+}
+
+fn tail(text: &str, lines: usize) -> String {
+    let all: Vec<&str> = text.lines().collect();
+
+    all[all.len().saturating_sub(lines)..].join("\n")
+}
+
+fn urlencode(text: &str) -> String {
+    text.bytes()
+        .map(|byte| match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' => (byte as char).to_string(),
+            other => format!("%{other:02X}"),
+        })
+        .collect()
+}

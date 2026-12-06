@@ -6,7 +6,7 @@ test('ADMIN-B40: the pages are grouped as Workspace, Work and strategy, and Main
     expect(adminSections.map((section) => section.pages.map((entry) => entry.page))).toEqual([
         ['settings', 'users', 'signin', 'mail'],
         ['tasks', 'notes', 'objectives'],
-        ['backups', 'jobs', 'audit'],
+        ['backups', 'updates', 'jobs', 'audit'],
     ]);
 });
 

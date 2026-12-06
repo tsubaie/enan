@@ -246,9 +246,11 @@ function MobileNav() {
                             aria-hidden={true}
                         />
                         {/* NOTIF-B04: a phone has no bell, so the way to the notifications says some are unread. */}
-                        {unread > 0 && (
+                        {(unread > 0 || user?.update_available) && (
                             <span className="absolute -end-1 -top-0.5 size-2 rounded-full bg-accent">
-                                <span className="sr-only">{t('notifications.unread', { count: unread })}</span>
+                                <span className="sr-only">
+                                    {unread > 0 ? t('notifications.unread', { count: unread }) : t('updateAvailable')}
+                                </span>
                             </span>
                         )}
                     </span>
@@ -302,7 +304,13 @@ function MobileNav() {
                                     strokeWidth={1.75}
                                     aria-hidden={true}
                                 />
-                                <span className="min-w-0 truncate">{t('admin')}</span>
+                                <span className="min-w-0 flex-1 truncate">{t('admin')}</span>
+                                {user.update_available && (
+                                    <span
+                                        className="size-2 shrink-0 rounded-full bg-accent"
+                                        title={t('updateAvailable')}
+                                    />
+                                )}
                             </Link>
                         )}
                     </nav>
@@ -482,10 +490,14 @@ function AccountMenu({ user }: { user: NonNullable<SharedProps['user']> }) {
     return (
         <Popover open={open} onOpenChange={setOpen}>
             <PopoverTrigger
-                aria-label={t('account')}
-                className="inline-flex size-9 items-center justify-center rounded-full transition-colors outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
+                aria-label={user.update_available ? `${t('account')}, ${t('updateAvailable')}` : t('account')}
+                className="relative inline-flex size-9 items-center justify-center rounded-full transition-colors outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
             >
                 <Avatar name={user.name} size="sm" />
+                {/* ADMIN-B58: a new release waits for Install now. */}
+                {user.update_available && (
+                    <span className="absolute end-0.5 top-0.5 size-2.5 rounded-full bg-accent ring-2 ring-bg" />
+                )}
             </PopoverTrigger>
             <PopoverContent align="end" className="w-64 p-1.5">
                 <div className="grid gap-0.5 border-b px-2.5 pt-1.5 pb-2.5 text-start">
@@ -502,9 +514,16 @@ function AccountMenu({ user }: { user: NonNullable<SharedProps['user']> }) {
                         {t('account')}
                     </Link>
                     {user.is_admin && (
-                        <Link href="/admin" className={menuItem} onClick={() => setOpen(false)}>
+                        <Link
+                            href={user.update_available ? '/admin/updates' : '/admin'}
+                            className={menuItem}
+                            onClick={() => setOpen(false)}
+                        >
                             <Settings aria-hidden={true} className="size-4" />
-                            {t('admin')}
+                            <span className="flex-1">{t('admin')}</span>
+                            {user.update_available && (
+                                <span className="size-2 shrink-0 rounded-full bg-accent" title={t('updateAvailable')} />
+                            )}
                         </Link>
                     )}
                     <Link
