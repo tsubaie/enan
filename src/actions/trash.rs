@@ -5,7 +5,7 @@ use laravel::time::ToSpan;
 use serde_json::json;
 
 use crate::actions::{audit, settings};
-use crate::models::AuditEntry;
+use crate::models::{AuditEntry, Kpi, KpiReading, KpiTarget};
 
 /// ADMIN-B48: deletes for good what has been in the trash longer than `retention.trash_days`
 /// (0 means never), with the item's own parts, and only while nothing else, live or trashed, still
@@ -19,7 +19,7 @@ pub async fn purge() -> laravel::Result<u64> {
         return Ok(0);
     }
 
-    let before = laravel::now() - i64::try_from(days).unwrap_or(3650).days();
+    let before = (laravel::now() - i64::try_from(days).unwrap_or(3650).days()).timestamp();
 
     db::transaction(async |_| {
         let (mut tasks, mut notes, mut people, mut committees, mut kpis, mut objectives) = (0, 0, 0, 0, 0, 0);
@@ -55,9 +55,7 @@ pub async fn purge() -> laravel::Result<u64> {
             )
             .delete()
             .await?;
-            let pass_kpis = db::query!("DELETE FROM kpis WHERE deleted_at < {before}")
-                .delete()
-                .await?;
+            let pass_kpis = Kpi::query().filter(Kpi::deleted_at.lt(before)).delete().await?;
 
             objectives += db::query!(
                 "DELETE FROM objectives WHERE deleted_at < {before}
@@ -78,10 +76,12 @@ pub async fn purge() -> laravel::Result<u64> {
         }
 
         // A KPI's readings and targets go with it; the ones deleted on their own go by their own date.
-        let readings = db::query!("DELETE FROM kpi_readings WHERE deleted_at < {before}")
+        let readings = KpiReading::query()
+            .filter(KpiReading::deleted_at.lt(before))
             .delete()
             .await?;
-        let targets = db::query!("DELETE FROM kpi_targets WHERE deleted_at < {before}")
+        let targets = KpiTarget::query()
+            .filter(KpiTarget::deleted_at.lt(before))
             .delete()
             .await?;
 
@@ -90,7 +90,8 @@ pub async fn purge() -> laravel::Result<u64> {
             "DELETE FROM comments WHERE
              (entity_type = 'task' AND entity_id NOT IN (SELECT id FROM tasks))
              OR (entity_type = 'note' AND entity_id NOT IN (SELECT id FROM notes))
-             OR (entity_type = 'person' AND entity_id NOT IN (SELECT id FROM people))"
+             OR (entity_type = 'person' AND entity_id NOT IN (SELECT id FROM people))
+             OR (entity_type = 'kpi' AND entity_id NOT IN (SELECT id FROM kpis))"
         )
         .delete()
         .await?;

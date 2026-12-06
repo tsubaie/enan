@@ -110,6 +110,19 @@ async fn admin_b48_subtasks_comments_and_a_kpis_readings_go_with_what_is_purged(
     let live = Task::factory().create().await?;
     let (gone, kept) = (comment(&parent).await?, comment(&live).await?);
     let kpi = Kpi::factory().trashed().create().await?;
+    let live_kpi = Kpi::factory().create().await?;
+    let gone_kpi_comment = create!(Comment {
+        entity_type: "kpi",
+        entity_id: kpi.id,
+        body: "a kpi comment",
+    })
+    .await?;
+    let kept_kpi_comment = create!(Comment {
+        entity_type: "kpi",
+        entity_id: live_kpi.id,
+        body: "a live kpi comment",
+    })
+    .await?;
     let reading = create!(KpiReading {
         kpi_id: kpi.id,
         reading_date: laravel::now().date(),
@@ -127,7 +140,10 @@ async fn admin_b48_subtasks_comments_and_a_kpis_readings_go_with_what_is_purged(
     // Only the comments of what was purged go.
     assert!(Comment::find(gone.id).await?.is_none());
     assert!(Comment::find(kept.id).await?.is_some());
+    assert!(Comment::find(gone_kpi_comment.id).await?.is_none());
+    assert!(Comment::find(kept_kpi_comment.id).await?.is_some());
     assert!(Task::find(live.id).await?.is_some());
+    assert!(Kpi::find(live_kpi.id).await?.is_some());
 
     Ok(())
 }

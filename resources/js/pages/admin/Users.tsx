@@ -1,6 +1,6 @@
-import { Form, Head, router, usePage } from '@inertiajs/react';
+import { Form, Head, usePage } from '@inertiajs/react';
 import { Plus } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { Avatar } from '@/components/Avatar';
@@ -40,9 +40,6 @@ export default function Users({ members, people }: Props) {
     const [selected, setSelected] = useState<string | null>(null);
     const [adding, setAdding] = useState(false);
     const member = members.find((one) => one.id === selected);
-
-    // ADMIN-B06: the directory is asked for once the page is up; only the edit dialog needs it.
-    useEffect(() => router.reload({ only: ['people'] }), []);
 
     return (
         <>

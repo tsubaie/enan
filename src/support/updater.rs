@@ -138,10 +138,7 @@ impl Store {
         let commands = Store { dir: self.commands() };
 
         // Named by the clock to the nanosecond, so requests are read in the order they were made.
-        let at = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos();
+        let at = laravel::now().timestamp().as_nanosecond().max(0);
 
         commands.write(&format!("{at:020}-{}.json", laravel::str::uuid7()), command)
     }

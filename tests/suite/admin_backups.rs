@@ -5,6 +5,7 @@ use app::actions::backups;
 use app::http::handlers::{backup_downloads, backups as handler, exports, sessions};
 use app::jobs::CreateBackup;
 use app::models::{AuditEntry, User};
+use laravel::process;
 use laravel::queue;
 use laravel::testing::prelude::*;
 
@@ -263,6 +264,59 @@ async fn admin_b14_the_export_holds_each_table_and_no_secret(app: Application) -
             .await?,
         2
     );
+
+    Ok(())
+}
+
+fn backup_job_folder() -> PathBuf {
+    std::env::temp_dir().join(format!("enan-rust-test-{}-backup-job", std::process::id()))
+}
+
+fn app_with_backup_dir() -> Application {
+    app::testing::configure()
+        .with_env("BACKUP_DIR", backup_job_folder().to_string_lossy())
+        .create()
+}
+
+#[laravel::test(app = app_with_backup_dir)]
+async fn admin_b12_create_backup_job_writes_and_audits_manual_and_scheduled_runs(
+    app: Application,
+) -> laravel::Result<()> {
+    let dir = backup_job_folder();
+    let _ = fs::remove_dir_all(&dir);
+    let admin = User::factory().admin().create().await?;
+    let processes = process::fake()
+        .with(
+            "pg_dump *",
+            process::result().failed_to_start(std::io::ErrorKind::NotFound),
+        )
+        .with("docker compose exec *", "fake-pg-dump-bytes");
+
+    app.job(CreateBackup {
+        requested_by: Some(admin.id),
+    })
+    .await
+    .assert_succeeded();
+    app.job(CreateBackup { requested_by: None }).await.assert_succeeded();
+
+    processes.assert_ran_where(|process| process.program() == "docker");
+    assert_eq!(backups::rows(&dir).len(), 2);
+
+    let entries = AuditEntry::query()
+        .filter(AuditEntry::action.eq("backup.created"))
+        .order_by(AuditEntry::id)
+        .get()
+        .await?;
+
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].actor_id, Some(admin.id));
+    assert_eq!(entries[0].details.as_ref().expect("details")["trigger"], "manual");
+    assert_eq!(entries[0].details.as_ref().expect("details")["bytes"], 18);
+    assert_eq!(entries[1].actor_id, None);
+    assert_eq!(entries[1].details.as_ref().expect("details")["trigger"], "scheduled");
+    assert_eq!(entries[1].details.as_ref().expect("details")["bytes"], 18);
+
+    let _ = fs::remove_dir_all(&dir);
 
     Ok(())
 }
