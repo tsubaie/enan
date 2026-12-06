@@ -17,7 +17,7 @@ import { cn } from '@/lib/cn';
 import { useCommitteeLabel } from '@/pages/committees/CommitteePicker';
 
 import { useDueLabel } from './due-label';
-import type { Task } from './types';
+import { progressOf, type Task } from './types';
 
 // Uniform single-row task card: title + quiet inline excerpt at the start, balanced metadata
 // cluster (context, subtasks, status, priority, due pill, owner avatar) at the trailing end.
@@ -25,6 +25,7 @@ export function TaskRow({ task, today }: { task: Task; today: string }) {
     const t = useTranslations('tasks');
     const excerpt = task.description?.replace(/\s+/gu, ' ').trim();
     const due = useDueLabel(today)(task);
+    const progress = progressOf(task);
     const committee = useCommitteeLabel();
     const status = task.status !== 'next_action' && task.status !== 'completed';
 
@@ -52,12 +53,8 @@ export function TaskRow({ task, today }: { task: Task; today: string }) {
                         </bdi>
                     </span>
                 )}
-                {task.subtasks && (
-                    <CardProgress
-                        done={task.subtasks.done}
-                        total={task.subtasks.total}
-                        label={t('progress', task.subtasks)}
-                    />
+                {progress && (
+                    <CardProgress done={progress.done} total={progress.total} label={t('progress', progress)} />
                 )}
                 {status && (
                     <Chip className="max-sm:h-auto max-sm:bg-transparent max-sm:px-0 max-sm:text-text-muted/80 max-sm:ring-0">

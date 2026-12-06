@@ -34,6 +34,13 @@ export type Task = {
     subtasks?: { done: number; total: number };
 };
 
+/**
+ * How far a row's checklist is. A save writes the record into its row, and the record's `subtasks`
+ * is the checklist itself, so until the list reloads a row may hold that array instead.
+ */
+export const progressOf = (task: Pick<Task, 'subtasks'>) =>
+    task.subtasks && !Array.isArray(task.subtasks) ? task.subtasks : undefined;
+
 /** A task in the trash or already completed is read, not edited. */
 export const isReadOnly = (task: Pick<TaskRecord, 'status' | 'deleted_at'>) =>
     task.deleted_at !== null || task.status === 'completed';

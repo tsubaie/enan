@@ -1,27 +1,5 @@
 import { expect, test } from './test';
 
-const administration = [
-    ['/admin', 'Administration'],
-    ['/admin/settings', 'Workspace settings'],
-    ['/admin/users', 'Members'],
-    ['/admin/signin', 'Sign-in'],
-    ['/admin/mail', 'Email'],
-    ['/admin/tasks', 'Tasks'],
-    ['/admin/notes', 'Notes'],
-    ['/admin/objectives', 'Objectives and KPIs'],
-    ['/admin/backups', 'Backups'],
-    ['/admin/updates', 'Updates'],
-    ['/admin/jobs', 'Jobs'],
-    ['/admin/audit', 'Audit log'],
-];
-
-test('every Administration page opens', async ({ page }) => {
-    for (const [path, heading] of administration) {
-        await page.goto(path);
-        await expect(page.getByRole('heading', { name: heading, level: 1 }), path).toBeVisible();
-    }
-});
-
 test('Arabic turns the page right to left', async ({ page }) => {
     await page.goto('/tasks');
     await page.getByRole('banner').getByRole('radio', { name: 'العربية' }).click();

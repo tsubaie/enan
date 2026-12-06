@@ -250,8 +250,8 @@ function SystemHealth({ props }: { props: DashboardProps }) {
     ];
 
     return (
-        <section aria-label={t('maintenance')} className="grid gap-2.5">
-            <h2 className="px-1 text-xs font-semibold text-text-muted">{t('maintenance')}</h2>
+        <section aria-label={t('groupMaintenance')} className="grid gap-2.5">
+            <h2 className="px-1 text-xs font-semibold text-text-muted">{t('groupMaintenance')}</h2>
             <ul className="grid gap-3 sm:grid-cols-2">
                 {rows.map((row) => {
                     const Icon = row.icon;
