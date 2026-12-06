@@ -553,3 +553,26 @@ async fn kpis_b26_attention_ranks_by_todays_reading_under_a_compared_period(app:
 
     Ok(())
 }
+
+#[laravel::test]
+async fn the_demonstration_scorecard_has_eight_kpis_in_every_status(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+
+    in_august(&app)?;
+    app.seed(app::seeders::kpis).await;
+    // A second run adds nothing.
+    app.seed(app::seeders::kpis).await;
+
+    app.get(route!(kpis::index)?)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("counts.all", 8)
+        .equals("counts.on_target", 3)
+        .equals("counts.near_target", 2)
+        .equals("counts.off_target", 1)
+        .equals("counts.no_target", 1)
+        .equals("counts.stale", 1);
+
+    Ok(())
+}

@@ -13,6 +13,7 @@ cp .env.example .env
 npm install
 cargo run -- migrate
 cargo run -- db:seed   # creates admin@example.local for local use only
+cargo run -- db:seed kpis   # optional: a sample scorecard of eight KPIs
 npm run dev            # the server, the queue worker and Vite together
 ```
 

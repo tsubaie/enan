@@ -1,3 +1,7 @@
+mod kpis;
+
+pub use kpis::kpis;
+
 use laravel::db::seeder;
 use laravel::model::create;
 
