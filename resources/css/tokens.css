@@ -707,6 +707,16 @@ mark.mention > i {
     background: var(--color-accent);
     mask: var(--figure) center / contain no-repeat;
 }
+/* In comments, mention pills stay quiet and neutral so they blend into the thread. */
+.comment-mentions mark.mention,
+.comment-mentions mark.mention-typed {
+    --pill: color-mix(in oklch, var(--color-text) 8%, transparent);
+    --pill-rim: color-mix(in oklch, var(--color-text) 14%, transparent);
+}
+.comment-mentions mark.mention > i,
+.comment-mentions mark.mention-typed > span:first-child::before {
+    background: var(--color-text-muted);
+}
 /* The × closes the pill, on the side the line ends: it sits in the room the field keeps after a
    mention (`ROOM`), and it alone is pressed through to (the copy is otherwise behind the field). */
 mark.mention-typed > span + span {
