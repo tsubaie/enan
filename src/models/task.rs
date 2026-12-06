@@ -9,7 +9,7 @@ use laravel::time::civil::Date;
 use laravel::time::{Timestamp, ToSpan};
 use serde::{Deserialize, Serialize};
 
-use crate::models::{Note, Person, User};
+use crate::models::{Committee, Note, Person, User};
 use crate::support::tasks::search_text;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
@@ -46,6 +46,8 @@ pub struct Task {
     pub completed_at: Option<Timestamp>,
     pub parent_id: Option<Uuid>,
     pub owner_id: Option<Uuid>,
+    /// COMM-I03: kept when the committee is archived or in the trash.
+    pub committee_id: Option<Uuid>,
     /// NOTES-I05: the one note this task came out of, if any.
     pub source_note_id: Option<Uuid>,
     #[default]
@@ -62,6 +64,8 @@ pub struct Task {
 
     #[belongs_to(foreign_key = "owner_id")]
     pub owner: BelongsTo<Option<Person>>,
+    #[belongs_to]
+    pub committee: BelongsTo<Option<Committee>>,
     // NOTES-I06: a note in the trash is still the note the task came from.
     #[belongs_to(foreign_key = "source_note_id")]
     pub source_note: BelongsTo<Option<Note>>,
@@ -163,6 +167,12 @@ impl TaskFactory {
         let owner = owner.id;
 
         self.state(move |task, _| task.owner_id(owner))
+    }
+
+    pub fn of_committee(self, committee: &Committee) -> Self {
+        let committee = committee.id;
+
+        self.state(move |task, _| task.committee_id(committee))
     }
 
     pub fn from_note(self, note: &Note) -> Self {

@@ -1,0 +1,58 @@
+import { cleanup, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vite-plus/test';
+
+import { renderWithMessages } from '@/testing/render';
+
+import { CommitteeRow } from './CommitteeRow';
+import type { Committee } from './types';
+
+afterEach(cleanup);
+
+const committee: Committee = {
+    id: '0195c1f0-0000-7000-8000-00000000000c',
+    revision: 1,
+    name: 'Audit Committee',
+    ownership: 'Board of directors',
+    scope: 'internal',
+    status: 'active',
+    stats: { open: 3, completed: 1, overdue: 2, today: 1 },
+    last_note_date: '2026-11-30',
+    deleted_at: null,
+};
+
+describe('CommitteeRow', () => {
+    it('COMM-B02: a card says whose the committee is, what is open, late and due today, and when it last met', () => {
+        renderWithMessages(<CommitteeRow committee={committee} />);
+
+        expect(screen.getByText('Audit Committee')).toBeTruthy();
+        expect(screen.getByText('Board of directors')).toBeTruthy();
+        expect(screen.getByText('3 open tasks')).toBeTruthy();
+        expect(screen.getByText('2 late').className).toContain('text-danger');
+        expect(screen.getByText('1 due today').className).toContain('text-accent');
+        expect(screen.getByRole('progressbar', { name: '1 of 4 tasks completed' })).toBeTruthy();
+        expect(screen.getByText('Last note: Nov 30, 2026')).toBeTruthy();
+        // The view and the group heading already say these.
+        expect(screen.queryByText('Internal')).toBeNull();
+        expect(screen.queryByText('Archived')).toBeNull();
+    });
+
+    it('COMM-B02: a committee with no work says so, and an archived one is marked', () => {
+        renderWithMessages(
+            <CommitteeRow
+                committee={{
+                    ...committee,
+                    status: 'archived',
+                    ownership: null,
+                    last_note_date: null,
+                    stats: { open: 0, completed: 0, overdue: 0, today: 0 },
+                }}
+            />,
+        );
+
+        expect(screen.getByText('No open tasks')).toBeTruthy();
+        expect(screen.queryByText(/late/u)).toBeNull();
+        expect(screen.queryByRole('progressbar')).toBeNull();
+        expect(screen.queryByText(/Last note/u)).toBeNull();
+        expect(screen.getByText('Archived')).toBeTruthy();
+    });
+});

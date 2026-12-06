@@ -10,6 +10,8 @@ import { useComments } from '@/entity/adapter/useComments';
 import { EntityComments } from '@/entity/core/EntityComments';
 import type { RecordApi } from '@/entity/core/types';
 import { cn } from '@/lib/cn';
+import { CommitteeSelect } from '@/pages/committees/CommitteePicker';
+import type { CommitteeChoice } from '@/pages/committees/types';
 
 import { Subtasks } from './Subtasks';
 import { DueDateField, OwnerSelect, PrioritySelect, StatusSelect } from './TaskPickers';
@@ -21,13 +23,14 @@ type Props = {
     today: string;
     /** TASKS-B10: the people the task can be given to. */
     people: Assignee[];
+    committees: CommitteeChoice[];
     api: RecordApi<TaskPatch>;
     /** The signed-in member's name. */ me?: string | undefined;
 };
 
 // The record reads as a record (EP-B25): the title is its heading and the place it is edited, the
 // properties are facts that become controls on contact, and each change saves on its own.
-export function TaskDetail({ task, today, people, api, me }: Props) {
+export function TaskDetail({ task, today, people, committees, api, me }: Props) {
     const t = useTranslations('tasks');
     const common = useTranslations('common');
     const comments = useComments('task', task.id, 'tasks');
@@ -108,6 +111,14 @@ export function TaskDetail({ task, today, people, api, me }: Props) {
                             value={task.due_date}
                             today={today}
                             onChange={(due_date) => api.save({ due_date })}
+                        />
+                    </Property>
+                    <Property label={t('committeeColumn')} quiet={true} empty={!task.committee}>
+                        <CommitteeSelect
+                            value={task.committee?.id ?? ''}
+                            current={task.committee}
+                            committees={committees}
+                            onChange={(committee) => api.save({ committee_id: committee || null })}
                         />
                     </Property>
                 </PropertySheet>

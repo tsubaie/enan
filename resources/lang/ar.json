@@ -205,7 +205,11 @@
             "type_changed": "تغيير النوع",
             "date_changed": "تغيير التاريخ",
             "archived": "أرشفة",
-            "unarchived": "إلغاء الأرشفة"
+            "unarchived": "إلغاء الأرشفة",
+            "ownership_changed": "تعديل الجهة التابعة لها",
+            "scope_changed": "تغيير النطاق",
+            "committee_changed": "تغيير اللجنة",
+            "reordered": "إعادة الترتيب"
         }
     },
     "people": {
@@ -1239,7 +1243,10 @@
         "actionUpdate": "تحديث",
         "lastNote": "آخر ملاحظة: {date}",
         "lastNoteColumn": "آخر ملاحظة",
-        "deletedToast": "نُقلت اللجنة إلى المحذوفات"
+        "deletedToast": "نُقلت اللجنة إلى المحذوفات",
+        "viewTasks": "عرض جميع المهام المفتوحة ({count, number, integer})",
+        "viewNotes": "عرض جميع الملاحظات ({count, number, integer})",
+        "descriptionPlaceholder": "أضف وصفًا…"
     },
     "kpis": {
         "searchList": "ابحث في مؤشرات الأداء",

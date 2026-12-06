@@ -22,6 +22,7 @@ pub struct NoteFilters {
     #[validate(max_length(50))]
     tag: Option<String>,
     person: Option<Uuid>,
+    committee: Option<Uuid>,
     panel: Option<Uuid>,
 }
 
@@ -33,6 +34,7 @@ struct Applied {
     note_type: Option<NoteType>,
     tag: Option<String>,
     person: Option<Uuid>,
+    committee: Option<Uuid>,
     default_view: NoteView,
 }
 
@@ -50,6 +52,7 @@ pub async fn index(
         note_type: filters.note_type,
         tag: filters.tag,
         person: filters.person,
+        committee: filters.committee,
     };
     let applied = Applied {
         view: query.view,
@@ -58,9 +61,12 @@ pub async fn index(
         note_type: query.note_type,
         tag: query.tag.clone(),
         person: query.person,
+        committee: query.committee,
         default_view: NoteView::default(),
     };
     let counted = query.clone();
+
+    let narrowed = filters.committee;
 
     Ok(inertia::render(
         "notes/Index",
@@ -71,9 +77,10 @@ pub async fn index(
             detail => inertia::lazy(async move || open_record(&user, filters.panel).await),
             tags => inertia::lazy(actions::notes::tags),
             people => inertia::lazy(actions::people::directory),
+            committees => inertia::lazy(async move || actions::committees::choices(narrowed).await),
             attachable_tasks => inertia::lazy(actions::notes::tasks::attachable),
             today => today()?,
-            messages => Locale::of(&request).messages(&["common", "notes", "errors"]),
+            messages => Locale::of(&request).messages(&["common", "notes", "committees", "errors"]),
         },
     ))
 }
@@ -104,6 +111,9 @@ pub async fn update(user: Authenticated<User>, note: Note, Valid(input): Valid<E
 
     if actions::notes::over_tagged(&note, &input) {
         invalid!(tags => "rule_violation");
+    }
+    if !actions::committees::takes_work(input.committee_id.present(), note.committee_id).await? {
+        invalid!(committee_id => "archived");
     }
 
     saved(actions::notes::update(&user, &note, input).await?)

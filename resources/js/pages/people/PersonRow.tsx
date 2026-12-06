@@ -1,8 +1,17 @@
-import { Clock, ListTodo, NotebookPen } from 'lucide-react';
+import { NotebookPen } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 
 import { Avatar } from '@/components/Avatar';
-import { CardBody, CardExcerpt, CardFacts, CardTitle, Chip, cardFact, cardFactIcon } from '@/entity/core/Card';
+import {
+    CardBody,
+    CardExcerpt,
+    CardFacts,
+    CardTitle,
+    CardWorkload,
+    Chip,
+    cardFact,
+    cardFactIcon,
+} from '@/entity/core/Card';
 import { cn } from '@/lib/cn';
 
 import type { Person } from './types';
@@ -22,16 +31,7 @@ export function PersonRow({ person }: { person: Person }) {
                 <CardTitle>{person.full_name}</CardTitle>
                 {person.role_title && <CardExcerpt>{person.role_title}</CardExcerpt>}
                 <CardFacts>
-                    <span className={cn(cardFact, 'tabular-nums')}>
-                        <ListTodo className={cardFactIcon} aria-hidden={true} />
-                        {t('openTasksCount', { count: person.open_tasks })}
-                    </span>
-                    {person.late_tasks > 0 && (
-                        <span className={cn(cardFact, 'font-medium text-danger tabular-nums')}>
-                            <Clock className={cardFactIcon} aria-hidden={true} />
-                            {t('lateTasksCount', { count: person.late_tasks })}
-                        </span>
-                    )}
+                    <CardWorkload open={person.open_tasks} late={person.late_tasks} />
                     {person.note_count > 0 && (
                         <span className={cn(cardFact, 'tabular-nums')}>
                             <NotebookPen className={cardFactIcon} aria-hidden={true} />

@@ -41,7 +41,8 @@ async fn the_list_page_asks_the_same_few_questions_however_long_it_is(app: Appli
     let long = queries_for_the_list(&app, &user, 9).await?;
 
     assert_eq!(long, short, "rows or their checklists added queries");
-    assert!(long <= 8, "the list page ran {long} queries");
+    // Nine since each task names its committee (COMM-B03): one more eager load, whatever the number of rows.
+    assert!(long <= 9, "the list page ran {long} queries");
 
     Ok(())
 }

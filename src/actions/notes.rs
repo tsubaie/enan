@@ -9,8 +9,9 @@ use laravel::validation::Sometimes;
 use serde::Serialize;
 
 use crate::actions::audit;
+use crate::actions::committees::CommitteeChoice;
 use crate::actions::people::{Assignee, TagCount, distinct};
-use crate::models::{Note, NotePolicy, NoteType, Person, User};
+use crate::models::{Committee, Note, NotePolicy, NoteType, Person, User};
 use crate::support::export::{Document, Format};
 use crate::support::markdown;
 use crate::support::notes::{Band, NoteSort, NoteView, band_of, mentioned, search_text};
@@ -33,6 +34,7 @@ pub struct NoteQuery {
     pub tag: Option<String>,
     /// NOTES-B03: only the notes this person takes part in.
     pub person: Option<Uuid>,
+    pub committee: Option<Uuid>,
 }
 
 #[derive(Debug, Default, PartialEq, Eq, Serialize)]
@@ -60,6 +62,9 @@ pub struct NewNote {
     /// NOTES-B01: the workspace's today when the form leaves it out.
     #[fill(skip)]
     pub note_date: Option<Date>,
+    /// COMM-B03: only a committee that is active takes new work.
+    #[validate(exists(Committee::id, filter = Committee::active()))]
+    pub committee_id: Option<Uuid>,
 }
 
 #[laravel::input(fills = Note)]
@@ -74,6 +79,8 @@ pub struct EditNote {
     pub content: Sometimes<Option<String>>,
     pub note_type: Sometimes<Option<NoteType>>,
     pub note_date: Sometimes<Date>,
+    #[validate(exists(Committee::id))]
+    pub committee_id: Sometimes<Option<Uuid>>,
     #[fill(skip)]
     // The limit is checked against the note (`over_tagged`): one saved with more, when ten were
     // allowed, must still be able to lose them.
@@ -132,6 +139,7 @@ pub struct NoteRow {
     pub band: Band,
     pub tags: Vec<String>,
     pub archived_at: Option<Timestamp>,
+    pub committee: Option<CommitteeChoice>,
     /// NOTES-B09: the tasks that came out of the note, when the list counted them.
     pub open_tasks: u64,
     pub done_tasks: u64,
@@ -168,6 +176,11 @@ impl NoteRow {
             band: band_of(note.note_date, today),
             open_tasks: note.open_tasks.count(),
             done_tasks: note.tasks.count().saturating_sub(note.open_tasks.count()),
+            committee: note
+                .committee
+                .try_loaded()
+                .and_then(Option::as_ref)
+                .map(CommitteeChoice::from),
             id: note.id,
             revision: note.revision,
             title: note.title,
@@ -191,11 +204,28 @@ pub async fn list(query: &NoteQuery) -> laravel::Result<Paginator<NoteRow>> {
     };
     let page = notes
         .order_by(Note::id.desc())
+        .with(Note::committee)
         .with_count((Note::tasks, Note::open_tasks))
         .paginate(PAGE)
         .await?;
 
     Ok(page.map(|note| NoteRow::of(note, today)))
+}
+
+/// COMM-B03: the latest notes of a committee that are not archived, as the notes list shows them.
+pub async fn of_committee(committee: Uuid) -> laravel::Result<Vec<NoteRow>> {
+    let today = today()?;
+    let notes = Note::query()
+        .filter(Note::committee_id.eq(committee) & Note::live() & !Note::archived())
+        .order_by(Note::note_date.desc())
+        .order_by(Note::created_at.desc())
+        .order_by(Note::id.desc())
+        .with_count((Note::tasks, Note::open_tasks))
+        .limit(PAGE)
+        .get()
+        .await?;
+
+    Ok(notes.into_iter().map(|note| NoteRow::of(note, today)).collect())
 }
 
 /// NOTES-B02: each view counted under the search and facets the list is under.
@@ -238,6 +268,7 @@ pub async fn counts(query: &NoteQuery) -> laravel::Result<NoteCounts> {
 }
 
 pub async fn detail(mut note: Note) -> laravel::Result<NoteDetail> {
+    note.load(Note::committee).await?;
     note.load_count((Note::tasks, Note::open_tasks)).await?;
 
     let participants = note
@@ -406,6 +437,10 @@ fn changes(note: &Note, input: &EditNote) -> Vec<&'static str> {
         (differs(&input.content, &note.content), "note.content_changed"),
         (differs(&input.note_type, &note.note_type), "note.type_changed"),
         (differs(&input.note_date, &note.note_date), "note.date_changed"),
+        (
+            differs(&input.committee_id, &note.committee_id),
+            "note.committee_changed",
+        ),
     ]
     .into_iter()
     .filter_map(|(changed, action)| changed.then_some(action))
@@ -674,6 +709,7 @@ fn narrowed(query: &NoteQuery) -> Builder<Note> {
                 .person
                 .map(|person| Note::participants.exists_where(Person::id.eq(person))),
         )
+        .filter(query.committee.map(|committee| Note::committee_id.eq(committee)))
 }
 
 #[derive(db::FromRow, Default)]

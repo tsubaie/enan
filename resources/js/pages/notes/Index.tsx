@@ -5,6 +5,8 @@ import { EntityPage } from '@/entity/adapter/EntityPage';
 import type { AppliedFilters } from '@/entity/adapter/useListState';
 import { AppShell } from '@/layouts/AppShell';
 
+import type { CommitteeChoice } from '@/pages/committees/types';
+
 import { useNoteBulkActions } from './bulk';
 import { useNoteColumns } from './columns';
 import { CreateNote } from './CreateNote';
@@ -24,18 +26,30 @@ type Props = {
     tags: { tag: string; count: number }[];
     /** NOTES-B08: everyone a note can mention. */
     people: NotePerson[];
+    /** The active committees, and the one the list is narrowed to. */
+    committees: CommitteeChoice[];
     /** TASKS-B22: the tasks a note can take. */
     attachable_tasks: { id: string; title: string }[];
     /** Today in the workspace's timezone, `YYYY-MM-DD`. */
     today: string;
 };
 
-export default function Index({ notes, counts, filters, detail, tags, people, attachable_tasks, today }: Props) {
+export default function Index({
+    notes,
+    counts,
+    filters,
+    detail,
+    tags,
+    people,
+    committees,
+    attachable_tasks,
+    today,
+}: Props) {
     const t = useTranslations();
     const names = tags.map((row) => row.tag);
     const views = useNoteViews();
     const sorts = useNoteSorts();
-    const facets = useNoteFacets(names, people);
+    const facets = useNoteFacets(names, people, committees);
     const group = useNoteGroup(filters.view);
     const columns = useNoteColumns(today);
     const bulkActions = useNoteBulkActions();
@@ -71,12 +85,16 @@ export default function Index({ notes, counts, filters, detail, tags, people, at
                     today={today}
                     tags={names}
                     people={people}
+                    committees={committees}
                     attachable={attachable_tasks}
                     api={api}
                 />
             )}
             recordMenu={(note) => <NoteArchiveItem note={note} />}
-            createForm={(api) => <CreateNote api={api} today={today} />}
+            createForm={(api) => (
+                // COMM-B03: a note started from a committee, or from the list narrowed to one, starts in it.
+                <CreateNote api={api} today={today} committees={committees} committee={filters.committee ?? ''} />
+            )}
         />
     );
 }

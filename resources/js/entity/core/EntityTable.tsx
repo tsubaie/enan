@@ -60,7 +60,7 @@ export function EntityTable<T extends Entity>(props: Props<T>) {
                     {columns.map((column) => (
                         <col
                             key={column.key}
-                            className={column.primary ? 'w-[22rem]' : column.numeric ? 'w-[7rem]' : 'w-[10rem]'}
+                            className={column.primary ? 'w-[21rem]' : column.numeric ? 'w-[8rem]' : 'w-[10rem]'}
                         />
                     ))}
                 </colgroup>

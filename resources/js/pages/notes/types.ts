@@ -1,4 +1,5 @@
 import type { Activity } from '@/entity/core/types';
+import type { CommitteeChoice } from '@/pages/committees/types';
 import type { TaskStatus } from '@/pages/tasks/types';
 
 export type NoteType = 'board_meeting' | 'executive_meeting' | 'sector_meeting' | 'one_on_one' | 'personal' | 'other';
@@ -17,6 +18,8 @@ export type Note = {
     band: NoteBand;
     tags: string[];
     archived_at: string | null;
+    /** The committee it belongs to. One that is archived or in the trash is still named (COMM-I03). */
+    committee?: CommitteeChoice | null;
     /** NOTES-B09: the tasks that came out of the note. */
     open_tasks: number;
     done_tasks: number;
@@ -45,7 +48,9 @@ export type NoteRecord = Note & {
 };
 
 /** What a save may carry (`EditNote` in src/actions/notes.rs), without the revision. */
-export type NotePatch = Partial<Pick<NoteRecord, 'title' | 'content' | 'note_type' | 'note_date' | 'tags'>>;
+export type NotePatch = Partial<Pick<NoteRecord, 'title' | 'content' | 'note_type' | 'note_date' | 'tags'>> & {
+    committee_id?: string | null;
+};
 
 export const noteTypes: NoteType[] = [
     'board_meeting',

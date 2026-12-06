@@ -12,6 +12,8 @@ import { useGroupAction } from './GroupTasks';
 import { TaskDetail } from './TaskDetail';
 import { TaskRow } from './TaskRow';
 import { TaskToggle } from './TaskToggle';
+import type { CommitteeChoice } from '@/pages/committees/types';
+
 import { isReadOnly, type Assignee, type Task, type TaskPatch, type TaskRecord } from './types';
 import { useTaskFacets, useTaskGroup, useTaskSorts, useTaskViews } from './views';
 
@@ -26,15 +28,17 @@ type Props = {
     today: string;
     /** TASKS-B10: the people a task can be given to. */
     assignees: Assignee[];
+    /** The active committees, and the one the list is narrowed to. */
+    committees: CommitteeChoice[];
 } & Pick<SharedProps, 'user'>;
 
-export default function Index({ tasks, counts, filters, detail, today, assignees, user }: Props) {
+export default function Index({ tasks, counts, filters, detail, today, assignees, committees, user }: Props) {
     const t = useTranslations();
     const views = useTaskViews();
     const sorts = useTaskSorts();
     const group = useTaskGroup(filters.view);
     const columns = useTaskColumns(today);
-    const facets = useTaskFacets(today, assignees);
+    const facets = useTaskFacets(today, assignees, committees);
     const groupTasks = useGroupAction();
 
     return (
@@ -67,9 +71,25 @@ export default function Index({ tasks, counts, filters, detail, today, assignees
             bulkActions={filters.view === 'trash' || filters.view === 'completed' ? [] : [groupTasks]}
             readOnly={isReadOnly}
             record={(task, api) => (
-                <TaskDetail task={task} today={today} people={assignees} api={api} me={user?.name} />
+                <TaskDetail
+                    task={task}
+                    today={today}
+                    people={assignees}
+                    committees={committees}
+                    api={api}
+                    me={user?.name}
+                />
             )}
-            createForm={(api) => <CreateTask api={api} today={today} people={assignees} />}
+            createForm={(api) => (
+                <CreateTask
+                    api={api}
+                    today={today}
+                    people={assignees}
+                    committees={committees}
+                    // COMM-B03: a task started from a committee, or from the list narrowed to one, starts in it.
+                    committee={filters.committee ?? ''}
+                />
+            )}
         />
     );
 }

@@ -15,7 +15,8 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-const mount = () => renderWithMessages(<CreateNote api={{ action: '/notes', cancel: () => {} }} today="2026-12-05" />);
+const mount = () =>
+    renderWithMessages(<CreateNote api={{ action: '/notes', cancel: () => {} }} today="2026-12-05" committees={[]} />);
 
 describe('CreateNote', () => {
     it('NOTES-B01: a note needs only a title, and is dated today with no type and no content', () => {
@@ -27,6 +28,7 @@ describe('CreateNote', () => {
             title: 'Board prep',
             note_type: '',
             note_date: '2026-12-05',
+            committee_id: '',
         });
     });
 

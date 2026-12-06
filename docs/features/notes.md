@@ -56,7 +56,7 @@ Index `(note_date, created_at, id)`.
 |---|---|
 | NOTES-B01 | **Create.** A title; optionally a type, a date (today unless changed) and a template whose body becomes the content. The record opens as soon as the note exists. |
 | NOTES-B02 | **Views.** `all` (not archived, not in the trash), `this_week` (dated within the last seven days, today included), a view a type, `archived`, `trash`. Each view's count is made under the same search and facets as the list. Outside `archived` and `trash` an archived note is left out, unless a search is typed: then it is listed and flagged. |
-| NOTES-B03 | **Facets.** Type, tag and person (someone taking part, `person=<id>`), together. |
+| NOTES-B03 | **Facets.** Type, tag, person (someone taking part, `person=<id>`) and committee (`committee=<id>`, out of the active committees), together. A note is filed under an active committee from its record or its create form (`committee_id`, a nullable foreign key added with the Committees module, [committees.md](committees.md)) and keeps it when the committee is archived or in the trash (COMM-B03, COMM-I03). |
 | NOTES-B04 | **Search** over the title, the content's words and the tags, folded as everywhere (case, Arabic letter forms, diacritics). |
 | NOTES-B05 | **Sort.** Date, then when it was made, newest first; or title; or when it was made. The trash lists the latest removal first. |
 | NOTES-B06 | **Bands.** `band_of(note_date, today)`: `upcoming` (after today), `today`, `week` (the six days before), `month` (the thirty days before), `earlier`. The list is grouped by band, except in the trash. |
@@ -126,4 +126,4 @@ Index `(note_date, created_at, id)`.
 
 ## Out of scope
 
-AI refine, suggest and review; voice memos; committees; types and templates managed in settings; notifications; the Home summary; global search; merging tags; purging the trash; a date-range facet; comments on notes (the original rules them out, ADR 0012).
+AI refine, suggest and review; voice memos; types and templates managed in settings; notifications; the Home summary; global search; merging tags; purging the trash; a date-range facet; comments on notes (the original rules them out, ADR 0012).

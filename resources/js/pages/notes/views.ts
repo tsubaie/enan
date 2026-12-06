@@ -15,6 +15,9 @@ import { useTranslations } from 'use-intl';
 
 import type { Facet, Group, SortOption, View } from '@/entity/core/types';
 
+import { useCommitteeFacet } from '@/pages/committees/CommitteePicker';
+import type { CommitteeChoice } from '@/pages/committees/types';
+
 import { noteTypes, type Note, type NoteType } from './types';
 
 export const typeIcons: Record<NoteType, LucideIcon> = {
@@ -51,9 +54,14 @@ export function useNoteSorts(): SortOption[] {
 }
 
 /** NOTES-B03: the list narrows by one type, by one tag out of the ones in use, and by one person taking part. */
-export function useNoteFacets(tags: string[], people: { id: string; full_name: string }[]): Facet[] {
+export function useNoteFacets(
+    tags: string[],
+    people: { id: string; full_name: string }[],
+    committees: CommitteeChoice[],
+): Facet[] {
     const t = useTranslations('notes');
     const common = useTranslations('common');
+    const committee = useCommitteeFacet(committees);
     const all = { value: '', label: common('all') };
 
     return [
@@ -68,6 +76,7 @@ export function useNoteFacets(tags: string[], people: { id: string; full_name: s
             label: t('participants'),
             options: [all, ...people.map((person) => ({ value: person.id, label: person.full_name }))],
         },
+        committee,
     ];
 }
 

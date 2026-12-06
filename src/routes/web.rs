@@ -3,10 +3,11 @@ use laravel::http::middleware::{PreventRequestForgery, Throttle};
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    code_logins, comment_likes, comment_pins, comments, home, locale, login_codes, note_archives, note_bulk_archives,
-    note_bulk_tags, note_checklist_items, note_deletions, note_exports, note_people, note_restorations, note_tasks,
-    notes, people, person_deletions, person_restorations, sessions, task_completions, task_deletions, task_groups,
-    task_promotions, task_reopenings, task_restorations, task_subtask_orders, tasks,
+    code_logins, comment_likes, comment_pins, comments, committee_orders, committee_restorations, committees, home,
+    locale, login_codes, note_archives, note_bulk_archives, note_bulk_tags, note_checklist_items, note_deletions,
+    note_exports, note_people, note_restorations, note_tasks, notes, people, person_deletions, person_restorations,
+    sessions, task_completions, task_deletions, task_groups, task_promotions, task_reopenings, task_restorations,
+    task_subtask_orders, tasks,
 };
 
 pub fn routes(route: &mut Router) {
@@ -65,6 +66,12 @@ pub fn routes(route: &mut Router) {
         route.post("/notes/{note}/tasks", note_tasks::store);
         route.put("/notes/{note}/tasks/{task}", note_tasks::update);
         route.delete("/notes/{note}/tasks/{task}", note_tasks::destroy);
+        route.get("/committees", committees::index);
+        route.post("/committees", committees::store);
+        route.put("/committees/order", committee_orders::update);
+        route.patch("/committees/{committee}", committees::update);
+        route.delete("/committees/{committee}", committees::destroy);
+        route.post("/committees/{committee}/restoration", committee_restorations::store);
         route.post("/comments", comments::store);
         route.post("/comments/{comment}/like", comment_likes::store);
         route.delete("/comments/{comment}/like", comment_likes::destroy);

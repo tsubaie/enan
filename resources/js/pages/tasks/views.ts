@@ -14,6 +14,9 @@ import { useTranslations } from 'use-intl';
 
 import type { Facet, Group, SortOption, View } from '@/entity/core/types';
 
+import { useCommitteeFacet } from '@/pages/committees/CommitteePicker';
+import type { CommitteeChoice } from '@/pages/committees/types';
+
 import { priorities, type Assignee, type Task, type TaskBand } from './types';
 
 /** TASKS-B04, in the order the rail lists them. */
@@ -34,10 +37,11 @@ export function useTaskViews(): View[] {
     ];
 }
 
-/** TASKS-B05: the list narrows by priority, by owner and by one due day, on top of the view and the search. */
-export function useTaskFacets(today: string, people: Assignee[]): Facet[] {
+/** TASKS-B05: the list narrows by priority, by owner, by committee and by one due day, on top of the view and the search. */
+export function useTaskFacets(today: string, people: Assignee[], committees: CommitteeChoice[]): Facet[] {
     const t = useTranslations('tasks');
     const common = useTranslations('common');
+    const committee = useCommitteeFacet(committees);
 
     return [
         {
@@ -56,6 +60,7 @@ export function useTaskFacets(today: string, people: Assignee[]): Facet[] {
                 ...people.map((person) => ({ value: person.id, label: person.name })),
             ],
         },
+        committee,
         // EP-B42: one day, picked the way every other date is picked.
         { key: 'due', kind: 'date', label: t('dueOn'), today },
     ];

@@ -1,13 +1,13 @@
 use laravel::auth::policy;
 use laravel::db::{Condition, Json};
-use laravel::model::{BelongsToMany, Faker, HasMany, IntoCreate, create, factory, model};
+use laravel::model::{BelongsTo, BelongsToMany, Faker, HasMany, IntoCreate, create, factory, model};
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::civil::Date;
 use laravel::time::{Timestamp, ToSpan};
 use serde::{Deserialize, Serialize};
 
-use crate::models::{Person, Task, TaskStatus, User};
+use crate::models::{Committee, Person, Task, TaskStatus, User};
 use crate::support::notes::search_text;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
@@ -34,6 +34,8 @@ pub struct Note {
     #[default]
     pub tags: Json<Vec<String>>,
     pub archived_at: Option<Timestamp>,
+    /// COMM-I03: kept when the committee is archived or in the trash.
+    pub committee_id: Option<Uuid>,
     #[default]
     #[serde(skip)]
     pub search_text: String,
@@ -44,6 +46,8 @@ pub struct Note {
     pub updated_at: Timestamp,
     pub deleted_at: Option<Timestamp>,
 
+    #[belongs_to]
+    pub committee: BelongsTo<Option<Committee>>,
     // NOTES-B08: everyone the content mentions, in the trash or not. A save replaces this set.
     #[belongs_to_many]
     pub people: BelongsToMany<Person>,
@@ -144,6 +148,12 @@ impl NoteFactory {
 
     pub fn tagged(self, tags: &'static [&'static str]) -> Self {
         self.state(move |note, _| note.tags(Json(tags.iter().map(|tag| (*tag).to_owned()).collect())))
+    }
+
+    pub fn of_committee(self, committee: &Committee) -> Self {
+        let committee = committee.id;
+
+        self.state(move |note, _| note.committee_id(committee))
     }
 
     pub fn archived(self) -> Self {
