@@ -85,7 +85,7 @@ jobs:
               id: identity
               run: echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
             - name: Build the image
-              uses: docker/build-push-action@v6
+              uses: docker/build-push-action@v7
               with:
                   context: .
                   platforms: linux/arm64
@@ -103,7 +103,7 @@ jobs:
             # The same build again, from the layers above, pushed under its digest alone.
             - name: Push the image
               id: app
-              uses: docker/build-push-action@v6
+              uses: docker/build-push-action@v7
               with:
                   context: .
                   platforms: linux/arm64
