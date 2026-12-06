@@ -1,3 +1,4 @@
+import { CalendarDays, Landmark, ListTodo, NotebookPen, UsersRound } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
 
@@ -34,6 +35,13 @@ export default function Index({ committees, counts, filters, detail, today }: Pr
     return (
         <EntityPage<Committee, CommitteeRecord, CommitteePatch>
             module="committees"
+            empty={{
+                icon: Landmark,
+                around: [ListTodo, NotebookPen, UsersRound, CalendarDays],
+                title: t('emptyTitle'),
+                description: t('emptyDescription'),
+                action: t('newCommittee'),
+            }}
             title={t('title')}
             listProp="committees"
             items={committees.data}

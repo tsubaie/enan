@@ -100,7 +100,8 @@ async fn a_missing_page_speaks_the_readers_language(app: Application) -> laravel
         .assert_not_found()
         .assert_inertia()
         .component("Error")
-        .equals("messages.errors.not_found", "لم يُعثَر على السجل المطلوب.");
+        .equals("messages.errors.not_found", "لم يُعثَر على السجل المطلوب.")
+        .equals("messages.errors.not_found_title", "الصفحة غير موجودة");
 
     Ok(())
 }

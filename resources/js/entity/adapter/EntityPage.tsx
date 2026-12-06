@@ -13,7 +13,7 @@ import { EntityBulkBar } from '../core/EntityBulkBar';
 import { EntityUnsavedDialog } from '../core/EntityDialogs';
 import { EntityActivity } from '../core/EntityActivity';
 import { EntityFooter, EntityUpdated } from '../core/EntityFooter';
-import { EntityList } from '../core/EntityList';
+import { EntityList, type EmptyCopy } from '../core/EntityList';
 import { EntityPanel } from '../core/EntityPanel';
 import {
     EntityDetailSkeleton,
@@ -25,7 +25,7 @@ import {
 import { EntityFacets } from '../core/EntityFacets';
 import { EntitySurface } from '../core/EntitySurface';
 import { EntityTable } from '../core/EntityTable';
-import { EntitySort, EntityToolbar, RailCreate, narrowed } from '../core/EntityToolbar';
+import { EntitySort, EntityToolbar, RailCreate, facetCount, narrowed } from '../core/EntityToolbar';
 import { EntityViewSummary, EntityViews } from '../core/EntityViews';
 import type {
     BulkAction,
@@ -64,6 +64,8 @@ type Props<T extends Entity, D extends Revised, P> = {
     filters: AppliedFilters;
     /** The orders the reader can choose; the first is the module's own. */
     sorts: SortOption[];
+    /** EP-B15: what the list says before its first record. */
+    empty?: EmptyCopy;
     /** EP-B41: the search field's name, such as "Search tasks". */
     searchLabel: string;
     /** The heading a row is listed under while the list is in the module's own order (EP-B14). */
@@ -164,6 +166,9 @@ export function EntityPage<T extends Entity, D extends Revised, P extends object
     const { state } = panel;
     const detail = props.detail && props.detail.id === state.panel ? props.detail : null;
     const total = props.counts[list.state.view];
+    // EP-B15: a module that holds nothing under any view is new, whichever view it opens on.
+    const vacant =
+        list.state.q === '' && facetCount(list.state) === 0 && Object.values(props.counts).every((n) => n === 0);
     // EP-B14: an order the reader chose turns the headings off, unless it orders rows inside their groups.
     const grouped = !list.state.sort || (props.groupedSorts ?? []).includes(list.state.sort);
 
@@ -242,7 +247,8 @@ export function EntityPage<T extends Entity, D extends Revised, P extends object
                 }
                 list={
                     <>
-                        {props.mode && (
+                        {/* EP-B28: with no rows there is nothing to take a reading of. */}
+                        {props.mode && !vacant && (
                             <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 px-3 pt-1 pb-1">
                                 <Segmented
                                     label={props.mode.label}
@@ -306,13 +312,14 @@ export function EntityPage<T extends Entity, D extends Revised, P extends object
                                         corner={props.rowCorner}
                                         group={grouped ? props.group : undefined}
                                         partial={total !== undefined && props.items.length < total}
-                                        narrowed={narrowed(list.state)}
+                                        narrowed={narrowed(list.state) && !vacant}
                                         pending={list.pending}
                                         selection={selection}
                                         name={props.name}
                                         open={panel.open}
                                         create={panel.create}
                                         clear={list.clear}
+                                        empty={props.empty}
                                     />
                                 )}
                             </InfiniteScroll>

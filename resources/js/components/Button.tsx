@@ -29,6 +29,11 @@ type Props = ButtonHTMLAttributes<HTMLButtonElement> & {
     size?: keyof typeof sizes;
 };
 
+/** A button's look for what is a link, such as an Inertia `<Link>` in a page. */
+export function buttonClass(variant: keyof typeof variants = 'primary', size: keyof typeof sizes = 'default') {
+    return cn(base, variants[variant], sizes[size]);
+}
+
 export function Button({ variant = 'primary', size = 'default', className, type = 'button', ...props }: Props) {
     return (
         <button

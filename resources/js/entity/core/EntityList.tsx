@@ -1,13 +1,25 @@
+import { Inbox, Plus, SearchX, type LucideIcon } from 'lucide-react';
 import { Fragment, type ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { Button } from '@/components/Button';
 import { Checkbox } from '@/components/Checkbox';
+import { EmptyState } from '@/components/EmptyState';
 import { cn } from '@/lib/cn';
 import { useCount } from '@/lib/format';
 
 import type { Entity, Group, Selection } from './types';
 import { rowMotionClass, useRowMotion } from './use-row-motion';
+
+/** EP-B15: what a module's list says before its first record. */
+export type EmptyCopy = {
+    icon: LucideIcon;
+    /** What a record of the module carries, drawn around the picture. */
+    around?: LucideIcon[];
+    title: string;
+    description: string;
+    action: string;
+};
 
 type Props<T extends Entity> = {
     items: T[];
@@ -35,6 +47,7 @@ type Props<T extends Entity> = {
     open: (id: string) => void;
     create: () => void;
     clear?: () => void;
+    empty?: EmptyCopy | undefined;
 };
 
 // EP-B20: a card row is an inset sheet with a 56 px minimum target, and it is one button. The
@@ -224,22 +237,31 @@ function GroupHeading({ group, size }: { group: Group; size: number | null | und
     );
 }
 
-// EP-B15: nothing at all offers the primary action; nothing under the view or the search offers
-// the way back to everything (EP-B41).
-function Empty<T extends Entity>({ narrowed, create, clear }: Props<T>) {
+// EP-B15: nothing at all says what belongs here and offers the primary action; nothing under the
+// view or the search offers the way back to everything (EP-B41).
+function Empty<T extends Entity>({ narrowed, create, clear, empty }: Props<T>) {
     const t = useTranslations('common');
-
-    return (
-        <div className="grid justify-items-start gap-3 px-4 py-10 min-[32rem]:ps-0">
-            <p className="text-nav">{t(narrowed ? 'noMatches' : 'empty')}</p>
-            <p className="text-sm text-text-muted">{t(narrowed ? 'noMatchesDescription' : 'emptyDescription')}</p>
-            {narrowed && clear ? (
+    if (narrowed && clear) {
+        return (
+            <EmptyState icon={SearchX} tone="quiet" title={t('noMatches')} description={t('noMatchesDescription')}>
                 <Button variant="outline" onClick={clear}>
                     {t('clear')}
                 </Button>
-            ) : (
-                <Button onClick={create}>{t('create')}</Button>
-            )}
-        </div>
+            </EmptyState>
+        );
+    }
+
+    return (
+        <EmptyState
+            icon={empty?.icon ?? Inbox}
+            around={empty?.around}
+            title={empty?.title ?? t('empty')}
+            description={empty?.description ?? t('emptyDescription')}
+        >
+            <Button className="h-10 px-4" onClick={create}>
+                <Plus aria-hidden={true} />
+                {empty?.action ?? t('create')}
+            </Button>
+        </EmptyState>
     );
 }

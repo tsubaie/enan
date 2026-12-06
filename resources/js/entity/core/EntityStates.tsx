@@ -1,6 +1,8 @@
+import { FileSearch } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 
 import { Button } from '@/components/Button';
+import { EmptyState } from '@/components/EmptyState';
 import { ErrorPanel } from '@/components/ErrorPanel';
 
 /** EP-B04: the address names a record that is deleted, missing or not the reader's to see. */
@@ -8,12 +10,9 @@ export function EntityNotFound({ close }: { close: () => void }) {
     const t = useTranslations('common');
 
     return (
-        <div className="grid justify-items-start gap-4 p-6">
-            <h2 tabIndex={-1} className="text-base font-normal outline-none">
-                {t('notFound')}
-            </h2>
+        <EmptyState icon={FileSearch} tone="quiet" title={t('notFoundTitle')} description={t('notFound')}>
             <Button onClick={close}>{t('close')}</Button>
-        </div>
+        </EmptyState>
     );
 }
 

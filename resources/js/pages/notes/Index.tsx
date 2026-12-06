@@ -1,3 +1,4 @@
+import { AtSign, FileDown, Landmark, ListTodo, NotebookPen } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
 
@@ -58,6 +59,13 @@ export default function Index({
     return (
         <EntityPage<Note, NoteRecord, NotePatch>
             module="notes"
+            empty={{
+                icon: NotebookPen,
+                around: [AtSign, ListTodo, Landmark, FileDown],
+                title: t('notes.emptyTitle'),
+                description: t('notes.emptyDescription'),
+                action: t('notes.newNote'),
+            }}
             title={t('common.notes')}
             listProp="notes"
             items={notes.data}
