@@ -117,11 +117,11 @@ Index `(note_date, created_at, id)`.
 
 ## Tests
 
-- `tests/notes.rs`, `tests/note_views.rs`, `tests/note_editing.rs`: each endpoint as a guest, with invalid input, and working, with the database state.
-- `tests/note_participants.rs`: what counts as a mention, participants after a save, someone in the trash, the person facet, a new name added once, and the notes on a person.
-- `tests/note_tasks.rs`: a guest, a task added, the attach rule, detach, History, and a note in the trash.
-- `tests/note_exports.rs`: a guest, an unknown kind of file, both downloads with their names, hostile text in the PDF, and direction in the Word file.
-- `tests/markdown.rs`: what the renderer lets through and drops, a box flipped wherever it sits, the search text.
+- `tests/suite/notes.rs`, `tests/suite/note_views.rs`, `tests/suite/note_editing.rs`: each endpoint as a guest, with invalid input, and working, with the database state.
+- `tests/suite/note_participants.rs`: what counts as a mention, participants after a save, someone in the trash, the person facet, a new name added once, and the notes on a person.
+- `tests/suite/note_tasks.rs`: a guest, a task added, the attach rule, detach, History, and a note in the trash.
+- `tests/suite/note_exports.rs`: a guest, an unknown kind of file, both downloads with their names, hostile text in the PDF, and direction in the Word file.
+- `tests/suite/markdown.rs`: what the renderer lets through and drops, a box flipped wherever it sits, the search text.
 - `components/markdown/*.test.ts(x)`, `components/NoteWindow.test.tsx`, `pages/notes/*.test.tsx`.
 
 ## Out of scope
