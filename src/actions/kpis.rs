@@ -1,0 +1,931 @@
+use std::cmp::Ordering;
+use std::collections::HashMap;
+
+use laravel::db::{self, Builder};
+use laravel::model::create;
+use laravel::numeric::Decimal;
+use laravel::pagination::{self, Paginator};
+use laravel::str::Uuid;
+use laravel::time::Timestamp;
+use laravel::time::civil::Date;
+use laravel::validation::Sometimes;
+use serde::Serialize;
+
+use crate::actions::audit;
+use crate::actions::tasks::Owner;
+use crate::models::{Direction, Frequency, Kpi, KpiPolicy, KpiReading, KpiTarget, Objective, Person, Unit, User};
+use crate::support::kpis::{
+    Compare, Facts, KpiSort, KpiView, MeasuredAt, Meta, PeriodView, Point, Status, Target, needs_attention,
+    search_text, severity, thresholds,
+};
+use crate::support::search::normalize;
+use crate::support::tasks::today;
+
+const PAGE: u64 = 50;
+
+/// KPIS-B26: a scorecard is a bounded instrument. This is how many live KPIs, and apart from them how
+/// many deleted ones, one reading of it considers, so a full trash never crowds a live KPI out.
+const CANDIDATES: u64 = 500;
+
+// shortcut: the record shows and counts the newest 200 readings, 16 years of monthly ones; page when a KPI is read more often.
+const READINGS_SHOWN: u64 = 200;
+
+/// A facet that names one record, or the records that name none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Named {
+    Nobody,
+    Id(Uuid),
+}
+
+impl Named {
+    /// `none`, or an id; anything else narrows nothing.
+    pub fn parse(value: Option<&str>) -> Option<Self> {
+        match value? {
+            "none" => Some(Self::Nobody),
+            id => id.parse().ok().map(Self::Id),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct KpiQuery {
+    pub view: KpiView,
+    pub search: Option<String>,
+    pub sort: Option<KpiSort>,
+    pub objective: Option<Named>,
+    pub category: Option<String>,
+    pub owner: Option<Named>,
+    pub period: Option<Compare>,
+}
+
+#[laravel::input(fills = Kpi)]
+#[validate(authorize(KpiPolicy::create))]
+pub struct NewKpi {
+    #[validate(required, max_length(500))]
+    pub name: String,
+    #[serde(default)]
+    pub unit: Unit,
+    #[serde(default)]
+    pub direction: Direction,
+    #[serde(default)]
+    pub frequency: Frequency,
+    #[validate(max_length(100))]
+    pub category: Option<String>,
+    /// KPIS-B06: a deleted objective keeps its KPIs, but only a live one may be chosen.
+    #[validate(exists(Objective::id, filter = Objective::live()))]
+    pub objective_id: Option<Uuid>,
+    #[validate(exists(Person::id, filter = Person::assignable()))]
+    pub owner_id: Option<Uuid>,
+    #[validate(max_length(50000))]
+    pub notes: Option<String>,
+    /// A form sends a ticked box and leaves an unticked one out.
+    #[serde(default)]
+    pub reminders_enabled: bool,
+}
+
+#[laravel::input(fills = Kpi)]
+#[validate(authenticated)]
+pub struct EditKpi {
+    #[fill(skip)]
+    #[validate(required)]
+    pub revision: i64,
+    #[validate(required, max_length(500))]
+    pub name: Sometimes<String>,
+    pub unit: Sometimes<Unit>,
+    pub direction: Sometimes<Direction>,
+    pub frequency: Sometimes<Frequency>,
+    #[validate(max_length(100))]
+    pub category: Sometimes<Option<String>>,
+    #[validate(exists(Objective::id, filter = Objective::live()))]
+    pub objective_id: Sometimes<Option<Uuid>>,
+    #[validate(exists(Person::id, filter = Person::assignable()))]
+    pub owner_id: Sometimes<Option<Uuid>>,
+    #[validate(max_length(50000))]
+    pub notes: Sometimes<Option<String>>,
+    pub reminders_enabled: Sometimes<bool>,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct DeleteKpi {
+    #[validate(required)]
+    pub revision: i64,
+    #[validate(required)]
+    pub op: Uuid,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct OrderKpis {
+    /// KPIS-B27: the measures that changed places, in their new order.
+    #[validate(required, min_items(1), max_items(200), distinct)]
+    pub ids: Vec<Uuid>,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct NewReading {
+    #[validate(required)]
+    pub reading_date: Date,
+    #[validate(required, min_value(-9999999999_i64), max_value(9999999999_i64))]
+    pub value: Decimal,
+    #[validate(max_length(2000))]
+    pub note: Option<String>,
+    /// KPIS-B09: the reader has seen that the date has a reading and wants this one in its place.
+    #[serde(default)]
+    pub overwrite: bool,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct EditReading {
+    #[validate(required)]
+    pub revision: i64,
+    #[validate(max_length(2000))]
+    pub note: Sometimes<Option<String>>,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct SetTargets {
+    #[validate(required, min_items(1), max_items(40))]
+    pub items: Vec<PeriodTarget>,
+}
+
+#[laravel::input]
+pub struct PeriodTarget {
+    #[validate(required, min_value(1900), max_value(2999))]
+    pub year: i32,
+    #[validate(required, min_value(1), max_value(12))]
+    pub period: i32,
+    /// Empty takes the period's target back.
+    #[validate(min_value(-9999999999_i64), max_value(9999999999_i64))]
+    pub target_value: Option<Decimal>,
+}
+
+/// A KPI as a tile and a table row show it. The answers in `meta` are worked out on every read.
+#[derive(Debug, Serialize)]
+pub struct KpiRow {
+    pub id: Uuid,
+    pub revision: i64,
+    pub name: String,
+    pub unit: Unit,
+    pub direction: Direction,
+    pub frequency: Frequency,
+    pub category: Option<String>,
+    pub objective_id: Option<Uuid>,
+    pub objective_name: Option<String>,
+    /// KPIS-B06: the objective is in the trash; the KPI keeps naming it, as archived.
+    pub objective_deleted: bool,
+    #[serde(skip)]
+    pub objective_order: Option<i64>,
+    pub owner: Option<Owner>,
+    pub sort_order: i64,
+    pub reminders_enabled: bool,
+    pub updated_at: Timestamp,
+    pub deleted_at: Option<Timestamp>,
+    pub deleted_op_id: Option<Uuid>,
+    pub meta: Meta,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ReadingRow {
+    pub id: Uuid,
+    pub revision: i64,
+    pub reading_date: Date,
+    pub value: f64,
+    pub note: Option<String>,
+    /// KPIS-B09: dated after today, so it is not the current reading yet.
+    pub future: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct TargetRow {
+    pub id: Uuid,
+    pub year: i32,
+    pub period: i32,
+    pub target_value: f64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct KpiDetail {
+    #[serde(flatten)]
+    pub row: KpiRow,
+    pub notes: Option<String>,
+    pub created_at: Timestamp,
+    /// The newest readings, future ones included.
+    pub readings: Vec<ReadingRow>,
+    /// KPIS-I02: only the targets the cadence can name.
+    pub targets: Vec<TargetRow>,
+    /// KPIS-B03: the effective period with the one either side.
+    pub periods: Vec<PeriodView>,
+    pub activity: Vec<audit::Activity>,
+}
+
+/// What became of a reading that was sent.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ReadingWrite {
+    Done,
+    /// KPIS-I01: the date already has a reading.
+    Duplicate,
+    Stale,
+}
+
+/// What became of a year's targets.
+#[derive(Debug, PartialEq, Eq)]
+pub enum TargetsWrite {
+    Done,
+    /// KPIS-I02: a period the KPI's cadence does not have.
+    OutsideCadence,
+    /// One period named twice.
+    Repeated,
+}
+
+pub async fn list(query: &KpiQuery) -> laravel::Result<Paginator<KpiRow>> {
+    let mut rows: Vec<Ranked> = measured(query)
+        .await?
+        .into_iter()
+        .filter(|ranked| in_view(&ranked.row, query.view))
+        .collect();
+
+    rows.sort_by(|left, right| in_order(query.sort, left, right));
+
+    let page = pagination::current_page();
+    let total = rows.len() as u64;
+    let start = usize::try_from((page.max(1) - 1) * PAGE).unwrap_or(usize::MAX);
+    let shown = rows
+        .into_iter()
+        .skip(start)
+        .take(PAGE as usize)
+        .map(|ranked| ranked.row)
+        .collect();
+
+    Ok(Paginator::new(shown, total, PAGE, page))
+}
+
+/// How many KPIs each view holds under the current search, facets and compared period.
+pub async fn counts(query: &KpiQuery) -> laravel::Result<HashMap<KpiView, usize>> {
+    let rows = measured(query).await?;
+
+    Ok(VIEWS
+        .into_iter()
+        .map(|view| (view, rows.iter().filter(|ranked| in_view(&ranked.row, view)).count()))
+        .collect())
+}
+
+pub async fn detail(mut kpi: Kpi) -> laravel::Result<KpiDetail> {
+    let at = measured_at(None).await?;
+    kpi.load((Kpi::objective, Kpi::owner)).await?;
+
+    // KPIS-I03: a KPI in the trash is read with the readings and targets its deletion hid.
+    let hidden = kpi.deleted_at.and(kpi.deleted_op_id);
+    let readings = KpiReading::query()
+        .filter(KpiReading::kpi_id.eq(kpi.id))
+        .filter(match hidden {
+            Some(op) => KpiReading::deleted_op_id.eq(op),
+            None => KpiReading::live(),
+        })
+        .order_by(KpiReading::reading_date.desc())
+        .order_by(KpiReading::id.desc())
+        .limit(READINGS_SHOWN)
+        .get()
+        .await?;
+    let size = kpi.frequency.periods_per_year();
+    let targets = KpiTarget::query()
+        .filter(KpiTarget::kpi_id.eq(kpi.id) & KpiTarget::period.le(size))
+        .filter(match hidden {
+            Some(op) => KpiTarget::deleted_op_id.eq(op),
+            None => KpiTarget::live(),
+        })
+        .order_by(KpiTarget::year)
+        .order_by(KpiTarget::period)
+        .get()
+        .await?;
+
+    let facts = Facts {
+        direction: kpi.direction,
+        frequency: kpi.frequency,
+        readings: readings.iter().map(point).collect(),
+        targets: targets.iter().map(target).collect(),
+    };
+    let meta = facts.meta(at);
+    let periods = facts.periods(at, &meta);
+
+    Ok(KpiDetail {
+        notes: kpi.notes.clone(),
+        created_at: kpi.created_at,
+        readings: readings
+            .into_iter()
+            .map(|reading| ReadingRow {
+                future: reading.reading_date > at.today,
+                value: number(&reading.value),
+                id: reading.id,
+                revision: reading.revision,
+                reading_date: reading.reading_date,
+                note: reading.note,
+            })
+            .collect(),
+        targets: targets
+            .into_iter()
+            .map(|target| TargetRow {
+                target_value: number(&target.target_value),
+                id: target.id,
+                year: target.year,
+                period: target.period,
+            })
+            .collect(),
+        periods,
+        activity: audit::history(kpi.id, kpi.created_at, "", Vec::new()).await?,
+        row: KpiRow::of(kpi, meta),
+    })
+}
+
+/// KPIS-B07: the categories in use on KPIs not in the trash.
+pub async fn categories() -> laravel::Result<Vec<String>> {
+    let named = Kpi::query()
+        .filter(Kpi::live() & Kpi::category.is_not_null())
+        .distinct()
+        .order_by(Kpi::category)
+        .pluck(Kpi::category)
+        .await?;
+
+    Ok(named.into_iter().flatten().collect())
+}
+
+pub async fn create(user: &User, input: NewKpi) -> laravel::Result<Kpi> {
+    db::transaction(async |_| {
+        let last: Option<i64> = Kpi::query().max(Kpi::sort_order).await?;
+        let search_text = search_text(&input.name, input.category.as_deref(), input.notes.as_deref());
+
+        create!(Kpi {
+            search_text,
+            sort_order: last.map_or(0, |order| order + 1),
+            created_by: user.id,
+            updated_by: user.id,
+            ..input
+        })
+        .await
+    })
+    .await
+}
+
+/// Whether the edit was saved: `false` means the record has changed since the reader loaded it.
+pub async fn update(user: &User, kpi: &Kpi, input: EditKpi) -> laravel::Result<bool> {
+    let kept = |sent: &Sometimes<Option<String>>, current: &Option<String>| match sent.present() {
+        Some(value) => value.clone(),
+        None => current.clone(),
+    };
+    let name = input.name.present().unwrap_or(&kpi.name);
+    let category = kept(&input.category, &kpi.category);
+    let notes = kept(&input.notes, &kpi.notes);
+
+    let save = at_revision(kpi, input.revision)
+        .filter(Kpi::live())
+        .update()
+        .fill(&input)
+        .increment(Kpi::revision, 1)
+        .updated_by(user.id)
+        .search_text(search_text(name, category.as_deref(), notes.as_deref()));
+
+    let changed = changes(kpi, &input);
+
+    // Nothing changed: the record keeps its revision and who last touched it.
+    if changed.is_empty() {
+        return Ok(true);
+    }
+
+    db::transaction(async |_| {
+        if save.await? == 0 {
+            return Ok(false);
+        }
+
+        for action in changed {
+            audit::record(user, action, kpi.id, None).await?;
+        }
+
+        Ok(true)
+    })
+    .await
+}
+
+pub async fn delete(user: &User, kpi: &Kpi, input: DeleteKpi) -> laravel::Result<bool> {
+    let now = laravel::now();
+    let delete = at_revision(kpi, input.revision)
+        .filter(Kpi::live())
+        .update()
+        .increment(Kpi::revision, 1)
+        .deleted_at(now.clone())
+        .deleted_op_id(input.op)
+        .updated_by(user.id);
+
+    db::transaction(async |_| {
+        if delete.await? == 0 {
+            return Ok(false);
+        }
+
+        // KPIS-I03: the readings and targets are hidden under the same operation, so its restore
+        // brings back exactly the rows it hid and leaves the ones deleted earlier alone.
+        KpiReading::query()
+            .filter(KpiReading::kpi_id.eq(kpi.id) & KpiReading::live())
+            .update()
+            .deleted_at(now.clone())
+            .deleted_op_id(input.op)
+            .await?;
+        KpiTarget::query()
+            .filter(KpiTarget::kpi_id.eq(kpi.id) & KpiTarget::live())
+            .update()
+            .deleted_at(now.clone())
+            .deleted_op_id(input.op)
+            .await?;
+
+        audit::record(user, "kpi.deleted", kpi.id, None).await?;
+
+        Ok(true)
+    })
+    .await
+}
+
+pub async fn restore(user: &User, kpi: &Kpi, input: DeleteKpi) -> laravel::Result<bool> {
+    let restore = at_revision(kpi, input.revision)
+        .filter(Kpi::trashed() & Kpi::deleted_op_id.eq(input.op))
+        .update()
+        .increment(Kpi::revision, 1)
+        .deleted_at(None::<Timestamp>)
+        .deleted_op_id(None::<Uuid>)
+        .updated_by(user.id);
+
+    db::transaction(async |_| {
+        if restore.await? == 0 {
+            return Ok(false);
+        }
+
+        KpiReading::query()
+            .filter(KpiReading::kpi_id.eq(kpi.id) & KpiReading::deleted_op_id.eq(input.op))
+            .update()
+            .deleted_at(None::<Timestamp>)
+            .deleted_op_id(None::<Uuid>)
+            .await?;
+        KpiTarget::query()
+            .filter(KpiTarget::kpi_id.eq(kpi.id) & KpiTarget::deleted_op_id.eq(input.op))
+            .update()
+            .deleted_at(None::<Timestamp>)
+            .deleted_op_id(None::<Uuid>)
+            .await?;
+
+        audit::record(user, "kpi.restored", kpi.id, None).await?;
+
+        Ok(true)
+    })
+    .await
+}
+
+/// KPIS-B27: the measures named take the places they held, in their new order, so a measure
+/// outside the request never moves. `false` when one of them is no longer a live KPI.
+pub async fn reorder(user: &User, ids: &[Uuid]) -> laravel::Result<bool> {
+    db::transaction(async |_| {
+        let held = Kpi::query().filter(Kpi::id.is_in(ids) & Kpi::live()).get().await?;
+
+        if held.len() != ids.len() {
+            return Ok(false);
+        }
+
+        let mut places: Vec<i64> = held.iter().map(|kpi| kpi.sort_order).collect();
+        places.sort_unstable();
+
+        for (id, place) in ids.iter().zip(places) {
+            let moved = held.iter().any(|kpi| kpi.id == *id && kpi.sort_order != place);
+
+            if moved {
+                Kpi::query().filter(Kpi::id.eq(*id)).update().sort_order(place).await?;
+                audit::record(user, "kpi.reordered", *id, None).await?;
+            }
+        }
+
+        Ok(true)
+    })
+    .await
+}
+
+/// KPIS-B09.
+pub async fn add_reading(user: &User, kpi: &Kpi, input: NewReading) -> laravel::Result<ReadingWrite> {
+    let value = input.value.round(4);
+
+    // KPIS-I01: read and written in one transaction, so two readings of one date cannot both miss the other.
+    db::transaction(async |_| {
+        let existing = KpiReading::query()
+            .filter(
+                KpiReading::kpi_id.eq(kpi.id) & KpiReading::reading_date.eq(input.reading_date) & KpiReading::live(),
+            )
+            .first()
+            .await?;
+
+        match existing {
+            Some(_) if !input.overwrite => return Ok(ReadingWrite::Duplicate),
+            Some(reading) => {
+                KpiReading::query()
+                    .filter(KpiReading::id.eq(reading.id))
+                    .update()
+                    .increment(KpiReading::revision, 1)
+                    .value(value)
+                    .note(input.note)
+                    .updated_by(user.id)
+                    .await?;
+                audit::record(user, "kpi.reading_changed", kpi.id, None).await?;
+            }
+            None => {
+                create!(KpiReading {
+                    kpi_id: kpi.id,
+                    reading_date: input.reading_date,
+                    value: value,
+                    note: input.note,
+                    created_by: user.id,
+                    updated_by: user.id,
+                })
+                .await?;
+                audit::record(user, "kpi.reading_added", kpi.id, None).await?;
+            }
+        }
+
+        Ok(ReadingWrite::Done)
+    })
+    .await
+}
+
+pub async fn edit_reading(
+    user: &User,
+    kpi: &Kpi,
+    reading: &KpiReading,
+    input: EditReading,
+) -> laravel::Result<ReadingWrite> {
+    let mut save = KpiReading::query()
+        .filter(KpiReading::id.eq(reading.id) & KpiReading::revision.eq(input.revision) & KpiReading::live())
+        .update()
+        .increment(KpiReading::revision, 1)
+        .updated_by(user.id);
+
+    if let Some(note) = input.note.present() {
+        save = save.note(note.clone());
+    }
+
+    db::transaction(async |_| {
+        if save.await? == 0 {
+            return Ok(ReadingWrite::Stale);
+        }
+
+        audit::record(user, "kpi.reading_changed", kpi.id, None).await?;
+
+        Ok(ReadingWrite::Done)
+    })
+    .await
+}
+
+pub async fn remove_reading(user: &User, kpi: &Kpi, reading: &KpiReading) -> laravel::Result<()> {
+    db::transaction(async |_| {
+        let removed = KpiReading::query()
+            .filter(KpiReading::id.eq(reading.id) & KpiReading::live())
+            .update()
+            .increment(KpiReading::revision, 1)
+            .deleted_at(laravel::now())
+            .deleted_op_id(laravel::str::uuid7())
+            .updated_by(user.id)
+            .await?;
+
+        // A request that arrives twice has nothing left to remove, and must not audit the first one again.
+        if removed > 0 {
+            audit::record(user, "kpi.reading_removed", kpi.id, None).await?;
+        }
+
+        Ok(())
+    })
+    .await
+}
+
+/// KPIS-B08: a year's targets in one write. A figure sets its period's target; an empty one takes it back.
+pub async fn set_targets(user: &User, kpi: &Kpi, input: SetTargets) -> laravel::Result<TargetsWrite> {
+    let size = kpi.frequency.periods_per_year();
+
+    if input.items.iter().any(|item| item.period > size) {
+        return Ok(TargetsWrite::OutsideCadence);
+    }
+
+    let mut named: Vec<(i32, i32)> = input.items.iter().map(|item| (item.year, item.period)).collect();
+    named.sort_unstable();
+    named.dedup();
+
+    if named.len() != input.items.len() {
+        return Ok(TargetsWrite::Repeated);
+    }
+
+    db::transaction(async |_| {
+        let mut changed = false;
+
+        for item in input.items {
+            let held = || {
+                KpiTarget::query().filter(
+                    KpiTarget::kpi_id.eq(kpi.id)
+                        & KpiTarget::year.eq(item.year)
+                        & KpiTarget::period.eq(item.period)
+                        & KpiTarget::live(),
+                )
+            };
+
+            match item.target_value {
+                None => {
+                    changed |= held()
+                        .update()
+                        .deleted_at(laravel::now())
+                        .deleted_op_id(laravel::str::uuid7())
+                        .await?
+                        > 0;
+                }
+                Some(value) => {
+                    let value = value.round(4);
+
+                    match held().first().await? {
+                        Some(target) if target.target_value == value => {}
+                        Some(_) => {
+                            held().update().target_value(value).await?;
+                            changed = true;
+                        }
+                        None => {
+                            create!(KpiTarget {
+                                kpi_id: kpi.id,
+                                year: item.year,
+                                period: item.period,
+                                target_value: value,
+                                created_by: user.id,
+                            })
+                            .await?;
+                            changed = true;
+                        }
+                    }
+                }
+            }
+        }
+
+        // History names a change, not a press of the button.
+        if changed {
+            audit::record(user, "kpi.targets_changed", kpi.id, None).await?;
+        }
+
+        Ok(TargetsWrite::Done)
+    })
+    .await
+}
+
+const VIEWS: [KpiView; 9] = [
+    KpiView::All,
+    KpiView::Attention,
+    KpiView::OnTarget,
+    KpiView::NearTarget,
+    KpiView::OffTarget,
+    KpiView::NoData,
+    KpiView::Stale,
+    KpiView::NoTarget,
+    KpiView::Trash,
+];
+
+/// A row with its severity as of today's own reading, which the "needs attention first" order holds
+/// to so that comparing against another period never reshuffles it (KPIS-B26).
+struct Ranked {
+    row: KpiRow,
+    rank: i64,
+}
+
+impl KpiRow {
+    fn of(kpi: Kpi, meta: Meta) -> Self {
+        let objective = kpi.objective.try_loaded().and_then(Option::as_ref);
+
+        Self {
+            objective_name: objective.map(|objective| objective.name.clone()),
+            objective_deleted: objective.is_some_and(|objective| objective.deleted_at.is_some()),
+            objective_order: objective.map(|objective| objective.sort_order),
+            owner: kpi.owner.try_loaded().and_then(Option::as_ref).map(|owner| Owner {
+                id: owner.id,
+                name: owner.name().to_owned(),
+                full_name: owner.full_name.clone(),
+                color_hue: owner.color_hue,
+                initials: owner.initials.clone(),
+                deleted: owner.deleted_at.is_some(),
+            }),
+            id: kpi.id,
+            revision: kpi.revision,
+            name: kpi.name,
+            unit: kpi.unit,
+            direction: kpi.direction,
+            frequency: kpi.frequency,
+            category: kpi.category,
+            objective_id: kpi.objective_id,
+            sort_order: kpi.sort_order,
+            reminders_enabled: kpi.reminders_enabled,
+            updated_at: kpi.updated_at,
+            deleted_at: kpi.deleted_at,
+            deleted_op_id: kpi.deleted_op_id,
+            meta,
+        }
+    }
+}
+
+async fn measured_at(period: Option<Compare>) -> laravel::Result<MeasuredAt> {
+    Ok(MeasuredAt {
+        today: today()?,
+        thresholds: thresholds().await?,
+        offset: Compare::offset(period),
+    })
+}
+
+/// KPIS-B26: a status is a function of today's date and the thresholds, not of a column, so the
+/// candidates are read once and every status, count and order is worked out from them here.
+async fn measured(query: &KpiQuery) -> laravel::Result<Vec<Ranked>> {
+    let at = measured_at(query.period).await?;
+    let candidates = async |state| {
+        narrowed(query)
+            .filter(state)
+            .order_by(db::raw!("lower(name)"))
+            .order_by(Kpi::id)
+            .limit(CANDIDATES)
+            .with((Kpi::objective, Kpi::owner))
+            .get()
+            .await
+    };
+
+    let mut kpis = candidates(Kpi::live()).await?;
+    kpis.extend(candidates(Kpi::trashed()).await?);
+
+    // KPIS-I03: a KPI in the trash is read with what its deletion hid, and nothing removed before it.
+    let hidden: Vec<Uuid> = kpis
+        .iter()
+        .filter_map(|kpi| kpi.deleted_at.and(kpi.deleted_op_id))
+        .collect();
+
+    // shortcut: reads every live reading and target up to today, which suits a scorecard of tens of KPIs; window it in SQL (the last eight a KPI, and everything since last year) when one holds thousands of readings.
+    let mut readings: HashMap<Uuid, Vec<Point>> = HashMap::new();
+    for reading in KpiReading::query()
+        .filter(KpiReading::reading_date.le(at.today))
+        .filter(match hidden.is_empty() {
+            true => KpiReading::live(),
+            false => KpiReading::live() | KpiReading::deleted_op_id.is_in(&hidden),
+        })
+        .get()
+        .await?
+    {
+        readings.entry(reading.kpi_id).or_default().push(point(&reading));
+    }
+
+    let mut targets: HashMap<Uuid, Vec<Target>> = HashMap::new();
+    for row in KpiTarget::query()
+        .filter(KpiTarget::year.ge(i32::from(at.today.year()) - 1))
+        .filter(match hidden.is_empty() {
+            true => KpiTarget::live(),
+            false => KpiTarget::live() | KpiTarget::deleted_op_id.is_in(&hidden),
+        })
+        .get()
+        .await?
+    {
+        targets.entry(row.kpi_id).or_default().push(target(&row));
+    }
+
+    Ok(kpis
+        .into_iter()
+        .map(|kpi| {
+            let facts = Facts {
+                direction: kpi.direction,
+                frequency: kpi.frequency,
+                readings: readings.remove(&kpi.id).unwrap_or_default(),
+                targets: targets.remove(&kpi.id).unwrap_or_default(),
+            };
+            let meta = facts.meta(at);
+            let rank = if at.offset == 0 {
+                severity(meta.status)
+            } else {
+                severity(facts.meta(MeasuredAt { offset: 0, ..at }).status)
+            };
+
+            Ranked {
+                row: KpiRow::of(kpi, meta),
+                rank,
+            }
+        })
+        .collect())
+}
+
+fn in_view(row: &KpiRow, view: KpiView) -> bool {
+    let status = row.meta.status;
+
+    if view == KpiView::Trash {
+        return row.deleted_at.is_some();
+    }
+    if row.deleted_at.is_some() {
+        return false;
+    }
+
+    match view {
+        KpiView::All => true,
+        KpiView::Attention => needs_attention(status),
+        KpiView::OnTarget => status == Status::OnTarget,
+        KpiView::NearTarget => status == Status::NearTarget,
+        KpiView::OffTarget => status == Status::OffTarget,
+        KpiView::NoData => status == Status::NoData,
+        KpiView::Stale => status == Status::Stale,
+        KpiView::NoTarget => status == Status::NoTarget,
+        KpiView::Trash => false,
+    }
+}
+
+/// KPIS-B07, KPIS-B27: the scorecard's own order files each measure under its objective, in the
+/// order Administration sets for them, unfiled last, and then follows the order the workspace
+/// moved the measures into. "Needs attention first" puts severity first inside each objective.
+fn in_order(sort: Option<KpiSort>, left: &Ranked, right: &Ranked) -> Ordering {
+    let (a, b) = (&left.row, &right.row);
+    let named = || a.name.to_lowercase().cmp(&b.name.to_lowercase()).then(a.id.cmp(&b.id));
+    let filed = || {
+        (a.objective_id.is_none(), a.objective_order, a.objective_id).cmp(&(
+            b.objective_id.is_none(),
+            b.objective_order,
+            b.objective_id,
+        ))
+    };
+
+    match sort {
+        Some(KpiSort::Name) => named(),
+        Some(KpiSort::Status) => severity(a.meta.status).cmp(&severity(b.meta.status)).then_with(named),
+        Some(KpiSort::Change) => match (a.meta.percent_change, b.meta.percent_change) {
+            (Some(a), Some(b)) => b.total_cmp(&a),
+            (Some(_), None) => Ordering::Less,
+            (None, Some(_)) => Ordering::Greater,
+            (None, None) => Ordering::Equal,
+        }
+        .then_with(named),
+        Some(KpiSort::Attention) => filed().then(left.rank.cmp(&right.rank)).then_with(named),
+        None => filed().then(a.sort_order.cmp(&b.sort_order)).then_with(named),
+    }
+}
+
+/// What a save changes, one audit action a field, so History says what was edited.
+fn changes(kpi: &Kpi, input: &EditKpi) -> Vec<&'static str> {
+    fn differs<T: PartialEq>(sent: &Sometimes<T>, current: &T) -> bool {
+        sent.present().is_some_and(|value| value != current)
+    }
+
+    [
+        (differs(&input.name, &kpi.name), "kpi.name_changed"),
+        (differs(&input.unit, &kpi.unit), "kpi.unit_changed"),
+        (differs(&input.direction, &kpi.direction), "kpi.direction_changed"),
+        (differs(&input.frequency, &kpi.frequency), "kpi.frequency_changed"),
+        (differs(&input.category, &kpi.category), "kpi.category_changed"),
+        (differs(&input.objective_id, &kpi.objective_id), "kpi.objective_changed"),
+        (differs(&input.owner_id, &kpi.owner_id), "kpi.owner_changed"),
+        (differs(&input.notes, &kpi.notes), "kpi.notes_changed"),
+        (
+            differs(&input.reminders_enabled, &kpi.reminders_enabled),
+            "kpi.reminders_changed",
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(changed, action)| changed.then_some(action))
+    .collect()
+}
+
+fn at_revision(kpi: &Kpi, revision: i64) -> Builder<Kpi> {
+    Kpi::query().filter(Kpi::id.eq(kpi.id) & Kpi::revision.eq(revision))
+}
+
+fn narrowed(query: &KpiQuery) -> Builder<Kpi> {
+    let phrase = query.search.as_deref().map(|search| normalize(search.trim()));
+
+    Kpi::query()
+        .filter(
+            phrase
+                .filter(|phrase| !phrase.is_empty())
+                .map(|phrase| Kpi::search_text.contains(phrase)),
+        )
+        .filter(query.objective.map(|objective| match objective {
+            Named::Nobody => Kpi::objective_id.is_null(),
+            Named::Id(id) => Kpi::objective_id.eq(id),
+        }))
+        .filter(query.category.as_deref().map(|category| Kpi::category.eq(category)))
+        .filter(query.owner.map(|owner| match owner {
+            Named::Nobody => Kpi::owner_id.is_null(),
+            Named::Id(id) => Kpi::owner_id.eq(id),
+        }))
+}
+
+/// Stored exactly, worked on and shown as the number the page carries.
+fn number(value: &Decimal) -> f64 {
+    value.to_f64().unwrap_or_default()
+}
+
+fn point(reading: &KpiReading) -> Point {
+    Point {
+        date: reading.reading_date,
+        value: number(&reading.value),
+    }
+}
+
+fn target(row: &KpiTarget) -> Target {
+    Target {
+        year: row.year,
+        period: row.period,
+        value: number(&row.target_value),
+    }
+}

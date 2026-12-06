@@ -1,0 +1,420 @@
+use laravel::prelude::Enum;
+use laravel::time::civil::Date;
+use serde::{Deserialize, Serialize};
+
+use crate::models::{Direction, Frequency};
+use crate::support::search::normalize;
+
+/// KPIS-B01: "off target" and "no data" are different answers, so they are different statuses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Status {
+    OnTarget,
+    NearTarget,
+    OffTarget,
+    NoData,
+    Stale,
+    NoTarget,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum KpiView {
+    #[default]
+    All,
+    Attention,
+    OnTarget,
+    NearTarget,
+    OffTarget,
+    NoData,
+    Stale,
+    NoTarget,
+    Trash,
+}
+
+/// The orders a reader can choose; with none chosen the scorecard is in the workspace's own order (KPIS-B27).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum KpiSort {
+    Attention,
+    Status,
+    Name,
+    Change,
+}
+
+/// KPIS-B26: the period the whole page is read against, when it is not the effective one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum Compare {
+    Previous,
+    Next,
+}
+
+impl Compare {
+    pub fn offset(compare: Option<Self>) -> i32 {
+        match compare {
+            Some(Self::Previous) => -1,
+            Some(Self::Next) => 1,
+            None => 0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Band {
+    pub on: f64,
+    pub near: f64,
+}
+
+/// KPIS-I04: when a ratio of reading to target counts as on target, and as near it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Thresholds {
+    pub higher: Band,
+    pub lower: Band,
+}
+
+impl Default for Thresholds {
+    fn default() -> Self {
+        Self {
+            higher: Band { on: 0.99, near: 0.85 },
+            lower: Band { on: 1.01, near: 1.18 },
+        }
+    }
+}
+
+/// The one place the scorecard reads its thresholds from.
+// shortcut: the workspace setting `kpis.status_thresholds` does not exist yet, so these are the original's defaults; read the setting here once settings are stored.
+pub async fn thresholds() -> laravel::Result<Thresholds> {
+    Ok(Thresholds::default())
+}
+
+/// One reporting period of a KPI's cadence: 1 to 12 monthly, 1 to 4 quarterly, 1 annually.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Period {
+    pub year: i32,
+    pub period: i32,
+}
+
+impl Period {
+    pub fn of(day: Date, frequency: Frequency) -> Self {
+        let months = 12 / frequency.periods_per_year();
+
+        Self {
+            year: i32::from(day.year()),
+            period: (i32::from(day.month()) - 1) / months + 1,
+        }
+    }
+
+    /// One comparable number, so "this period or the first after it" is an ordering.
+    pub fn index(self, frequency: Frequency) -> i32 {
+        self.year * frequency.periods_per_year() + self.period - 1
+    }
+
+    pub fn shift(self, by: i32, frequency: Frequency) -> Self {
+        let size = frequency.periods_per_year();
+        let index = self.index(frequency) + by;
+
+        Self {
+            year: index.div_euclid(size),
+            period: index.rem_euclid(size) + 1,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Point {
+    pub date: Date,
+    pub value: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Target {
+    pub year: i32,
+    pub period: i32,
+    pub value: f64,
+}
+
+impl Target {
+    fn at(&self) -> Period {
+        Period {
+            year: self.year,
+            period: self.period,
+        }
+    }
+}
+
+/// What a KPI's answers are worked out from. Statuses are never stored: every read works them out again.
+#[derive(Clone, Debug)]
+pub struct Facts {
+    pub direction: Direction,
+    pub frequency: Frequency,
+    pub readings: Vec<Point>,
+    pub targets: Vec<Target>,
+}
+
+/// When and how a scorecard is read: the workspace's day, its thresholds, and the compared period (KPIS-B26).
+#[derive(Clone, Copy, Debug)]
+pub struct MeasuredAt {
+    pub today: Date,
+    pub thresholds: Thresholds,
+    pub offset: i32,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Meta {
+    /// The last reading taken, whichever period it falls in.
+    pub current: Option<f64>,
+    pub current_date: Option<Date>,
+    /// KPIS-B31: the period's own figure; none when nothing is dated inside it.
+    pub value: Option<f64>,
+    /// The period before today's; the change is measured against it.
+    #[serde(skip)]
+    pub previous: Option<f64>,
+    pub percent_change: Option<f64>,
+    pub effective_target: Option<f64>,
+    pub effective_target_period: Option<Period>,
+    pub status: Status,
+    pub achievement: Option<f64>,
+}
+
+/// KPIS-B03: one period as the record's toggle reads it.
+#[derive(Clone, Debug, Serialize)]
+pub struct PeriodView {
+    pub year: i32,
+    pub period: i32,
+    pub value: Option<f64>,
+    pub target: Option<f64>,
+    pub achievement: Option<f64>,
+    pub status: Status,
+}
+
+/// KPIS-B01.
+pub fn status(
+    current: Option<Point>,
+    target: Option<f64>,
+    direction: Direction,
+    frequency: Frequency,
+    thresholds: Thresholds,
+    today: Date,
+) -> Status {
+    let Some(current) = current else {
+        return Status::NoData;
+    };
+    let behind = Period::of(today, frequency).index(frequency) - Period::of(current.date, frequency).index(frequency);
+
+    // One missed report is lag; more than one is nobody maintaining the measure.
+    if behind > 1 {
+        return Status::Stale;
+    }
+    // KPIS-B31: a reading from the period before is not this period's figure, so it is not scored.
+    if behind > 0 {
+        return Status::NoData;
+    }
+
+    let Some(target) = target else {
+        return Status::NoTarget;
+    };
+    let value = current.value;
+    let higher = direction == Direction::Higher;
+
+    // No "near" band without a ratio of same-signed values...
+    if target == 0.0 || value == 0.0 || (value < 0.0) != (target < 0.0) {
+        let met = if higher { value >= target } else { value <= target };
+
+        return if met { Status::OnTarget } else { Status::OffTarget };
+    }
+
+    // Both negative, the ratio is inverted, so a reading that gets worse never moves towards on target.
+    let ratio = if target < 0.0 { target / value } else { value / target };
+    let band = if higher { thresholds.higher } else { thresholds.lower };
+    let within = |limit: f64| if higher { ratio >= limit } else { ratio <= limit };
+
+    if within(band.on) {
+        Status::OnTarget
+    } else if within(band.near) {
+        Status::NearTarget
+    } else {
+        Status::OffTarget
+    }
+}
+
+/// KPIS-B03: 100 percent means on target in both directions; capped at 999 percent.
+pub fn achievement(current: Option<f64>, target: Option<f64>, direction: Direction) -> Option<f64> {
+    let (current, target) = (current?, target?);
+
+    if target <= 0.0 || current <= 0.0 {
+        return None;
+    }
+
+    let ratio = match direction {
+        Direction::Higher => current / target,
+        Direction::Lower => target / current,
+    };
+
+    Some(ratio.min(9.99))
+}
+
+/// KPIS-B04.
+pub fn percent_change(current: Option<f64>, previous: Option<f64>) -> Option<f64> {
+    let (current, previous) = (current?, previous?);
+
+    (previous != 0.0).then(|| (current - previous) / previous.abs())
+}
+
+/// KPIS-B02: the current period's target, else the earliest future one, else none.
+pub fn effective_target(targets: &[Target], period: Period, frequency: Frequency) -> Option<Target> {
+    let now = period.index(frequency);
+
+    targets
+        .iter()
+        // KPIS-I02: a period the cadence does not have would index as another period's.
+        .filter(|target| target.period <= frequency.periods_per_year() && target.at().index(frequency) >= now)
+        .min_by_key(|target| target.at().index(frequency))
+        .copied()
+}
+
+impl Facts {
+    /// The last reading taken up to today.
+    pub fn current(&self, today: Date) -> Option<Point> {
+        self.readings
+            .iter()
+            .filter(|point| point.date <= today)
+            .max_by_key(|point| point.date)
+            .copied()
+    }
+
+    /// KPIS-B31: a period's figure is the last reading dated inside it, never an older one carried forward.
+    pub fn value_in(&self, period: Period, today: Date) -> Option<f64> {
+        self.readings
+            .iter()
+            .filter(|point| point.date <= today && Period::of(point.date, self.frequency) == period)
+            .max_by_key(|point| point.date)
+            .map(|point| point.value)
+    }
+
+    fn target_in(&self, period: Period) -> Option<f64> {
+        self.targets
+            .iter()
+            .find(|target| target.at() == period)
+            .map(|target| target.value)
+    }
+
+    /// A period other than the effective one: read at its own figure, against its own target, without freshness.
+    fn neighbour(&self, at: MeasuredAt, period: Period, target: Option<f64>) -> (Option<f64>, Option<f64>, Status) {
+        let Some(value) = self.value_in(period, at.today) else {
+            return (None, None, Status::NoData);
+        };
+        let read_today = Point { date: at.today, value };
+
+        (
+            Some(value),
+            achievement(Some(value), target, self.direction),
+            status(
+                Some(read_today),
+                target,
+                self.direction,
+                self.frequency,
+                at.thresholds,
+                at.today,
+            ),
+        )
+    }
+
+    pub fn meta(&self, at: MeasuredAt) -> Meta {
+        let current = self.current(at.today);
+        let now = Period::of(at.today, self.frequency);
+        let period = now.shift(at.offset, self.frequency);
+        // KPIS-B26: a shifted reading names its own period's target exactly; the effective one rolls forward.
+        let target = if at.offset == 0 {
+            effective_target(&self.targets, period, self.frequency)
+        } else {
+            self.targets.iter().find(|target| target.at() == period).copied()
+        };
+        let goal = target.map(|target| target.value);
+        let previous = self.value_in(now.shift(-1, self.frequency), at.today);
+
+        let (value, achieved, status) = if at.offset == 0 {
+            let status = status(current, goal, self.direction, self.frequency, at.thresholds, at.today);
+            // KPIS-B31: a reading from an earlier period is not this period's figure.
+            let counts = !matches!(status, Status::Stale | Status::NoData);
+            let value = current.filter(|_| counts).map(|point| point.value);
+
+            (value, achievement(value, goal, self.direction), status)
+        } else {
+            self.neighbour(at, period, goal)
+        };
+
+        Meta {
+            current: current.map(|point| point.value),
+            current_date: current.map(|point| point.date),
+            value,
+            previous,
+            // KPIS-B04: a period with no figure of its own has no movement to report either. Under a
+            // compared period the move stays the latest reading's against last period, as in the original.
+            percent_change: percent_change(
+                if at.offset == 0 {
+                    value
+                } else {
+                    current.map(|point| point.value)
+                },
+                previous,
+            ),
+            effective_target: goal,
+            effective_target_period: target.map(|target| target.at()),
+            status,
+            achievement: achieved,
+        }
+    }
+
+    /// KPIS-B03: the effective period with the one either side. The middle one repeats the row's own answer.
+    pub fn periods(&self, at: MeasuredAt, meta: &Meta) -> Vec<PeriodView> {
+        let base = meta
+            .effective_target_period
+            .unwrap_or_else(|| Period::of(at.today, self.frequency));
+
+        [-1, 0, 1]
+            .into_iter()
+            .map(|offset| {
+                let slot = base.shift(offset, self.frequency);
+                let target = self.target_in(slot);
+                let (value, achievement, status) = if offset == 0 {
+                    (meta.value, meta.achievement, meta.status)
+                } else {
+                    self.neighbour(at, slot, target)
+                };
+
+                PeriodView {
+                    year: slot.year,
+                    period: slot.period,
+                    value,
+                    target,
+                    achievement,
+                    status,
+                }
+            })
+            .collect()
+    }
+}
+
+/// KPIS-B07: what needs attention first. "No target" outranks "on target": unanswered is not healthy.
+pub fn severity(status: Status) -> i64 {
+    match status {
+        Status::OffTarget => 0,
+        Status::Stale => 1,
+        Status::NoData => 2,
+        Status::NearTarget => 3,
+        Status::NoTarget => 4,
+        Status::OnTarget => 5,
+    }
+}
+
+pub fn needs_attention(status: Status) -> bool {
+    matches!(status, Status::OffTarget | Status::Stale | Status::NoData)
+}
+
+/// The name first, then the category and the notes (KPIS-B07 search).
+pub fn search_text(name: &str, category: Option<&str>, notes: Option<&str>) -> String {
+    let rest: Vec<String> = [category, notes].into_iter().flatten().map(normalize).collect();
+
+    format!("{}\n{}", normalize(name.trim()), rest.join(" "))
+}

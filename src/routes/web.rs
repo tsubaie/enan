@@ -9,6 +9,9 @@ use crate::http::handlers::{
     sessions, task_completions, task_deletions, task_groups, task_promotions, task_reopenings, task_restorations,
     task_subtask_orders, tasks,
 };
+use crate::http::handlers::{
+    kpi_orders, kpi_readings, kpi_restorations, kpi_targets, kpis, objective_orders, objectives,
+};
 
 pub fn routes(route: &mut Router) {
     route.put("/locale", locale::update);
@@ -72,6 +75,21 @@ pub fn routes(route: &mut Router) {
         route.patch("/committees/{committee}", committees::update);
         route.delete("/committees/{committee}", committees::destroy);
         route.post("/committees/{committee}/restoration", committee_restorations::store);
+        route.get("/kpis", kpis::index);
+        route.post("/kpis", kpis::store);
+        route.put("/kpis/order", kpi_orders::update);
+        route.patch("/kpis/{kpi}", kpis::update);
+        route.delete("/kpis/{kpi}", kpis::destroy);
+        route.post("/kpis/{kpi}/restoration", kpi_restorations::store);
+        route.post("/kpis/{kpi}/readings", kpi_readings::store);
+        route.patch("/kpis/{kpi}/readings/{reading}", kpi_readings::update);
+        route.delete("/kpis/{kpi}/readings/{reading}", kpi_readings::destroy);
+        route.put("/kpis/{kpi}/targets", kpi_targets::update);
+        route.get("/admin/objectives", objectives::index);
+        route.post("/admin/objectives", objectives::store);
+        route.put("/admin/objectives/order", objective_orders::update);
+        route.patch("/admin/objectives/{objective}", objectives::update);
+        route.delete("/admin/objectives/{objective}", objectives::destroy);
         route.post("/comments", comments::store);
         route.post("/comments/{comment}/like", comment_likes::store);
         route.delete("/comments/{comment}/like", comment_likes::destroy);

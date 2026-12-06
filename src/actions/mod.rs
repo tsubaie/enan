@@ -1,7 +1,9 @@
 pub mod audit;
 pub mod comments;
 pub mod committees;
+pub mod kpis;
 pub mod login_codes;
 pub mod notes;
+pub mod objectives;
 pub mod people;
 pub mod tasks;

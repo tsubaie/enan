@@ -209,7 +209,17 @@
             "ownership_changed": "تعديل الجهة التابعة لها",
             "scope_changed": "تغيير النطاق",
             "committee_changed": "تغيير اللجنة",
-            "reordered": "إعادة الترتيب"
+            "reordered": "إعادة الترتيب",
+            "unit_changed": "تغيير الوحدة",
+            "direction_changed": "تغيير الاتجاه",
+            "frequency_changed": "تغيير دورية القياس",
+            "category_changed": "تعديل التصنيف",
+            "objective_changed": "تغيير الهدف",
+            "reminders_changed": "تغيير التذكيرات",
+            "reading_added": "إضافة قراءة",
+            "reading_changed": "تعديل قراءة",
+            "reading_removed": "حذف قراءة",
+            "targets_changed": "تغيير المستهدفات"
         }
     },
     "people": {

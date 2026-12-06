@@ -5,6 +5,7 @@ import { useTranslations } from 'use-intl';
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/Dialog';
 import { ErrorPanel } from '@/components/ErrorPanel';
+import { Segmented } from '@/components/Segmented';
 import { ShowMore } from '@/components/ShowMore';
 import { ShellTitle } from '@/layouts/AppShell';
 
@@ -67,6 +68,8 @@ type Props<T extends Entity, D extends Revised, P> = {
     searchLabel: string;
     /** The heading a row is listed under while the list is in the module's own order (EP-B14). */
     group?: (item: T) => Group | null;
+    /** EP-B14: the sorts that order rows inside their groups, so the headings stay. */
+    groupedSorts?: string[];
     /** Where a new record is posted; a record is saved and deleted at its id under it. */
     storeUrl: string;
     /** EP-B36a: what the Undo toast says. It names the kind of record, not its title. */
@@ -75,6 +78,16 @@ type Props<T extends Entity, D extends Revised, P> = {
     row: (item: T) => ReactNode;
     /** A row's own control, such as a completion toggle, outside the button that opens it (EP-B20). */
     rowAction?: (item: T) => ReactNode;
+    /** EP-B27: the rows are tiles in a grid instead of cards in a column. */
+    tiles?: boolean;
+    /** EP-B46: a row's own controls in its end corner, such as its two move buttons. */
+    rowCorner?: ((item: T) => ReactNode) | undefined;
+    /**
+     * EP-B28: the reading the whole list is taken under, as the list's header. It rewrites every
+     * row and shortens none, so it is not a filter; `key` is its key in the address, and `aside`
+     * sits at the end of its line.
+     */
+    mode?: { key: string; label: string; options: { value: string; label: string }[]; aside?: ReactNode };
     /** How many rows the first page holds, so a refresh knows whether it would drop loaded ones. */
     pageSize?: number;
     /** EP-B29: declaring columns offers the table layout. */
@@ -103,11 +116,10 @@ export function EntityPage<T extends Entity, D extends Revised, P extends object
     const desktop = useBreakpoint();
     const moves = usePanelState('detail');
     const facets = props.facets ?? [];
-    const lists = useListState(
-        props.listProp,
-        props.filters,
-        facets.map((facet) => facet.key),
-    );
+    const lists = useListState(props.listProp, props.filters, [
+        ...facets.map((facet) => facet.key),
+        ...(props.mode ? [props.mode.key] : []),
+    ]);
     // EP-B11: every way off the open record goes through its guard, which waits for a pending save.
     const guard = useRef<Leave>(passthrough);
     const guarded =
@@ -152,6 +164,8 @@ export function EntityPage<T extends Entity, D extends Revised, P extends object
     const { state } = panel;
     const detail = props.detail && props.detail.id === state.panel ? props.detail : null;
     const total = props.counts[list.state.view];
+    // EP-B14: an order the reader chose turns the headings off, unless it orders rows inside their groups.
+    const grouped = !list.state.sort || (props.groupedSorts ?? []).includes(list.state.sort);
 
     const views = {
         views: props.views,
@@ -228,6 +242,17 @@ export function EntityPage<T extends Entity, D extends Revised, P extends object
                 }
                 list={
                     <>
+                        {props.mode && (
+                            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 px-3 pt-1 pb-1">
+                                <Segmented
+                                    label={props.mode.label}
+                                    value={list.state.facets[props.mode.key] ?? ''}
+                                    options={props.mode.options}
+                                    onChange={(value) => list.change({ facets: { [props.mode?.key ?? '']: value } })}
+                                />
+                                {props.mode.aside}
+                            </div>
+                        )}
                         {detail && !list.pending && !props.items.some((item) => item.id === detail.id) && (
                             <EntityOutside showAll={list.showAll} />
                         )}
@@ -263,7 +288,7 @@ export function EntityPage<T extends Entity, D extends Revised, P extends object
                                         current={state.panel}
                                         sort={list.state.sort}
                                         changeSort={(sort) => list.change({ sort })}
-                                        group={list.state.sort ? undefined : props.group}
+                                        group={grouped ? props.group : undefined}
                                         partial={total !== undefined && props.items.length < total}
                                         pending={list.pending}
                                         selection={selection}
@@ -277,8 +302,9 @@ export function EntityPage<T extends Entity, D extends Revised, P extends object
                                         current={state.panel}
                                         row={props.row}
                                         lead={props.rowAction}
-                                        // EP-B14: an order the reader chose turns the headings off.
-                                        group={list.state.sort ? undefined : props.group}
+                                        tiles={props.tiles}
+                                        corner={props.rowCorner}
+                                        group={grouped ? props.group : undefined}
                                         partial={total !== undefined && props.items.length < total}
                                         narrowed={narrowed(list.state)}
                                         pending={list.pending}

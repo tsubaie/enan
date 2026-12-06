@@ -209,7 +209,17 @@
             "ownership_changed": "Ownership edited",
             "scope_changed": "Scope changed",
             "committee_changed": "Committee changed",
-            "reordered": "Reordered"
+            "reordered": "Reordered",
+            "unit_changed": "Unit changed",
+            "direction_changed": "Direction changed",
+            "frequency_changed": "Reporting changed",
+            "category_changed": "Category edited",
+            "objective_changed": "Objective changed",
+            "reminders_changed": "Reminders changed",
+            "reading_added": "Reading added",
+            "reading_changed": "Reading edited",
+            "reading_removed": "Reading deleted",
+            "targets_changed": "Targets changed"
         }
     },
     "people": {
