@@ -3,7 +3,7 @@ use laravel::inertia::{self, Props, props};
 use laravel::prelude::*;
 
 use crate::actions;
-use crate::http::middleware::{NAME, THEME, WALLPAPER};
+use crate::http::middleware::{ARABIC_NUMERALS, NAME, THEME, USER_NUMERALS, WALLPAPER};
 use crate::models::User;
 use crate::support::locale::Locale;
 
@@ -32,6 +32,12 @@ impl inertia::Middleware for HandleInertiaRequests {
         let signed_in = user.is_some();
         let setting =
             |key: &str, otherwise: &str| context::get_hidden::<String>(key).unwrap_or_else(|| otherwise.to_owned());
+        let numerals = match context::get_hidden::<String>(USER_NUMERALS).as_deref() {
+            Some("arabic") => "arabic",
+            Some("western") => "western",
+            _ if context::get_hidden::<bool>(ARABIC_NUMERALS).unwrap_or(false) => "arabic",
+            _ => "western",
+        };
 
         Ok(props! {
             // ADMIN-B07: the workspace's name is a setting once an administrator saved one.
@@ -43,6 +49,7 @@ impl inertia::Middleware for HandleInertiaRequests {
             theme => setting(THEME, "dark"),
             // ADMIN-B42: every page carries the workspace's wallpaper on <html>.
             wallpaper => setting(WALLPAPER, "jade"),
+            numerals => numerals,
             status => request.session().ok().and_then(|session| session.get::<String>("status")),
             locale => locale.code(),
             dir => locale.dir(),

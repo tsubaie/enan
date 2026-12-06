@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use laravel::queue::{Queueable, job};
 use laravel::str::Uuid;
 use serde_json::json;
@@ -14,7 +16,10 @@ pub struct CreateBackup {
 #[job]
 impl CreateBackup {
     pub async fn handle(self) -> laravel::Result<()> {
+        let started = Instant::now();
         let backup = backups::create(&backups::dir()).await?;
+        let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let bytes: u64 = backup.files.values().map(|file| file.bytes).sum();
         let actor = match self.requested_by {
             Some(id) => User::find(id).await?,
             None => None,
@@ -24,7 +29,12 @@ impl CreateBackup {
             actor.as_ref(),
             "backup.created",
             AuditEntry::WORKSPACE,
-            json!({ "id": backup.id }),
+            json!({
+                "id": backup.id,
+                "bytes": bytes,
+                "duration_ms": duration_ms,
+                "trigger": if self.requested_by.is_some() { "manual" } else { "scheduled" },
+            }),
         )
         .await
     }

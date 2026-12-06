@@ -985,6 +985,15 @@ mark.mention-typed button:hover {
             min-height: 44px;
         }
     }
+    /* Compact `sm` buttons keep their pill proportions instead of stretching into tall ovals on touch. */
+    button[data-slot='button'][data-size='sm'] {
+        min-height: 0;
+    }
+    @media (pointer: coarse) {
+        button[data-slot='button'][data-size='sm'] {
+            min-height: 32px;
+        }
+    }
     /* An icon button is a circle at every size (docs/design-system.md § Shape), so the floor above is
      not stretched over it: with a pointer it keeps its own square, and on touch it grows to 44 px
      both ways, a larger circle rather than an oval. */

@@ -141,20 +141,20 @@ export function EntityList<T extends Entity>(props: Props<T>) {
                         {heading}
                         <div
                             className={cn(
-                                'entity-row group/row relative flex min-w-0 items-center transition-colors',
+                                'entity-row group/row relative flex min-w-0 items-center max-sm:items-start transition-colors',
                                 card,
                             )}
                             data-current={current === item.id ? '' : undefined}
                         >
                             {selection ? (
                                 <Checkbox
-                                    className="entity-check ms-3 shrink-0 self-center"
+                                    className="entity-check ms-3 shrink-0 self-center max-sm:mt-3.5 max-sm:self-start"
                                     aria-label={t('selectItem', { name: props.name?.(item) ?? '' })}
                                     checked={selection.selected.includes(item.id)}
                                     onCheckedChange={(checked) => selection.toggle(item.id, checked)}
                                 />
                             ) : (
-                                lead && <div className="ms-3 flex shrink-0 items-center">{lead(item)}</div>
+                                lead && <div className="ms-3 flex shrink-0 items-center max-sm:mt-3">{lead(item)}</div>
                             )}
                             <Button
                                 variant="ghost"

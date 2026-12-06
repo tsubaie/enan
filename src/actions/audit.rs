@@ -146,17 +146,29 @@ pub fn label<T: Serialize>(value: &T) -> Option<String> {
 
 pub async fn committee_name(id: Option<Uuid>) -> laravel::Result<Option<String>> {
     let Some(id) = id else { return Ok(None) };
-    Ok(Committee::query().filter(Committee::id.eq(id)).first().await?.map(|c| c.name))
+    Ok(Committee::query()
+        .filter(Committee::id.eq(id))
+        .first()
+        .await?
+        .map(|c| c.name))
 }
 
 pub async fn person_name(id: Option<Uuid>) -> laravel::Result<Option<String>> {
     let Some(id) = id else { return Ok(None) };
-    Ok(Person::query().filter(Person::id.eq(id)).first().await?.map(|p| p.full_name))
+    Ok(Person::query()
+        .filter(Person::id.eq(id))
+        .first()
+        .await?
+        .map(|p| p.full_name))
 }
 
 pub async fn objective_name(id: Option<Uuid>) -> laravel::Result<Option<String>> {
     let Some(id) = id else { return Ok(None) };
-    Ok(Objective::query().filter(Objective::id.eq(id)).first().await?.map(|o| o.name))
+    Ok(Objective::query()
+        .filter(Objective::id.eq(id))
+        .first()
+        .await?
+        .map(|o| o.name))
 }
 
 pub async fn record_diff(actor: &User, action: &str, subject: Uuid, changes: Changes) -> laravel::Result<()> {
@@ -253,18 +265,26 @@ pub async fn history(
     let mut history: Vec<Activity> = Vec::new();
 
     for activity in all {
-        let repeats = activity.changes.is_none()
-            && history.last().is_some_and(|last| {
-                last.changes.is_none()
-                    && last.action == activity.action
-                    && last.actor == activity.actor
-                    && last.about == activity.about
-            });
-
-        // A field saved ten times in a row is one edit to the reader...
-        if !repeats {
-            history.push(activity);
+        if let Some(last) = history.last_mut().filter(|last| {
+            last.action == activity.action && last.actor == activity.actor && last.about == activity.about
+        }) {
+            // A field saved repeatedly in a row is one edit to the reader: fold the older `from`
+            // value into the newer diff so the net change is preserved.
+            if let (Some(serde_json::Value::Object(newer)), Some(serde_json::Value::Object(older))) =
+                (&mut last.changes, &activity.changes)
+            {
+                for (field, old_diff) in older {
+                    if let (Some(serde_json::Value::Object(new_diff)), Some(old_from)) =
+                        (newer.get_mut(field), old_diff.get("from"))
+                    {
+                        new_diff.insert("from".to_owned(), old_from.clone());
+                    }
+                }
+            }
+            continue;
         }
+
+        history.push(activity);
     }
 
     history.truncate(HISTORY);

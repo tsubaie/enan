@@ -36,14 +36,22 @@ async fn admin_b48_the_purge_deletes_what_outstayed_the_retention(app: Applicati
         .await?
         .expect("one entry for the run");
 
-    // ADMIN-B48: made by nobody, with how many rows of each kind went.
+    // ADMIN-B48: made by nobody, with how many rows of each kind went and how long it took.
     assert_eq!(entry.actor_id, None);
+    let mut details = entry.details.expect("details recorded");
+    assert!(
+        details
+            .as_object_mut()
+            .and_then(|map| map.remove("duration_ms"))
+            .and_then(|v| v.as_u64())
+            .is_some()
+    );
     assert_eq!(
-        entry.details,
-        Some(json!({
+        details,
+        json!({
             "tasks": 1, "notes": 1, "people": 1, "committees": 1, "kpis": 0,
             "objectives": 0, "kpi_readings": 0, "kpi_targets": 0,
-        }))
+        })
     );
 
     Ok(())

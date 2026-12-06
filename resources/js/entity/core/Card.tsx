@@ -11,7 +11,7 @@ import { cn } from '@/lib/cn';
 // body is a control of its own (EP-B20).
 export function CardRow({ children }: { children: ReactNode }) {
     return (
-        <span className="flex min-w-0 flex-1 items-center justify-between gap-4 max-sm:flex-wrap max-sm:gap-y-1.5">
+        <span className="flex min-w-0 flex-1 items-center justify-between gap-4 max-sm:flex-col max-sm:items-stretch max-sm:gap-1.5">
             {children}
         </span>
     );
@@ -23,7 +23,7 @@ export function CardBody({ children }: { children: ReactNode }) {
 
 export function CardTrail({ children }: { children: ReactNode }) {
     return (
-        <span className="flex shrink-0 items-center justify-end gap-2 max-sm:w-full max-sm:flex-wrap max-sm:justify-start">
+        <span className="flex shrink-0 items-center justify-end gap-2 empty:hidden max-sm:w-full max-sm:flex-wrap max-sm:justify-start max-sm:gap-x-3 max-sm:gap-y-1">
             {children}
         </span>
     );
@@ -45,7 +45,7 @@ export function CardTitle({
                 dir="auto"
                 data-card-title={true}
                 className={cn(
-                    'plaintext min-w-0 truncate text-sm leading-snug font-medium text-text',
+                    'plaintext min-w-0 truncate text-sm leading-snug font-medium text-text max-sm:line-clamp-2 max-sm:text-[15px] max-sm:whitespace-normal',
                     done && 'text-text-muted line-through',
                 )}
             >
@@ -150,13 +150,13 @@ export function CardProgress({ done, total, label }: { done: number; total: numb
         <span
             title={label}
             className={cn(
-                'inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full bg-text/[0.06] px-2.5 text-xs text-text-muted tabular-nums ring-1 ring-text/[0.06] ring-inset',
-                done === total && 'bg-success/12 text-success ring-success/20',
+                'inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full bg-text/[0.06] px-2.5 text-xs text-text-muted tabular-nums ring-1 ring-text/[0.06] ring-inset max-sm:h-auto max-sm:gap-1 max-sm:bg-transparent max-sm:px-0 max-sm:ring-0',
+                done === total && 'bg-success/12 text-success ring-success/20 max-sm:bg-transparent max-sm:ring-0',
             )}
         >
             <ListChecks className="size-3.5" aria-hidden={true} />
             <progress
-                className={cn('h-1 w-8', done === total ? 'text-success' : 'text-accent')}
+                className={cn('h-1 w-8 max-sm:hidden', done === total ? 'text-success' : 'text-accent')}
                 value={done}
                 max={total}
                 aria-label={label}

@@ -405,3 +405,39 @@ async fn admin_b07_a_saved_value_that_no_longer_parses_reads_as_the_default(app:
 
     Ok(())
 }
+
+#[laravel::test]
+async fn admin_b07_numerals_setting_is_shared_and_overridable_per_member(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+
+    app.get(route!(tasks::index)?)
+        .acting_as(&admin)
+        .await
+        .assert_inertia()
+        .equals("numerals", "western");
+
+    save(&app, &admin, "workspace.arabic_numerals", json!(true))
+        .await?
+        .assert_redirect_back_without_errors();
+
+    app.get(route!(tasks::index)?)
+        .acting_as(&admin)
+        .await
+        .assert_inertia()
+        .equals("numerals", "arabic");
+
+    app.put("/account/preferences")
+        .from("/account")
+        .acting_as(&admin)
+        .json(json!({ "key": "user.numerals", "value": "western" }))
+        .await
+        .assert_redirect_back_without_errors();
+
+    app.get(route!(tasks::index)?)
+        .acting_as(&admin)
+        .await
+        .assert_inertia()
+        .equals("numerals", "western");
+
+    Ok(())
+}

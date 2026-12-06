@@ -76,7 +76,7 @@ export default function Users({ members, people }: Props) {
                                     </p>
                                 </div>
                             </div>
-                            <div className="flex shrink-0 items-center gap-2">
+                            <div className="flex w-full items-center gap-2 sm:w-auto sm:shrink-0">
                                 <span
                                     className={cn(
                                         'inline-flex h-6 items-center rounded-full px-2.5 text-xs font-medium',
@@ -98,7 +98,7 @@ export default function Users({ members, people }: Props) {
                                 <Button
                                     size="sm"
                                     variant="outline"
-                                    className="h-7 rounded-full px-3 text-xs"
+                                    className="ms-auto h-7 rounded-full px-3 text-xs sm:ms-0"
                                     onClick={() => setSelected(one.id)}
                                 >
                                     {c('edit')}

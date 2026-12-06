@@ -66,7 +66,7 @@ Status: **done**, **partly** (what is missing), **left out** (why).
 
 ### Settings
 
-- ADMIN-B07 **partly.** Each setting is a plain-language row with the control its value calls for, saved on its own, validated by the registry, audited (a note vocabulary by its key alone), with Reset to default once it differs. The workspace's name, time zone, wallpaper and the tasks' default view take effect at the next request. Until one is saved, the name is the server's `APP_NAME` and the time zone its `WORKSPACE_TIMEZONE`; with no tasks view chosen ("Automatic") the list opens on Today when something is due, else on Next action. Missing: nothing reads `workspace.principal_person_id`, `workspace.default_locale`, `workspace.arabic_numerals`, or a member's `user.timezone` and `user.numerals` yet. They are stored and shown, and change nothing else: the language still comes from the reader's cookie or browser, and dates and digits from the reader's browser. The sign-in code email names the workspace by the saved name.
+- ADMIN-B07 **partly.** Each setting is a plain-language row with the control its value calls for, saved on its own, validated by the registry, audited (a note vocabulary by its key alone), with Reset to default once it differs. The workspace's name, time zone (searchable with live UTC offsets), wallpaper, numerals (`workspace.arabic_numerals`, overridable per member via `user.numerals`) and the tasks' default view take effect at the next request. Until one is saved, the name is the server's `APP_NAME` and the time zone its `WORKSPACE_TIMEZONE`; with no tasks view chosen ("Automatic") the list opens on Today when something is due, else on Next action. Missing: nothing reads `workspace.principal_person_id`, `workspace.default_locale`, or a member's `user.timezone` yet. They are stored and shown, and change nothing else: the language still comes from the reader's cookie or browser. The sign-in code email names the workspace by the saved name.
 - ADMIN-B08 **partly.** The note types editor stores `notes.types` and `notes.default_type`. Missing: Notes still reads its types from its own enum, its database check and its page's constants, so a type added here is not yet offered on a note.
 - ADMIN-B30 **partly.** The note templates editor stores `notes.templates`. Missing: Notes still offers its two built-in templates.
 - ADMIN-B28 **left out.** Tag management waits for NOTES-B21.
@@ -88,14 +88,14 @@ Status: **done**, **partly** (what is missing), **left out** (why).
 
 ### Backups and export
 
-- ADMIN-B12 **off.** Being rebuilt on `pg_dump` and `pg_restore` since the move to PostgreSQL; see the note under Data model.
+- ADMIN-B12 **done.** Runs `pg_dump --format=custom --no-owner --no-privileges` (with automatic fallback to `docker compose exec -T postgres pg_dump` in development) inside the queued `CreateBackup` job, seals `database.dump` with a SHA-256 manifest, prunes to `retention.backup_count`, and runs nightly at 03:00 UTC. The page shows a live progress bar while a backup runs, turns green and highlights the newly created row on completion, and downloads verified archives.
 - ADMIN-B44 **done.** A download is checked against its manifest first and is audited. It is a zip of the database and the manifest.
 - ADMIN-B13 **off.** Being rebuilt on `pg_dump` and `pg_restore` since the move to PostgreSQL; see the note under Data model.
 - ADMIN-B31 **left out.** There are no files to restore.
 - ADMIN-B32 **partly.** A backup whose size or checksum disagrees with its manifest is refused. The archive limits do not apply: a backup is not an archive here.
 - ADMIN-B33 **left out.** The framework's queue has no abort signal for a running job.
 - ADMIN-B46 **partly.** The page says a backup was started and that it appears when it finishes. Missing: live progress and the failure of the last attempt on the page (a failed backup shows on the Jobs page).
-- ADMIN-B41 **done.** The restore notice stands above the list.
+- ADMIN-B41 **done.** Restore and scheduled backups "Coming soon" notices stand above the list.
 - ADMIN-B14 **partly.** `GET /admin/export` builds and sends a zip with a manifest and one JSON file a table (users without password hashes, people, tasks, notes and who each names, comments and their likes, committees, objectives, KPIs with their readings and targets, audit log, the workspace's settings and each member's preferences, without secrets). Missing: it is built in the request, not by a queued job, and has no Markdown renders or documents.
 
 ### Service guarantees
@@ -105,18 +105,18 @@ Status: **done**, **partly** (what is missing), **left out** (why).
 
 ### Shell
 
-- ADMIN-B19 **done.** The avatar in the header opens the account menu: Account, Administration for an administrator, Sign out.
-- ADMIN-B39 **done.** The overview says what needs the administrator (failed jobs in seven days, no backup or none for two days), then lists the pages by group with one line of state each.
-- ADMIN-B40 **done.** The pages are grouped as Workspace, Work and strategy, and Maintenance, in a rail from `lg` and behind a back link below it.
+- ADMIN-B19 **done.** On desktop, the avatar in the header opens the account menu (Account, Administration for an administrator, Sign out) beside the language toggle. On mobile (`< lg`), those live inside the floating bottom bar's **More** sheet alongside overflow destinations.
+- ADMIN-B39 **done.** The overview is a Mission Control dashboard showing what needs attention (failed jobs in seven days, no backup or stale backup), live workspace pulse stat tiles, and system health cards.
+- ADMIN-B40 **done.** The pages are grouped as Workspace, Work and strategy, and Maintenance, in a rail from `lg` and in a compact section picker opening a bottom sheet below `lg`.
 - ADMIN-B43 **done.** Jobs and audit entries are said in words, grouped by day, with a run of reorders as one line.
 - ADMIN-B70 **done.** Backups show five and the rest behind Show more; jobs and audit entries twenty-five.
-- ADMIN-B71 **partly.** An entry shows what it was done to and its reason. Missing: the before and after of each field, which the modules do not record.
+- ADMIN-B71 **done.** An entry shows what it was done to, its reason, and before/after field diffs with human-readable labels and translated values.
 - ADMIN-B72 **done.** Sign-ins and failed sign-ins are recorded with their method, shown only when asked for, and pruned after 30 days.
 - ADMIN-B73 **done.** The log is narrowed by what was done and by a span of days, both days included, in the workspace's time zone.
 
 ### Jobs and audit
 
-- ADMIN-B15 **partly.** The page lists what waits, what runs and what failed in the last seven days with the error. Retry hands a failed job to the queue's own retry; Cancel removes a waiting job. Missing: jobs that succeeded (the framework keeps none).
+- ADMIN-B15 **done.** The page lists what waits, what runs, what failed in the last seven days, and completed background job runs (`CreateBackup`, `PurgeTrash`) from the last thirty days, with execution duration, queue, attempts, actor, and an expandable debug metadata drawer. Retry hands a failed job to the queue's own retry; Cancel removes a waiting job.
 - ADMIN-B16 **partly.** The audit log is narrowed by kind, by what was done and by date, a hundred entries at a time: Show more asks for the next hundred. Missing: narrowing by actor.
 
 ### Deployment

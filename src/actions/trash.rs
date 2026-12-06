@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use laravel::db;
 use laravel::time::ToSpan;
 use serde_json::json;
@@ -10,6 +12,7 @@ use crate::models::AuditEntry;
 /// links to it: such an item waits in the trash until that link is gone. No other row is changed.
 /// shortcut: each module's table is named here one by one; add a new module's table when it lands.
 pub async fn purge() -> laravel::Result<u64> {
+    let started = Instant::now();
     let days = settings::whole("retention.trash_days").await?;
 
     if days == 0 {
@@ -95,6 +98,8 @@ pub async fn purge() -> laravel::Result<u64> {
         let purged = tasks + notes + people + committees + kpis + objectives + readings + targets;
 
         if purged > 0 {
+            let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+
             audit::record_change(
                 None,
                 "trash.purged",
@@ -102,6 +107,7 @@ pub async fn purge() -> laravel::Result<u64> {
                 json!({
                     "tasks": tasks, "notes": notes, "people": people, "committees": committees, "kpis": kpis,
                     "objectives": objectives, "kpi_readings": readings, "kpi_targets": targets,
+                    "duration_ms": duration_ms,
                 }),
             )
             .await?;

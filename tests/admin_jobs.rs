@@ -259,3 +259,31 @@ async fn admin_b39_the_overview_says_what_needs_the_administrator(app: Applicati
 
     Ok(())
 }
+
+#[laravel::test]
+async fn admin_b15_completed_job_history_includes_duration_actor_and_meta(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+
+    app::actions::audit::record_change(
+        Some(&admin),
+        "backup.created",
+        AuditEntry::WORKSPACE,
+        json!({ "id": "b-1", "bytes": 77_516, "duration_ms": 142, "trigger": "manual" }),
+    )
+    .await?;
+
+    app.get(route!(jobs::index)?)
+        .acting_as(&admin)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("admin/Jobs")
+        .has_count("jobs", 1)
+        .equals("jobs.0.kind", "CreateBackup")
+        .equals("jobs.0.state", "completed")
+        .equals("jobs.0.duration_ms", 142)
+        .equals("jobs.0.actor", admin.name.as_str())
+        .equals("jobs.0.meta.bytes", 77_516);
+
+    Ok(())
+}

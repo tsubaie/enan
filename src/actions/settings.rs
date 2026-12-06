@@ -129,11 +129,7 @@ pub async fn write(actor: Option<&User>, key: &str, value: &Value) -> laravel::R
     let details = if key.starts_with("notes.") {
         json!({ "key": key })
     } else {
-        let diff = audit::Changes::new().diff(
-            key,
-            previous.as_ref().and_then(audit::label),
-            audit::label(value),
-        );
+        let diff = audit::Changes::new().diff(key, previous.as_ref().and_then(audit::label), audit::label(value));
         let mut map = diff.into_details();
         if let Some(obj) = map.as_object_mut() {
             obj.insert("key".to_owned(), json!(key));

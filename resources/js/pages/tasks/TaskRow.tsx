@@ -59,16 +59,20 @@ export function TaskRow({ task, today }: { task: Task; today: string }) {
                         label={t('progress', task.subtasks)}
                     />
                 )}
-                {status && <Chip>{t(task.status)}</Chip>}
+                {status && (
+                    <Chip className="max-sm:h-auto max-sm:bg-transparent max-sm:px-0 max-sm:text-text-muted/80 max-sm:ring-0">
+                        {t(task.status)}
+                    </Chip>
+                )}
                 <TaskPriorityMark priority={task.priority} />
                 {due && task.due_date && (
                     <time
                         dateTime={task.due_date}
                         title={due.absolute}
                         className={cn(
-                            'inline-flex h-6 shrink-0 items-center gap-1 rounded-full px-2.5 text-xs tabular-nums',
-                            due.tone === 'danger' && 'bg-danger/12 font-medium text-danger',
-                            due.tone === 'accent' && 'bg-accent/12 font-medium text-accent',
+                            'inline-flex h-6 shrink-0 items-center gap-1 rounded-full px-2.5 text-xs tabular-nums max-sm:h-auto max-sm:bg-transparent max-sm:px-0 max-sm:ring-0',
+                            due.tone === 'danger' && 'bg-danger/12 font-medium text-danger max-sm:bg-transparent',
+                            due.tone === 'accent' && 'bg-accent/12 font-medium text-accent max-sm:bg-transparent',
                             !due.tone && 'bg-text/[0.06] text-text-muted ring-1 ring-text/[0.06] ring-inset',
                         )}
                     >
@@ -78,7 +82,7 @@ export function TaskRow({ task, today }: { task: Task; today: string }) {
                 )}
                 {task.owner && (
                     <span
-                        className="inline-flex shrink-0 items-center"
+                        className="inline-flex shrink-0 items-center max-sm:ms-auto"
                         title={task.owner.deleted ? t('ownerInTrash', { name: task.owner.name }) : task.owner.full_name}
                     >
                         {/* PEOPLE-B15: the owner's own mark, so whose task it is reads by colour down the list. */}
@@ -107,8 +111,10 @@ function TaskPriorityMark({ priority }: { priority: Task['priority'] }) {
     return (
         <span
             className={cn(
-                'inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium',
-                priority === 'urgent' ? 'bg-danger/12 text-danger' : 'bg-warning/12 text-warning',
+                'inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium max-sm:h-auto max-sm:bg-transparent max-sm:px-0',
+                priority === 'urgent'
+                    ? 'bg-danger/12 text-danger max-sm:bg-transparent'
+                    : 'bg-warning/12 text-warning max-sm:bg-transparent',
             )}
         >
             <span aria-hidden={true} className="size-1.5 rounded-full bg-current" />

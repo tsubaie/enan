@@ -67,10 +67,10 @@ pub async fn store(auth: Auth<User>, login: ValidRequest<Login>) -> laravel::Res
     Ok(Redirect::intended(home::show, ()))
 }
 
-pub async fn destroy(auth: Auth<User>, inertia: Inertia) -> laravel::Result<Redirect> {
+pub async fn destroy(auth: Auth<User>, inertia: Inertia) -> laravel::Result<Response> {
     auth.logout().await?;
 
     inertia.clear_history();
 
-    Ok(redirect!(create))
+    Ok(inertia::location(route!(create)?).into_response())
 }

@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Write;
+use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use laravel::db::{self, AnyConnection};
+use laravel::process::{self, Process};
 use laravel::str::{self, Uuid};
 use serde::Serialize;
 use serde_json::json;
@@ -15,9 +15,8 @@ use crate::models::{AuditEntry, Backup, BackupFile, User};
 use crate::support::digest::sha256_file;
 
 const MANIFEST: &str = "manifest.json";
+const DUMP: &str = "database.dump";
 const DATABASE: &str = "db.sqlite";
-/// What a backup or a restore says until both are rebuilt on PostgreSQL's own tools.
-pub const UNAVAILABLE: &str = "Backup and restore are not available on PostgreSQL yet.";
 const STAGING: &str = ".staging-";
 
 /// ADMIN-B12: a backup as the page lists it.
@@ -67,7 +66,8 @@ pub fn read(dir: &Path, id: &str) -> Option<Backup> {
     let folder = dir.join(id);
     let backup: Backup = serde_json::from_slice(&fs::read(folder.join(MANIFEST)).ok()?).ok()?;
     let sizes_agree = backup.files.iter().all(|(name, file)| {
-        name == DATABASE && fs::metadata(folder.join(name)).is_ok_and(|found| found.len() == file.bytes)
+        (name == DUMP || name == DATABASE)
+            && fs::metadata(folder.join(name)).is_ok_and(|found| found.len() == file.bytes)
     });
 
     (backup.id == id && !backup.files.is_empty() && sizes_agree).then_some(backup)
@@ -92,9 +92,9 @@ pub async fn create(dir: &Path) -> laravel::Result<Backup> {
     clear_abandoned(dir);
     fs::create_dir_all(&staging)?;
 
-    let snapshot = snapshot(db::default_connection()?, &staging.join(DATABASE)).await;
+    let snapshot = snapshot_database(&staging.join(DUMP)).await;
 
-    let sealed = snapshot.and_then(|()| Ok(seal(&staging, &id)?));
+    let sealed = snapshot.and_then(|()| Ok(seal_file(&staging, &id, DUMP)?));
 
     // A backup that does not finish leaves nothing behind.
     let backup = match sealed.and_then(|backup| Ok(fs::rename(&staging, dir.join(&id)).map(|()| backup)?)) {
@@ -111,10 +111,140 @@ pub async fn create(dir: &Path) -> laravel::Result<Backup> {
     Ok(backup)
 }
 
-/// ADMIN-B33: a consistent copy of the connection's database at `target`, while the application keeps running.
-// shortcut: no snapshot on PostgreSQL yet, so a backup fails with this message; `pg_dump` replaces it in the backup rework.
-pub async fn snapshot(_connection: AnyConnection, _target: &Path) -> laravel::Result<()> {
-    Err(laravel::Error::msg(UNAVAILABLE))
+/// ADMIN-B33: writes a consistent PostgreSQL custom-format dump at `target` using `pg_dump`
+/// (or the local `postgres` Docker Compose service when `pg_dump` is not installed on the host).
+pub async fn snapshot_database(target: &Path) -> laravel::Result<()> {
+    let url = std::env::var("DATABASE_URL")
+        .map_err(|_| laravel::Error::msg("DATABASE_URL is not set; cannot run pg_dump."))?;
+    let file = target.to_string_lossy();
+
+    let result = match process::run([
+        "pg_dump",
+        "--format=custom",
+        "--no-owner",
+        "--no-privileges",
+        "--file",
+        file.as_ref(),
+        url.as_str(),
+    ])
+    .await
+    {
+        Ok(result) => result,
+        Err(error) if is_not_found(&error) => {
+            let docker = process::run([
+                "docker",
+                "compose",
+                "exec",
+                "-T",
+                "postgres",
+                "pg_dump",
+                "--format=custom",
+                "--no-owner",
+                "--no-privileges",
+                url.as_str(),
+            ])
+            .await
+            .map_err(|err| {
+                if is_not_found(&err) {
+                    laravel::Error::msg("pg_dump is not installed and docker is unavailable.")
+                } else {
+                    err
+                }
+            })?;
+
+            if docker.failed() {
+                return Err(laravel::Error::msg(format!(
+                    "pg_dump failed: {}",
+                    docker.error_output().trim()
+                )));
+            }
+
+            fs::write(target, docker.output_bytes())?;
+
+            return Ok(());
+        }
+        Err(error) => return Err(error),
+    };
+
+    if result.failed() {
+        return Err(laravel::Error::msg(format!(
+            "pg_dump failed: {}",
+            result.error_output().trim()
+        )));
+    }
+
+    Ok(())
+}
+
+/// Restores a verified PostgreSQL backup using `pg_restore` (falling back to the local Docker Compose
+/// `postgres` container when `pg_restore` is not installed on the host).
+pub async fn restore_database(dir: &Path, id: &str) -> laravel::Result<()> {
+    let Some(backup) = verify(dir, id) else {
+        return Err(laravel::Error::msg("Backup not found or checksum verification failed."));
+    };
+    if !backup.files.contains_key(DUMP) {
+        return Err(laravel::Error::msg("Backup does not contain a PostgreSQL dump file."));
+    }
+
+    let url = std::env::var("DATABASE_URL")
+        .map_err(|_| laravel::Error::msg("DATABASE_URL is not set; cannot run pg_restore."))?;
+    let dump = dir.join(id).join(DUMP);
+    let dump_path = dump.to_string_lossy();
+
+    let result = match process::run([
+        "pg_restore",
+        "--clean",
+        "--if-exists",
+        "--no-owner",
+        "--no-privileges",
+        "--dbname",
+        url.as_str(),
+        dump_path.as_ref(),
+    ])
+    .await
+    {
+        Ok(result) => result,
+        Err(error) if is_not_found(&error) => Process::new([
+            "docker",
+            "compose",
+            "exec",
+            "-T",
+            "postgres",
+            "pg_restore",
+            "--clean",
+            "--if-exists",
+            "--no-owner",
+            "--no-privileges",
+            "--dbname",
+            url.as_str(),
+        ])
+        .input(fs::read(&dump)?)
+        .run()
+        .await
+        .map_err(|err| {
+            if is_not_found(&err) {
+                laravel::Error::msg("pg_restore is not installed and docker is unavailable.")
+            } else {
+                err
+            }
+        })?,
+        Err(error) => return Err(error),
+    };
+
+    if result.failed() {
+        return Err(laravel::Error::msg(format!(
+            "pg_restore failed: {}",
+            result.error_output().trim()
+        )));
+    }
+
+    Ok(())
+}
+
+fn is_not_found(error: &laravel::Error) -> bool {
+    error
+        .downcast_ref::<io::Error>()
+        .is_some_and(|e| e.kind() == ErrorKind::NotFound)
 }
 
 /// A worker stopped in the middle of a backup leaves its staging folder: a whole copy of the database
@@ -135,12 +265,16 @@ pub fn clear_abandoned(dir: &Path) {
 
 /// Writes the manifest for the database file in `folder`, naming the backup `id`.
 pub fn seal(folder: &Path, id: &str) -> std::io::Result<Backup> {
-    let file = folder.join(DATABASE);
+    seal_file(folder, id, DATABASE)
+}
+
+fn seal_file(folder: &Path, id: &str, filename: &str) -> std::io::Result<Backup> {
+    let file = folder.join(filename);
     let backup = Backup {
         id: id.to_owned(),
         created_at: laravel::now().timestamp(),
         files: BTreeMap::from([(
-            DATABASE.to_owned(),
+            filename.to_owned(),
             BackupFile {
                 bytes: fs::metadata(&file)?.len(),
                 sha256: sha256_file(&file)?,

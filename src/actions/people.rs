@@ -509,11 +509,7 @@ fn changes(person: &Person, input: &EditPerson, name: &str) -> Vec<(&'static str
     {
         out.push((
             "person.assignment_changed",
-            named().diff(
-                "is_assignable",
-                audit::label(&person.is_assignable),
-                audit::label(next),
-            ),
+            named().diff("is_assignable", audit::label(&person.is_assignable), audit::label(next)),
         ));
     }
     let hue_changed = input.color_hue.present().is_some_and(|v| v != &person.color_hue);
@@ -588,14 +584,14 @@ pub async fn delete_many(user: &User, input: DeletePeople) -> laravel::Result<u6
 
         for person in of_operation(input.op).get().await? {
             audit::record_diff(
-            user,
-            "person.deleted",
-            person.id,
-            audit::Changes::new()
-                .named(&person.full_name)
-                .removed("full_name", Some(person.full_name.clone())),
-        )
-        .await?;
+                user,
+                "person.deleted",
+                person.id,
+                audit::Changes::new()
+                    .named(&person.full_name)
+                    .removed("full_name", Some(person.full_name.clone())),
+            )
+            .await?;
         }
 
         Ok(deleted)

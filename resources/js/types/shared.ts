@@ -11,6 +11,8 @@ export type SharedProps = {
     theme: 'dark' | 'light';
     /** ADMIN-B42: the workspace's wallpaper. */
     wallpaper: string;
+    /** ADMIN-B07 / ACCT-B04: whether numbers render as Western (123) or Arabic-Indic (١٢٣). */
+    numerals?: 'western' | 'arabic';
     locale: Language;
     dir: 'ltr' | 'rtl';
     messages: AbstractIntlMessages;

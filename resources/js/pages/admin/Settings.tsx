@@ -1,5 +1,6 @@
 import { Head, Link } from '@inertiajs/react';
 import { ArrowUpRight, Check } from 'lucide-react';
+import { useMemo } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { ChoiceSelect } from '@/components/ChoiceSelect';
@@ -58,12 +59,50 @@ Settings.layout = adminLayout;
 
 type Section = { settings: Setting[]; save: Save };
 
+function timezoneOffset(zone: string, now: Date): string {
+    if (zone === 'UTC') {
+        return 'UTC+0';
+    }
+
+    try {
+        const parts = new Intl.DateTimeFormat('en-US', {
+            timeZone: zone,
+            timeZoneName: 'shortOffset',
+        }).formatToParts(now);
+        const raw = parts.find((part) => part.type === 'timeZoneName')?.value ?? 'GMT';
+        const match = /^GMT([+-]\d{1,2}(?::\d{2})?)$/.exec(raw);
+
+        return match ? `UTC${match[1]}` : 'UTC+0';
+    } catch {
+        return 'UTC+0';
+    }
+}
+
 function WorkspaceSection({ settings, people, save }: Section & { people: Person[] }) {
     const t = useTranslations('admin');
     const timezone = settingOf(settings, 'workspace.timezone');
     const principal = settingOf(settings, 'workspace.principal_person_id');
     const language = settingOf(settings, 'workspace.default_locale');
     const numerals = settingOf(settings, 'workspace.arabic_numerals');
+    const timezoneItems = useMemo(() => {
+        const now = new Date();
+
+        return [...new Set(['UTC', ...Intl.supportedValuesOf('timeZone')])].map((zone) => {
+            const offset = timezoneOffset(zone, now);
+            const display = zone.replaceAll('_', ' ');
+
+            return {
+                value: zone,
+                text: `${display} ${zone} ${offset} ${offset.replace('UTC', '')}`,
+                label: (
+                    <span className="flex w-full min-w-0 items-center justify-between gap-3" dir="ltr">
+                        <span className="truncate">{display}</span>
+                        <span className="shrink-0 font-mono text-xs text-text-muted tabular-nums">{offset}</span>
+                    </span>
+                ),
+            };
+        });
+    }, []);
 
     return (
         <RecordSection title={t('settingsWorkspace')}>
@@ -99,11 +138,7 @@ function WorkspaceSection({ settings, people, save }: Section & { people: Person
                     <ChoiceSelect
                         label={t('settingsTimezone')}
                         value={String(timezone.value)}
-                        items={[...new Set(['UTC', ...Intl.supportedValuesOf('timeZone')])].map((zone) => ({
-                            value: zone,
-                            text: zone,
-                            label: <bdi dir="ltr">{zone.replaceAll('_', ' ')}</bdi>,
-                        }))}
+                        items={timezoneItems}
                         onChange={(value) => save({ key: timezone.key, value })}
                     />
                 </SettingRowFrame>

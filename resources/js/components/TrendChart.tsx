@@ -34,13 +34,13 @@ const toneColors: Record<Tone | 'series', string> = {
     series: 'var(--color-accent)',
 };
 
-const VIEW = { width: 560, height: 188, top: 14, bottom: 26, side: 16 };
-const BAR = { widest: 50, cap: 8 };
+const VIEW = { width: 560, height: 188, top: 22, bottom: 26, side: 14 };
+const BAR = { widest: 54, cap: 8 };
 const GRID_STEPS = [0.25, 0.5, 0.75];
-const readingInk = 'fill-text text-[11px] font-medium tabular-nums';
-const readingAbove = 'fill-text text-[11px] font-semibold tabular-nums';
+const readingInk = 'fill-text text-[12.5px] font-semibold tabular-nums';
+const readingAbove = 'fill-text text-[12.5px] font-semibold tabular-nums';
 // About what one character of a figure takes at this size: enough to tell whether it fits its bar.
-const CHARACTER = 6.2;
+const CHARACTER = 6.8;
 
 // Ported from Enan's TrendChart (KPIS-B05): a luminous gradient bar per period for the reading, in
 // the colour of that period's status, and each period's target as a discrete fine dashed tick
@@ -53,13 +53,14 @@ export function TrendChart({ series, labels, format, formatCompact, tone = 'seri
     const hasTarget = series.some((point) => point.target !== null);
     const top =
         Math.max(1, ...series.flatMap((point) => [Math.abs(point.value ?? 0), Math.abs(point.target ?? 0)])) * 1.12;
+    const viewWidth = Math.min(VIEW.width, Math.max(360, series.length * 100));
     const floor = VIEW.height - VIEW.bottom;
     const plotHeight = floor - VIEW.top;
     const plotStart = VIEW.side;
-    const plotEnd = VIEW.width - VIEW.side;
+    const plotEnd = viewWidth - VIEW.side;
     const slot = (plotEnd - plotStart) / series.length;
-    const bar = Math.min(BAR.widest, slot * 0.6);
-    const reach = bar / 2 + 8;
+    const bar = Math.min(BAR.widest, slot * 0.62);
+    const reach = bar / 2 + 4;
     const centre = (index: number) => plotStart + slot * ((rtl ? series.length - 1 - index : index) + 0.5);
     const height = (value: number) => (Math.abs(value) / top) * plotHeight;
     const marks = series.map((point, index) => {
@@ -82,7 +83,7 @@ export function TrendChart({ series, labels, format, formatCompact, tone = 'seri
                     : { y: floor - height(point.target), text: format(point.target), short: compact(point.target) },
         };
     });
-    const room = Math.min(slot - reach * 2 - 8, VIEW.side + slot / 2 - reach - 5);
+    const room = Math.min(slot - reach * 2 - 22, VIEW.side + slot / 2 - reach - 8);
     const beside = marks.every(({ aim }) => aim === null || aim.short.length * CHARACTER <= room);
     const hovered = marks.find((mark) => mark.point.key === active);
 
@@ -136,9 +137,9 @@ export function TrendChart({ series, labels, format, formatCompact, tone = 'seri
                 </figcaption>
             )}
             <svg
-                viewBox={`0 0 ${VIEW.width} ${VIEW.height}`}
+                viewBox={`0 0 ${viewWidth} ${VIEW.height}`}
                 aria-hidden={true}
-                className="h-48 w-full select-none"
+                className="h-52 w-full select-none"
                 onMouseLeave={() => setActive(null)}
             >
                 <defs>
@@ -234,9 +235,10 @@ export function TrendChart({ series, labels, format, formatCompact, tone = 'seri
                                         <text
                                             x={x - reach - 6}
                                             y={aim.y}
-                                            textAnchor={rtl ? 'start' : 'end'}
+                                            direction="ltr"
+                                            textAnchor="end"
                                             dominantBaseline="central"
-                                            className="fill-text-muted/90 text-[10.5px] font-medium tabular-nums"
+                                            className="fill-text-muted/90 text-[11.5px] font-medium tabular-nums"
                                         >
                                             {aim.short}
                                         </text>
@@ -245,7 +247,7 @@ export function TrendChart({ series, labels, format, formatCompact, tone = 'seri
                                             x={x}
                                             y={Math.min(aim.y - 8, floor - tall - (set === 'above' ? 22 : 8))}
                                             textAnchor="middle"
-                                            className="fill-text-muted/90 text-[10.5px] font-medium tabular-nums"
+                                            className="fill-text-muted/90 text-[11.5px] font-medium tabular-nums"
                                         >
                                             {aim.short}
                                         </text>
@@ -254,10 +256,10 @@ export function TrendChart({ series, labels, format, formatCompact, tone = 'seri
                             )}
                             <text
                                 x={x}
-                                y={VIEW.height - 9}
+                                y={VIEW.height - 8}
                                 textAnchor="middle"
                                 className={cn(
-                                    'text-[11px] tabular-nums transition-colors',
+                                    'text-[11.5px] tabular-nums transition-colors',
                                     active === point.key ? 'fill-text font-medium' : 'fill-text-muted',
                                 )}
                             >

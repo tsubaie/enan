@@ -41,7 +41,8 @@ impl Locale {
     }
 
     pub fn messages(self, sections: &[&str]) -> Value {
-        let catalog = self.catalog();
+        let live = self.live_catalog();
+        let catalog = live.as_ref().unwrap_or_else(|| self.catalog());
 
         let picked: Map<String, Value> = sections
             .iter()
@@ -49,6 +50,22 @@ impl Locale {
             .collect();
 
         Value::Object(picked)
+    }
+
+    #[cfg(debug_assertions)]
+    fn live_catalog(self) -> Option<Value> {
+        let path = match self {
+            Self::En => "resources/lang/en.json",
+            Self::Ar => "resources/lang/ar.json",
+        };
+        let raw = std::fs::read_to_string(path).ok()?;
+
+        serde_json::from_str(&raw).ok()
+    }
+
+    #[cfg(not(debug_assertions))]
+    fn live_catalog(self) -> Option<Value> {
+        None
     }
 
     pub fn message(self, section: &str, key: &str) -> &'static str {
