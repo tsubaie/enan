@@ -49,7 +49,7 @@ Invariants:
 
 | Id | Rule | Enforced by | Slice |
 |---|---|---|---|
-| TASKS-I01 | A subtask cannot have subtasks; a task with children cannot become a subtask. A task in the trash takes no new subtasks. | Two triggers (insert, and update of `parent_id`) and the service (refused as a field error) | 6b |
+| TASKS-I01 | A subtask cannot have subtasks; a task with children cannot become a subtask. A task in the trash takes no new subtasks. | One trigger (on insert, and on update of `parent_id`) and the service (refused as a field error) | 6b |
 | TASKS-I02 | No self-parent. | CHECK | 1 |
 | TASKS-I03 | `completed_at` is set if and only if `status = completed`. | CHECK | 1 |
 | TASKS-I04 | Deleting a parent soft-deletes its live subtasks under the same operation id. Restoring by that id restores exactly those; a subtask deleted earlier stays deleted. A subtask is never restored under a parent that is itself in the trash. | Service | 6b |
@@ -130,7 +130,7 @@ Handlers only authorize, validate, call one function of `actions::tasks`, and re
 - `tests/task_editing.rs`: a save writes only the fields it carries; null clears a field; a stale revision is a conflict; completing is refused, and so is a save over a completed task; delete, the trash and the audit log; restore by operation id and its refusals.
 - `tests/task_deletions.rs`: a bulk delete trashes the chosen tasks under one operation and audits each; Undo restores exactly those and leaves an earlier deletion in the trash.
 - `tests/task_completions.rs`: completing sets the status and the time; a completed or stale task is a conflict; open subtasks refuse until forced; Undo restores each row's status, is a replay the second time, and is refused once a row changed; reopen lands on next action; every page carries the open count.
-- `tests/task_subtasks.rs`: a subtask joins the end of its parent's checklist and stays out of the list and its counts; a second level is refused by the service and by the triggers; deleting a parent takes its live subtasks and restore brings back exactly those, for one task and for a bulk delete; a subtask restored alone goes to the end and never under a trashed parent; promotion; a reorder rewrites every position or none; grouping keeps the given order and refuses a parent or a subtask.
+- `tests/task_subtasks.rs`: a subtask joins the end of its parent's checklist and stays out of the list and its counts; a second level is refused by the service and by the trigger; deleting a parent takes its live subtasks and restore brings back exactly those, for one task and for a bulk delete; a subtask restored alone goes to the end and never under a trashed parent; promotion; a reorder rewrites every position or none; grouping keeps the given order and refuses a parent or a subtask.
 - `tests/task_owner.rs`: giving a task and taking it back; only a live assignable person; the owner facet; an owner in the trash stays.
 - `tests/comments.rs`: the shared comment routes, for a task and for a person.
 - `tests/task_queries.rs`: the list page runs the same number of queries however many rows and subtasks it shows, and no more than eight. The view counts are one query; checklist progress is two counts for the whole page.

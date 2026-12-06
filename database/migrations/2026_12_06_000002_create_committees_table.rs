@@ -25,10 +25,13 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
         })
         .await?;
 
-    // COMM-I01. The schema builder has no expression or partial indexes, so this is SQLite's own SQL...
-    tx.query("CREATE UNIQUE INDEX committees_name_unique ON committees (lower(name)) WHERE deleted_at IS NULL")
-        .statement()
-        .await?;
+    // COMM-I01. The schema builder has no expression, partial or trigram indexes, so these are PostgreSQL's own SQL...
+    for sql in [
+        "CREATE UNIQUE INDEX committees_name_unique ON committees (lower(name)) WHERE deleted_at IS NULL",
+        "CREATE INDEX committees_search_index ON committees USING gin (search_text gin_trgm_ops)",
+    ] {
+        tx.query(sql).statement().await?;
+    }
 
     Ok(())
 }

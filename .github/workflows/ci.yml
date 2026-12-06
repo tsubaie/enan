@@ -45,6 +45,22 @@ jobs:
             - name: Test
               run: cargo test
 
+        # The tests borrow numbered copies of `enan_test`; the address is the one in `src/testing.rs`.
+        services:
+            postgres:
+                image: postgres:19
+                env:
+                    POSTGRES_USER: enan
+                    POSTGRES_DB: enan
+                    POSTGRES_HOST_AUTH_METHOD: trust
+                ports:
+                    - 5432:5432
+                options: >-
+                    --health-cmd "pg_isready -U enan -d enan"
+                    --health-interval 2s
+                    --health-timeout 5s
+                    --health-retries 30
+
     frontend:
         name: Frontend
         runs-on: ubuntu-latest
