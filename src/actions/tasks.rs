@@ -772,12 +772,17 @@ fn ordered(query: Builder<Task>, view: TaskView, sort: Option<TaskSort>) -> Buil
 fn narrowed(query: &TaskQuery, view: TaskView) -> Builder<Task> {
     // Only the unfiltered `All` view includes `subtask_only` parents; every status/due-date view or
     // parent-metadata facet uses `directly_visible_to` so parent due dates/status/priority never leak.
-    let visibility =
-        if view == TaskView::All && query.priority.is_none() && query.due.is_none() && query.committee.is_none() {
-            Task::visible_to(query.viewer)
-        } else {
-            Task::directly_visible_to(query.viewer)
-        };
+    let visibility = if view == TaskView::All
+        && query.priority.is_none()
+        && query.due.is_none()
+        && query.owner.is_none()
+        && query.committee.is_none()
+        && query.search.as_deref().is_none_or(|s| s.trim().is_empty())
+    {
+        Task::visible_to(query.viewer)
+    } else {
+        Task::directly_visible_to(query.viewer)
+    };
 
     Task::query()
         .filter(visibility)

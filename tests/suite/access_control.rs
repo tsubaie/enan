@@ -1,15 +1,200 @@
 use app::http::handlers::{
-    comments, committees, home, kpi_readings, kpi_targets, kpis, note_bulk_archives, note_bulk_tags, note_exports,
-    notes, people, search, task_completions, task_deletions, task_reopenings, tasks, users,
+    account, comment_likes, comment_pins, comments, committee_orders, committee_tasks, committees, home, kpi_orders,
+    kpi_readings, kpi_targets, kpis, note_archives, note_bulk_archives, note_bulk_tags, note_checklist_items,
+    note_deletions, note_exports, note_tasks, notes, people, person_users, search, task_completions, task_deletions,
+    task_groups, task_promotions, task_reopenings, task_subtask_orders, tasks, users,
 };
-use app::models::{AccessScope, Committee, Frequency, Kpi, Note, Person, Task, User};
+use app::models::{
+    AccessScope, Comment, Committee, Frequency, Kpi, Note, Person, Task, TaskPriority, TaskStatus, User,
+};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 
 const OP: &str = "0195c1f0-0000-7000-8000-000000000011";
+const OP2: &str = "0195c1f0-0000-7000-8000-000000000022";
 
 #[laravel::test]
-async fn own_scoped_member_sees_only_created_or_owned_tasks_and_cannot_edit_or_delete_assigned_tasks(
+async fn access_i02_b01_b12_new_members_default_to_own_scope_and_admins_can_grant_all_scope(
+    app: Application,
+) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    create!(Task::factory() {
+        title: "Admin task",
+        created_by: admin.id,
+    })
+    .await?;
+
+    // Creating a member via /admin/users defaults to `own` scope.
+    app.post(route!(users::store)?)
+        .from("/")
+        .acting_as(&admin)
+        .form([
+            ("name", "Fresh Member"),
+            ("email", "fresh@office.sa"),
+            ("role", "member"),
+            ("directory", "create"),
+        ])
+        .await
+        .assert_redirect();
+
+    let fresh = User::query()
+        .filter(User::email.eq("fresh@office.sa"))
+        .first_or_fail()
+        .await?;
+    assert_eq!(fresh.access_scope, AccessScope::Own);
+    assert!(Person::query().filter(Person::user_id.eq(fresh.id)).exists().await?);
+
+    // Regular member cannot access /admin/users or self-escalate via /account.
+    app.get(route!(users::index)?)
+        .acting_as(&fresh)
+        .await
+        .assert_forbidden();
+    app.patch(route!(users::update, &fresh)?)
+        .acting_as(&fresh)
+        .json(
+            json!({"revision": 1, "name": "Fresh Member", "role": "member", "is_active": true, "access_scope": "all"}),
+        )
+        .await
+        .assert_forbidden();
+    app.patch(route!(account::update)?)
+        .acting_as(&fresh)
+        .json(json!({"revision": 1, "name": "Fresh Member", "access_scope": "all"}))
+        .await
+        .assert_redirect();
+    assert_eq!(User::find(fresh.id).await?.unwrap().access_scope, AccessScope::Own);
+
+    // Granting workspace access from PersonDetail also defaults to `own` scope.
+    let directory_person = Person::factory().named("Granted Person").create().await?;
+    app.post(route!(person_users::store, &directory_person)?)
+        .acting_as(&admin)
+        .json(json!({"email": "granted@office.sa", "role": "member"}))
+        .await
+        .assert_redirect();
+    let granted = User::query()
+        .filter(User::email.eq("granted@office.sa"))
+        .first_or_fail()
+        .await?;
+    assert_eq!(granted.access_scope, AccessScope::Own);
+
+    // Fresh `own`-scoped member sees 0 admin tasks.
+    app.get(route!(tasks::index)?)
+        .acting_as(&fresh)
+        .await
+        .assert_inertia()
+        .equals("counts.all", 0);
+
+    // Admin grants `all` scope; member now sees workspace tasks (ACCESS-B12), still no /admin.
+    app.patch(route!(users::update, &fresh)?)
+        .acting_as(&admin)
+        .json(json!({
+            "revision": 2,
+            "name": "Fresh Member",
+            "role": "member",
+            "is_active": true,
+            "access_scope": "all"
+        }))
+        .await
+        .assert_redirect();
+
+    let promoted = User::find(fresh.id).await?.unwrap();
+    assert_eq!(promoted.access_scope, AccessScope::All);
+    app.get(route!(tasks::index)?)
+        .acting_as(&promoted)
+        .await
+        .assert_inertia()
+        .equals("counts.all", 1);
+    app.get(route!(users::index)?)
+        .acting_as(&promoted)
+        .await
+        .assert_forbidden();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn access_i08_member_without_linked_person_sees_only_created_items_without_errors(
+    app: Application,
+) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let unlinked = User::factory().scoped().create().await?;
+    let other_person = Person::factory().named("Colleague").create().await?;
+    let admin_committee = Committee::factory().named("Admin Committee").create().await?;
+
+    create!(Task::factory() {
+        title: "Admin task",
+        created_by: admin.id,
+        owner_id: other_person.id,
+        committee_id: admin_committee.id,
+    })
+    .await?;
+    create!(Task::factory() {
+        title: "Unlinked member task",
+        created_by: unlinked.id,
+    })
+    .await?;
+    create!(Kpi::factory() {
+        name: "Admin KPI",
+        created_by: admin.id,
+        owner_id: other_person.id,
+    })
+    .await?;
+    create!(Kpi::factory() {
+        name: "Unlinked member KPI",
+        created_by: unlinked.id,
+    })
+    .await?;
+    create!(Note::factory() {
+        title: "Admin note",
+        created_by: admin.id,
+        committee_id: admin_committee.id,
+    })
+    .await?;
+    create!(Note::factory() {
+        title: "Unlinked member note",
+        created_by: unlinked.id,
+    })
+    .await?;
+
+    // Every module loads cleanly with person_id = None and shows only created items.
+    app.get(route!(home::show)?)
+        .acting_as(&unlinked)
+        .await
+        .assert_inertia()
+        .equals("nav.tasks", 1);
+    app.get(route!(tasks::index)?)
+        .acting_as(&unlinked)
+        .await
+        .assert_inertia()
+        .equals("counts.all", 1);
+    app.get(route!(kpis::index)?)
+        .acting_as(&unlinked)
+        .await
+        .assert_inertia()
+        .equals("counts.all", 1);
+    app.get(route!(notes::index)?)
+        .acting_as(&unlinked)
+        .await
+        .assert_inertia()
+        .equals("counts.all", 1);
+    app.get(route!(committees::index)?)
+        .acting_as(&unlinked)
+        .await
+        .assert_inertia()
+        .equals("counts.all", 0);
+    app.get(route!(people::index)?).acting_as(&unlinked).await.assert_ok();
+
+    let found = app
+        .get(format!("{}?q=Admin", route!(search::index)?))
+        .acting_as(&unlinked)
+        .await;
+    found.assert_ok();
+    assert_eq!(found.json()["hits"].as_array().unwrap().len(), 0);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn access_i01_b02_b04_tasks_enforce_created_assigned_hidden_and_source_note_redaction(
     app: Application,
 ) -> laravel::Result<()> {
     let admin = User::factory().admin().create().await?;
@@ -21,15 +206,41 @@ async fn own_scoped_member_sees_only_created_or_owned_tasks_and_cannot_edit_or_d
     })
     .await?;
 
+    let private_note = create!(Note::factory() {
+        title: "Private Board Minutes",
+        created_by: admin.id,
+    })
+    .await?;
+    let shared_note = create!(Note::factory() {
+        title: "Team Sync",
+        created_by: admin.id,
+    })
+    .await?;
+    shared_note.people().sync([member_person.id]).await?;
+
     let secret = create!(Task::factory() {
         title: "Executive secret",
         created_by: admin.id,
     })
     .await?;
-    let assigned = create!(Task::factory() {
-        title: "Assigned to member",
+    let secret_subtask = create!(Task::factory() {
+        title: "Secret child",
+        parent_id: secret.id,
+        created_by: admin.id,
+    })
+    .await?;
+    let assigned_private_source = create!(Task::factory() {
+        title: "Assigned from private note",
         created_by: admin.id,
         owner_id: member_person.id,
+        source_note_id: private_note.id,
+    })
+    .await?;
+    let assigned_shared_source = create!(Task::factory() {
+        title: "Assigned from shared note",
+        created_by: admin.id,
+        owner_id: member_person.id,
+        source_note_id: shared_note.id,
     })
     .await?;
     let own = create!(Task::factory() {
@@ -38,18 +249,23 @@ async fn own_scoped_member_sees_only_created_or_owned_tasks_and_cannot_edit_or_d
     })
     .await?;
 
-    // List and counts show only the 2 visible tasks (assigned + own).
+    // List & counts include only created + assigned (3 tasks, never `secret`).
     app.get(format!("{}?view=all", route!(tasks::index)?))
         .acting_as(&member)
         .await
         .assert_inertia()
-        .has_count("tasks.data", 2)
-        .equals("counts.all", 2);
+        .has_count("tasks.data", 3)
+        .equals("counts.all", 3);
 
-    // Probing another user's task returns 404 (not 403).
+    // Hidden task returns 404 on EVERY action (ACCESS-I01).
     app.patch(route!(tasks::update, &secret)?)
         .acting_as(&member)
         .json(json!({"revision": 1, "title": "Hijacked"}))
+        .await
+        .assert_not_found();
+    app.delete(route!(tasks::destroy, &secret)?)
+        .acting_as(&member)
+        .json(json!({"revision": 1, "op": OP}))
         .await
         .assert_not_found();
     app.post(route!(task_completions::store, &secret)?)
@@ -57,36 +273,70 @@ async fn own_scoped_member_sees_only_created_or_owned_tasks_and_cannot_edit_or_d
         .json(json!({"revision": 1, "op": OP}))
         .await
         .assert_not_found();
+    app.post(route!(task_reopenings::store, &secret)?)
+        .acting_as(&member)
+        .json(json!({"revision": 1}))
+        .await
+        .assert_not_found();
+    app.put(route!(task_subtask_orders::update, &secret)?)
+        .acting_as(&member)
+        .json(json!({"ids": [secret_subtask.id]}))
+        .await
+        .assert_not_found();
+    app.post(route!(task_promotions::store, &secret_subtask)?)
+        .acting_as(&member)
+        .json(json!({"revision": 1}))
+        .await
+        .assert_not_found();
 
-    // Assigned task: member CAN complete & reopen, CANNOT edit definition or delete (403).
-    app.post(route!(task_completions::store, &assigned)?)
+    // Assigned task: CAN complete, reopen, add subtask, and comment; CANNOT edit definition or delete (403).
+    app.post(route!(task_completions::store, &assigned_private_source)?)
         .acting_as(&member)
         .json(json!({"revision": 1, "op": OP}))
         .await
         .assert_redirect();
-    app.post(route!(task_reopenings::store, &assigned)?)
+    app.post(route!(task_reopenings::store, &assigned_private_source)?)
         .acting_as(&member)
         .json(json!({"revision": 2}))
         .await
         .assert_redirect();
-    app.patch(route!(tasks::update, &assigned)?)
+    app.post(route!(tasks::store)?)
+        .acting_as(&member)
+        .json(json!({"title": "My checklist item", "parent_id": assigned_private_source.id}))
+        .await
+        .assert_redirect();
+    app.post(route!(comments::store)?)
+        .acting_as(&member)
+        .json(json!({"entity_type": "task", "entity_id": assigned_private_source.id, "body": "Working on it"}))
+        .await
+        .assert_redirect();
+    app.patch(route!(tasks::update, &assigned_private_source)?)
         .acting_as(&member)
         .json(json!({"revision": 3, "title": "Renamed"}))
         .await
         .assert_forbidden();
-    app.delete(route!(tasks::destroy, &assigned)?)
+    app.delete(route!(tasks::destroy, &assigned_private_source)?)
         .acting_as(&member)
         .json(json!({"revision": 3, "op": OP}))
         .await
         .assert_forbidden();
 
-    // Assigned task detail marks fields read-only and hides delete; own task is editable.
-    app.get(format!("/tasks?panel={}", assigned.id))
+    // ACCESS-B04 & ACCESS-I07: private source_note is redacted (`null`), visible source_note is shown;
+    // assigned task has can_edit=false & can_delete=false; own task has can_edit=true & can_delete=true.
+    app.get(format!("/tasks?panel={}", assigned_private_source.id))
         .acting_as(&member)
         .await
         .assert_inertia()
         .equals("detail.can_edit", false)
-        .equals("detail.can_delete", false);
+        .equals("detail.can_delete", false)
+        .equals("detail.source_note", serde_json::Value::Null)
+        .equals("detail.subtasks.0.can_edit", true)
+        .equals("detail.subtasks.0.can_delete", true);
+    app.get(format!("/tasks?panel={}", assigned_shared_source.id))
+        .acting_as(&member)
+        .await
+        .assert_inertia()
+        .equals("detail.source_note.title", "Team Sync");
     app.get(format!("/tasks?panel={}", own.id))
         .acting_as(&member)
         .await
@@ -110,7 +360,183 @@ async fn own_scoped_member_sees_only_created_or_owned_tasks_and_cannot_edit_or_d
 }
 
 #[laravel::test]
-async fn own_scoped_member_sees_only_created_or_owned_kpis_and_only_kpi_owner_or_admin_sets_targets(
+async fn access_i04_b03_subtask_only_parent_redacts_metadata_across_views_facets_people_and_search(
+    app: Application,
+) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let member = User::factory().scoped().create().await?;
+    let member_person = create!(Person::factory() {
+        full_name: "Subtask Owner",
+        user_id: member.id,
+        is_assignable: true,
+    })
+    .await?;
+    let other_person = create!(Person::factory() {
+        full_name: "Parent Owner",
+        is_assignable: true,
+    })
+    .await?;
+    let committee = Committee::factory().named("Executive Board").create().await?;
+
+    let parent = create!(Task::factory() {
+        title: "Board Pack",
+        description: "Secret board notes ZYX987",
+        status: TaskStatus::NextAction,
+        priority: TaskPriority::Urgent,
+        due_date: laravel::time::civil::date(2020, 1, 1),
+        owner_id: other_person.id,
+        committee_id: committee.id,
+        created_by: admin.id,
+    })
+    .await?;
+    let own_subtask = create!(Task::factory() {
+        title: "Prepare slide 3",
+        parent_id: parent.id,
+        created_by: admin.id,
+        owner_id: member_person.id,
+    })
+    .await?;
+    let sibling = create!(Task::factory() {
+        title: "Confidential financial annex",
+        parent_id: parent.id,
+        sort_order: 1,
+        created_by: admin.id,
+        owner_id: other_person.id,
+    })
+    .await?;
+
+    // Parent shows title + own subtask only; all metadata redacted; excluded from every metadata view count.
+    app.get(format!("{}?view=all&panel={}", route!(tasks::index)?, parent.id))
+        .acting_as(&member)
+        .await
+        .assert_inertia()
+        .has_count("tasks.data", 1)
+        .equals("counts.all", 1)
+        .equals("counts.overdue", 0)
+        .equals("counts.today", 0)
+        .equals("counts.upcoming", 0)
+        .equals("counts.next", 0)
+        .equals("counts.waiting", 0)
+        .equals("counts.inbox", 0)
+        .equals("counts.completed", 0)
+        .equals("counts.trash", 0)
+        .equals("tasks.data.0.title", "Board Pack")
+        .equals("tasks.data.0.subtask_only", true)
+        .equals("tasks.data.0.description", serde_json::Value::Null)
+        .equals("tasks.data.0.priority", serde_json::Value::Null)
+        .equals("tasks.data.0.due_date", serde_json::Value::Null)
+        .equals("tasks.data.0.owner", serde_json::Value::Null)
+        .equals("tasks.data.0.committee", serde_json::Value::Null)
+        .equals("detail.id", parent.id.to_string())
+        .equals("detail.subtask_only", true)
+        .equals("detail.description", serde_json::Value::Null)
+        .equals("detail.priority", serde_json::Value::Null)
+        .equals("detail.due_date", serde_json::Value::Null)
+        .equals("detail.owner", serde_json::Value::Null)
+        .equals("detail.can_comment", false)
+        .equals("detail.can_edit", false)
+        .equals("detail.can_delete", false)
+        .has_count("detail.subtasks", 1)
+        .equals("detail.subtasks.0.title", "Prepare slide 3")
+        .equals("detail.subtasks.0.can_edit", false)
+        .equals("detail.subtasks.0.can_delete", false);
+
+    // Metadata facets (priority=urgent, owner=other_person, committee) must NOT match `subtask_only` parent.
+    app.get(format!("{}?view=all&priority=urgent", route!(tasks::index)?))
+        .acting_as(&member)
+        .await
+        .assert_inertia()
+        .has_count("tasks.data", 0);
+    app.get(format!("{}?view=all&owner={}", route!(tasks::index)?, other_person.id))
+        .acting_as(&member)
+        .await
+        .assert_inertia()
+        .has_count("tasks.data", 0);
+    app.get(format!("{}?view=all&committee={}", route!(tasks::index)?, committee.id))
+        .acting_as(&member)
+        .await
+        .assert_inertia()
+        .has_count("tasks.data", 0);
+
+    // Cannot complete, comment on, reorder, or add subtasks to the parent (403).
+    app.post(route!(task_completions::store, &parent)?)
+        .acting_as(&member)
+        .json(json!({"revision": 1, "op": OP}))
+        .await
+        .assert_forbidden();
+    app.post(route!(comments::store)?)
+        .acting_as(&member)
+        .json(json!({"entity_type": "task", "entity_id": parent.id, "body": "Peek"}))
+        .await
+        .assert_forbidden();
+    app.put(route!(task_subtask_orders::update, &parent)?)
+        .acting_as(&member)
+        .json(json!({"ids": [own_subtask.id, sibling.id]}))
+        .await
+        .assert_forbidden();
+    app.post(route!(tasks::store)?)
+        .acting_as(&member)
+        .json(json!({"title": "Injected subtask", "parent_id": parent.id}))
+        .await
+        .assert_forbidden();
+
+    // Cannot edit, promote, or delete the admin-created subtask (403); CAN complete it; sibling is 404.
+    app.patch(route!(tasks::update, &own_subtask)?)
+        .acting_as(&member)
+        .json(json!({"revision": 1, "title": "Renamed"}))
+        .await
+        .assert_forbidden();
+    app.post(route!(task_promotions::store, &own_subtask)?)
+        .acting_as(&member)
+        .json(json!({"revision": 1}))
+        .await
+        .assert_forbidden();
+    app.delete(route!(tasks::destroy, &own_subtask)?)
+        .acting_as(&member)
+        .json(json!({"revision": 1, "op": OP}))
+        .await
+        .assert_forbidden();
+    app.post(route!(task_completions::store, &sibling)?)
+        .acting_as(&member)
+        .json(json!({"revision": 1, "op": OP}))
+        .await
+        .assert_not_found();
+    app.post(route!(task_completions::store, &own_subtask)?)
+        .acting_as(&member)
+        .json(json!({"revision": 1, "op": OP}))
+        .await
+        .assert_redirect();
+
+    // Parent description & metadata must not leak in Search, Home, People, or Committees.
+    let desc_search = app
+        .get(format!("{}?q=ZYX987", route!(search::index)?))
+        .acting_as(&member)
+        .await;
+    desc_search.assert_ok();
+    assert_eq!(desc_search.json()["hits"].as_array().unwrap().len(), 0);
+
+    app.get(route!(home::show)?)
+        .acting_as(&member)
+        .await
+        .assert_inertia()
+        .equals("home.overdue.count", 0)
+        .equals("home.today.count", 0);
+    app.get(format!("{}?panel={}", route!(people::index)?, other_person.id))
+        .acting_as(&member)
+        .await
+        .assert_inertia()
+        .has_count("detail.tasks", 0);
+    app.get(route!(committees::index)?)
+        .acting_as(&member)
+        .await
+        .assert_inertia()
+        .equals("counts.all", 0);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn access_b05_kpis_enforce_visibility_auto_ownership_and_creator_or_admin_only_targets(
     app: Application,
 ) -> laravel::Result<()> {
     let admin = User::factory().admin().create().await?;
@@ -144,17 +570,42 @@ async fn own_scoped_member_sees_only_created_or_owned_kpis_and_only_kpi_owner_or
         .has_count("kpis.data", 1)
         .equals("counts.all", 1);
 
-    // Another user's KPI is hidden (404).
+    // Hidden KPI returns 404 on readings, targets, update, delete, and comment.
     app.post(route!(kpi_readings::store, &secret)?)
         .acting_as(&owner_user)
         .json(json!({"reading_date": "2026-08-01", "value": "50"}))
         .await
         .assert_not_found();
+    app.put(route!(kpi_targets::update, &secret)?)
+        .acting_as(&owner_user)
+        .json(json!({"items": [{"year": 2026, "period": 3, "target_value": "50"}]}))
+        .await
+        .assert_not_found();
+    app.patch(route!(kpis::update, &secret)?)
+        .acting_as(&owner_user)
+        .json(json!({"revision": 1, "name": "Hijacked"}))
+        .await
+        .assert_not_found();
+    app.delete(route!(kpis::destroy, &secret)?)
+        .acting_as(&owner_user)
+        .json(json!({"revision": 1, "op": OP}))
+        .await
+        .assert_not_found();
+    app.post(route!(comments::store)?)
+        .acting_as(&owner_user)
+        .json(json!({"entity_type": "kpi", "entity_id": secret.id, "body": "Hi"}))
+        .await
+        .assert_not_found();
 
-    // Assigned KPI owner CAN log readings, CANNOT set targets, edit definition, or delete (403).
+    // Assigned KPI owner CAN log readings & comment, CANNOT set targets, edit definition, delete, or reorder (403).
     app.post(route!(kpi_readings::store, &owned)?)
         .acting_as(&owner_user)
         .json(json!({"reading_date": "2026-08-01", "value": "95"}))
+        .await
+        .assert_redirect();
+    app.post(route!(comments::store)?)
+        .acting_as(&owner_user)
+        .json(json!({"entity_type": "kpi", "entity_id": owned.id, "body": "Q3 reading logged"}))
         .await
         .assert_redirect();
     app.put(route!(kpi_targets::update, &owned)?)
@@ -170,6 +621,11 @@ async fn own_scoped_member_sees_only_created_or_owned_kpis_and_only_kpi_owner_or
     app.delete(route!(kpis::destroy, &owned)?)
         .acting_as(&owner_user)
         .json(json!({"revision": 1, "op": OP}))
+        .await
+        .assert_forbidden();
+    app.put(route!(kpi_orders::update)?)
+        .acting_as(&owner_user)
+        .json(json!({"ids": [owned.id]}))
         .await
         .assert_forbidden();
 
@@ -201,7 +657,7 @@ async fn own_scoped_member_sees_only_created_or_owned_kpis_and_only_kpi_owner_or
         .await
         .assert_redirect();
 
-    // Member creating their own KPI auto-owns it and can set targets & edit it.
+    // Member creating their own KPI auto-owns it and CAN set targets, edit, and delete it.
     app.post(route!(kpis::store)?)
         .acting_as(&owner_user)
         .form([("name", "My Personal KPI")])
@@ -212,6 +668,13 @@ async fn own_scoped_member_sees_only_created_or_owned_kpis_and_only_kpi_owner_or
         .first_or_fail()
         .await?;
     assert_eq!(mine.owner_id, Some(owner_person.id));
+    app.get(format!("/kpis?panel={}", mine.id))
+        .acting_as(&owner_user)
+        .await
+        .assert_inertia()
+        .equals("detail.can_edit", true)
+        .equals("detail.can_delete", true)
+        .equals("detail.can_set_targets", true);
     app.put(route!(kpi_targets::update, &mine)?)
         .acting_as(&owner_user)
         .json(json!({"items": [{"year": 2026, "period": 3, "target_value": "50"}]}))
@@ -222,7 +685,7 @@ async fn own_scoped_member_sees_only_created_or_owned_kpis_and_only_kpi_owner_or
 }
 
 #[laravel::test]
-async fn own_scoped_member_sees_only_created_or_participating_notes_and_cannot_export_or_delete_others(
+async fn access_b06_notes_restrict_participants_to_content_and_hide_unrelated_notes(
     app: Application,
 ) -> laravel::Result<()> {
     let admin = User::factory().admin().create().await?;
@@ -235,11 +698,13 @@ async fn own_scoped_member_sees_only_created_or_participating_notes_and_cannot_e
 
     let secret = create!(Note::factory() {
         title: "Board confidential",
+        content: "- [ ] Secret item",
         created_by: admin.id,
     })
     .await?;
     let shared = create!(Note::factory() {
         title: "Shared with Noura",
+        content: "- [ ] Review @Noura",
         created_by: admin.id,
     })
     .await?;
@@ -252,18 +717,33 @@ async fn own_scoped_member_sees_only_created_or_participating_notes_and_cannot_e
         .has_count("notes.data", 1)
         .equals("counts.all", 1);
 
-    // Direct export and update on hidden note return 404.
+    // Hidden note returns 404 on every endpoint.
     app.get(route!(note_exports::show, secret.id, "docx")?)
         .acting_as(&member)
         .await
         .assert_not_found();
     app.patch(route!(notes::update, &secret)?)
         .acting_as(&member)
-        .json(json!({"revision": 1, "title": "Nope"}))
+        .json(json!({"revision": 1, "content": "Nope"}))
+        .await
+        .assert_not_found();
+    app.patch(route!(note_checklist_items::update, &secret, 0)?)
+        .acting_as(&member)
+        .json(json!({"revision": 1}))
+        .await
+        .assert_not_found();
+    app.post(route!(note_archives::store, &secret)?)
+        .acting_as(&member)
+        .json(json!({"revision": 1}))
+        .await
+        .assert_not_found();
+    app.delete(route!(notes::destroy, &secret)?)
+        .acting_as(&member)
+        .json(json!({"revision": 1, "op": OP}))
         .await
         .assert_not_found();
 
-    // Participant CAN export & edit content only, CANNOT edit metadata (title/tags/etc.) or delete (403).
+    // Mentioned participant CAN export, toggle checklist items, and edit content ONLY.
     app.get(format!("/notes?panel={}", shared.id))
         .acting_as(&member)
         .await
@@ -274,19 +754,41 @@ async fn own_scoped_member_sees_only_created_or_participating_notes_and_cannot_e
         .acting_as(&member)
         .await
         .assert_ok();
-    app.patch(route!(notes::update, &shared)?)
+    app.patch(route!(note_checklist_items::update, &shared, 0)?)
         .acting_as(&member)
-        .json(json!({"revision": 1, "content": "Updated body by @Noura"}))
+        .json(json!({"revision": 1}))
         .await
         .assert_redirect();
     app.patch(route!(notes::update, &shared)?)
         .acting_as(&member)
-        .json(json!({"revision": 2, "title": "Hijacked title"}))
+        .json(json!({"revision": 2, "content": "- [x] Updated body by @Noura"}))
+        .await
+        .assert_redirect();
+
+    // Mentioned participant CANNOT edit metadata, archive, link tasks, or delete (403).
+    app.patch(route!(notes::update, &shared)?)
+        .acting_as(&member)
+        .json(json!({"revision": 3, "title": "Hijacked title"}))
+        .await
+        .assert_forbidden();
+    app.patch(route!(notes::update, &shared)?)
+        .acting_as(&member)
+        .json(json!({"revision": 3, "tags": ["hijacked"]}))
+        .await
+        .assert_forbidden();
+    app.post(route!(note_archives::store, &shared)?)
+        .acting_as(&member)
+        .json(json!({"revision": 3}))
+        .await
+        .assert_forbidden();
+    app.post(route!(note_tasks::store, &shared)?)
+        .acting_as(&member)
+        .json(json!({"title": "Injected task"}))
         .await
         .assert_forbidden();
     app.delete(route!(notes::destroy, &shared)?)
         .acting_as(&member)
-        .json(json!({"revision": 2, "op": OP}))
+        .json(json!({"revision": 3, "op": OP}))
         .await
         .assert_forbidden();
 
@@ -294,25 +796,32 @@ async fn own_scoped_member_sees_only_created_or_participating_notes_and_cannot_e
 }
 
 #[laravel::test]
-async fn own_scoped_member_has_read_only_directory_and_no_leaks_in_search_home_or_person_detail(
+async fn access_i03_b07_b08_b09_b10_committees_people_comments_search_and_home_enforce_isolation(
     app: Application,
 ) -> laravel::Result<()> {
     let admin = User::factory().admin().create().await?;
     let member = User::factory().scoped().create().await?;
     let colleague = Person::factory().named("Colleague").create().await?;
-    let committee = Committee::factory().named("Audit Committee").create().await?;
+    let hidden_committee = Committee::factory().named("Audit Committee").create().await?;
 
     let secret_task = create!(Task::factory() {
         title: "TopSecretTaskAlpha",
         created_by: admin.id,
         owner_id: colleague.id,
-        committee_id: committee.id,
+        committee_id: hidden_committee.id,
+    })
+    .await?;
+    let secret_comment = create!(Comment {
+        entity_type: "task".to_owned(),
+        entity_id: secret_task.id,
+        body: "Secret comment".to_owned(),
+        created_by: admin.id,
     })
     .await?;
     let secret_note = create!(Note::factory() {
         title: "TopSecretNoteAlpha",
         created_by: admin.id,
-        committee_id: committee.id,
+        committee_id: hidden_committee.id,
     })
     .await?;
     secret_note.people().sync([colleague.id]).await?;
@@ -322,39 +831,66 @@ async fn own_scoped_member_has_read_only_directory_and_no_leaks_in_search_home_o
     })
     .await?;
 
-    // Directory is readable, but create/update/delete are 403.
-    app.get(route!(people::index)?).acting_as(&member).await.assert_ok();
+    // People directory is read-only; create/update/delete return 403, and detail marks read-only.
+    app.get(format!("{}?panel={}", route!(people::index)?, colleague.id))
+        .acting_as(&member)
+        .await
+        .assert_inertia()
+        .equals("detail.can_edit", false)
+        .equals("detail.can_delete", false)
+        .has_count("detail.tasks", 0)
+        .has_count("detail.recent_notes", 0);
     app.post(route!(people::store)?)
         .acting_as(&member)
         .form([("full_name", "Unauthorized")])
         .await
         .assert_forbidden();
-    app.post(route!(committees::store)?)
+    app.patch(route!(people::update, &colleague)?)
         .acting_as(&member)
-        .form([("name", "Unauthorized")])
+        .json(json!({"revision": 1, "full_name": "Renamed"}))
+        .await
+        .assert_forbidden();
+    app.delete(route!(people::destroy, &colleague)?)
+        .acting_as(&member)
+        .json(json!({"revision": 1, "op": OP}))
         .await
         .assert_forbidden();
 
-    // Colleague's PersonDetail hides tasks and notes the member cannot see.
-    app.get(format!("{}?panel={}", route!(people::index)?, colleague.id))
-        .acting_as(&member)
-        .await
-        .assert_inertia()
-        .has_count("detail.tasks", 0)
-        .has_count("detail.recent_notes", 0);
-
-    // Other people's committees are hidden from list, counts, detail, and search.
+    // Committees: hidden committee returns 0 in list/counts, null detail, 0 search hits, and 404 on committee_tasks.
     app.get(route!(committees::index)?)
         .acting_as(&member)
         .await
         .assert_inertia()
         .has_count("committees.data", 0)
         .equals("counts.all", 0);
-    app.get(format!("{}?panel={}", route!(committees::index)?, committee.id))
+    app.get(format!("{}?panel={}", route!(committees::index)?, hidden_committee.id))
         .acting_as(&member)
         .await
         .assert_inertia()
         .equals("detail", serde_json::Value::Null);
+    app.post(route!(committee_tasks::store, &hidden_committee)?)
+        .acting_as(&member)
+        .json(json!({"title": "Probe"}))
+        .await
+        .assert_not_found();
+    app.post(route!(committees::store)?)
+        .acting_as(&member)
+        .form([("name", "Unauthorized")])
+        .await
+        .assert_forbidden();
+    app.put(route!(committee_orders::update)?)
+        .acting_as(&member)
+        .json(json!({"ids": [hidden_committee.id]}))
+        .await
+        .assert_forbidden();
+
+    // Global search returns zero hits for hidden items and hidden committees.
+    let found = app
+        .get(format!("{}?q=TopSecret", route!(search::index)?))
+        .acting_as(&member)
+        .await;
+    found.assert_ok();
+    assert_eq!(found.json()["hits"].as_array().unwrap().len(), 0);
 
     let committee_search = app
         .get(format!("{}?q=Audit", route!(search::index)?))
@@ -362,14 +898,6 @@ async fn own_scoped_member_has_read_only_directory_and_no_leaks_in_search_home_o
         .await;
     committee_search.assert_ok();
     assert_eq!(committee_search.json()["hits"].as_array().unwrap().len(), 0);
-
-    // Global search returns zero hits for hidden items.
-    let found = app
-        .get(format!("{}?q=TopSecret", route!(search::index)?))
-        .acting_as(&member)
-        .await;
-    found.assert_ok();
-    assert_eq!(found.json()["hits"].as_array().unwrap().len(), 0);
 
     // Home dashboard & sidebar nav.tasks count zero hidden tasks.
     app.get(route!(home::show)?)
@@ -380,10 +908,18 @@ async fn own_scoped_member_has_read_only_directory_and_no_leaks_in_search_home_o
         .equals("home.overdue.count", 0)
         .equals("home.today.count", 0);
 
-    // Commenting on a hidden task returns 404.
+    // Commenting, liking, pinning, or deleting a comment on a hidden task returns 404 (ACCESS-B09).
     app.post(route!(comments::store)?)
         .acting_as(&member)
         .json(json!({"entity_type": "task", "entity_id": secret_task.id, "body": "Hi"}))
+        .await
+        .assert_not_found();
+    app.post(route!(comment_likes::store, &secret_comment)?)
+        .acting_as(&member)
+        .await
+        .assert_not_found();
+    app.post(route!(comment_pins::store, &secret_comment)?)
+        .acting_as(&member)
         .await
         .assert_not_found();
 
@@ -391,160 +927,9 @@ async fn own_scoped_member_has_read_only_directory_and_no_leaks_in_search_home_o
 }
 
 #[laravel::test]
-async fn new_members_default_to_own_scope_and_admins_can_grant_all_scope(app: Application) -> laravel::Result<()> {
-    let admin = User::factory().admin().create().await?;
-    create!(Task::factory() {
-        title: "Admin task",
-        created_by: admin.id,
-    })
-    .await?;
-
-    app.post(route!(users::store)?)
-        .from("/")
-        .acting_as(&admin)
-        .form([
-            ("name", "Fresh Member"),
-            ("email", "fresh@office.sa"),
-            ("role", "member"),
-        ])
-        .await
-        .assert_redirect_back_without_errors();
-
-    let fresh = User::query()
-        .filter(User::email.eq("fresh@office.sa"))
-        .first_or_fail()
-        .await?;
-    assert_eq!(fresh.access_scope, AccessScope::Own);
-
-    app.get(format!("{}?view=all", route!(tasks::index)?))
-        .acting_as(&fresh)
-        .await
-        .assert_inertia()
-        .has_count("tasks.data", 0);
-
-    // Admin upgrades the member's access_scope to `all`.
-    app.patch(route!(users::update, fresh.id)?)
-        .from("/")
-        .acting_as(&admin)
-        .form([
-            ("revision", "1"),
-            ("name", "Fresh Member"),
-            ("role", "member"),
-            ("access_scope", "all"),
-            ("is_active", "true"),
-        ])
-        .await
-        .assert_redirect_back_without_errors();
-
-    let upgraded = User::find_or_fail(fresh.id).await?;
-    assert_eq!(upgraded.access_scope, AccessScope::All);
-
-    app.get(format!("{}?view=all", route!(tasks::index)?))
-        .acting_as(&upgraded)
-        .await
-        .assert_inertia()
-        .has_count("tasks.data", 1);
-
-    Ok(())
-}
-
-#[laravel::test]
-async fn own_scoped_member_sees_parent_task_when_assigned_a_subtask(app: Application) -> laravel::Result<()> {
-    let admin = User::factory().admin().create().await?;
-    let member = User::factory().scoped().create().await?;
-    let member_person = create!(Person::factory() {
-        full_name: "Subtask Assignee",
-        user_id: member.id,
-        is_assignable: true,
-    })
-    .await?;
-    let other_person = create!(Person::factory() {
-        full_name: "Colleague",
-        is_assignable: true,
-    })
-    .await?;
-
-    let parent = create!(Task::factory() {
-        title: "Board Pack",
-        description: "Confidential executive context",
-        priority: app::models::TaskPriority::Urgent,
-        due_date: laravel::time::civil::date(2020, 1, 1),
-        owner_id: other_person.id,
-        created_by: admin.id,
-    })
-    .await?;
-    let own_subtask = create!(Task::factory() {
-        title: "Prepare slide 3",
-        parent_id: parent.id,
-        created_by: admin.id,
-        owner_id: member_person.id,
-    })
-    .await?;
-    create!(Task::factory() {
-        title: "Confidential financial annex",
-        parent_id: parent.id,
-        sort_order: 1,
-        created_by: admin.id,
-        owner_id: other_person.id,
-    })
-    .await?;
-
-    // Parent shows title only (all metadata redacted) and ONLY the member's own subtask.
-    // Overdue / Today / Next counts exclude the `subtask_only` parent so its due date & status never leak.
-    app.get(format!("{}?view=all&panel={}", route!(tasks::index)?, parent.id))
-        .acting_as(&member)
-        .await
-        .assert_inertia()
-        .has_count("tasks.data", 1)
-        .equals("counts.all", 1)
-        .equals("counts.overdue", 0)
-        .equals("counts.today", 0)
-        .equals("counts.next", 0)
-        .equals("tasks.data.0.title", "Board Pack")
-        .equals("tasks.data.0.subtask_only", true)
-        .equals("tasks.data.0.description", serde_json::Value::Null)
-        .equals("tasks.data.0.priority", serde_json::Value::Null)
-        .equals("tasks.data.0.owner", serde_json::Value::Null)
-        .equals("detail.id", parent.id.to_string())
-        .equals("detail.subtask_only", true)
-        .equals("detail.description", serde_json::Value::Null)
-        .equals("detail.priority", serde_json::Value::Null)
-        .equals("detail.due_date", serde_json::Value::Null)
-        .equals("detail.owner", serde_json::Value::Null)
-        .equals("detail.can_comment", false)
-        .has_count("detail.subtasks", 1)
-        .equals("detail.subtasks.0.title", "Prepare slide 3");
-
-    // Cannot complete the parent task itself (403), but CAN complete their own subtask.
-    app.post(route!(task_completions::store, &parent)?)
-        .acting_as(&member)
-        .json(json!({"revision": 1, "op": OP}))
-        .await
-        .assert_forbidden();
-    app.post(route!(task_completions::store, &own_subtask)?)
-        .acting_as(&member)
-        .json(json!({"revision": 1, "op": OP}))
-        .await
-        .assert_redirect();
-
-    // Parent description & metadata must not leak in global search or the parent owner's Person detail.
-    let desc_search = app
-        .get(format!("{}?q=Secret", route!(search::index)?))
-        .acting_as(&member)
-        .await;
-    desc_search.assert_ok();
-    assert_eq!(desc_search.json()["hits"].as_array().unwrap().len(), 0);
-    app.get(format!("{}?panel={}", route!(people::index)?, other_person.id))
-        .acting_as(&member)
-        .await
-        .assert_inertia()
-        .has_count("detail.tasks", 0);
-
-    Ok(())
-}
-
-#[laravel::test]
-async fn bulk_actions_and_linked_views_enforce_ownership_boundaries(app: Application) -> laravel::Result<()> {
+async fn access_i05_i06_b11_bulk_operations_and_foreign_ids_enforce_ownership_boundaries(
+    app: Application,
+) -> laravel::Result<()> {
     let admin = User::factory().admin().create().await?;
     let member = User::factory().scoped().create().await?;
     let member_person = create!(Person::factory() {
@@ -562,6 +947,11 @@ async fn bulk_actions_and_linked_views_enforce_ownership_boundaries(app: Applica
         committee_id: committee.id,
     })
     .await?;
+    let my_other_task = create!(Task::factory() {
+        title: "My second task",
+        created_by: member.id,
+    })
+    .await?;
     let admin_parent = create!(Task::factory() {
         title: "Admin parent",
         created_by: admin.id,
@@ -575,6 +965,14 @@ async fn bulk_actions_and_linked_views_enforce_ownership_boundaries(app: Applica
     })
     .await?;
 
+    // Grouping another user's task is refused.
+    app.post(route!(task_groups::store)?)
+        .acting_as(&member)
+        .json(json!({"title": "Stolen group", "ids": [my_other_task.id, admin_parent.id]}))
+        .await
+        .assert_unprocessable();
+    assert!(Task::find(admin_parent.id).await?.unwrap().parent_id.is_none());
+
     app.post(route!(task_deletions::store)?)
         .acting_as(&member)
         .json(json!({"op": OP, "ids": [my_task.id, admin_parent.id]}))
@@ -584,7 +982,24 @@ async fn bulk_actions_and_linked_views_enforce_ownership_boundaries(app: Applica
     assert!(Task::find(admin_parent.id).await?.unwrap().deleted_at.is_none());
     assert!(Task::find(admin_subtask.id).await?.unwrap().deleted_at.is_none());
 
-    // 2. Bulk archive & bulk tag must ignore shared notes where the member is only a participant.
+    // Restoring an admin's bulk delete op does not restore the admin's deleted tasks.
+    let admin_deleted = create!(Task::factory() {
+        title: "Admin trashed",
+        created_by: admin.id,
+    })
+    .await?;
+    app.post(route!(task_deletions::store)?)
+        .acting_as(&admin)
+        .json(json!({"op": OP2, "ids": [admin_deleted.id]}))
+        .await
+        .assert_redirect();
+    app.delete(route!(task_deletions::destroy, OP2)?)
+        .acting_as(&member)
+        .await
+        .assert_redirect();
+    assert!(Task::find(admin_deleted.id).await?.unwrap().deleted_at.is_some());
+
+    // 2. Bulk note delete, archive, and tag must ignore shared/hidden notes.
     let secret_note = create!(Note::factory() {
         title: "Private Board Note",
         created_by: admin.id,
@@ -600,21 +1015,34 @@ async fn bulk_actions_and_linked_views_enforce_ownership_boundaries(app: Applica
     .await?;
     shared_note.people().sync([member_person.id]).await?;
 
+    app.post(route!(note_deletions::store)?)
+        .acting_as(&member)
+        .json(json!({"op": OP, "ids": [shared_note.id, secret_note.id]}))
+        .await
+        .assert_redirect();
+    assert!(Note::find(shared_note.id).await?.unwrap().deleted_at.is_none());
+    assert!(Note::find(secret_note.id).await?.unwrap().deleted_at.is_none());
+
     app.post(route!(note_bulk_archives::store)?)
         .acting_as(&member)
-        .json(json!({"ids": [shared_note.id]}))
+        .json(json!({"ids": [shared_note.id, secret_note.id]}))
         .await
         .assert_redirect();
     assert!(Note::find(shared_note.id).await?.unwrap().archived_at.is_none());
+    assert!(Note::find(secret_note.id).await?.unwrap().archived_at.is_none());
 
     app.post(route!(note_bulk_tags::store)?)
         .acting_as(&member)
-        .json(json!({"ids": [shared_note.id], "tag": "hijacked"}))
+        .json(json!({"ids": [shared_note.id, secret_note.id], "tag": "hijacked"}))
         .await
         .assert_redirect();
     assert!(Note::find(shared_note.id).await?.unwrap().tags.0.is_empty());
+    assert_eq!(
+        Note::find(secret_note.id).await?.unwrap().tags.0,
+        vec!["confidential-tag"]
+    );
 
-    // 3. Notes tags, attachable_tasks, and shared note's linked tasks must hide other users' records.
+    // 3. Notes tags, attachable_tasks, and shared note's linked tasks hide other users' records.
     create!(Task::factory() {
         title: "Secret task on shared note",
         created_by: admin.id,
@@ -629,23 +1057,10 @@ async fn bulk_actions_and_linked_views_enforce_ownership_boundaries(app: Applica
         .has_count("detail.tasks", 0)
         .reload_only(&["attachable_tasks"])
         .await
-        .has_count("attachable_tasks", 0);
+        .has_count("attachable_tasks", 1)
+        .equals("attachable_tasks.0.title", "My second task");
 
-    // 4. Assigned task hides source_note when the member cannot view that note.
-    let task_from_secret = create!(Task::factory() {
-        title: "Follow-up from board",
-        created_by: admin.id,
-        owner_id: member_person.id,
-        source_note_id: secret_note.id,
-    })
-    .await?;
-    app.get(format!("{}?panel={}", route!(tasks::index)?, task_from_secret.id))
-        .acting_as(&member)
-        .await
-        .assert_inertia()
-        .equals("detail.source_note", serde_json::Value::Null);
-
-    // 5. Shared committee detail linked_activity excludes hidden tasks and notes.
+    // 4. Shared committee detail linked_activity excludes hidden tasks and notes.
     let resp = app
         .get(format!("{}?panel={}", route!(committees::index)?, committee.id))
         .acting_as(&member)
@@ -660,11 +1075,16 @@ async fn bulk_actions_and_linked_views_enforce_ownership_boundaries(app: Applica
     assert!(!activity.iter().any(|entry| entry["id"] == admin_parent.id.to_string()));
     assert!(!activity.iter().any(|entry| entry["id"] == secret_note.id.to_string()));
 
-    // 6. Cannot link a new task or note to a hidden committee, nor a task to a hidden/shared note.
+    // 5. Cannot link a new or updated task/note to a hidden committee, nor a task to a hidden/shared note (ACCESS-I05).
     let hidden_committee = Committee::factory().named("Executive Only").create().await?;
     app.post(route!(tasks::store)?)
         .acting_as(&member)
         .json(json!({"title": "Probe", "committee_id": hidden_committee.id}))
+        .await
+        .assert_not_found();
+    app.patch(route!(tasks::update, &my_other_task)?)
+        .acting_as(&member)
+        .json(json!({"revision": 1, "committee_id": hidden_committee.id}))
         .await
         .assert_not_found();
     app.post(route!(notes::store)?)
