@@ -29,6 +29,16 @@ export function TaskRow({ task, today }: { task: Task; today: string }) {
     const committee = useCommitteeLabel();
     const status = task.status !== 'next_action' && task.status !== 'completed';
 
+    if (task.subtask_only) {
+        return (
+            <CardRow>
+                <CardBody>
+                    <CardTitle>{task.title}</CardTitle>
+                </CardBody>
+            </CardRow>
+        );
+    }
+
     return (
         <CardRow>
             <CardBody>

@@ -62,19 +62,20 @@ export function PersonDetail({ person, today, tags, api, me, mentionable }: Prop
     const errors = useTranslations('errors');
     const comments = useComments('person', person.id, 'people');
     const deleted = person.deleted_at !== null;
+    const readOnly = deleted || person.can_edit === false;
 
     return (
         <div className="grid min-w-0 gap-7">
             <div className="record-hero flex min-w-0 items-start gap-3">
                 <div className="flex h-9 shrink-0 items-center ps-2">
-                    {deleted ? (
+                    {readOnly ? (
                         <Avatar name={person.full_name} hue={person.color_hue} letters={person.initials} />
                     ) : (
                         <MarkEditor person={person} save={api.save} />
                     )}
                 </div>
                 <div className="min-w-0 flex-1">
-                    {deleted ? (
+                    {readOnly ? (
                         <h2 tabIndex={-1} dir="auto" className={cn(recordTitle, 'plaintext px-2 outline-none')}>
                             {person.full_name}
                         </h2>
@@ -88,7 +89,7 @@ export function PersonDetail({ person, today, tags, api, me, mentionable }: Prop
                     )}
                 </div>
             </div>
-            <fieldset disabled={deleted} data-autosave={true} className="grid min-w-0 gap-7">
+            <fieldset disabled={readOnly} data-autosave={true} className="grid min-w-0 gap-7">
                 {/* The same strip of facts a task's record leads with, so the two records read as one family. */}
                 <PropertySheet layout="strip">
                     {standing.map((field) => (
@@ -233,6 +234,7 @@ function GrantAccessForm({ person }: { person: PersonRecord }) {
     const c = useTranslations('common');
     const errors = useTranslations('errors');
     const [role, setRole] = useState<'admin' | 'member'>('member');
+    const [accessScope, setAccessScope] = useState<'own' | 'all'>('own');
     const [done, setDone] = useState(false);
     const flash = usePage().flash as { temporary_password?: unknown };
     const password = typeof flash.temporary_password === 'string' ? flash.temporary_password : null;
@@ -251,6 +253,10 @@ function GrantAccessForm({ person }: { person: PersonRecord }) {
     const roles: { value: 'admin' | 'member'; label: string; text: string }[] = [
         { value: 'member', label: t('roleMember'), text: t('roleMember') },
         { value: 'admin', label: t('roleAdmin'), text: t('roleAdmin') },
+    ];
+    const scopes: { value: 'own' | 'all'; label: string; text: string }[] = [
+        { value: 'own', label: t('scopeOwn'), text: t('scopeOwn') },
+        { value: 'all', label: t('scopeAll'), text: t('scopeAll') },
     ];
 
     return (
@@ -288,6 +294,20 @@ function GrantAccessForm({ person }: { person: PersonRecord }) {
                             />
                         )}
                     </Field>
+                    {role === 'member' && (
+                        <Field label={t('accessScope')}>
+                            {(control) => (
+                                <ChoiceSelect
+                                    id={control.id}
+                                    name="access_scope"
+                                    label={t('accessScope')}
+                                    items={scopes}
+                                    value={accessScope}
+                                    onChange={setAccessScope}
+                                />
+                            )}
+                        </Field>
+                    )}
                     <Button disabled={processing} type="submit">
                         {processing ? c('saving') : t('grantAccess')}
                     </Button>

@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::actions;
 use crate::actions::users::{DirectoryLink, Refused};
-use crate::models::{Role, User, UserPolicy};
+use crate::models::{AccessScope, Role, User, UserPolicy};
 use crate::support::locale::Locale;
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, Enum)]
@@ -30,6 +30,8 @@ pub struct NewUser {
     #[serde(default)]
     pub role: Role,
     #[serde(default)]
+    pub access_scope: AccessScope,
+    #[serde(default)]
     pub directory: DirectoryChoice,
     pub person_id: Option<Uuid>,
 }
@@ -42,6 +44,8 @@ pub struct EditUser {
     #[validate(required, max_length(200))]
     pub name: String,
     pub role: Role,
+    #[serde(default)]
+    pub access_scope: AccessScope,
     pub is_active: bool,
 }
 
@@ -66,7 +70,16 @@ pub async fn store(user: Authenticated<User>, Valid(input): Valid<NewUser>) -> l
         (DirectoryChoice::None, _) => DirectoryLink::None,
     };
 
-    let (_, password) = match actions::users::create(&user, &input.name, &input.email, input.role, directory).await? {
+    let (_, password) = match actions::users::create(
+        &user,
+        &input.name,
+        &input.email,
+        input.role,
+        input.access_scope,
+        directory,
+    )
+    .await?
+    {
         Ok(created) => created,
         Err(outcome) => return refused(Err(outcome)),
     };
@@ -84,7 +97,18 @@ pub async fn update(
 ) -> laravel::Result<Redirect> {
     user.authorize(UserPolicy::update, &member).await?;
 
-    refused(actions::users::update(&user, &member, input.revision, &input.name, input.role, input.is_active).await?)
+    refused(
+        actions::users::update(
+            &user,
+            &member,
+            input.revision,
+            &input.name,
+            input.role,
+            input.access_scope,
+            input.is_active,
+        )
+        .await?,
+    )
 }
 
 pub fn refused(outcome: Result<(), Refused>) -> laravel::Result<Redirect> {

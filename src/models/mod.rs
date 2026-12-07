@@ -29,7 +29,7 @@ pub use person::{Person, PersonFactory, PersonKind, PersonPolicy};
 pub use task::{Task, TaskFactory, TaskPolicy, TaskPriority, TaskStatus};
 pub use task_completion::{TaskCompletion, TaskCompletionItem};
 pub use update::UpdatePolicy;
-pub use user::{Role, User, UserFactory, UserPolicy};
+pub use user::{AccessScope, Role, User, UserFactory, UserPolicy, ViewerScope};
 
 pub use backup::{Backup, BackupFile, BackupPolicy};
 pub use job::{FailedJob, JobPolicy, QueuedJob};

@@ -81,6 +81,8 @@ export type Revised = Entity & {
     deleted_at: string | null;
     /** The delete operation that removed it, which Restore names. */
     deleted_op_id: string | null;
+    can_edit?: boolean;
+    can_delete?: boolean;
 };
 
 /** What a module's record is given: it reports edits, the framework saves them. */

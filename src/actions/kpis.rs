@@ -1,6 +1,7 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
+use laravel::auth::Authorizable;
 use laravel::db::{self, Builder};
 use laravel::model::create;
 use laravel::numeric::Decimal;
@@ -14,7 +15,9 @@ use serde::Serialize;
 use crate::actions::tasks::Owner;
 use crate::actions::{audit, comments, settings};
 use crate::events::{KpiLeftOffTarget, KpiReadingRecorded, KpiWentOffTarget};
-use crate::models::{Direction, Frequency, Kpi, KpiPolicy, KpiReading, KpiTarget, Objective, Person, Unit, User};
+use crate::models::{
+    Direction, Frequency, Kpi, KpiPolicy, KpiReading, KpiTarget, Objective, Person, Unit, User, ViewerScope,
+};
 use crate::support::kpis::{
     Compare, Facts, KpiSort, KpiView, MeasuredAt, Meta, PeriodView, Point, Status, Target, Thresholds, needs_attention,
     search_text, severity,
@@ -65,6 +68,7 @@ pub struct KpiQuery {
     pub category: Option<String>,
     pub owner: Option<Named>,
     pub period: Option<Compare>,
+    pub viewer: Option<ViewerScope>,
 }
 
 #[laravel::input(fills = Kpi)]
@@ -181,6 +185,9 @@ pub struct KpiDetail {
     pub activity: Vec<audit::Activity>,
     pub comments: Vec<comments::Posted>,
     pub can_comment: bool,
+    pub can_edit: bool,
+    pub can_delete: bool,
+    pub can_set_targets: bool,
     /// EP-B53: how many comments a record keeps pinned, for the page to say so.
     pub max_pinned_comments: usize,
 }
@@ -321,6 +328,9 @@ pub async fn detail(mut kpi: Kpi, viewer: &User, can_comment: bool) -> laravel::
         activity: audit::history(kpi.id, kpi.created_at, "", Vec::new()).await?,
         comments: comments::list("kpi", kpi.id, viewer).await?,
         can_comment,
+        can_edit: viewer.can(KpiPolicy::update, &kpi).await?,
+        can_delete: viewer.can(KpiPolicy::delete, &kpi).await?,
+        can_set_targets: viewer.can(KpiPolicy::set_targets, &kpi).await?,
         max_pinned_comments: comments::max_pinned(),
         row: KpiRow::of(kpi, meta),
     })
@@ -338,7 +348,11 @@ pub async fn categories() -> laravel::Result<Vec<String>> {
     Ok(named.into_iter().flatten().collect())
 }
 
-pub async fn create(user: &User, input: NewKpi) -> laravel::Result<Kpi> {
+pub async fn create(user: &User, mut input: NewKpi) -> laravel::Result<Kpi> {
+    if input.owner_id.is_none() && !user.sees_all() {
+        input.owner_id = user.linked_person_id().await?;
+    }
+
     db::transaction(async |_| {
         let last: Option<i64> = Kpi::query().max(Kpi::sort_order).await?;
         let search_text = search_text(&input.name, input.category.as_deref(), input.notes.as_deref());
@@ -1011,6 +1025,7 @@ fn narrowed(query: &KpiQuery) -> Builder<Kpi> {
     let phrase = query.search.as_deref().map(|search| normalize(search.trim()));
 
     Kpi::query()
+        .filter(Kpi::visible_to(query.viewer))
         .filter(
             phrase
                 .filter(|phrase| !phrase.is_empty())

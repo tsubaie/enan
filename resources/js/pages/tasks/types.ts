@@ -32,6 +32,8 @@ export type Task = {
     source_note?: { id: string; title: string; deleted: boolean } | null;
     /** How far its checklist is, when it has one. */
     subtasks?: { done: number; total: number };
+    /** True when the viewer only owns a subtask inside this parent; parent metadata is redacted. */
+    subtask_only?: boolean;
 };
 
 /**
@@ -46,7 +48,11 @@ export const isReadOnly = (task: Pick<TaskRecord, 'status' | 'deleted_at'>) =>
     task.deleted_at !== null || task.status === 'completed';
 
 /** One line of a record's checklist (`Subtask` in src/actions/tasks/subtasks.rs). */
-export type Subtask = Omit<Task, 'subtasks'> & { deleted_op_id: string | null };
+export type Subtask = Omit<Task, 'subtasks'> & {
+    deleted_op_id: string | null;
+    can_edit?: boolean;
+    can_delete?: boolean;
+};
 
 /** A task as its record shows it (`TaskDetail` in src/actions/tasks.rs). */
 export type TaskRecord = Omit<Task, 'subtasks'> & {
@@ -63,6 +69,8 @@ export type TaskRecord = Omit<Task, 'subtasks'> & {
     comments: Comment[];
     /** The server's policy, which also refuses the post itself. */
     can_comment: boolean;
+    can_edit?: boolean;
+    can_delete?: boolean;
     /** How many pins a record holds; one more takes the oldest one's place. */
     max_pinned_comments: number;
 };

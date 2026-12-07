@@ -18,12 +18,14 @@ import { panel } from './types';
 import { useWrite } from './write';
 
 type Role = 'admin' | 'member';
+type AccessScope = 'own' | 'all';
 type Member = {
     id: string;
     revision: number;
     name: string;
     email: string;
     role: Role;
+    access_scope: AccessScope;
     is_active: boolean;
     person: { id: string; name: string } | null;
 };
@@ -133,6 +135,15 @@ function useRoles() {
     ];
 }
 
+function useScopes() {
+    const t = useTranslations('admin');
+
+    return [
+        { value: 'own' as const, label: t('scopeOwn'), text: t('scopeOwn') },
+        { value: 'all' as const, label: t('scopeAll'), text: t('scopeAll') },
+    ];
+}
+
 /** ADMIN-B03: the password is shown once: it lives only in the answer to the request that made it. */
 function TemporaryPassword({ password }: { password: string }) {
     const t = useTranslations('admin');
@@ -159,12 +170,14 @@ export function NewMember({ people }: { people?: Person[] }) {
     const c = useTranslations('common');
     const errors = useTranslations('errors');
     const roles = useRoles();
+    const scopes = useScopes();
     const unlinked = people?.filter((person) => person.user_id === null) ?? [];
     const [directory, setDirectory] = useState<DirectoryChoice>('create');
     const [personId, setPersonId] = useState('');
     const [name, setName] = useState('');
     const [email, setEmail] = useState('');
     const [role, setRole] = useState<Role>('member');
+    const [accessScope, setAccessScope] = useState<AccessScope>('own');
     const [done, setDone] = useState(false);
     const password = useTemporaryPassword();
 
@@ -281,6 +294,20 @@ export function NewMember({ people }: { people?: Person[] }) {
                             />
                         )}
                     </Field>
+                    {role === 'member' && (
+                        <Field label={t('accessScope')}>
+                            {(control) => (
+                                <ChoiceSelect
+                                    id={control.id}
+                                    name="access_scope"
+                                    label={t('accessScope')}
+                                    items={scopes}
+                                    value={accessScope}
+                                    onChange={setAccessScope}
+                                />
+                            )}
+                        </Field>
+                    )}
                     <Button disabled={processing || (directory === 'link' && !personId)} type="submit">
                         {processing ? c('saving') : t('addUser')}
                     </Button>
@@ -296,9 +323,11 @@ function EditMember({ member, people }: { member: Member; people: Person[] }) {
     const c = useTranslations('common');
     const errors = useTranslations('errors');
     const roles = useRoles();
+    const scopes = useScopes();
     const { send, pending, errors: failed } = useWrite();
     const [name, setName] = useState(member.name);
     const [role, setRole] = useState(member.role);
+    const [accessScope, setAccessScope] = useState<AccessScope>(member.access_scope);
     const [active, setActive] = useState(member.is_active);
     const [saved, setSaved] = useState(false);
     // The flash may still hold another member's password, so it shows only after this dialog's own reset.
@@ -326,6 +355,19 @@ function EditMember({ member, people }: { member: Member; people: Person[] }) {
                     <ChoiceSelect id={control.id} label={t('role')} items={roles} value={role} onChange={setRole} />
                 )}
             </Field>
+            {role === 'member' && (
+                <Field label={t('accessScope')}>
+                    {(control) => (
+                        <ChoiceSelect
+                            id={control.id}
+                            label={t('accessScope')}
+                            items={scopes}
+                            value={accessScope}
+                            onChange={setAccessScope}
+                        />
+                    )}
+                </Field>
+            )}
             <Button variant="secondary" aria-pressed={active} onClick={() => setActive(!active)}>
                 {active ? c('active') : c('inactive')}
             </Button>
@@ -336,7 +378,13 @@ function EditMember({ member, people }: { member: Member; people: Person[] }) {
                     send({
                         url: `/admin/users/${member.id}`,
                         method: 'patch',
-                        data: { revision: member.revision, name, role, is_active: active },
+                        data: {
+                            revision: member.revision,
+                            name,
+                            role,
+                            access_scope: role === 'admin' ? 'all' : accessScope,
+                            is_active: active,
+                        },
                         done: () => setSaved(true),
                     })
                 }

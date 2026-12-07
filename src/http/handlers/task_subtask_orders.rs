@@ -17,7 +17,7 @@ pub async fn update(
     task: Task,
     Valid(input): Valid<OrderSubtasks>,
 ) -> laravel::Result<Redirect> {
-    user.authorize(TaskPolicy::update, &task).await?;
+    user.authorize(TaskPolicy::work, &task).await?;
 
     answer(actions::tasks::reorder(&user, &task, &input.ids).await?)
 }

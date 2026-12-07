@@ -1,3 +1,4 @@
+use laravel::auth::Authorizable;
 use laravel::db::{self, Builder, Condition, Json};
 use laravel::model::{Relation, create};
 use laravel::pagination::Paginator;
@@ -8,7 +9,7 @@ use laravel::validation::Sometimes;
 use serde::Serialize;
 
 use crate::actions::{audit, comments};
-use crate::models::{Note, Person, PersonKind, PersonPolicy, Role, Task, TaskStatus, User};
+use crate::models::{Note, Person, PersonKind, PersonPolicy, Role, Task, TaskStatus, User, ViewerScope};
 use crate::support::people::{PersonView, search_text};
 use crate::support::search::normalize;
 use crate::support::tasks::{Band, band_of, today};
@@ -24,6 +25,7 @@ pub struct PersonQuery {
     pub search: Option<String>,
     pub tag: Option<String>,
     pub organization: Option<String>,
+    pub viewer: Option<ViewerScope>,
 }
 
 #[derive(Debug, Default, PartialEq, Eq, Serialize)]
@@ -139,6 +141,8 @@ pub struct PersonDetail {
     pub activity: Vec<audit::Activity>,
     pub comments: Vec<comments::Posted>,
     pub can_comment: bool,
+    pub can_edit: bool,
+    pub can_delete: bool,
     pub max_pinned_comments: usize,
     /// ADMIN-B06: linked workspace account, shown only to administrators.
     pub account: Option<PersonAccount>,
@@ -217,15 +221,17 @@ impl PersonRow {
 
 pub async fn list(query: &PersonQuery) -> laravel::Result<Paginator<PersonRow>> {
     let today = today()?;
+    let task_scope = Task::visible_to(query.viewer);
+    let note_scope = Note::visible_to(query.viewer);
 
     let page = narrowed(query)
         .filter(in_view(query.view))
         .order_by(db::raw!("lower(full_name)"))
         .order_by(Person::id)
         .with_count((
-            Person::open_tasks,
-            Person::late_tasks.query(|tasks| tasks.filter(Task::due_date.lt(today))),
-            Person::mentioned_in,
+            Person::open_tasks.query(|tasks| tasks.filter(task_scope.clone())),
+            Person::late_tasks.query(|tasks| tasks.filter(Task::due_date.lt(today)).filter(task_scope.clone())),
+            Person::mentioned_in.query(|notes| notes.filter(note_scope.clone())),
         ))
         .paginate(PAGE)
         .await?;
@@ -278,7 +284,12 @@ pub async fn counts(query: &PersonQuery) -> laravel::Result<PersonCounts> {
 
 pub async fn detail(person: Person, viewer: &User, can_comment: bool) -> laravel::Result<PersonDetail> {
     let today = today()?;
-    let owned = || Task::query().filter(Task::owner_id.eq(person.id) & open_task());
+    let scope = viewer.viewer_scope().await?;
+    let owned = || {
+        Task::query()
+            .filter(Task::owner_id.eq(person.id) & open_task())
+            .filter(Task::visible_to(scope))
+    };
 
     let open = owned().count().await?;
     let late = owned().filter(Task::due_date.lt(today)).count().await?;
@@ -308,7 +319,7 @@ pub async fn detail(person: Person, viewer: &User, can_comment: bool) -> laravel
         })
         .collect();
 
-    let mentioning = person.mentioned_in().query();
+    let mentioning = person.mentioned_in().query().filter(Note::visible_to(scope));
     let note_count = mentioning.clone().count().await?;
     let recent_notes = mentioning
         .order_by(Note::note_date.desc())
@@ -336,12 +347,17 @@ pub async fn detail(person: Person, viewer: &User, can_comment: bool) -> laravel
     };
     let can_grant_access = viewer.is_admin() && person.deleted_at.is_none() && person.user_id.is_none();
 
+    let can_edit = viewer.can(PersonPolicy::update, &person).await?;
+    let can_delete = viewer.can(PersonPolicy::delete, &person).await?;
+
     Ok(PersonDetail {
         tasks,
         recent_notes,
         activity: audit::history(person.id, person.created_at, "", Vec::new()).await?,
         comments: comments::list("person", person.id, viewer).await?,
         can_comment,
+        can_edit,
+        can_delete,
         max_pinned_comments: comments::max_pinned(),
         account,
         can_grant_access,

@@ -1,3 +1,4 @@
+use laravel::auth::Authorizable;
 use laravel::db::{self, Builder, Condition, Json};
 use laravel::model::{Relation, create};
 use laravel::pagination::Paginator;
@@ -12,7 +13,7 @@ use crate::actions::audit;
 use crate::actions::committees::CommitteeChoice;
 use crate::actions::people::{Assignee, TagCount, distinct};
 use crate::events::NoteMentioned;
-use crate::models::{Committee, Note, NotePolicy, NoteType, Person, User};
+use crate::models::{Committee, Note, NotePolicy, NoteType, Person, User, ViewerScope};
 use crate::support::export::{Document, Format};
 use crate::support::markdown;
 use crate::support::notes::{Band, MentionTarget, NoteSort, NoteView, band_of, mentioned, search_text};
@@ -36,6 +37,7 @@ pub struct NoteQuery {
     /// NOTES-B03: only the notes this person takes part in.
     pub person: Option<Uuid>,
     pub committee: Option<Uuid>,
+    pub viewer: Option<ViewerScope>,
 }
 
 #[derive(Debug, Default, PartialEq, Eq, Serialize)]
@@ -121,6 +123,7 @@ pub struct NoteDetail {
     pub deleted_at: Option<Timestamp>,
     pub deleted_op_id: Option<Uuid>,
     pub activity: Vec<audit::Activity>,
+    pub can_delete: bool,
 }
 
 /// What became of a bulk tag: NOTES-B12 changes every chosen note or none.
@@ -173,10 +176,11 @@ pub async fn list(query: &NoteQuery) -> laravel::Result<Paginator<NoteRow>> {
 }
 
 /// COMM-B03: the latest notes of a committee that are not archived, as the notes list shows them.
-pub async fn of_committee(committee: Uuid) -> laravel::Result<Vec<NoteRow>> {
+pub async fn of_committee(committee: Uuid, viewer: Option<ViewerScope>) -> laravel::Result<Vec<NoteRow>> {
     let today = today()?;
     let notes = Note::query()
         .filter(Note::committee_id.eq(committee) & Note::live() & !Note::archived())
+        .filter(Note::visible_to(viewer))
         .order_by(Note::note_date.desc())
         .order_by(Note::created_at.desc())
         .order_by(Note::id.desc())
@@ -236,7 +240,8 @@ pub async fn counts(query: &NoteQuery) -> laravel::Result<NoteCounts> {
     })
 }
 
-pub async fn detail(mut note: Note) -> laravel::Result<NoteDetail> {
+pub async fn detail(mut note: Note, viewer: &User) -> laravel::Result<NoteDetail> {
+    let can_delete = viewer.can(NotePolicy::delete, &note).await?;
     note.load(Note::committee).await?;
     note.load_count((Note::tasks, Note::open_tasks)).await?;
 
@@ -260,6 +265,7 @@ pub async fn detail(mut note: Note) -> laravel::Result<NoteDetail> {
         deleted_at: note.deleted_at,
         deleted_op_id: note.deleted_op_id,
         activity: audit::history(note.id, note.created_at, "", Vec::new()).await?,
+        can_delete,
         row: NoteRow::of(note, today()?),
     })
 }
@@ -534,8 +540,11 @@ pub async fn restore(user: &User, note: &Note, revision: i64, op: Uuid) -> larav
 
 pub async fn delete_many(user: &User, op: Uuid, ids: &[Uuid]) -> laravel::Result<u64> {
     // A delete loses nothing a reader wrote and can be undone, so it does not name revisions.
-    let delete = Note::query()
-        .filter(Note::id.is_in(ids) & Note::live())
+    let mut query = Note::query().filter(Note::id.is_in(ids) & Note::live());
+    if !user.sees_all() {
+        query = query.filter(Note::created_by.eq(user.id));
+    }
+    let delete = query
         .update()
         .increment(Note::revision, 1)
         .deleted_at(laravel::now())
@@ -568,14 +577,21 @@ pub async fn delete_many(user: &User, op: Uuid, ids: &[Uuid]) -> laravel::Result
 }
 
 pub async fn restore_operation(user: &User, op: Uuid) -> laravel::Result<u64> {
-    db::transaction(async |_| put_back(user, of_operation(op)).await).await
+    let mut query = of_operation(op);
+    if !user.sees_all() {
+        query = query.filter(Note::created_by.eq(user.id));
+    }
+
+    db::transaction(async |_| put_back(user, query).await).await
 }
 
 /// NOTES-B12: a note that is already archived is left as it is.
 pub async fn archive_many(user: &User, ids: &[Uuid]) -> laravel::Result<()> {
+    let viewer = user.viewer_scope().await?;
     db::transaction(async |_| {
         let notes = Note::query()
             .filter(Note::id.is_in(ids) & Note::live() & !Note::archived())
+            .filter(Note::visible_to(viewer))
             .get()
             .await?;
 
@@ -598,9 +614,14 @@ pub async fn archive_many(user: &User, ids: &[Uuid]) -> laravel::Result<()> {
 /// NOTES-B12: a note that has the tag is left as it is; one that is full stops the whole request.
 pub async fn tag_many(user: &User, ids: &[Uuid], tag: &str) -> laravel::Result<Tagging> {
     let tag = tag.trim();
+    let viewer = user.viewer_scope().await?;
 
     db::transaction(async |_| {
-        let notes = Note::query().filter(Note::id.is_in(ids) & Note::live()).get().await?;
+        let notes = Note::query()
+            .filter(Note::id.is_in(ids) & Note::live())
+            .filter(Note::visible_to(viewer))
+            .get()
+            .await?;
         let untagged: Vec<Note> = notes
             .into_iter()
             .filter(|note| {
@@ -732,6 +753,7 @@ fn narrowed(query: &NoteQuery) -> Builder<Note> {
     let phrase = query.search.as_deref().map(|search| normalize(search.trim()));
 
     Note::query()
+        .filter(Note::visible_to(query.viewer))
         .filter(
             phrase
                 .filter(|phrase| !phrase.is_empty())

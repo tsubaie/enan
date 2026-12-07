@@ -16,7 +16,7 @@ pub async fn store(
     task: Task,
     Valid(input): Valid<ReopenTask>,
 ) -> laravel::Result<Redirect> {
-    user.authorize(TaskPolicy::update, &task).await?;
+    user.authorize(TaskPolicy::work, &task).await?;
 
     answer(actions::tasks::reopen(&user, &task, input.revision).await?)
 }

@@ -1,4 +1,4 @@
-use laravel::auth::policy;
+use laravel::auth::{Access, policy};
 use laravel::db::{Condition, Json};
 use laravel::model::{BelongsTo, BelongsToMany, Faker, HasMany, IntoCreate, create, factory, model};
 use laravel::prelude::*;
@@ -7,7 +7,7 @@ use laravel::time::civil::Date;
 use laravel::time::{Timestamp, ToSpan};
 use serde::{Deserialize, Serialize};
 
-use crate::models::{Committee, Person, Task, TaskStatus, User};
+use crate::models::{Committee, Person, Task, TaskStatus, User, ViewerScope};
 use crate::support::notes::search_text;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
@@ -77,42 +77,93 @@ impl Note {
     pub fn archived() -> Condition {
         Note::archived_at.is_not_null()
     }
+
+    /// Filter for notes visible to `viewer`. `None` means the user sees all notes.
+    pub fn visible_to(viewer: Option<ViewerScope>) -> Option<Condition> {
+        let viewer = viewer?;
+        let own = Note::created_by.eq(viewer.user_id);
+
+        Some(match viewer.person_id {
+            Some(person_id) => own | Note::participants.exists_where(Person::id.eq(person_id)),
+            None => own,
+        })
+    }
 }
 
 pub struct NotePolicy;
 
 #[policy]
 impl NotePolicy {
+    fn before(user: &User) -> Option<bool> {
+        user.sees_all().then_some(true)
+    }
+
     pub fn view_any(_user: &User) -> bool {
         true
     }
 
-    pub fn view(_user: &User, _note: &Note) -> bool {
-        true
+    pub async fn view(user: &User, note: &Note) -> laravel::Result<Access> {
+        if Self::is_visible(user, note).await? {
+            Ok(Access::allow())
+        } else {
+            Ok(Access::deny_as_not_found())
+        }
     }
 
     pub fn create(_user: &User) -> bool {
         true
     }
 
-    pub fn update(_user: &User, _note: &Note) -> bool {
-        true
+    pub async fn update(user: &User, note: &Note) -> laravel::Result<Access> {
+        if Self::is_visible(user, note).await? {
+            Ok(Access::allow())
+        } else {
+            Ok(Access::deny_as_not_found())
+        }
     }
 
     pub fn update_any(_user: &User) -> bool {
         true
     }
 
-    pub fn delete(_user: &User, _note: &Note) -> bool {
-        true
+    pub async fn delete(user: &User, note: &Note) -> laravel::Result<Access> {
+        Self::creator_only(user, note).await
     }
 
     pub fn delete_any(_user: &User) -> bool {
         true
     }
 
-    pub fn restore(_user: &User, _note: &Note) -> bool {
-        true
+    pub async fn restore(user: &User, note: &Note) -> laravel::Result<Access> {
+        Self::creator_only(user, note).await
+    }
+}
+
+impl NotePolicy {
+    async fn is_visible(user: &User, note: &Note) -> laravel::Result<bool> {
+        if user.sees_all() || note.created_by == Some(user.id) {
+            return Ok(true);
+        }
+
+        let Some(person_id) = user.linked_person_id().await? else {
+            return Ok(false);
+        };
+
+        Note::query()
+            .filter(Note::id.eq(note.id) & Note::participants.exists_where(Person::id.eq(person_id)))
+            .exists()
+            .await
+    }
+
+    async fn creator_only(user: &User, note: &Note) -> laravel::Result<Access> {
+        if note.created_by == Some(user.id) {
+            return Ok(Access::allow());
+        }
+        if Self::is_visible(user, note).await? {
+            Ok(Access::deny("Only the creator can delete this note."))
+        } else {
+            Ok(Access::deny_as_not_found())
+        }
     }
 }
 

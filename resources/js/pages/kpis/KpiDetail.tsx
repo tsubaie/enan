@@ -58,12 +58,14 @@ export function KpiDetail({ kpi, today, people, objectives, api, me, mentionable
     const t = useTranslations('kpis');
     const common = useTranslations('common');
     const deleted = kpi.deleted_at !== null;
+    const readOnly = deleted || kpi.can_edit === false;
+    const canSetTargets = !deleted && kpi.can_set_targets !== false;
     const comments = useComments('kpi', kpi.id, 'kpis');
 
     return (
         <div className="@container grid min-w-0 gap-7">
             <div className="grid min-w-0 gap-1">
-                {deleted ? (
+                {readOnly ? (
                     <h2 tabIndex={-1} dir="auto" className={cn(recordTitle, 'plaintext px-2 outline-none')}>
                         {kpi.name}
                     </h2>
@@ -80,7 +82,7 @@ export function KpiDetail({ kpi, today, people, objectives, api, me, mentionable
             <div className="grid gap-6">
                 <KpiHeadline kpi={kpi} />
                 <LatestNote kpi={kpi} />
-                <fieldset disabled={deleted} data-autosave={true} className="grid min-w-0">
+                <fieldset disabled={readOnly} data-autosave={true} className="grid min-w-0">
                     <PropertySheet layout="strip">
                         <Property label={t('owner')} quiet={true} empty={!kpi.owner}>
                             <OwnerSelect
@@ -105,10 +107,10 @@ export function KpiDetail({ kpi, today, people, objectives, api, me, mentionable
             </section>
             <KpiReadings kpi={kpi} today={today} editable={!deleted} />
             <Fold title={t('targets')}>
-                <KpiTargets kpi={kpi} today={today} editable={!deleted} />
+                <KpiTargets kpi={kpi} today={today} editable={canSetTargets} />
             </Fold>
             <Fold title={t('definition')}>
-                <fieldset disabled={deleted} data-autosave={true} className="grid min-w-0">
+                <fieldset disabled={readOnly} data-autosave={true} className="grid min-w-0">
                     <Definition kpi={kpi} save={api.save} />
                 </fieldset>
             </Fold>

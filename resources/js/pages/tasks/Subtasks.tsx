@@ -49,6 +49,7 @@ export function Subtasks({ task, today, people }: { task: TaskRecord; today: str
     // One or two completed lines are simply shown; more than that fold behind "Show more".
     const folds = completed.length > 2;
     const readOnly = task.deleted_at !== null;
+    const lockedParent = readOnly || Boolean(task.subtask_only);
 
     // One write at a time: each names a revision or an order the one before it may have moved.
     async function run(write: () => Promise<void>) {
@@ -109,99 +110,115 @@ export function Subtasks({ task, today, people }: { task: TaskRecord; today: str
         return null;
     }
 
-    const draggable = !readOnly && open.length > 1;
+    const draggable = !lockedParent && open.length > 1;
 
     // `place` is the line's place among the open lines; a completed line has none and is not moved.
-    const line = (subtask: Subtask, place: number | null) => (
-        <li
-            key={subtask.id}
-            ref={place === null ? undefined : drag.row(subtask.id)}
-            style={place === null ? undefined : drag.style(subtask.id)}
-            className={cn(
-                'group/subtask flex min-h-10 min-w-0 items-center gap-1 px-1.5 py-1 transition-colors hover:bg-text/[0.04]',
-                drag.dragging === subtask.id &&
-                    'relative z-10 rounded-xl bg-surface-raised shadow-lg ring-1 ring-border',
-            )}
-        >
-            {draggable && (
-                // Drag handle leads the row on hover; on touch the menu's Move up/down takes over.
-                <span
-                    aria-hidden={true}
-                    title={place !== null ? common('dragToReorder') : undefined}
-                    className={cn(
-                        'flex w-5 shrink-0 items-center justify-center text-text-muted/60 transition-opacity pointer-coarse:hidden',
-                        place !== null
-                            ? 'cursor-grab touch-none opacity-0 group-focus-within/subtask:opacity-100 group-hover/subtask:opacity-100 hover:text-text active:cursor-grabbing'
-                            : 'pointer-events-none opacity-0',
-                    )}
-                    {...(place !== null ? drag.grip(subtask.id) : {})}
-                >
-                    <GripVertical className="size-3.5" />
-                </span>
-            )}
-            {!readOnly && <TaskToggle task={subtask} subtask={true} />}
-            <SubtaskTitle
-                subtask={subtask}
-                readOnly={readOnly}
-                save={(title) => run(() => act('patch', `/tasks/${subtask.id}`, { revision: subtask.revision, title }))}
-            />
-            {!readOnly && (
-                <span className="flex shrink-0 items-center opacity-0 transition-opacity group-focus-within/subtask:opacity-100 group-hover/subtask:opacity-100 has-[[data-popup-open]]:opacity-100 pointer-coarse:opacity-100">
-                    <Menu>
-                        <MenuTrigger
-                            render={
-                                <Button
-                                    variant="ghost"
-                                    size="icon-sm"
-                                    className="size-7 rounded-full text-text-muted hover:text-text pointer-coarse:size-10"
-                                    aria-label={common('actionsFor', { name: subtask.title })}
-                                />
-                            }
-                        >
-                            <Ellipsis className="size-3.5" />
-                        </MenuTrigger>
-                        <MenuContent>
-                            {place !== null && (
-                                <>
-                                    <MenuItem disabled={pending || place === 0} onClick={() => void move(place, -1)}>
-                                        <ArrowUp aria-hidden={true} />
-                                        {common('moveUp')}
+    const line = (subtask: Subtask, place: number | null) => {
+        const canEdit = !lockedParent && subtask.can_edit !== false;
+        const canDelete = !lockedParent && subtask.can_delete !== false;
+        const canReorder = !lockedParent && place !== null;
+        const hasMenu = canReorder || canEdit || canDelete;
+
+        return (
+            <li
+                key={subtask.id}
+                ref={place === null ? undefined : drag.row(subtask.id)}
+                style={place === null ? undefined : drag.style(subtask.id)}
+                className={cn(
+                    'group/subtask flex min-h-10 min-w-0 items-center gap-1 px-1.5 py-1 transition-colors hover:bg-text/[0.04]',
+                    drag.dragging === subtask.id &&
+                        'relative z-10 rounded-xl bg-surface-raised shadow-lg ring-1 ring-border',
+                )}
+            >
+                {draggable && (
+                    // Drag handle leads the row on hover; on touch the menu's Move up/down takes over.
+                    <span
+                        aria-hidden={true}
+                        title={place !== null ? common('dragToReorder') : undefined}
+                        className={cn(
+                            'flex w-5 shrink-0 items-center justify-center text-text-muted/60 transition-opacity pointer-coarse:hidden',
+                            place !== null
+                                ? 'cursor-grab touch-none opacity-0 group-focus-within/subtask:opacity-100 group-hover/subtask:opacity-100 hover:text-text active:cursor-grabbing'
+                                : 'pointer-events-none opacity-0',
+                        )}
+                        {...(place !== null ? drag.grip(subtask.id) : {})}
+                    >
+                        <GripVertical className="size-3.5" />
+                    </span>
+                )}
+                {!readOnly && <TaskToggle task={subtask} subtask={true} />}
+                <SubtaskTitle
+                    subtask={subtask}
+                    readOnly={!canEdit}
+                    save={(title) =>
+                        run(() => act('patch', `/tasks/${subtask.id}`, { revision: subtask.revision, title }))
+                    }
+                />
+                {hasMenu && (
+                    <span className="flex shrink-0 items-center opacity-0 transition-opacity group-focus-within/subtask:opacity-100 group-hover/subtask:opacity-100 has-[[data-popup-open]]:opacity-100 pointer-coarse:opacity-100">
+                        <Menu>
+                            <MenuTrigger
+                                render={
+                                    <Button
+                                        variant="ghost"
+                                        size="icon-sm"
+                                        className="size-7 rounded-full text-text-muted hover:text-text pointer-coarse:size-10"
+                                        aria-label={common('actionsFor', { name: subtask.title })}
+                                    />
+                                }
+                            >
+                                <Ellipsis className="size-3.5" />
+                            </MenuTrigger>
+                            <MenuContent>
+                                {canReorder && (
+                                    <>
+                                        <MenuItem
+                                            disabled={pending || place === 0}
+                                            onClick={() => void move(place, -1)}
+                                        >
+                                            <ArrowUp aria-hidden={true} />
+                                            {common('moveUp')}
+                                        </MenuItem>
+                                        <MenuItem
+                                            disabled={pending || place === open.length - 1}
+                                            onClick={() => void move(place, 1)}
+                                        >
+                                            <ArrowDown aria-hidden={true} />
+                                            {common('moveDown')}
+                                        </MenuItem>
+                                    </>
+                                )}
+                                {canEdit && (
+                                    <MenuItem disabled={pending} onClick={() => void convert(subtask)}>
+                                        <CornerLeftUp className="rtl:-scale-x-100" aria-hidden={true} />
+                                        {t('convert')}
                                     </MenuItem>
-                                    <MenuItem
-                                        disabled={pending || place === open.length - 1}
-                                        onClick={() => void move(place, 1)}
-                                    >
-                                        <ArrowDown aria-hidden={true} />
-                                        {common('moveDown')}
+                                )}
+                                {canDelete && (
+                                    <MenuItem tone="danger" disabled={pending} onClick={() => void trash(subtask)}>
+                                        <Trash2 aria-hidden={true} />
+                                        {common('delete')}
                                     </MenuItem>
-                                </>
-                            )}
-                            <MenuItem disabled={pending} onClick={() => void convert(subtask)}>
-                                <CornerLeftUp className="rtl:-scale-x-100" aria-hidden={true} />
-                                {t('convert')}
-                            </MenuItem>
-                            <MenuItem tone="danger" disabled={pending} onClick={() => void trash(subtask)}>
-                                <Trash2 aria-hidden={true} />
-                                {common('delete')}
-                            </MenuItem>
-                        </MenuContent>
-                    </Menu>
-                </span>
-            )}
-            {place !== null && <SubtaskFacts subtask={subtask} due={dueLabel(subtask)} />}
-            {!readOnly && place !== null && (
-                <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    className="size-7 shrink-0 rounded-full text-text-muted/45 transition-colors group-hover/subtask:text-text-muted hover:text-text pointer-coarse:size-10"
-                    aria-label={`${t('subtaskDetails')}: ${subtask.title}`}
-                    onClick={() => setDetailsOf(subtask.id)}
-                >
-                    <Eye className="size-3.5" />
-                </Button>
-            )}
-        </li>
-    );
+                                )}
+                            </MenuContent>
+                        </Menu>
+                    </span>
+                )}
+                {place !== null && <SubtaskFacts subtask={subtask} due={dueLabel(subtask)} />}
+                {canEdit && place !== null && (
+                    <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        className="size-7 shrink-0 rounded-full text-text-muted/45 transition-colors group-hover/subtask:text-text-muted hover:text-text pointer-coarse:size-10"
+                        aria-label={`${t('subtaskDetails')}: ${subtask.title}`}
+                        onClick={() => setDetailsOf(subtask.id)}
+                    >
+                        <Eye className="size-3.5" />
+                    </Button>
+                )}
+            </li>
+        );
+    };
     // Read from the checklist each time, so the dialog shows what was saved and leaves with its line.
     const detailed = open.find((subtask) => subtask.id === detailsOf);
 
@@ -234,7 +251,7 @@ export function Subtasks({ task, today, people }: { task: TaskRecord; today: str
                         {lines.map((subtask) => line(subtask, open.indexOf(subtask)))}
                     </ul>
                 )}
-                {!readOnly && (
+                {!lockedParent && (
                     <AddSubtask
                         label={t('subtaskTitle')}
                         placeholder={t('addSubtask')}

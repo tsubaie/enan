@@ -94,6 +94,14 @@ pub struct PersonPolicy;
 
 #[policy]
 impl PersonPolicy {
+    fn before(user: &User, ability: &str) -> Option<bool> {
+        if ability == "comment" {
+            return None;
+        }
+
+        user.sees_all().then_some(true)
+    }
+
     pub fn view_any(_user: &User) -> bool {
         true
     }
@@ -103,23 +111,23 @@ impl PersonPolicy {
     }
 
     pub fn create(_user: &User) -> bool {
-        true
+        false
     }
 
     pub fn update(_user: &User, _person: &Person) -> bool {
-        true
+        false
     }
 
     pub fn delete(_user: &User, _person: &Person) -> bool {
-        true
+        false
     }
 
     pub fn delete_any(_user: &User) -> bool {
-        true
+        false
     }
 
     pub fn restore(_user: &User, _person: &Person) -> bool {
-        true
+        false
     }
 
     pub fn comment(_user: &User, person: &Person) -> bool {

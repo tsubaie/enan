@@ -82,6 +82,10 @@ pub struct CommitteePolicy;
 
 #[policy]
 impl CommitteePolicy {
+    fn before(user: &User) -> Option<bool> {
+        user.sees_all().then_some(true)
+    }
+
     pub fn view_any(_user: &User) -> bool {
         true
     }
@@ -91,23 +95,23 @@ impl CommitteePolicy {
     }
 
     pub fn create(_user: &User) -> bool {
-        true
+        false
     }
 
     pub fn update(_user: &User, _committee: &Committee) -> bool {
-        true
+        false
     }
 
     pub fn update_any(_user: &User) -> bool {
-        true
+        false
     }
 
     pub fn delete(_user: &User, _committee: &Committee) -> bool {
-        true
+        false
     }
 
     pub fn restore(_user: &User, _committee: &Committee) -> bool {
-        true
+        false
     }
 }
 

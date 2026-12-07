@@ -37,6 +37,8 @@ export type CommitteeRecord = Committee & {
     updated_at: string;
     deleted_op_id: string | null;
     activity: Activity[];
+    can_edit?: boolean;
+    can_delete?: boolean;
 };
 
 /** What a save may carry (`EditCommittee` in src/actions/committees.rs), without the revision. */

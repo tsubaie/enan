@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use laravel::auth::Authorizable;
 use laravel::db;
 use laravel::model::create;
 use laravel::str::Uuid;
@@ -9,7 +10,7 @@ use serde::Serialize;
 
 use super::{TaskRow, Write, at_revision};
 use crate::actions::audit;
-use crate::models::{Task, User};
+use crate::models::{Task, TaskPolicy, User};
 use crate::support::tasks::search_text;
 
 #[derive(Debug, Default, PartialEq, Eq, Serialize)]
@@ -34,6 +35,8 @@ pub struct Subtask {
     #[serde(flatten)]
     pub row: TaskRow,
     pub deleted_op_id: Option<Uuid>,
+    pub can_edit: bool,
+    pub can_delete: bool,
 }
 
 #[derive(Debug)]
@@ -63,7 +66,7 @@ pub async fn takes_subtasks(parent: Uuid) -> laravel::Result<bool> {
         .await
 }
 
-pub async fn checklist(task: &Task, today: Date) -> laravel::Result<(Vec<Subtask>, Vec<Subtask>)> {
+pub async fn checklist(viewer: &User, task: &Task, today: Date) -> laravel::Result<(Vec<Subtask>, Vec<Subtask>)> {
     let children = Task::query()
         .filter(Task::parent_id.eq(task.id))
         .with(Task::owner)
@@ -79,8 +82,12 @@ pub async fn checklist(task: &Task, today: Date) -> laravel::Result<(Vec<Subtask
             Some(op) => child.deleted_op_id == Some(op),
             None => child.deleted_at.is_none(),
         };
+        let can_edit = viewer.can(TaskPolicy::update, &child).await?;
+        let can_delete = viewer.can(TaskPolicy::delete, &child).await?;
         let subtask = Subtask {
             deleted_op_id: child.deleted_op_id,
+            can_edit,
+            can_delete,
             row: TaskRow::of(child, today),
         };
 
@@ -200,7 +207,11 @@ pub async fn reorder(user: &User, parent: &Task, ids: &[Uuid]) -> laravel::Resul
 }
 
 pub async fn group(user: &User, title: String, ids: &[Uuid]) -> laravel::Result<Grouping> {
-    let chosen = Task::query().filter(Task::id.is_in(ids)).get().await?;
+    let mut query = Task::query().filter(Task::id.is_in(ids));
+    if !user.sees_all() {
+        query = query.filter(Task::created_by.eq(user.id));
+    }
+    let chosen = query.get().await?;
     // Match PostgreSQL's `tasks_depth_check()` trigger, which inspects all rows including trashed subtasks.
     let parents: HashSet<Uuid> = Task::query()
         .filter(Task::parent_id.is_in(ids))

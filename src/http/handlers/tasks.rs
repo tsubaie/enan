@@ -54,7 +54,8 @@ pub async fn index(
 ) -> laravel::Result<Page> {
     user.authorize(TaskPolicy::view_any, ()).await?;
 
-    let default_view = actions::tasks::default_view().await?;
+    let viewer = user.viewer_scope().await?;
+    let default_view = actions::tasks::default_view(viewer).await?;
     let query = TaskQuery {
         view: filters.view.unwrap_or(default_view),
         search: filters.q,
@@ -63,6 +64,7 @@ pub async fn index(
         due: filters.due,
         owner: filters.owner,
         committee: filters.committee,
+        viewer,
     };
     let applied = Applied {
         view: query.view,
@@ -112,6 +114,12 @@ async fn open_record(user: &User, panel: Option<Uuid>) -> laravel::Result<Option
 }
 
 pub async fn store(user: Authenticated<User>, Valid(input): Valid<NewTask>) -> laravel::Result<Redirect> {
+    if let Some(parent_id) = input.parent_id
+        && let Some(parent) = Task::find(parent_id).await?
+    {
+        user.authorize(TaskPolicy::work, &parent).await?;
+    }
+
     let subtask = input.parent_id.is_some();
 
     let Some(task) = actions::tasks::create(&user, input).await? else {

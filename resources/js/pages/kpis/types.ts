@@ -79,6 +79,9 @@ export type KpiRecord = Kpi & {
     activity: Activity[];
     comments: Comment[];
     can_comment: boolean;
+    can_edit?: boolean;
+    can_delete?: boolean;
+    can_set_targets?: boolean;
     max_pinned_comments: number;
 };
 

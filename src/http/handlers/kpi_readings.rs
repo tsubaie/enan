@@ -38,7 +38,7 @@ pub struct EditReading {
 }
 
 pub async fn store(user: Authenticated<User>, kpi: Kpi, Valid(input): Valid<NewReading>) -> laravel::Result<Redirect> {
-    user.authorize(KpiPolicy::update, &kpi).await?;
+    user.authorize(KpiPolicy::record_reading, &kpi).await?;
 
     answer(
         actions::kpis::add_reading(
@@ -78,7 +78,7 @@ pub async fn destroy(
 
 /// The KPI's reading: a reading is only ever reached through the KPI it belongs to.
 async fn held(user: &User, kpi: &Kpi, reading: Uuid) -> laravel::Result<KpiReading> {
-    user.authorize(KpiPolicy::update, kpi).await?;
+    user.authorize(KpiPolicy::record_reading, kpi).await?;
 
     KpiReading::query()
         .filter(KpiReading::id.eq(reading) & KpiReading::kpi_id.eq(kpi.id))

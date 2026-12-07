@@ -61,6 +61,7 @@ pub async fn index(
 ) -> laravel::Result<Page> {
     user.authorize(NotePolicy::view_any, ()).await?;
 
+    let viewer = user.viewer_scope().await?;
     let query = NoteQuery {
         view: filters.view.unwrap_or_default(),
         sort: filters.sort,
@@ -69,6 +70,7 @@ pub async fn index(
         tag: filters.tag,
         person: filters.person,
         committee: filters.committee,
+        viewer,
     };
     let applied = Applied {
         view: query.view,
@@ -113,7 +115,7 @@ async fn open_record(user: &User, panel: Option<Uuid>) -> laravel::Result<Option
         return Ok(None);
     }
 
-    actions::notes::detail(note).await.map(Some)
+    actions::notes::detail(note, user).await.map(Some)
 }
 
 pub async fn store(user: Authenticated<User>, Valid(input): Valid<NewNote>) -> laravel::Result<Redirect> {

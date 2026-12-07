@@ -414,7 +414,7 @@ async fn notif_b17_the_owner_hears_when_a_reading_puts_a_kpi_off_target_until_on
 async fn notif_b17_a_target_or_a_deleted_reading_that_changes_the_status_is_followed_too(
     app: Application,
 ) -> laravel::Result<()> {
-    let actor = User::factory().create().await?;
+    let actor = User::factory().admin().create().await?;
     let (owner, person) = member("Amal Hassan").await?;
     let kpi = create!(Kpi::factory() { owner_id: person.id }).await?;
     let today = laravel::now().date();

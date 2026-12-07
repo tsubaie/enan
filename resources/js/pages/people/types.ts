@@ -50,6 +50,8 @@ export type PersonRecord = Person & {
     activity: Activity[];
     comments: Comment[];
     can_comment: boolean;
+    can_edit?: boolean;
+    can_delete?: boolean;
     max_pinned_comments: number;
     /** ADMIN-B06: linked workspace account, shown only to administrators. */
     account: { id: string; email: string; role: 'admin' | 'member'; is_active: boolean } | null;

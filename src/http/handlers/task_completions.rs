@@ -31,7 +31,7 @@ pub async fn store(
     task: Task,
     Valid(input): Valid<CompleteTask>,
 ) -> laravel::Result<Redirect> {
-    user.authorize(TaskPolicy::update, &task).await?;
+    user.authorize(TaskPolicy::work, &task).await?;
 
     match actions::tasks::complete(&user, &task, input.revision, input.op, input.force).await? {
         Completion::Done => Ok(Redirect::back()),
@@ -49,7 +49,7 @@ pub async fn destroy(
     task: Task,
     Valid(input): Valid<UndoCompletion>,
 ) -> laravel::Result<Redirect> {
-    user.authorize(TaskPolicy::update, &task).await?;
+    user.authorize(TaskPolicy::work, &task).await?;
 
     answer(actions::tasks::undo_completion(&user, &task, input.op).await?)
 }

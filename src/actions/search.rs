@@ -6,6 +6,7 @@ use serde::Serialize;
 
 use crate::models::{
     Committee, CommitteePolicy, Kpi, KpiPolicy, Note, NotePolicy, Person, PersonPolicy, Task, TaskPolicy, User,
+    ViewerScope,
 };
 use crate::support::search::normalize;
 
@@ -39,12 +40,13 @@ pub async fn search(user: &User, query: &str, limit: usize) -> SearchResult {
         return SearchResult::default();
     }
 
+    let viewer = user.viewer_scope().await.ok().flatten();
     let (tasks, notes, people, committees, kpis) = task::join!(
-        search_tasks(user, phrase),
-        search_notes(user, phrase),
+        search_tasks(user, viewer, phrase),
+        search_notes(user, viewer, phrase),
         search_people(user, phrase),
         search_committees(user, phrase),
-        search_kpis(user, phrase),
+        search_kpis(user, viewer, phrase),
     );
 
     let results: [(&'static str, laravel::Result<Vec<Hit>>); 5] = [
@@ -108,13 +110,14 @@ pub fn merge_hits(groups: Vec<Vec<Hit>>, limit: usize) -> Vec<Hit> {
     merged
 }
 
-async fn search_tasks(user: &User, phrase: &str) -> laravel::Result<Vec<Hit>> {
+async fn search_tasks(user: &User, viewer: Option<ViewerScope>, phrase: &str) -> laravel::Result<Vec<Hit>> {
     if !user.can(TaskPolicy::view_any, ()).await? {
         return Ok(Vec::new());
     }
 
     let rows = Task::query()
         .filter(Task::live() & Task::search_text.contains(phrase))
+        .filter(Task::visible_to(viewer))
         .with(Task::committee)
         .order_by((!Task::search_text.starts_with(phrase)).into_expr())
         .order_by(Task::updated_at.desc())
@@ -146,7 +149,7 @@ async fn search_tasks(user: &User, phrase: &str) -> laravel::Result<Vec<Hit>> {
         .collect())
 }
 
-async fn search_notes(user: &User, phrase: &str) -> laravel::Result<Vec<Hit>> {
+async fn search_notes(user: &User, viewer: Option<ViewerScope>, phrase: &str) -> laravel::Result<Vec<Hit>> {
     if !user.can(NotePolicy::view_any, ()).await? {
         return Ok(Vec::new());
     }
@@ -157,6 +160,7 @@ async fn search_notes(user: &User, phrase: &str) -> laravel::Result<Vec<Hit>> {
                 & (Note::search_text.contains(phrase)
                     | Note::participants.exists_where(Person::live() & Person::search_text.contains(phrase))),
         )
+        .filter(Note::visible_to(viewer))
         .order_by((!Note::search_text.starts_with(phrase)).into_expr())
         .order_by(Note::note_date.desc())
         .order_by(Note::id.desc())
@@ -240,13 +244,14 @@ async fn search_committees(user: &User, phrase: &str) -> laravel::Result<Vec<Hit
         .collect())
 }
 
-async fn search_kpis(user: &User, phrase: &str) -> laravel::Result<Vec<Hit>> {
+async fn search_kpis(user: &User, viewer: Option<ViewerScope>, phrase: &str) -> laravel::Result<Vec<Hit>> {
     if !user.can(KpiPolicy::view_any, ()).await? {
         return Ok(Vec::new());
     }
 
     let rows = Kpi::query()
         .filter(Kpi::live() & Kpi::search_text.contains(phrase))
+        .filter(Kpi::visible_to(viewer))
         .order_by((!Kpi::search_text.starts_with(phrase)).into_expr())
         .order_by(Kpi::sort_order.asc())
         .order_by(Kpi::id.asc())

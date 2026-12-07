@@ -26,7 +26,7 @@ pub struct PeriodTarget {
 
 /// KPIS-B08.
 pub async fn update(user: Authenticated<User>, kpi: Kpi, Valid(input): Valid<SetTargets>) -> laravel::Result<Redirect> {
-    user.authorize(KpiPolicy::update, &kpi).await?;
+    user.authorize(KpiPolicy::set_targets, &kpi).await?;
 
     let items = input
         .items

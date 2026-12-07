@@ -38,7 +38,20 @@ export function TaskDetail({ task, today, people, committees, api, me, mentionab
     const comments = useComments('task', task.id, 'tasks');
     const deleted = task.deleted_at !== null;
     const completed = task.status === 'completed';
-    const locked = isReadOnly(task);
+    const locked = isReadOnly(task) || task.can_edit === false;
+
+    if (task.subtask_only) {
+        return (
+            <div className="grid min-w-0 gap-7">
+                <div className="record-hero min-w-0">
+                    <h2 tabIndex={-1} dir="auto" className={cn(recordTitle, 'plaintext px-2 outline-none')}>
+                        {task.title}
+                    </h2>
+                </div>
+                <Subtasks task={task} today={today} people={people} />
+            </div>
+        );
+    }
 
     return (
         <div className="grid min-w-0 gap-7">
