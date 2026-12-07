@@ -31,8 +31,10 @@ services:
         env_file: .env
         environment:
             DATABASE_URL: postgres://enan:${POSTGRES_PASSWORD:?}@postgres/enan
+            ENAN_UPDATER_STATE_DIR: /var/lib/enan-updater
         volumes:
             - storage:/app/storage
+            - updater_state:/var/lib/enan-updater
             - /var/run/docker.sock:/var/run/docker.sock
         restart: unless-stopped
 
@@ -53,4 +55,5 @@ services:
 
 volumes:
     storage:
+    updater_state:
     postgres:

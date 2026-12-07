@@ -320,3 +320,65 @@ async fn admin_b12_create_backup_job_writes_and_audits_manual_and_scheduled_runs
 
     Ok(())
 }
+
+#[laravel::test]
+async fn admin_b33_pg_dump_passes_credentials_via_env_and_never_in_argv(_app: Application) -> laravel::Result<()> {
+    let fake = laravel::process::fake().with(
+        "pg_dump *",
+        laravel::process::result()
+            .exit_code(1)
+            .error_output("pg_dump: connection failed"),
+    );
+    let target = std::env::temp_dir().join(format!("enan-pgdump-test-{}.dump", std::process::id()));
+
+    let outcome = backups::snapshot_database(&target).await;
+    assert!(outcome.is_err());
+
+    fake.assert_ran_where(|invocation| {
+        invocation.program() == "pg_dump"
+            && invocation
+                .arguments()
+                .iter()
+                .all(|arg| !arg.to_string_lossy().contains("postgres://"))
+            && invocation.env("PGDATABASE").is_some()
+    });
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b33_pg_restore_passes_credentials_via_env_and_never_in_argv(_app: Application) -> laravel::Result<()> {
+    let dir = std::env::temp_dir().join(format!("enan-restore-test-{}", std::process::id()));
+    let id = laravel::str::uuid7().to_string();
+    let folder = dir.join(&id);
+    fs::create_dir_all(&folder)?;
+    let dump = folder.join("database.dump");
+    fs::write(&dump, b"PGDMP-fake")?;
+    let sha = app::support::digest::sha256_file(&dump)?;
+    let manifest = json!({
+        "id": id,
+        "created_at": laravel::now().timestamp(),
+        "files": { "database.dump": { "bytes": 10, "sha256": sha } },
+    });
+    fs::write(folder.join("manifest.json"), serde_json::to_vec(&manifest)?)?;
+
+    let fake = laravel::process::fake().with("pg_restore *", laravel::process::result());
+    backups::restore_database(&dir, &id).await?;
+
+    fake.assert_ran_where(|invocation| {
+        let args: Vec<_> = invocation
+            .arguments()
+            .iter()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        invocation.program() == "pg_restore"
+            && args.contains(&"--dbname".to_owned())
+            && args.contains(&"--".to_owned())
+            && args.iter().all(|arg| !arg.contains("postgres://"))
+            && invocation.env("PGDATABASE").is_some()
+    });
+
+    let _ = fs::remove_dir_all(&dir);
+
+    Ok(())
+}

@@ -86,3 +86,25 @@ fn notes_b29_an_arabic_note_is_written_right_to_left_table_included() {
     let english = word("Minutes");
     assert!(!english.contains("<w:bidi />") && !english.contains("<w:bidiVisual />"));
 }
+
+#[test]
+fn notes_b29_docx_strips_xml_control_characters_and_clamps_deep_lists() {
+    let deep_list: String = (0..12)
+        .map(|depth| format!("{}- level {depth}\n", "  ".repeat(depth)))
+        .collect();
+    let document = Document {
+        title: "Board\u{000B}Minutes\u{001B}",
+        subtitle: "2026\u{000C}-12-07",
+        markdown: &format!("Body\u{0000}text\u{0007}\n\n```\ncode\u{001B}line\n```\n\n{deep_list}"),
+    };
+
+    let file = document.render(Format::Docx).unwrap();
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(file)).unwrap();
+    let xml = std::io::read_to_string(zip.by_name("word/document.xml").unwrap()).unwrap();
+
+    assert!(xml.contains("BoardMinutes"));
+    assert!(xml.contains("Bodytext"));
+    assert!(xml.contains("codeline"));
+    assert!(!xml.chars().any(|c| c.is_control() && !matches!(c, '\t' | '\n' | '\r')));
+    assert!(!xml.contains("w:ilvl w:val=\"9\""));
+}
