@@ -119,24 +119,33 @@ impl CommitteePolicy {
         false
     }
 
-    pub fn update(_user: &User, _committee: &Committee) -> bool {
-        false
+    pub async fn update(user: &User, committee: &Committee) -> laravel::Result<Access> {
+        Self::read_only(user, committee).await
     }
 
     pub fn update_any(_user: &User) -> bool {
         false
     }
 
-    pub fn delete(_user: &User, _committee: &Committee) -> bool {
-        false
+    pub async fn delete(user: &User, committee: &Committee) -> laravel::Result<Access> {
+        Self::read_only(user, committee).await
     }
 
-    pub fn restore(_user: &User, _committee: &Committee) -> bool {
-        false
+    pub async fn restore(user: &User, committee: &Committee) -> laravel::Result<Access> {
+        Self::read_only(user, committee).await
     }
 }
 
 impl CommitteePolicy {
+    /// ACCESS-I01: a hidden committee is not found; a visible one is read-only.
+    async fn read_only(user: &User, committee: &Committee) -> laravel::Result<Access> {
+        if Self::is_visible(user, committee).await? {
+            Ok(Access::deny("Committees are read-only for your access level."))
+        } else {
+            Ok(Access::deny_as_not_found())
+        }
+    }
+
     async fn is_visible(user: &User, committee: &Committee) -> laravel::Result<bool> {
         if user.sees_all() || committee.created_by == Some(user.id) {
             return Ok(true);

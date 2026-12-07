@@ -12,7 +12,7 @@ use crate::support::locale::Locale;
 use crate::support::tasks::today;
 
 #[laravel::input]
-#[validate(authenticated)]
+#[validate(authorize(CommitteePolicy::view, route("committee")))]
 pub struct DeleteCommittee {
     #[validate(required)]
     pub revision: i64,

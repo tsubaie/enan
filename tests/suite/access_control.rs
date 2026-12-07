@@ -1,8 +1,9 @@
 use app::http::handlers::{
-    account, comment_likes, comment_pins, comments, committee_orders, committee_tasks, committees, home, kpi_orders,
-    kpi_readings, kpi_targets, kpis, note_archives, note_bulk_archives, note_bulk_tags, note_checklist_items,
-    note_deletions, note_exports, note_tasks, notes, people, person_users, search, task_completions, task_deletions,
-    task_groups, task_promotions, task_reopenings, task_subtask_orders, tasks, users,
+    account, comment_likes, comment_pins, comments, committee_orders, committee_restorations, committee_tasks,
+    committees, home, kpi_orders, kpi_readings, kpi_restorations, kpi_targets, kpis, note_archives, note_bulk_archives,
+    note_bulk_tags, note_checklist_items, note_deletions, note_exports, note_restorations, note_tasks, notes, people,
+    person_users, search, task_completions, task_deletions, task_groups, task_promotions, task_reopenings,
+    task_restorations, task_subtask_orders, tasks, users,
 };
 use app::models::{
     AccessScope, Comment, Committee, Frequency, Kpi, Note, Person, Task, TaskPriority, TaskStatus, User,
@@ -1100,6 +1101,73 @@ async fn access_i05_i06_b11_bulk_operations_and_foreign_ids_enforce_ownership_bo
     app.post(route!(tasks::store)?)
         .acting_as(&member)
         .json(json!({"title": "Probe", "source_note_id": shared_note.id}))
+        .await
+        .assert_forbidden();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn access_i01_hidden_records_are_not_found_before_input_is_validated(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let member = User::factory().scoped().create().await?;
+    let task = create!(Task::factory() { created_by: admin.id }).await?;
+    let note = create!(Note::factory() { created_by: admin.id }).await?;
+    let kpi = create!(Kpi::factory() { created_by: admin.id }).await?;
+    let hidden_committee = Committee::factory().named("Hidden Committee").create().await?;
+    let visible_committee = Committee::factory().named("Visible Committee").create().await?;
+    create!(Task::factory() {
+        created_by: member.id,
+        committee_id: visible_committee.id,
+    })
+    .await?;
+
+    // An empty body must not answer with validation errors, which would confirm the record exists.
+    let probes = [
+        ("POST", route!(task_completions::store, &task)?),
+        ("DELETE", route!(task_completions::destroy, &task)?),
+        ("POST", route!(task_reopenings::store, &task)?),
+        ("POST", route!(task_restorations::store, &task)?),
+        ("POST", route!(task_promotions::store, &task)?),
+        ("PUT", route!(task_subtask_orders::update, &task)?),
+        ("PATCH", route!(tasks::update, &task)?),
+        ("DELETE", route!(tasks::destroy, &task)?),
+        ("PATCH", route!(notes::update, &note)?),
+        ("DELETE", route!(notes::destroy, &note)?),
+        ("POST", route!(note_archives::store, &note)?),
+        ("DELETE", route!(note_archives::destroy, &note)?),
+        ("POST", route!(note_restorations::store, &note)?),
+        ("POST", route!(note_tasks::store, &note)?),
+        ("PATCH", format!("/notes/{}/checklist-items/0", note.id)),
+        ("PATCH", route!(kpis::update, &kpi)?),
+        ("DELETE", route!(kpis::destroy, &kpi)?),
+        ("POST", route!(kpi_restorations::store, &kpi)?),
+        ("POST", route!(kpi_readings::store, &kpi)?),
+        ("PUT", route!(kpi_targets::update, &kpi)?),
+        ("PATCH", route!(committees::update, &hidden_committee)?),
+        ("DELETE", route!(committees::destroy, &hidden_committee)?),
+        ("POST", route!(committee_restorations::store, &hidden_committee)?),
+        ("POST", route!(committee_tasks::store, &hidden_committee)?),
+    ];
+    for (method, url) in probes {
+        let request = match method {
+            "POST" => app.post(url),
+            "PUT" => app.put(url),
+            "PATCH" => app.patch(url),
+            _ => app.delete(url),
+        };
+        request.acting_as(&member).json(json!({})).await.assert_not_found();
+    }
+
+    // A committee the member can see is read-only: 403, not 404.
+    app.patch(route!(committees::update, &visible_committee)?)
+        .acting_as(&member)
+        .json(json!({"revision": 1, "name": "Renamed"}))
+        .await
+        .assert_forbidden();
+    app.delete(route!(committees::destroy, &visible_committee)?)
+        .acting_as(&member)
+        .json(json!({"revision": 1, "op": OP}))
         .await
         .assert_forbidden();
 

@@ -7,7 +7,7 @@ use crate::actions::kpis::{TargetChange, TargetsWrite};
 use crate::models::{Kpi, KpiPolicy, User};
 
 #[laravel::input]
-#[validate(authenticated)]
+#[validate(authorize(KpiPolicy::view, route("kpi")))]
 pub struct SetTargets {
     #[validate(required, min_items(1), max_items(40))]
     pub items: Vec<PeriodTarget>,

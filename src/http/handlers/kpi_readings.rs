@@ -15,7 +15,7 @@ pub struct ReadingParams {
 }
 
 #[laravel::input]
-#[validate(authenticated)]
+#[validate(authorize(KpiPolicy::view, route("kpi")))]
 pub struct NewReading {
     #[validate(required)]
     pub reading_date: Date,
@@ -29,7 +29,7 @@ pub struct NewReading {
 }
 
 #[laravel::input]
-#[validate(authenticated)]
+#[validate(authorize(KpiPolicy::view, route("kpi")))]
 pub struct EditReading {
     #[validate(required)]
     pub revision: i64,

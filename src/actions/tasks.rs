@@ -95,7 +95,7 @@ pub struct NewTask {
 }
 
 #[laravel::input]
-#[validate(authenticated)]
+#[validate(authorize(TaskPolicy::view, route("task")))]
 pub struct EditTask {
     #[validate(required)]
     pub revision: i64,

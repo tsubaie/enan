@@ -97,7 +97,7 @@ pub struct NewKpi {
 }
 
 #[laravel::input(fills = Kpi)]
-#[validate(authenticated)]
+#[validate(authorize(KpiPolicy::view, route("kpi")))]
 pub struct EditKpi {
     #[fill(skip)]
     #[validate(required)]

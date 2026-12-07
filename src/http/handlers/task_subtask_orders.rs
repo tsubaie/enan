@@ -6,7 +6,7 @@ use crate::actions;
 use crate::models::{Task, TaskPolicy, User};
 
 #[laravel::input]
-#[validate(authenticated)]
+#[validate(authorize(TaskPolicy::view, route("task")))]
 pub struct OrderSubtasks {
     #[validate(required, min_items(1), max_items(200))]
     pub ids: Vec<Uuid>,

@@ -12,7 +12,7 @@ use crate::support::locale::Locale;
 use crate::support::tasks::{TaskSort, TaskView, today};
 
 #[laravel::input]
-#[validate(authenticated)]
+#[validate(authorize(TaskPolicy::view, route("task")))]
 pub struct DeleteTask {
     #[validate(required)]
     pub revision: i64,

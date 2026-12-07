@@ -71,7 +71,7 @@ pub struct NewNote {
 }
 
 #[laravel::input(fills = Note)]
-#[validate(authenticated)]
+#[validate(authorize(NotePolicy::view, route("note")))]
 pub struct EditNote {
     #[fill(skip)]
     #[validate(required)]

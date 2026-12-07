@@ -59,7 +59,7 @@ pub struct NewCommittee {
 }
 
 #[laravel::input(fills = Committee)]
-#[validate(authenticated)]
+#[validate(authorize(CommitteePolicy::view, route("committee")))]
 pub struct EditCommittee {
     #[fill(skip)]
     #[validate(required)]

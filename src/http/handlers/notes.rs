@@ -13,14 +13,14 @@ use crate::support::notes::{NoteSort, NoteView};
 use crate::support::tasks::today;
 
 #[laravel::input]
-#[validate(authenticated)]
+#[validate(authorize(NotePolicy::view, route("note")))]
 pub struct AtRevision {
     #[validate(required)]
     pub revision: i64,
 }
 
 #[laravel::input]
-#[validate(authenticated)]
+#[validate(authorize(NotePolicy::view, route("note")))]
 pub struct DeleteNote {
     #[validate(required)]
     pub revision: i64,
