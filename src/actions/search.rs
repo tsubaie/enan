@@ -117,7 +117,7 @@ async fn search_tasks(user: &User, viewer: Option<ViewerScope>, phrase: &str) ->
 
     let rows = Task::query()
         .filter(Task::live() & Task::search_text.contains(phrase))
-        .filter(Task::visible_to(viewer))
+        .filter(Task::directly_visible_to(viewer))
         .with(Task::committee)
         .order_by((!Task::search_text.starts_with(phrase)).into_expr())
         .order_by(Task::updated_at.desc())
@@ -136,11 +136,12 @@ async fn search_tasks(user: &User, viewer: Option<ViewerScope>, phrase: &str) ->
                 .filter(|committee| committee.deleted_at.is_none())
                 .map(|committee| committee.name.clone())
                 .or_else(|| task.due_date.map(|date| date.to_string()));
+            let panel = task.parent_id.unwrap_or(task.id);
 
             Hit {
                 module: "tasks",
                 rank: u8::from(!task.search_text.starts_with(phrase)),
-                href: format!("/tasks?panel={}", task.id),
+                href: format!("/tasks?panel={panel}"),
                 id: task.id,
                 title: task.title,
                 subtitle,

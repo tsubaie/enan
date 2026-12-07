@@ -264,7 +264,7 @@ pub async fn detail(committee: Committee, viewer: &User) -> laravel::Result<Comm
         tasks: tasks::of_committee(committee.id, scope).await?,
         notes: notes::of_committee(committee.id, scope).await?,
         note_count,
-        linked_activity: linked_activity(&committee).await?,
+        linked_activity: linked_activity(&committee, scope).await?,
         activity: audit::history(committee.id, committee.created_at, "", Vec::new()).await?,
         can_edit,
         can_delete,
@@ -548,16 +548,22 @@ pub async fn takes_work(sent: Option<&Option<Uuid>>, current: Option<Uuid>) -> l
 /// COMM-B03: the audit entries about the committee and about the tasks and notes that name it,
 /// with the making of each, which the audit log does not hold.
 // shortcut: the newest 50 only, where the original pages by cursor, and every task and note id is bound to the query (PostgreSQL takes 65,535); page when a committee outgrows either.
-async fn linked_activity(committee: &Committee) -> laravel::Result<Vec<LinkedActivity>> {
+async fn linked_activity(committee: &Committee, viewer: Option<ViewerScope>) -> laravel::Result<Vec<LinkedActivity>> {
     // Only what an entry needs: a note's content can be 50,000 characters.
-    let made_at = |table: &'static str| {
-        db::table(table)
-            .filter(db::col("committee_id").eq(committee.id))
-            .select(["id", "created_at"])
-            .get::<(Uuid, Timestamp)>()
-    };
-    let tasks = made_at("tasks").await?;
-    let notes = made_at("notes").await?;
+    let tasks: Vec<(Uuid, Timestamp)> = Task::query()
+        .filter(Task::committee_id.eq(committee.id))
+        .filter(Task::directly_visible_to(viewer))
+        .select_column(Task::id)
+        .select(["id", "created_at"])
+        .get()
+        .await?;
+    let notes: Vec<(Uuid, Timestamp)> = Note::query()
+        .filter(Note::committee_id.eq(committee.id))
+        .filter(Note::visible_to(viewer))
+        .select_column(Note::id)
+        .select(["id", "created_at"])
+        .get()
+        .await?;
 
     let made = |id: Uuid, kind: &'static str, at: Timestamp| LinkedActivity {
         id,
@@ -612,7 +618,7 @@ async fn is_taken(name: &str, except: Option<Uuid>) -> laravel::Result<bool> {
 }
 
 fn counted(query: Builder<Committee>, today: Date, viewer: Option<ViewerScope>) -> Builder<Committee> {
-    let task_scope = Task::visible_to(viewer);
+    let task_scope = Task::directly_visible_to(viewer);
     let note_scope = Note::visible_to(viewer);
 
     query
@@ -624,7 +630,10 @@ fn counted(query: Builder<Committee>, today: Date, viewer: Option<ViewerScope>) 
             // The notes its tab and the Notes list show: an archived one is in neither.
             Committee::notes.query(|notes| notes.filter(!Note::archived()).filter(note_scope.clone())),
         ))
-        .with_max(Committee::notes, Note::note_date)
+        .with_max(
+            Committee::notes.query(|notes| notes.filter(note_scope.clone())),
+            Note::note_date,
+        )
 }
 
 fn at_revision(committee: &Committee, revision: i64) -> Builder<Committee> {

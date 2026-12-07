@@ -221,7 +221,7 @@ impl PersonRow {
 
 pub async fn list(query: &PersonQuery) -> laravel::Result<Paginator<PersonRow>> {
     let today = today()?;
-    let task_scope = Task::visible_to(query.viewer);
+    let task_scope = Task::directly_visible_to(query.viewer);
     let note_scope = Note::visible_to(query.viewer);
 
     let page = narrowed(query)
@@ -288,7 +288,7 @@ pub async fn detail(person: Person, viewer: &User, can_comment: bool) -> laravel
     let owned = || {
         Task::query()
             .filter(Task::owner_id.eq(person.id) & open_task())
-            .filter(Task::visible_to(scope))
+            .filter(Task::directly_visible_to(scope))
     };
 
     let open = owned().count().await?;

@@ -1,6 +1,6 @@
 use app::http::handlers::{
-    comments, committees, home, kpi_readings, kpi_targets, kpis, note_exports, notes, people, search, task_completions,
-    task_reopenings, tasks, users,
+    comments, committees, home, kpi_readings, kpi_targets, kpis, note_bulk_archives, note_bulk_tags, note_exports,
+    notes, people, search, task_completions, task_deletions, task_reopenings, tasks, users,
 };
 use app::models::{AccessScope, Committee, Frequency, Kpi, Note, Person, Task, User};
 use laravel::model::create;
@@ -526,6 +526,139 @@ async fn own_scoped_member_sees_parent_task_when_assigned_a_subtask(app: Applica
         .json(json!({"revision": 1, "op": OP}))
         .await
         .assert_redirect();
+
+    // Parent description & metadata must not leak in global search or the parent owner's Person detail.
+    let desc_search = app
+        .get(format!("{}?q=Secret", route!(search::index)?))
+        .acting_as(&member)
+        .await;
+    desc_search.assert_ok();
+    assert_eq!(desc_search.json()["hits"].as_array().unwrap().len(), 0);
+    app.get(format!("{}?panel={}", route!(people::index)?, other_person.id))
+        .acting_as(&member)
+        .await
+        .assert_inertia()
+        .has_count("detail.tasks", 0);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn bulk_actions_and_linked_views_enforce_ownership_boundaries(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let member = User::factory().scoped().create().await?;
+    let member_person = create!(Person::factory() {
+        full_name: "Sara",
+        user_id: member.id,
+        is_assignable: true,
+    })
+    .await?;
+    let committee = Committee::factory().named("Shared Committee").create().await?;
+
+    // 1. Bulk task delete must never trash subtasks under another user's parent task.
+    let my_task = create!(Task::factory() {
+        title: "My task",
+        created_by: member.id,
+        committee_id: committee.id,
+    })
+    .await?;
+    let admin_parent = create!(Task::factory() {
+        title: "Admin parent",
+        created_by: admin.id,
+        committee_id: committee.id,
+    })
+    .await?;
+    let admin_subtask = create!(Task::factory() {
+        title: "Admin subtask",
+        parent_id: admin_parent.id,
+        created_by: admin.id,
+    })
+    .await?;
+
+    app.post(route!(task_deletions::store)?)
+        .acting_as(&member)
+        .json(json!({"op": OP, "ids": [my_task.id, admin_parent.id]}))
+        .await
+        .assert_redirect();
+    assert!(Task::find(my_task.id).await?.unwrap().deleted_at.is_some());
+    assert!(Task::find(admin_parent.id).await?.unwrap().deleted_at.is_none());
+    assert!(Task::find(admin_subtask.id).await?.unwrap().deleted_at.is_none());
+
+    // 2. Bulk archive & bulk tag must ignore shared notes where the member is only a participant.
+    let secret_note = create!(Note::factory() {
+        title: "Private Board Note",
+        created_by: admin.id,
+        committee_id: committee.id,
+        tags: laravel::db::Json(vec!["confidential-tag".to_owned()]),
+    })
+    .await?;
+    let shared_note = create!(Note::factory() {
+        title: "Shared with Sara",
+        created_by: admin.id,
+        committee_id: committee.id,
+    })
+    .await?;
+    shared_note.people().sync([member_person.id]).await?;
+
+    app.post(route!(note_bulk_archives::store)?)
+        .acting_as(&member)
+        .json(json!({"ids": [shared_note.id]}))
+        .await
+        .assert_redirect();
+    assert!(Note::find(shared_note.id).await?.unwrap().archived_at.is_none());
+
+    app.post(route!(note_bulk_tags::store)?)
+        .acting_as(&member)
+        .json(json!({"ids": [shared_note.id], "tag": "hijacked"}))
+        .await
+        .assert_redirect();
+    assert!(Note::find(shared_note.id).await?.unwrap().tags.0.is_empty());
+
+    // 3. Notes tags, attachable_tasks, and shared note's linked tasks must hide other users' records.
+    create!(Task::factory() {
+        title: "Secret task on shared note",
+        created_by: admin.id,
+        source_note_id: shared_note.id,
+    })
+    .await?;
+    app.get(format!("{}?panel={}", route!(notes::index)?, shared_note.id))
+        .acting_as(&member)
+        .await
+        .assert_inertia()
+        .has_count("tags", 0)
+        .has_count("detail.tasks", 0)
+        .reload_only(&["attachable_tasks"])
+        .await
+        .has_count("attachable_tasks", 0);
+
+    // 4. Assigned task hides source_note when the member cannot view that note.
+    let task_from_secret = create!(Task::factory() {
+        title: "Follow-up from board",
+        created_by: admin.id,
+        owner_id: member_person.id,
+        source_note_id: secret_note.id,
+    })
+    .await?;
+    app.get(format!("{}?panel={}", route!(tasks::index)?, task_from_secret.id))
+        .acting_as(&member)
+        .await
+        .assert_inertia()
+        .equals("detail.source_note", serde_json::Value::Null);
+
+    // 5. Shared committee detail linked_activity excludes hidden tasks and notes.
+    let resp = app
+        .get(format!("{}?panel={}", route!(committees::index)?, committee.id))
+        .acting_as(&member)
+        .await;
+    let activity = resp
+        .assert_inertia()
+        .prop("detail.linked_activity")
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .clone();
+    assert!(!activity.iter().any(|entry| entry["id"] == admin_parent.id.to_string()));
+    assert!(!activity.iter().any(|entry| entry["id"] == secret_note.id.to_string()));
 
     Ok(())
 }

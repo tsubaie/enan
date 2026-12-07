@@ -1,6 +1,5 @@
 use std::collections::HashSet;
 
-use laravel::auth::Authorizable;
 use laravel::db;
 use laravel::model::create;
 use laravel::str::Uuid;
@@ -10,7 +9,7 @@ use serde::Serialize;
 
 use super::{TaskRow, Write, at_revision};
 use crate::actions::audit;
-use crate::models::{Task, TaskPolicy, User};
+use crate::models::{Task, TaskStatus, User};
 use crate::support::tasks::search_text;
 
 #[derive(Debug, Default, PartialEq, Eq, Serialize)]
@@ -82,8 +81,9 @@ pub async fn checklist(viewer: &User, task: &Task, today: Date) -> laravel::Resu
             Some(op) => child.deleted_op_id == Some(op),
             None => child.deleted_at.is_none(),
         };
-        let can_edit = viewer.can(TaskPolicy::update, &child).await?;
-        let can_delete = viewer.can(TaskPolicy::delete, &child).await?;
+        let is_creator = viewer.sees_all() || child.created_by == Some(viewer.id);
+        let can_edit = is_creator && child.deleted_at.is_none() && child.status != TaskStatus::Completed;
+        let can_delete = is_creator && child.deleted_at.is_none();
         let subtask = Subtask {
             deleted_op_id: child.deleted_op_id,
             can_edit,

@@ -12,7 +12,9 @@ use serde::Serialize;
 use crate::actions::committees::CommitteeChoice;
 use crate::actions::{audit, comments};
 use crate::events::TaskAssigned;
-use crate::models::{Committee, Note, Person, Task, TaskPolicy, TaskPriority, TaskStatus, User, ViewerScope};
+use crate::models::{
+    Committee, Note, NotePolicy, Person, Task, TaskPolicy, TaskPriority, TaskStatus, User, ViewerScope,
+};
 use crate::support::tasks::{Band, TaskSort, TaskView, band_of, normalize, search_text, today};
 
 mod completion;
@@ -366,6 +368,10 @@ pub async fn detail(mut task: Task, viewer: &User, can_comment: bool) -> laravel
     let can_edit = viewer.can(TaskPolicy::update, &task).await?;
     let can_delete = viewer.can(TaskPolicy::delete, &task).await?;
     task.load((Task::owner, Task::committee, Task::source_note)).await?;
+    let hide_source_note = match task.source_note.try_loaded().and_then(Option::as_ref) {
+        Some(note) => !viewer.can(NotePolicy::view, note).await?,
+        None => false,
+    };
     let (subtasks, deleted_subtasks) = subtasks::checklist(viewer, &task, today).await?;
     // The trashed ones too: when a subtask went to the trash is part of the record's history.
     let parts = Task::query()
@@ -381,20 +387,29 @@ pub async fn detail(mut task: Task, viewer: &User, can_comment: bool) -> laravel
         })
         .collect();
 
+    let created_at = task.created_at;
+    let updated_at = task.updated_at;
+    let deleted_at = task.deleted_at;
+    let deleted_op_id = task.deleted_op_id;
+    let mut row = TaskRow::of(task, today);
+    if hide_source_note {
+        row.source_note = None;
+    }
+
     Ok(TaskDetail {
         subtasks,
         deleted_subtasks,
-        activity: audit::history(task.id, task.created_at, "subtask", parts).await?,
-        comments: comments::list("task", task.id, viewer).await?,
+        activity: audit::history(row.id, created_at, "subtask", parts).await?,
+        comments: comments::list("task", row.id, viewer).await?,
         can_comment,
         can_edit,
         can_delete,
         max_pinned_comments: comments::max_pinned(),
-        created_at: task.created_at,
-        updated_at: task.updated_at,
-        deleted_at: task.deleted_at,
-        deleted_op_id: task.deleted_op_id,
-        row: TaskRow::of(task, today),
+        created_at,
+        updated_at,
+        deleted_at,
+        deleted_op_id,
+        row,
     })
 }
 
@@ -651,11 +666,14 @@ pub async fn delete_many(user: &User, op: Uuid, ids: &[Uuid], reason: Option<Str
             return Ok(0);
         }
 
-        for task in of_operation(op).get().await? {
+        let deleted_tasks = of_operation(op).get().await?;
+        let deleted_ids: Vec<Uuid> = deleted_tasks.iter().map(|task| task.id).collect();
+
+        for task in deleted_tasks {
             audit::record(user, "task.deleted", task.id, reason.clone()).await?;
         }
 
-        subtasks::trash_under(user, ids, op).await?;
+        subtasks::trash_under(user, &deleted_ids, op).await?;
 
         Ok(deleted)
     })
