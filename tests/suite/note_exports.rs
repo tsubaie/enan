@@ -108,3 +108,30 @@ fn notes_b29_docx_strips_xml_control_characters_and_clamps_deep_lists() {
     assert!(!xml.chars().any(|c| c.is_control() && !matches!(c, '\t' | '\n' | '\r')));
     assert!(!xml.contains("w:ilvl w:val=\"9\""));
 }
+
+#[test]
+fn notes_b29_docx_divider_draws_only_a_bottom_line_not_a_box() {
+    let document = Document {
+        title: "اجتماع مع لجنة سداد",
+        subtitle: "2026-12-02",
+        markdown: "سياق الاجتماع\n\n---\n\nالملاحظات",
+    };
+
+    let file = document.render(Format::Docx).unwrap();
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(file)).unwrap();
+    let xml = std::io::read_to_string(zip.by_name("word/document.xml").unwrap()).unwrap();
+
+    let (_, after_pbdr) = xml.split_once("<w:pBdr>").expect("divider paragraph border");
+    let (pbdr, _) = after_pbdr.split_once("</w:pBdr>").expect("closing pBdr");
+
+    assert!(pbdr.contains("<w:bottom "), "{pbdr}");
+    assert!(pbdr.contains(r#"w:val="single""#), "{pbdr}");
+    assert!(pbdr.contains(r#"w:sz="6""#), "{pbdr}");
+    assert!(pbdr.contains(r#"w:color="999999""#), "{pbdr}");
+    assert!(!pbdr.contains("<w:top "), "{pbdr}");
+    assert!(!pbdr.contains("<w:left "), "{pbdr}");
+    assert!(!pbdr.contains("<w:right "), "{pbdr}");
+
+    let styles = std::io::read_to_string(zip.by_name("word/styles.xml").unwrap()).unwrap();
+    assert!(styles.contains("Sakkal Majalla"), "{styles}");
+}

@@ -8,7 +8,7 @@
 #set document(title: sys.inputs.title)
 #set page(paper: "a4", margin: 2cm, numbering: "1")
 #set text(
-  font: "IBM Plex Sans Arabic",
+  font: ("Sakkal Majalla", "IBM Plex Sans Arabic"),
   size: 11pt,
   fill: ink,
   lang: if rtl { "ar" } else { "en" },
@@ -21,7 +21,7 @@
 #show heading: set block(above: 1.4em, below: 0.8em)
 #show link: set text(fill: rgb("#1d4ed8"))
 // The one font carried here has no fixed-width face.
-#show raw: set text(font: "IBM Plex Sans Arabic", size: 1.15em)
+#show raw: set text(font: ("Sakkal Majalla", "IBM Plex Sans Arabic"), size: 1.15em)
 #show raw.where(block: true): it => block(
   width: 100%,
   fill: luma(245),
