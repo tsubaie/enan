@@ -43,8 +43,13 @@ export function KpiTargets({ kpi, today, editable }: Props) {
     const errors = useTranslations('errors');
     const labels = useKpiLabels();
     const periods = Array.from({ length: periodsPerYear(kpi.frequency) }, (_, index) => index + 1);
+    const [frequency, setFrequency] = useState(kpi.frequency);
     const [year, setYear] = useState(periodOf(today, kpi.frequency).year);
     const [draft, setDraft] = useState(() => valuesFor(kpi.targets, year, periods));
+    if (frequency !== kpi.frequency) {
+        setFrequency(kpi.frequency);
+        setDraft(valuesFor(kpi.targets, year, periods));
+    }
     const pick = (next: number) => {
         setYear(next);
         setDraft(valuesFor(kpi.targets, next, periods));

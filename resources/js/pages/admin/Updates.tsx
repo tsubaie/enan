@@ -50,12 +50,18 @@ export default function Updates({ update }: Props) {
     const { send, pending } = useWrite();
     const [status, setStatus] = useState(update);
     // What this page asked for, and when: the poll runs until the updater has answered it.
-    const [asked, setAsked] = useState<{ what: 'check' | 'install'; at: number } | null>(null);
+    const [asked, setAsked] = useState<{
+        what: 'check' | 'install';
+        at: number;
+        previousCheck: string | null;
+    } | null>(null);
     const [reconnecting, setReconnecting] = useState(false);
     const [noAnswer, setNoAnswer] = useState(false);
     const [progress, setProgress] = useState(0);
     // Set once this page saw an update under way, so its end is announced here and not on a later visit.
     const watched = useRef(update?.state === 'updating');
+    const askedRef = useRef(asked);
+    askedRef.current = asked;
 
     const updating = status?.state === 'updating' || asked?.what === 'install';
     const finished = watched.current && status?.state === 'updated';
@@ -66,40 +72,67 @@ export default function Updates({ update }: Props) {
             return;
         }
 
-        const poll = window.setInterval(async () => {
+        let cancelled = false;
+        let timer: number | undefined;
+        let controller: AbortController | null = null;
+
+        const pollOnce = async () => {
+            controller = new AbortController();
+
             try {
-                const response = await fetch('/admin/updates/status', { headers: { Accept: 'application/json' } });
+                const response = await fetch('/admin/updates/status', {
+                    headers: { Accept: 'application/json' },
+                    signal: controller.signal,
+                });
                 // While the new version starts, the proxy answers in its place.
                 if (!response.ok) {
                     throw new Error(String(response.status));
                 }
                 const next = (await response.json()) as Status | null;
+                if (cancelled) {
+                    return;
+                }
                 setReconnecting(false);
                 setStatus(next);
                 if (next?.state === 'updating') {
                     watched.current = true;
                 }
-                setAsked((current) => {
-                    if (!current) {
-                        return null;
-                    }
+
+                const current = askedRef.current;
+                if (current) {
                     const answered =
                         current.what === 'check'
-                            ? next?.last_check_at && Date.parse(next.last_check_at) >= current.at - 1000
-                            : next && next.state !== 'available';
+                            ? Boolean(next?.last_check_at && next.last_check_at !== current.previousCheck)
+                            : Boolean(next && next.state !== 'available');
+
                     if (answered) {
                         setNoAnswer(false);
-                        return null;
+                        setAsked(null);
+                    } else if (Date.now() - current.at > NO_ANSWER_MS) {
+                        setNoAnswer(true);
+                        setAsked(null);
                     }
-                    setNoAnswer(Date.now() - current.at > NO_ANSWER_MS);
-                    return current;
-                });
+                }
             } catch {
-                setReconnecting(true);
+                if (!cancelled) {
+                    setReconnecting(true);
+                }
+            } finally {
+                if (!cancelled) {
+                    timer = window.setTimeout(() => void pollOnce(), 1500);
+                }
             }
-        }, 1500);
+        };
 
-        return () => window.clearInterval(poll);
+        timer = window.setTimeout(() => void pollOnce(), 1500);
+
+        return () => {
+            cancelled = true;
+            controller?.abort();
+            if (timer !== undefined) {
+                window.clearTimeout(timer);
+            }
+        };
     }, [polling]);
 
     // Smoothly advance the bar inside the current step's band, as the backup bar does.
@@ -120,13 +153,14 @@ export default function Updates({ update }: Props) {
 
     const ask = (what: 'check' | 'install') => {
         setNoAnswer(false);
-        setAsked({ what, at: Date.now() });
+        setAsked({ what, at: Date.now(), previousCheck: status?.last_check_at ?? null });
+        const fail = () => setAsked(null);
         if (what === 'install' && status?.candidate) {
             watched.current = true;
             setProgress(3);
-            send({ url: '/admin/updates', method: 'post', data: { id: status.candidate.id } });
+            send({ url: '/admin/updates', method: 'post', data: { id: status.candidate.id }, fail });
         } else {
-            send({ url: '/admin/updates/check', method: 'post' });
+            send({ url: '/admin/updates/check', method: 'post', fail });
         }
     };
 

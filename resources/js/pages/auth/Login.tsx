@@ -1,6 +1,6 @@
 import { Form, Head, Link, usePage } from '@inertiajs/react';
 import { ArrowRight, Mail } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { Button } from '@/components/Button';
@@ -21,8 +21,6 @@ export default function Login({ methods, recovery }: Props) {
     const password = methods.includes('password');
     const code = methods.includes('code');
     const google = methods.includes('google');
-    // The button waits for a well-formed email and a password; the form itself knows when it has them.
-    const [ready, setReady] = useState(false);
 
     const message = (error: string | undefined) =>
         error === 'rate_limited'
@@ -64,8 +62,6 @@ export default function Login({ methods, recovery }: Props) {
                             .toLowerCase(),
                     })}
                     resetOnError={['password']}
-                    onError={() => setReady(false)}
-                    onInput={(event) => setReady(event.currentTarget.checkValidity())}
                 >
                     {({ errors: failed, processing }) => (
                         <>
@@ -93,7 +89,7 @@ export default function Login({ methods, recovery }: Props) {
                                     />
                                 )}
                             </Field>
-                            <Button type="submit" disabled={processing || !ready}>
+                            <Button type="submit" disabled={processing}>
                                 {t('login')}
                                 <ArrowRight className="rtl:rotate-180" aria-hidden={true} />
                             </Button>

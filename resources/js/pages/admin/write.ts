@@ -2,7 +2,7 @@ import { router } from '@inertiajs/react';
 import { useState } from 'react';
 
 type Method = 'post' | 'put' | 'patch' | 'delete';
-type Write = { url: string; method: Method; data?: Record<string, unknown>; done?: () => void };
+type Write = { url: string; method: Method; data?: Record<string, unknown>; done?: () => void; fail?: () => void };
 
 /**
  * One write from an Administration page that is not a form: a switch, a choice, a button. It keeps
@@ -12,7 +12,7 @@ export function useWrite() {
     const [pending, setPending] = useState(false);
     const [errors, setErrors] = useState<Record<string, string>>({});
 
-    function send({ url, method, data, done }: Write) {
+    function send({ url, method, data, done, fail }: Write) {
         router.visit(url, {
             method,
             data: (data ?? {}) as Record<string, never>,
@@ -23,7 +23,12 @@ export function useWrite() {
                 setErrors({});
             },
             onFinish: () => setPending(false),
-            onError: setErrors,
+            onError: (next) => {
+                setErrors(next);
+                fail?.();
+            },
+            onHttpException: () => fail?.(),
+            onNetworkError: () => fail?.(),
             onSuccess: () => done?.(),
         });
     }

@@ -26,6 +26,7 @@ class SaveQueue<T extends Revised, P extends object> {
     private current: T | undefined;
     private running: Promise<void> | null = null;
     private conflict = false;
+    private invalid = false;
 
     constructor(
         private write: Writer<T, P>,
@@ -51,6 +52,7 @@ class SaveQueue<T extends Revised, P extends object> {
                     this.current = next;
                     this.failed = null;
                     this.conflict = false;
+                    this.invalid = false;
                     this.notify('saved', null);
                 },
                 (error: unknown) => {
@@ -58,6 +60,7 @@ class SaveQueue<T extends Revised, P extends object> {
 
                     this.failed = payload;
                     this.conflict = failure.kind === 'conflict';
+                    this.invalid = failure.kind === 'invalid';
                     this.notify(this.conflict ? 'conflict' : 'error', failure);
                 },
             )
@@ -77,6 +80,16 @@ class SaveQueue<T extends Revised, P extends object> {
 
         if (idle && (!this.current || (entity && entity.revision > this.current.revision))) {
             this.current = entity;
+        }
+
+        // After a 422 validation error, a new edit may fix the refused field, so merge and re-send.
+        if (this.failed && this.invalid) {
+            this.pending = { ...this.failed, ...this.pending, ...input } as P;
+            this.failed = null;
+            this.invalid = false;
+            void this.drain();
+
+            return;
         }
 
         this.pending = { ...this.pending, ...input } as P;
@@ -115,6 +128,7 @@ class SaveQueue<T extends Revised, P extends object> {
 
         this.pending = this.failed ? ({ ...this.failed, ...this.pending } as P) : this.pending;
         this.failed = null;
+        this.invalid = false;
 
         await this.drain();
     };
@@ -123,6 +137,7 @@ class SaveQueue<T extends Revised, P extends object> {
         this.failed = null;
         this.pending = null;
         this.conflict = false;
+        this.invalid = false;
         this.notify('idle', null);
     };
 

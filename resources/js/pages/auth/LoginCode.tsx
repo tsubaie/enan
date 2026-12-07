@@ -43,7 +43,6 @@ LoginCode.layout = (page: ReactNode) => <AuthFrame>{page}</AuthFrame>;
 function EmailStep({ onSent }: { onSent: (email: string) => void }) {
     const t = useTranslations('auth');
     const errors = useTranslations('errors');
-    const [ready, setReady] = useState(false);
     const sentTo = useRef('');
 
     const message = (error: string | undefined) =>
@@ -63,7 +62,6 @@ function EmailStep({ onSent }: { onSent: (email: string) => void }) {
                 return { email: sentTo.current };
             }}
             onSuccess={() => onSent(sentTo.current)}
-            onInput={(event) => setReady(event.currentTarget.checkValidity())}
         >
             {({ errors: failed, processing }) => (
                 <>
@@ -80,7 +78,7 @@ function EmailStep({ onSent }: { onSent: (email: string) => void }) {
                             />
                         )}
                     </Field>
-                    <Button type="submit" disabled={processing || !ready}>
+                    <Button type="submit" disabled={processing}>
                         {t('codeSend')}
                         <ArrowRight className="rtl:rotate-180" aria-hidden={true} />
                     </Button>
@@ -92,7 +90,6 @@ function EmailStep({ onSent }: { onSent: (email: string) => void }) {
 
 function CodeStep({ email, onRestart }: { email: string; onRestart: () => void }) {
     const t = useTranslations('auth');
-    const [ready, setReady] = useState(false);
 
     return (
         <Form
@@ -102,8 +99,6 @@ function CodeStep({ email, onRestart }: { email: string; onRestart: () => void }
             noValidate
             options={{ preserveState: true, preserveScroll: true }}
             resetOnError={['code']}
-            onError={() => setReady(false)}
-            onInput={(event) => setReady(event.currentTarget.checkValidity())}
         >
             {({ errors: failed, processing }) => (
                 <>
@@ -131,7 +126,7 @@ function CodeStep({ email, onRestart }: { email: string; onRestart: () => void }
                             />
                         )}
                     </Field>
-                    <Button type="submit" disabled={processing || !ready}>
+                    <Button type="submit" disabled={processing}>
                         {t('login')}
                         <ArrowRight className="rtl:rotate-180" aria-hidden={true} />
                     </Button>

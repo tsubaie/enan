@@ -1,5 +1,5 @@
 import { router } from '@inertiajs/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { useNotice, useUndoToast } from '@/components/Toast';
 
@@ -33,6 +33,7 @@ export function useRecord<D extends Revised, P extends object>(record: D, option
     const [acting, setActing] = useState(false);
     const [failed, setFailed] = useState(false);
     const [blocked, setBlocked] = useState<(() => void) | null>(null);
+    const discarding = useRef(false);
 
     const [queue] = useState(() =>
         createSaveQueue<D, P>(
@@ -99,11 +100,29 @@ export function useRecord<D extends Revised, P extends object>(record: D, option
             event.preventDefault();
             leave(() => {
                 passing = true;
-                router.visit(visit.url);
+                router.visit(visit.url, {
+                    onFinish: () => {
+                        passing = false;
+                    },
+                });
             });
         });
         // The guard reads the queue, which lives as long as the record does.
         // oxlint-disable-next-line react-hooks/exhaustive-deps
+    }, [queue]);
+
+    useEffect(() => {
+        const beforeUnload = (event: BeforeUnloadEvent) => {
+            if (!queue.busy()) {
+                return;
+            }
+
+            event.preventDefault();
+        };
+
+        window.addEventListener('beforeunload', beforeUnload);
+
+        return () => window.removeEventListener('beforeunload', beforeUnload);
     }, [queue]);
 
     async function act(run: () => Promise<void>) {
@@ -125,6 +144,31 @@ export function useRecord<D extends Revised, P extends object>(record: D, option
             reloadList(listProp),
         );
 
+    const retryQueue = () =>
+        queue.retry(
+            () =>
+                new Promise<D | undefined>((resolve, reject) =>
+                    router.reload({
+                        only: ['detail'],
+                        onSuccess: (page) => resolve((page.props.detail as D | null) ?? undefined),
+                        onError: () => reject(new SaveError('failed')),
+                        onCancel: () => reject(new SaveError('failed')),
+                        onHttpException: () => reject(new SaveError('failed')),
+                        onNetworkError: () => reject(new SaveError('failed')),
+                    }),
+                ),
+            // The conflict said the draft was kept, so dropping it is said too.
+            (latest) => {
+                const locked = options.readOnly?.(latest) ?? false;
+
+                if (locked) {
+                    notice(options.toast.dropped);
+                }
+
+                return locked;
+            },
+        );
+
     return {
         state,
         error,
@@ -133,40 +177,27 @@ export function useRecord<D extends Revised, P extends object>(record: D, option
         failed,
         blocked,
         leave,
-        save: (patch: P) => queue.save(record, patch),
+        save: (patch: P) => {
+            if (!discarding.current) {
+                queue.save(record, patch);
+            }
+        },
         /** After a conflict this takes the record as it now stands and sends the edits again. */
-        retry: () =>
-            void queue.retry(
-                () =>
-                    new Promise<D | undefined>((resolve, reject) =>
-                        router.reload({
-                            only: ['detail'],
-                            onSuccess: (page) => resolve((page.props.detail as D | null) ?? undefined),
-                            onError: () => reject(new SaveError('failed')),
-                        }),
-                    ),
-                // The conflict said the draft was kept, so dropping it is said too.
-                (latest) => {
-                    const locked = options.readOnly?.(latest) ?? false;
-
-                    if (locked) {
-                        notice(options.toast.dropped);
-                    }
-
-                    return locked;
-                },
-            ),
+        retry: () => void retryQueue(),
         resolveBlocked: (how: 'retry' | 'discard' | 'cancel') => {
             const action = blocked;
 
             setBlocked(null);
 
             if (how === 'discard') {
+                discarding.current = true;
                 queue.discard();
                 action?.();
+                window.setTimeout(() => {
+                    discarding.current = false;
+                }, 0);
             } else if (how === 'retry') {
-                void queue
-                    .retry()
+                void retryQueue()
                     .then(() => queue.settle())
                     .then((clean) => clean && action?.());
             }
