@@ -3,7 +3,7 @@ use laravel::inertia::{self, Props, props};
 use laravel::prelude::*;
 
 use crate::actions;
-use crate::models::User;
+use crate::models::{User, UserPolicy};
 use crate::support::locale::Locale;
 use crate::support::settings::{ARABIC_NUMERALS, NAME, THEME, USER_NUMERALS, WALLPAPER};
 
@@ -44,13 +44,18 @@ impl inertia::Middleware for HandleInertiaRequests {
             _ => "western",
         };
 
+        let can_administer = match &user {
+            Some(user) => user.can(UserPolicy::view_any, ()).await?,
+            None => false,
+        };
+
         Ok(props! {
             // ADMIN-B07: the workspace's name is a setting once an administrator saved one.
             name => setting(NAME, &laravel::config().app.name),
             user => user.map(|user| serde_json::json!({
-                "name": user.name, "email": user.email, "is_admin": user.is_admin(),
+                "name": user.name, "email": user.email, "can_administer": can_administer,
                 // ADMIN-B58: an administrator sees in the sidebar that a new release waits.
-                "update_available": user.is_admin() && actions::updater::announced(),
+                "update_available": can_administer && actions::updater::announced(),
             })),
             // ACCT-B04: the theme is the member's own, read on the server for every page; dark until they choose.
             theme => setting(THEME, "dark"),

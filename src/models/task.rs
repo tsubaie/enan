@@ -85,6 +85,11 @@ impl Task {
         user.sees_all() || self.created_by == Some(user.id)
     }
 
+    /// ACCESS-I06: the tasks `editable_by` the user, as a query condition for bulk writes.
+    pub fn editable_to(user: &User) -> Option<Condition> {
+        (!user.sees_all()).then(|| Task::created_by.eq(user.id))
+    }
+
     pub fn live() -> Condition {
         Task::deleted_at.is_null()
     }

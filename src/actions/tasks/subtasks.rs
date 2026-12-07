@@ -207,10 +207,9 @@ pub async fn reorder(user: &User, parent: &Task, ids: &[Uuid]) -> laravel::Resul
 }
 
 pub async fn group(user: &User, title: String, ids: &[Uuid]) -> laravel::Result<Grouping> {
-    let mut query = Task::query().filter(Task::id.is_in(ids));
-    if !user.sees_all() {
-        query = query.filter(Task::created_by.eq(user.id));
-    }
+    let query = Task::query()
+        .filter(Task::id.is_in(ids))
+        .filter(Task::editable_to(user));
     let chosen = query.get().await?;
     // Match PostgreSQL's `tasks_depth_check()` trigger, which inspects all rows including trashed subtasks.
     let parents: HashSet<Uuid> = Task::query()

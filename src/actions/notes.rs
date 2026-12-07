@@ -555,10 +555,9 @@ pub async fn restore(user: &User, note: &Note, revision: i64, op: Uuid) -> larav
 
 pub async fn delete_many(user: &User, op: Uuid, ids: &[Uuid]) -> laravel::Result<u64> {
     // A delete loses nothing a reader wrote and can be undone, so it does not name revisions.
-    let mut query = Note::query().filter(Note::id.is_in(ids) & Note::live());
-    if !user.sees_all() {
-        query = query.filter(Note::created_by.eq(user.id));
-    }
+    let query = Note::query()
+        .filter(Note::id.is_in(ids) & Note::live())
+        .filter(Note::editable_to(user));
     let delete = query
         .update()
         .increment(Note::revision, 1)
@@ -596,10 +595,7 @@ pub async fn delete_many(user: &User, op: Uuid, ids: &[Uuid]) -> laravel::Result
 }
 
 pub async fn restore_operation(user: &User, op: Uuid) -> laravel::Result<u64> {
-    let mut query = of_operation(op);
-    if !user.sees_all() {
-        query = query.filter(Note::created_by.eq(user.id));
-    }
+    let query = of_operation(op).filter(Note::editable_to(user));
 
     db::transaction(async |_| put_back(user, query).await).await
 }
@@ -607,10 +603,9 @@ pub async fn restore_operation(user: &User, op: Uuid) -> laravel::Result<u64> {
 /// NOTES-B12: a note that is already archived is left as it is.
 pub async fn archive_many(user: &User, ids: &[Uuid]) -> laravel::Result<()> {
     db::transaction(async |_| {
-        let mut query = Note::query().filter(Note::id.is_in(ids) & Note::live() & !Note::archived());
-        if !user.sees_all() {
-            query = query.filter(Note::created_by.eq(user.id));
-        }
+        let query = Note::query()
+            .filter(Note::id.is_in(ids) & Note::live() & !Note::archived())
+            .filter(Note::editable_to(user));
         let notes = query.get().await?;
 
         for note in notes {
@@ -634,10 +629,9 @@ pub async fn tag_many(user: &User, ids: &[Uuid], tag: &str) -> laravel::Result<T
     let tag = tag.trim();
 
     db::transaction(async |_| {
-        let mut query = Note::query().filter(Note::id.is_in(ids) & Note::live());
-        if !user.sees_all() {
-            query = query.filter(Note::created_by.eq(user.id));
-        }
+        let query = Note::query()
+            .filter(Note::id.is_in(ids) & Note::live())
+            .filter(Note::editable_to(user));
         let notes = query.get().await?;
         let untagged: Vec<Note> = notes
             .into_iter()

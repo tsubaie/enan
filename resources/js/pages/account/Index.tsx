@@ -62,7 +62,7 @@ export default function Index({ account, person, preferences, sessions }: Props)
                             <bdi dir="ltr">{account.email}</bdi>
                         </p>
                     </div>
-                    {user?.is_admin && (
+                    {user?.can_administer && (
                         <Link
                             href="/admin/settings"
                             className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-text/[0.06] px-3.5 text-xs font-medium text-text-muted ring-1 ring-text/[0.08] transition-colors hover:bg-text/[0.1] hover:text-text"

@@ -65,6 +65,16 @@ pub struct Note {
 }
 
 impl Note {
+    /// ACCESS-B06: a note's metadata is changed by whoever created it, or by the full workspace.
+    pub fn editable_by(&self, user: &User) -> bool {
+        user.sees_all() || self.created_by == Some(user.id)
+    }
+
+    /// ACCESS-I06: the notes `editable_by` the user, as a query condition for bulk writes.
+    pub fn editable_to(user: &User) -> Option<Condition> {
+        (!user.sees_all()).then(|| Note::created_by.eq(user.id))
+    }
+
     pub fn live() -> Condition {
         Note::deleted_at.is_null()
     }
@@ -160,7 +170,7 @@ impl NotePolicy {
     }
 
     async fn creator_only(user: &User, note: &Note) -> laravel::Result<Access> {
-        if note.created_by == Some(user.id) {
+        if note.editable_by(user) {
             return Ok(Access::allow());
         }
         if Self::is_visible(user, note).await? {

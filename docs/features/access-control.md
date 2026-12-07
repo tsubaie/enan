@@ -38,8 +38,8 @@ One column added to `users` (`database/migrations/2026_12_07_000004_add_access_s
 - **ACCESS-I03** **Every query surface honors scope.** Lists, view counts, facet counts, sidebar `nav.tasks`, Home dashboard, global search (`/search`), note tags, picker choices (`committees`, `attachable_tasks`), and cross-entity embedded lists (`PersonDetail`, `CommitteeDetail`, `NoteDetail.tasks`, `TaskDetail.source_note`) all filter by the viewer's scope.
 - **ACCESS-I04** **Subtask-only parent redaction.** When a member only owns a subtask under another user's parent task, parent metadata (`description`, `priority`, `due_date`, `owner`, `committee`, `source_note`, `status`, comments, activity, and other siblings) never appears in rows, detail, counts, facets, Home, People, or Search.
 - **ACCESS-I05** **No foreign-ID privilege escalation.** Creating or updating a task or note cannot reference a hidden `committee_id` (`404`) or a `source_note_id` the caller cannot update (`404`/`403`).
-- **ACCESS-I06** **Bulk operations never cross ownership boundaries.** Bulk task delete/restore, task grouping, bulk note delete/restore, bulk note archive, and bulk note tag only affect records the caller created (for `own`-scoped members) and never touch other users' rows or subtasks, even if a client reuses an `op` UUID.
-- **ACCESS-I07** **Server policy drives UI editability.** Detail payloads include policy-derived flags (`can_edit`, `can_delete`, `can_set_targets`, per-subtask `can_edit`/`can_delete`). The frontend renders locked `<fieldset>` / read-only headings and hides Delete, Archive, target editing, and subtask edit controls whenever the server policy denies them.
+- **ACCESS-I06** **Bulk operations never cross ownership boundaries.** Bulk task delete/restore, task grouping, bulk note delete/restore, bulk note archive, and bulk note tag only affect records the caller created (for `own`-scoped members), through `Task::editable_to` / `Note::editable_to`, the query form of the policies' creator rule and never touch other users' rows or subtasks, even if a client reuses an `op` UUID.
+- **ACCESS-I07** **Server policy drives UI editability.** Detail payloads include policy-derived flags (`can_edit`, `can_delete`, `can_set_targets`, per-subtask `can_edit`/`can_delete`). Every flag comes from the policy through `can` (subtask flags from `Task::editable_by`, the rule `TaskPolicy` uses), and the shared `user.can_administer` comes from `UserPolicy::view_any`, never from the role or the scope. The frontend renders locked `<fieldset>` / read-only headings and hides Delete, Archive, target editing, and subtask edit controls whenever the server policy denies them.
 - **ACCESS-I08** **Account without a linked Person.** An `own`-scoped member with no linked `Person` row still sees items they created (`created_by == user.id`) and sees zero assigned/mentioned items across every module without errors.
 
 ## Behaviours
@@ -69,6 +69,11 @@ One column added to `users` (`database/migrations/2026_12_07_000004_add_access_s
   - `access_i03_b07_b08_b09_b10_committees_people_comments_search_and_home_enforce_isolation`
   - `access_i05_i06_b11_bulk_operations_and_foreign_ids_enforce_ownership_boundaries`
   - `access_i01_hidden_records_are_not_found_before_input_is_validated`
+  - `access_i07_shared_admin_permission_follows_user_policy_not_scope`
+  - `access_i07_person_account_and_grant_access_follow_user_policy_not_scope`
+  - `access_b02_b03_subtask_flags_follow_the_creator_rule`
+  - `access_i06_bulk_writes_reach_others_records_only_for_the_full_workspace`
+  - `access_i01_members_still_reach_their_own_trashed_and_completed_records`
 - Frontend (`resources/js/pages/`):
   - `resources/js/pages/tasks/TaskRow.test.tsx`: `ACCESS-I07` read-only assigned task & redacted `subtask_only` parent rendering
   - `resources/js/pages/tasks/Subtasks.test.tsx`: `ACCESS-I07` per-subtask `can_edit`/`can_delete` action gating

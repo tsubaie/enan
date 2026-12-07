@@ -647,10 +647,9 @@ pub async fn restore(user: &User, task: &Task, revision: i64, op: Uuid) -> larav
 
 pub async fn delete_many(user: &User, op: Uuid, ids: &[Uuid], reason: Option<String>) -> laravel::Result<u64> {
     // A delete loses nothing a reader wrote and can be undone, so it does not name revisions...
-    let mut query = Task::query().filter(Task::id.is_in(ids) & Task::live());
-    if !user.sees_all() {
-        query = query.filter(Task::created_by.eq(user.id));
-    }
+    let query = Task::query()
+        .filter(Task::id.is_in(ids) & Task::live())
+        .filter(Task::editable_to(user));
     let delete = query
         .update()
         .increment(Task::revision, 1)
@@ -685,10 +684,7 @@ pub async fn delete_many(user: &User, op: Uuid, ids: &[Uuid], reason: Option<Str
 
 pub async fn restore_operation(user: &User, op: Uuid) -> laravel::Result<u64> {
     db::transaction(async |_| {
-        let mut query = of_operation(op);
-        if !user.sees_all() {
-            query = query.filter(Task::created_by.eq(user.id));
-        }
+        let query = of_operation(op).filter(Task::editable_to(user));
         let rows = query.get().await?;
 
         Ok(subtasks::restore(user, &rows).await? as u64)

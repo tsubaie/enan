@@ -1173,3 +1173,306 @@ async fn access_i01_hidden_records_are_not_found_before_input_is_validated(app: 
 
     Ok(())
 }
+
+#[laravel::test]
+async fn access_i07_shared_admin_permission_follows_user_policy_not_scope(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let full_workspace_member = User::factory().create().await?;
+    let scoped_member = User::factory().scoped().create().await?;
+
+    for (user, can_administer) in [(&admin, true), (&full_workspace_member, false), (&scoped_member, false)] {
+        app.get(route!(home::show)?)
+            .acting_as(user)
+            .await
+            .assert_inertia()
+            .equals("user.can_administer", can_administer)
+            .missing("user.is_admin");
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn access_i07_person_account_and_grant_access_follow_user_policy_not_scope(
+    app: Application,
+) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let full_workspace_member = User::factory().create().await?;
+    let linked_user = User::factory().scoped().create().await?;
+    let linked = create!(Person::factory() {
+        full_name: "Linked Person",
+        user_id: linked_user.id,
+    })
+    .await?;
+    let unlinked = Person::factory().named("Unlinked Person").create().await?;
+
+    let panel = |person: &Person| format!("{}?panel={}", route!(people::index).unwrap(), person.id);
+
+    app.get(panel(&linked))
+        .acting_as(&admin)
+        .await
+        .assert_inertia()
+        .equals("detail.account.email", &linked_user.email)
+        .equals("detail.can_grant_access", false);
+    app.get(panel(&unlinked))
+        .acting_as(&admin)
+        .await
+        .assert_inertia()
+        .equals("detail.account", serde_json::Value::Null)
+        .equals("detail.can_grant_access", true);
+
+    // Seeing the whole workspace is not administering it.
+    app.get(panel(&linked))
+        .acting_as(&full_workspace_member)
+        .await
+        .assert_inertia()
+        .equals("detail.account", serde_json::Value::Null)
+        .equals("detail.can_grant_access", false);
+    app.get(panel(&unlinked))
+        .acting_as(&full_workspace_member)
+        .await
+        .assert_inertia()
+        .equals("detail.can_grant_access", false);
+    app.post(route!(person_users::store, &unlinked)?)
+        .acting_as(&full_workspace_member)
+        .json(json!({"email": "sneaky@office.sa", "role": "admin", "access_scope": "all"}))
+        .await
+        .assert_forbidden();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn access_b02_b03_subtask_flags_follow_the_creator_rule(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let full_workspace_member = User::factory().create().await?;
+    let member = User::factory().scoped().create().await?;
+    let member_person = create!(Person::factory() {
+        full_name: "Assigned Member",
+        user_id: member.id,
+        is_assignable: true,
+    })
+    .await?;
+    let parent = create!(Task::factory() {
+        title: "Assigned parent",
+        created_by: admin.id,
+        owner_id: member_person.id,
+    })
+    .await?;
+    let mine = create!(Task::factory() {
+        title: "Member's subtask",
+        parent_id: parent.id,
+        sort_order: 1,
+        created_by: member.id,
+    })
+    .await?;
+    let admins = create!(Task::factory() {
+        title: "Admin's subtask",
+        parent_id: parent.id,
+        sort_order: 2,
+        created_by: admin.id,
+    })
+    .await?;
+    let finished = create!(Task::factory().completed() {
+        title: "Member's finished subtask",
+        parent_id: parent.id,
+        sort_order: 3,
+        created_by: member.id,
+    })
+    .await?;
+
+    let flags = async |viewer: &User| -> laravel::Result<Vec<(String, bool, bool)>> {
+        let page = app
+            .get(format!("{}?view=all&panel={}", route!(tasks::index)?, parent.id))
+            .acting_as(viewer)
+            .await;
+        let subtasks = page
+            .assert_inertia()
+            .prop("detail.subtasks")
+            .cloned()
+            .unwrap_or_default();
+        Ok(subtasks
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|subtask| {
+                (
+                    subtask["id"].as_str().unwrap().to_owned(),
+                    subtask["can_edit"].as_bool().unwrap(),
+                    subtask["can_delete"].as_bool().unwrap(),
+                )
+            })
+            .collect())
+    };
+    let find = |all: &[(String, bool, bool)], task: &Task| {
+        all.iter()
+            .find(|(id, _, _)| *id == task.id.to_string())
+            .map(|(_, edit, delete)| (*edit, *delete))
+            .unwrap()
+    };
+
+    // The assigned member changes only what they created; a finished subtask is not renamed.
+    let seen = flags(&member).await?;
+    assert_eq!(find(&seen, &mine), (true, true));
+    assert_eq!(find(&seen, &admins), (false, false));
+    assert_eq!(find(&seen, &finished), (false, true));
+
+    // The full workspace changes every subtask, under the same finished-subtask rule.
+    let seen = flags(&full_workspace_member).await?;
+    assert_eq!(find(&seen, &mine), (true, true));
+    assert_eq!(find(&seen, &admins), (true, true));
+    assert_eq!(find(&seen, &finished), (false, true));
+
+    // The server agrees with the flags.
+    app.patch(route!(tasks::update, &admins)?)
+        .acting_as(&member)
+        .json(json!({"revision": admins.revision, "title": "Renamed"}))
+        .await
+        .assert_forbidden();
+    app.patch(route!(tasks::update, &admins)?)
+        .acting_as(&full_workspace_member)
+        .json(json!({"revision": admins.revision, "title": "Renamed by staff"}))
+        .await
+        .assert_redirect();
+    assert_eq!(Task::find_or_fail(admins.id).await?.title, "Renamed by staff");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn access_i06_bulk_writes_reach_others_records_only_for_the_full_workspace(
+    app: Application,
+) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let full_workspace_member = User::factory().create().await?;
+    let task = create!(Task::factory() {
+        title: "Admin task",
+        created_by: admin.id,
+    })
+    .await?;
+    let note = create!(Note::factory() {
+        title: "Admin note",
+        created_by: admin.id,
+    })
+    .await?;
+
+    app.post(route!(note_bulk_tags::store)?)
+        .acting_as(&full_workspace_member)
+        .json(json!({"ids": [note.id], "tag": "staff"}))
+        .await
+        .assert_redirect();
+    assert!(Note::find_or_fail(note.id).await?.tags.0.contains(&"staff".to_owned()));
+
+    app.post(route!(note_bulk_archives::store)?)
+        .acting_as(&full_workspace_member)
+        .json(json!({"ids": [note.id]}))
+        .await
+        .assert_redirect();
+    assert!(Note::find_or_fail(note.id).await?.archived_at.is_some());
+
+    app.post(route!(note_deletions::store)?)
+        .acting_as(&full_workspace_member)
+        .json(json!({"op": OP2, "ids": [note.id]}))
+        .await
+        .assert_redirect();
+    assert!(Note::find_or_fail(note.id).await?.deleted_at.is_some());
+    app.delete(route!(note_deletions::destroy, OP2)?)
+        .acting_as(&full_workspace_member)
+        .await
+        .assert_redirect();
+    assert!(Note::find_or_fail(note.id).await?.deleted_at.is_none());
+
+    app.post(route!(task_deletions::store)?)
+        .acting_as(&full_workspace_member)
+        .json(json!({"op": OP, "ids": [task.id]}))
+        .await
+        .assert_redirect();
+    assert!(Task::find_or_fail(task.id).await?.deleted_at.is_some());
+    app.delete(route!(task_deletions::destroy, OP)?)
+        .acting_as(&full_workspace_member)
+        .await
+        .assert_redirect();
+    assert!(Task::find_or_fail(task.id).await?.deleted_at.is_none());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn access_i01_members_still_reach_their_own_trashed_and_completed_records(
+    app: Application,
+) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let member = User::factory().scoped().create().await?;
+    let member_person = create!(Person::factory() {
+        full_name: "Restoring Member",
+        user_id: member.id,
+        is_assignable: true,
+    })
+    .await?;
+    let task = create!(Task::factory() { created_by: member.id }).await?;
+    let note = create!(Note::factory() { created_by: member.id }).await?;
+    let kpi = create!(Kpi::factory() { created_by: member.id }).await?;
+    let assigned = create!(Task::factory() {
+        created_by: admin.id,
+        owner_id: member_person.id,
+    })
+    .await?;
+
+    // The view check that now runs before validation must still find a trashed record its creator may restore.
+    app.delete(route!(tasks::destroy, &task)?)
+        .acting_as(&member)
+        .json(json!({"revision": task.revision, "op": OP}))
+        .await
+        .assert_redirect();
+    let trashed = Task::find_or_fail(task.id).await?;
+    app.post(route!(task_restorations::store, &trashed)?)
+        .acting_as(&member)
+        .json(json!({"revision": trashed.revision, "op": OP}))
+        .await
+        .assert_redirect();
+    assert!(Task::find_or_fail(task.id).await?.deleted_at.is_none());
+
+    app.delete(route!(notes::destroy, &note)?)
+        .acting_as(&member)
+        .json(json!({"revision": note.revision, "op": OP2}))
+        .await
+        .assert_redirect();
+    let trashed = Note::find_or_fail(note.id).await?;
+    app.post(route!(note_restorations::store, &trashed)?)
+        .acting_as(&member)
+        .json(json!({"revision": trashed.revision, "op": OP2}))
+        .await
+        .assert_redirect();
+    assert!(Note::find_or_fail(note.id).await?.deleted_at.is_none());
+
+    let kpi_op = "0195c1f0-0000-7000-8000-000000000033";
+    app.delete(route!(kpis::destroy, &kpi)?)
+        .acting_as(&member)
+        .json(json!({"revision": kpi.revision, "op": kpi_op}))
+        .await
+        .assert_redirect();
+    let trashed = Kpi::find_or_fail(kpi.id).await?;
+    app.post(route!(kpi_restorations::store, &trashed)?)
+        .acting_as(&member)
+        .json(json!({"revision": trashed.revision, "op": kpi_op}))
+        .await
+        .assert_redirect();
+    assert!(Kpi::find_or_fail(kpi.id).await?.deleted_at.is_none());
+
+    // An assigned owner (not the creator) completes and un-completes the task.
+    let complete_op = "0195c1f0-0000-7000-8000-000000000044";
+    app.post(route!(task_completions::store, &assigned)?)
+        .acting_as(&member)
+        .json(json!({"revision": assigned.revision, "op": complete_op, "force": true}))
+        .await
+        .assert_redirect();
+    assert_eq!(Task::find_or_fail(assigned.id).await?.status, TaskStatus::Completed);
+    app.delete(route!(task_completions::destroy, &assigned)?)
+        .acting_as(&member)
+        .json(json!({"op": complete_op}))
+        .await
+        .assert_redirect();
+    assert_ne!(Task::find_or_fail(assigned.id).await?.status, TaskStatus::Completed);
+
+    Ok(())
+}
