@@ -80,6 +80,11 @@ pub struct Task {
 
 // The framework's soft deletes add the column only, so every query goes through these scopes...
 impl Task {
+    /// ACCESS-B02: a task's definition is changed by whoever created it, or by the full workspace.
+    pub fn editable_by(&self, user: &User) -> bool {
+        user.sees_all() || self.created_by == Some(user.id)
+    }
+
     pub fn live() -> Condition {
         Task::deleted_at.is_null()
     }
@@ -237,7 +242,7 @@ impl TaskPolicy {
     }
 
     async fn creator_only(user: &User, task: &Task) -> laravel::Result<Access> {
-        if task.created_by == Some(user.id) {
+        if task.editable_by(user) {
             return Ok(Access::allow());
         }
         if Self::is_visible(user, task).await? {

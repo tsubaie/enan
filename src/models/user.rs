@@ -1,4 +1,4 @@
-use laravel::auth::{Authenticatable, RememberToken, policy};
+use laravel::auth::{Access, Authenticatable, RememberToken, policy};
 use laravel::db::Condition;
 use laravel::hash::PasswordHash;
 use laravel::model::{Faker, IntoCreate, create, factory, model};
@@ -108,6 +108,18 @@ impl UserPolicy {
 
     pub fn update(user: &User, _member: &User) -> bool {
         user.is_admin()
+    }
+
+    /// ADMIN-B03: the changed hash signs its owner out before the page could show it, so one's own
+    /// password changes on the account page.
+    pub fn reset_password(user: &User, member: &User) -> Access {
+        if !user.is_admin() {
+            Access::deny("This action is unauthorized.")
+        } else if member.id == user.id {
+            Access::deny("Change your own password on the account page.")
+        } else {
+            Access::allow()
+        }
     }
 }
 

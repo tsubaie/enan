@@ -81,7 +81,7 @@ pub async fn checklist(viewer: &User, task: &Task, today: Date) -> laravel::Resu
             Some(op) => child.deleted_op_id == Some(op),
             None => child.deleted_at.is_none(),
         };
-        let is_creator = viewer.sees_all() || child.created_by == Some(viewer.id);
+        let is_creator = child.editable_by(viewer);
         let can_edit = is_creator && child.deleted_at.is_none() && child.status != TaskStatus::Completed;
         let can_delete = is_creator && child.deleted_at.is_none();
         let subtask = Subtask {

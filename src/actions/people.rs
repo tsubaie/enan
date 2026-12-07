@@ -9,7 +9,7 @@ use laravel::validation::Sometimes;
 use serde::Serialize;
 
 use crate::actions::{audit, comments};
-use crate::models::{Note, Person, PersonKind, PersonPolicy, Role, Task, TaskStatus, User, ViewerScope};
+use crate::models::{Note, Person, PersonKind, PersonPolicy, Role, Task, TaskStatus, User, UserPolicy, ViewerScope};
 use crate::support::people::{PersonView, search_text};
 use crate::support::search::normalize;
 use crate::support::tasks::{Band, band_of, today};
@@ -336,7 +336,7 @@ pub async fn detail(person: Person, viewer: &User, can_comment: bool) -> laravel
         })
         .collect();
 
-    let account = match (viewer.is_admin(), person.user_id) {
+    let account = match (viewer.can(UserPolicy::view_any, ()).await?, person.user_id) {
         (true, Some(user_id)) => User::find(user_id).await?.map(|member| PersonAccount {
             id: member.id,
             email: member.email,
@@ -345,7 +345,8 @@ pub async fn detail(person: Person, viewer: &User, can_comment: bool) -> laravel
         }),
         _ => None,
     };
-    let can_grant_access = viewer.is_admin() && person.deleted_at.is_none() && person.user_id.is_none();
+    let can_grant_access =
+        viewer.can(UserPolicy::create, ()).await? && person.deleted_at.is_none() && person.user_id.is_none();
 
     let can_edit = viewer.can(PersonPolicy::update, &person).await?;
     let can_delete = viewer.can(PersonPolicy::delete, &person).await?;
