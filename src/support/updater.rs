@@ -1,8 +1,8 @@
 //! ADMIN-B56: what the updater remembers and reports, and how a container is made again on a new
 //! image. Nothing here talks to Docker; `actions::updater` does.
 
-use std::fs;
-use std::io;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 
 use laravel::time::Timestamp;
@@ -123,14 +123,27 @@ impl Store {
         serde_json::from_slice(&fs::read(self.dir.join(name)).ok()?).ok()
     }
 
-    /// Replaces a file atomically, so a reader never sees half of it.
+    /// Replaces a file atomically, so a reader never sees half of it. Uses a unique temp name with
+    /// `create_new` (`O_CREAT | O_EXCL`) so a pre-planted symlink in a shared folder is never followed.
     pub fn write<T: Serialize>(&self, name: &str, value: &T) -> io::Result<()> {
         fs::create_dir_all(&self.dir)?;
 
-        let temporary = self.dir.join(format!(".{name}.tmp"));
+        let temporary = self.dir.join(format!(".{name}.{}.tmp", laravel::str::uuid7()));
+        let bytes = serde_json::to_vec_pretty(value)?;
+        let mut file = OpenOptions::new().write(true).create_new(true).open(&temporary)?;
 
-        fs::write(&temporary, serde_json::to_vec_pretty(value)?)?;
-        fs::rename(temporary, self.dir.join(name))
+        if let Err(error) = file.write_all(&bytes) {
+            let _ = fs::remove_file(&temporary);
+            return Err(error);
+        }
+        drop(file);
+
+        if let Err(error) = fs::rename(&temporary, self.dir.join(name)) {
+            let _ = fs::remove_file(&temporary);
+            return Err(error);
+        }
+
+        Ok(())
     }
 
     /// Leaves a request for the updater, which answers within a few seconds.
@@ -262,6 +275,16 @@ pub fn recreation(old: &Value, old_image: &Value, new_image: &Image) -> Value {
     config.insert("NetworkingConfig".to_owned(), json!({ "EndpointsConfig": endpoints }));
 
     Value::Object(config)
+}
+
+/// Matches Docker's container ID and name characters so untrusted state can never inject URL paths.
+pub fn is_valid_container_ref(value: &str) -> bool {
+    let mut bytes = value.bytes();
+
+    !value.is_empty()
+        && value.len() <= 128
+        && bytes.next().is_some_and(|first| first.is_ascii_alphanumeric())
+        && bytes.all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-'))
 }
 
 /// The folder a store lives in, for a caller that only has a path.

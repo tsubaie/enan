@@ -33,6 +33,7 @@ struct World {
     /// Whether a container made on the new image answers `/health`.
     new_image_starts: bool,
     backup_fails: bool,
+    rename_fails: bool,
     calls: Vec<String>,
 }
 
@@ -159,9 +160,24 @@ impl World {
                 let container = self.containers.get_mut(&id).expect("the container");
 
                 match *action {
-                    "stop" => container.running = false,
-                    "start" => container.running = true,
-                    "rename" => container.name = query.trim_start_matches("name=").to_owned(),
+                    "stop" => {
+                        if !container.running {
+                            return (304, String::new());
+                        }
+                        container.running = false;
+                    }
+                    "start" => {
+                        if container.running {
+                            return (304, String::new());
+                        }
+                        container.running = true;
+                    }
+                    "rename" => {
+                        if self.rename_fails {
+                            return (500, json!({ "message": "rename failed" }).to_string());
+                        }
+                        container.name = query.trim_start_matches("name=").to_owned();
+                    }
                     _ => return missing,
                 }
                 (204, String::new())
@@ -213,7 +229,14 @@ fn started(name: &str, world: &Arc<Mutex<World>>) -> (Updater, process::ProcessF
                 let body = arguments
                     .iter()
                     .position(|argument| argument == "--data-binary")
-                    .and_then(|at| serde_json::from_str(&arguments[at + 1]).ok());
+                    .map(|at| {
+                        assert_eq!(
+                            arguments[at + 1],
+                            "@-",
+                            "request bodies must be passed via stdin, not argv"
+                        );
+                        serde_json::from_slice(curl.input().expect("stdin payload")).expect("valid JSON body")
+                    });
                 let (code, text) = world.answer(method, path, body);
 
                 process::result().output(format!("{text}\n{code}"))
@@ -229,11 +252,15 @@ fn started(name: &str, world: &Arc<Mutex<World>>) -> (Updater, process::ProcessF
         }
     });
     let dir: PathBuf = std::env::temp_dir().join(format!("enan-updater-test-{}-{name}", std::process::id()));
+    let state_dir: PathBuf =
+        std::env::temp_dir().join(format!("enan-updater-test-{}-{name}-state", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&state_dir);
 
     (
         Updater {
             store: Store { dir },
+            state_store: Store { dir: state_dir },
             socket: "/var/run/docker.sock".to_owned(),
             service: "app".to_owned(),
             interval: 86_400,
@@ -459,7 +486,7 @@ async fn admin_b56_an_interrupted_update_is_finished_or_reversed(_app: Applicati
     let world = world_with_release();
     let (updater, docker) = started("recover-switching", &world);
     updater
-        .store
+        .state_store
         .write("state.json", &interrupted(&world, Phase::Switching))?;
     updater.recover().await?;
     assert_eq!(updater.store.status().expect("a status").state, "rolled_back");
@@ -471,7 +498,7 @@ async fn admin_b56_an_interrupted_update_is_finished_or_reversed(_app: Applicati
     let world = world_with_release();
     let (updater, _docker) = started("recover-verifying", &world);
     updater
-        .store
+        .state_store
         .write("state.json", &interrupted(&world, Phase::Verifying))?;
     {
         let mut world = world.lock().expect("the world");
@@ -610,6 +637,120 @@ async fn admin_b57_administration_asks_and_the_updater_answers(app: Application)
         .await
         .assert_ok()
         .assert_json_path("state", "available");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b56_recover_rejects_invalid_container_identifiers_in_state(_app: Application) -> laravel::Result<()> {
+    let world = world_with_release();
+    let (updater, _docker) = started("invalid-state", &world);
+
+    updater.state_store.write(
+        "state.json",
+        &State {
+            phase: Phase::Switching,
+            target: Some(Image {
+                id: NEW.to_owned(),
+                ..Image::default()
+            }),
+            previous: Some(Image {
+                id: OLD.to_owned(),
+                ..Image::default()
+            }),
+            previous_container: Some("../../images/prune".to_owned()),
+            name: Some("enan-app-1".to_owned()),
+            backup: None,
+        },
+    )?;
+
+    assert!(updater.recover().await.is_err());
+    assert!(world.lock().expect("the world").calls.is_empty());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b56_stop_and_start_treat_304_not_modified_as_success(_app: Application) -> laravel::Result<()> {
+    // App is already stopped before install starts: Docker answers 304 to /stop, and install still succeeds.
+    let world = world_with_release();
+    world
+        .lock()
+        .expect("the world")
+        .containers
+        .get_mut("app1")
+        .expect("app")
+        .running = false;
+    let (updater, docker) = started("stop-304", &world);
+
+    updater.check().await?;
+    updater.install(NEW).await?;
+    assert_eq!(updater.store.status().expect("status").state, "updated");
+    drop(docker);
+
+    // Rollback when the previous container was never stopped: Docker answers 304 to /start, and rollback still succeeds.
+    let world = world_with_release();
+    let (updater, _docker) = started("start-304", &world);
+    updater.state_store.write(
+        "state.json",
+        &State {
+            phase: Phase::Switching,
+            target: Some(Image {
+                id: NEW.to_owned(),
+                ..Image::default()
+            }),
+            previous: Some(Image {
+                id: OLD.to_owned(),
+                ..Image::default()
+            }),
+            previous_container: Some("app1".to_owned()),
+            name: Some("enan-app-1".to_owned()),
+            backup: None,
+        },
+    )?;
+
+    updater.recover().await?;
+    assert_eq!(updater.store.status().expect("status").state, "rolled_back");
+    assert_eq!(updater.state_store.state().phase, Phase::Idle);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b56_rollback_rename_failure_marks_rollback_failed_and_keeps_state(
+    _app: Application,
+) -> laravel::Result<()> {
+    let world = world_with_release();
+    {
+        let mut world = world.lock().expect("the world");
+        let app = world.containers.get_mut("app1").expect("app");
+        app.running = false;
+        app.name = format!("enan-app-1{PREVIOUS}");
+        world.rename_fails = true;
+    }
+    let (updater, _docker) = started("rename-fail", &world);
+
+    updater.state_store.write(
+        "state.json",
+        &State {
+            phase: Phase::Switching,
+            target: Some(Image {
+                id: NEW.to_owned(),
+                ..Image::default()
+            }),
+            previous: Some(Image {
+                id: OLD.to_owned(),
+                ..Image::default()
+            }),
+            previous_container: Some("app1".to_owned()),
+            name: Some("enan-app-1".to_owned()),
+            backup: None,
+        },
+    )?;
+
+    updater.recover().await?;
+    assert_eq!(updater.store.status().expect("status").state, "rollback_failed");
+    assert_eq!(updater.state_store.state().phase, Phase::Switching);
 
     Ok(())
 }

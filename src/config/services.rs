@@ -38,6 +38,9 @@ pub struct Operations {
     /// ADMIN-B56: where the updater leaves its status and reads Administration's requests.
     #[env("ENAN_UPDATER_DIR", default = "storage/app/updater")]
     pub updater_dir: String,
+    /// Where the updater keeps its own recovery state (`state.json`), isolated from the app container.
+    #[env("ENAN_UPDATER_STATE_DIR")]
+    pub updater_state_dir: Option<String>,
     #[env("ENAN_DOCKER_SOCKET", default = "/var/run/docker.sock")]
     pub docker_socket: String,
     #[env("ENAN_APP_SERVICE", default = "app")]

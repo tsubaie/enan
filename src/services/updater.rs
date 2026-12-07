@@ -13,10 +13,14 @@ use laravel::time::{Span, ToSpan};
 use serde_json::{Value, json};
 
 use crate::config::services::Operations;
-use crate::support::updater::{Command, Image, NEXT, PREVIOUS, Phase, State, Status, Store, recreation};
+use crate::support::updater::{
+    Command, Image, NEXT, PREVIOUS, Phase, State, Status, Store, is_valid_container_ref, recreation,
+};
 
 pub struct Updater {
     pub store: Store,
+    /// Isolated folder for `state.json` (never writable by the `app` container in production).
+    pub state_store: Store,
     /// Docker's unix socket.
     pub socket: String,
     /// The compose service that is the app.
@@ -38,10 +42,17 @@ impl Updater {
         let config = laravel::config();
         let operations = config.section::<Operations>();
 
+        let store_dir = PathBuf::from(&operations.updater_dir);
+        let state_dir = operations
+            .updater_state_dir
+            .as_deref()
+            .filter(|dir| !dir.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| store_dir.clone());
+
         Self {
-            store: Store {
-                dir: PathBuf::from(&operations.updater_dir),
-            },
+            store: Store { dir: store_dir },
+            state_store: Store { dir: state_dir },
             socket: operations.docker_socket.clone(),
             service: operations.app_service.clone(),
             interval: operations.update_interval_seconds,
@@ -201,10 +212,10 @@ impl Updater {
             name: Some(name.clone()),
             backup: Some(backup),
         };
-        self.store.write("state.json", &state)?;
+        self.state_store.write("state.json", &state)?;
 
         let switched = async {
-            self.docker(
+            self.docker_allow_not_modified(
                 "POST",
                 &format!("/containers/{app_id}/stop?t={}", self.stop_timeout),
                 None,
@@ -227,8 +238,8 @@ impl Updater {
             let new_id = created["Id"].as_str().unwrap_or_default().to_owned();
 
             state.phase = Phase::Verifying;
-            self.store.write("state.json", &state)?;
-            self.docker("POST", &format!("/containers/{new_id}/start"), None)
+            self.state_store.write("state.json", &state)?;
+            self.docker_allow_not_modified("POST", &format!("/containers/{new_id}/start"), None)
                 .await?;
 
             status.step = Some("verify".to_owned());
@@ -252,12 +263,17 @@ impl Updater {
 
     /// Finishes or reverses an update that a restart of the updater interrupted.
     pub async fn recover(&self) -> laravel::Result<()> {
-        let state = self.store.state();
+        let state = self.state_store.state();
         let (Some(name), Some(previous), Some(target)) = (&state.name, &state.previous_container, &state.target) else {
             return Ok(());
         };
         if state.phase == Phase::Idle {
             return Ok(());
+        }
+        if !is_valid_container_ref(name) || !is_valid_container_ref(previous) {
+            return Err(laravel::Error::msg(
+                "refusing to recover from state.json with invalid container identifiers",
+            ));
         }
 
         let status = self.store.status().unwrap_or_default();
@@ -321,13 +337,15 @@ impl Updater {
 
     /// Removes the replaced container; its image stays as the way back.
     async fn complete(&self, state: &State, mut status: Status) -> laravel::Result<()> {
-        if let Some(previous) = &state.previous_container {
+        if let Some(previous) = &state.previous_container
+            && is_valid_container_ref(previous)
+        {
             let _ = self
                 .docker("DELETE", &format!("/containers/{previous}?force=1"), None)
                 .await;
         }
 
-        self.store.write("state.json", &State::default())?;
+        self.state_store.write("state.json", &State::default())?;
 
         status.state = "updated".to_owned();
         status.step = None;
@@ -346,6 +364,11 @@ impl Updater {
         let (Some(name), Some(previous)) = (&state.name, &state.previous_container) else {
             return Ok(());
         };
+        if !is_valid_container_ref(name) || !is_valid_container_ref(previous) {
+            return Err(laravel::Error::msg(
+                "refusing to roll back with invalid container identifiers",
+            ));
+        }
 
         let reversed = async {
             if let Ok(current) = self.docker("GET", &format!("/containers/{name}/json"), None).await
@@ -354,17 +377,25 @@ impl Updater {
                 status.log = self.logs(id).await.ok();
                 // Stopped first, so it gets its grace period rather than the kill a forced remove sends.
                 let _ = self
-                    .docker("POST", &format!("/containers/{id}/stop?t={}", self.stop_timeout), None)
+                    .docker_allow_not_modified("POST", &format!("/containers/{id}/stop?t={}", self.stop_timeout), None)
                     .await;
                 self.docker("DELETE", &format!("/containers/{id}?force=1"), None)
                     .await?;
             }
 
-            // Already back under its own name when the rename never happened.
-            let _ = self
-                .docker("POST", &format!("/containers/{previous}/rename?name={name}"), None)
-                .await;
-            self.docker("POST", &format!("/containers/{previous}/start"), None)
+            // Skip rename only if the previous container still has its original name; otherwise surface rename errors.
+            let previous_info = self
+                .docker("GET", &format!("/containers/{previous}/json"), None)
+                .await?;
+            let previous_name = previous_info["Name"]
+                .as_str()
+                .unwrap_or_default()
+                .trim_start_matches('/');
+            if previous_name != name.as_str() {
+                self.docker("POST", &format!("/containers/{previous}/rename?name={name}"), None)
+                    .await?;
+            }
+            self.docker_allow_not_modified("POST", &format!("/containers/{previous}/start"), None)
                 .await
         }
         .await;
@@ -374,7 +405,7 @@ impl Updater {
 
         match reversed {
             Ok(_) => {
-                self.store.write("state.json", &State::default())?;
+                self.state_store.write("state.json", &State::default())?;
                 status.state = "rolled_back".to_owned();
                 status.error = Some(cause.to_owned());
             }
@@ -411,7 +442,7 @@ impl Updater {
             )
             .await?;
 
-        self.docker(
+        self.docker_allow_not_modified(
             "POST",
             &format!("/containers/{}/start", created["Id"].as_str().unwrap_or_default()),
             None,
@@ -439,7 +470,7 @@ impl Updater {
             .is_ok()
         {
             let _ = self
-                .docker("POST", &format!("/containers/{name}/stop?t=10"), None)
+                .docker_allow_not_modified("POST", &format!("/containers/{name}/stop?t=10"), None)
                 .await;
             self.docker("DELETE", &format!("/containers/{name}?force=1"), None)
                 .await?;
@@ -613,8 +644,26 @@ impl Updater {
 
     /// One call of Docker's API that must succeed, as JSON (null for an empty answer).
     async fn docker(&self, method: &str, path: &str, body: Option<Value>) -> laravel::Result<Value> {
+        self.docker_with(method, path, body, false).await
+    }
+
+    /// Like `docker`, also treating HTTP `304 Not Modified` as success (returned by `/stop` and `/start`).
+    async fn docker_allow_not_modified(&self, method: &str, path: &str, body: Option<Value>) -> laravel::Result<Value> {
+        self.docker_with(method, path, body, true).await
+    }
+
+    async fn docker_with(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<Value>,
+        allow_not_modified: bool,
+    ) -> laravel::Result<Value> {
         let (code, text) = self.request(method, path, body, 2.minutes()).await?;
 
+        if allow_not_modified && code == 304 {
+            return Ok(Value::Null);
+        }
         if code >= 300 {
             let message = serde_json::from_str::<Value>(&text)
                 .ok()
@@ -648,16 +697,21 @@ impl Updater {
             "-w".to_owned(),
             "\n%{http_code}".to_owned(),
         ];
-        if let Some(body) = body {
+        let payload = body.map(|body| {
             command.extend([
                 "-H".to_owned(),
                 "Content-Type: application/json".to_owned(),
                 "--data-binary".to_owned(),
-                body.to_string(),
+                "@-".to_owned(),
             ]);
-        }
+            body.to_string()
+        });
 
-        let result = Process::new(command).timeout(deadline).run().await?;
+        let mut process = Process::new(command).timeout(deadline);
+        if let Some(payload) = payload {
+            process = process.input(payload);
+        }
+        let result = process.run().await?;
 
         if result.failed() {
             return Err(laravel::Error::msg(format!(
