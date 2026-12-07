@@ -180,7 +180,7 @@ pub async fn list(query: &CommitteeQuery) -> laravel::Result<Paginator<Committee
     let today = today()?;
     // COMM-B02: internal committees first in every order, so the two groups never interleave.
     let rows = narrowed(query)
-        .filter(in_view(query.view, today))
+        .filter(in_view(query.view, today, query.viewer))
         .in_order_of(Committee::scope, [CommitteeScope::Internal, CommitteeScope::External]);
 
     let rows = match query.sort {
@@ -223,7 +223,7 @@ pub async fn counts(query: &CommitteeQuery) -> laravel::Result<CommitteeCounts> 
         .select(views.map(|(view, name)| {
             db::expr(
                 narrowed(query)
-                    .filter(in_view(view, today))
+                    .filter(in_view(view, today, query.viewer))
                     .select_column(Committee::id)
                     .select([db::col("*").count()]),
             )
@@ -515,13 +515,14 @@ pub async fn reorder(user: &User, ids: &[Uuid]) -> laravel::Result<bool> {
 
 /// The committees new work can be given to, by name, and with them the one a list is narrowed to,
 /// which may be archived or in the trash: the pickers leave that one out (COMM-I03).
-pub async fn choices(current: Option<Uuid>) -> laravel::Result<Vec<CommitteeChoice>> {
+pub async fn choices(current: Option<Uuid>, viewer: Option<ViewerScope>) -> laravel::Result<Vec<CommitteeChoice>> {
     let offered = match current {
         Some(current) => Committee::active() | Committee::id.eq(current),
         None => Committee::active(),
     };
     let committees = Committee::query()
         .filter(offered)
+        .filter(Committee::visible_to(viewer))
         .order_by(db::raw!("lower(name)"))
         .order_by(Committee::id)
         .get()
@@ -630,10 +631,17 @@ fn at_revision(committee: &Committee, revision: i64) -> Builder<Committee> {
     Committee::query().filter(Committee::id.eq(committee.id) & Committee::revision.eq(revision))
 }
 
-fn in_view(view: CommitteeView, today: Date) -> Condition {
+fn in_view(view: CommitteeView, today: Date, viewer: Option<ViewerScope>) -> Condition {
     let open = Task::open() & Task::top_level();
+    let task_scope = Task::directly_visible_to(viewer);
     let holding = |tasks: Condition| {
-        Committee::live() & Committee::id.is_in(Task::query().select_column(Task::committee_id).filter(tasks))
+        Committee::live()
+            & Committee::id.is_in(
+                Task::query()
+                    .select_column(Task::committee_id)
+                    .filter(tasks)
+                    .filter(task_scope.clone()),
+            )
     };
 
     match view {
@@ -652,6 +660,7 @@ fn narrowed(query: &CommitteeQuery) -> Builder<Committee> {
     let phrase = query.search.as_deref().map(|search| normalize(search.trim()));
 
     Committee::query()
+        .filter(Committee::visible_to(query.viewer))
         .filter(
             phrase
                 .filter(|phrase| !phrase.is_empty())

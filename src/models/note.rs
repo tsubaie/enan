@@ -115,6 +115,10 @@ impl NotePolicy {
     }
 
     pub async fn update(user: &User, note: &Note) -> laravel::Result<Access> {
+        Self::creator_only(user, note).await
+    }
+
+    pub async fn update_content(user: &User, note: &Note) -> laravel::Result<Access> {
         if Self::is_visible(user, note).await? {
             Ok(Access::allow())
         } else {

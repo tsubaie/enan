@@ -91,6 +91,17 @@ pub struct EditNote {
     pub tags: Sometimes<Vec<String>>,
 }
 
+impl EditNote {
+    /// True when the patch touches only the markdown body (allowed for mentioned participants).
+    pub fn content_only(&self) -> bool {
+        self.title.present().is_none()
+            && self.note_type.present().is_none()
+            && self.note_date.present().is_none()
+            && self.committee_id.present().is_none()
+            && self.tags.present().is_none()
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct NoteRow {
     pub id: Uuid,
@@ -123,6 +134,7 @@ pub struct NoteDetail {
     pub deleted_at: Option<Timestamp>,
     pub deleted_op_id: Option<Uuid>,
     pub activity: Vec<audit::Activity>,
+    pub can_edit: bool,
     pub can_delete: bool,
 }
 
@@ -241,6 +253,7 @@ pub async fn counts(query: &NoteQuery) -> laravel::Result<NoteCounts> {
 }
 
 pub async fn detail(mut note: Note, viewer: &User) -> laravel::Result<NoteDetail> {
+    let can_edit = viewer.can(NotePolicy::update, &note).await?;
     let can_delete = viewer.can(NotePolicy::delete, &note).await?;
     note.load(Note::committee).await?;
     note.load_count((Note::tasks, Note::open_tasks)).await?;
@@ -265,6 +278,7 @@ pub async fn detail(mut note: Note, viewer: &User) -> laravel::Result<NoteDetail
         deleted_at: note.deleted_at,
         deleted_op_id: note.deleted_op_id,
         activity: audit::history(note.id, note.created_at, "", Vec::new()).await?,
+        can_edit,
         can_delete,
         row: NoteRow::of(note, today()?),
     })

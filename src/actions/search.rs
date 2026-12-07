@@ -222,8 +222,10 @@ async fn search_committees(user: &User, phrase: &str) -> laravel::Result<Vec<Hit
         return Ok(Vec::new());
     }
 
+    let viewer = user.viewer_scope().await?;
     let rows = Committee::query()
         .filter(Committee::live() & Committee::search_text.contains(phrase))
+        .filter(Committee::visible_to(viewer))
         .order_by((!Committee::search_text.starts_with(phrase)).into_expr())
         .order_by(Committee::sort_order.asc())
         .order_by(Committee::id.asc())

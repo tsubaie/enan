@@ -83,11 +83,12 @@ export function NoteDetail({ note, today, tags, people, committees, attachable, 
     const notice = useNotice();
     const [maximized, setMaximized] = useFocus('content');
     const deleted = note.deleted_at !== null;
+    const lockedMeta = deleted || note.can_edit === false;
 
     return (
         <div className="grid min-w-0 gap-7">
             <div className="record-hero min-w-0">
-                {deleted ? (
+                {lockedMeta ? (
                     <h2 tabIndex={-1} dir="auto" className={cn(recordTitle, 'plaintext px-2 outline-none')}>
                         {note.title}
                     </h2>
@@ -100,7 +101,7 @@ export function NoteDetail({ note, today, tags, people, committees, attachable, 
                     />
                 )}
             </div>
-            <fieldset disabled={deleted} data-autosave={true} className="grid min-w-0 gap-7">
+            <fieldset disabled={lockedMeta} data-autosave={true} className="grid min-w-0 gap-7">
                 <PropertySheet>
                     <Property label={t('type')} quiet={true} empty={!note.note_type}>
                         <TypeSelect
@@ -131,84 +132,84 @@ export function NoteDetail({ note, today, tags, people, committees, attachable, 
                         </div>
                     </Property>
                 </PropertySheet>
-                <RecordSection
-                    title={t('content')}
-                    // NOTES-B27: an empty note can still start from a template.
-                    aside={
-                        !note.content &&
-                        !deleted && (
-                            <span className="ms-auto">
-                                <TemplateSelect
-                                    value=""
-                                    size="sm"
-                                    label={t('insertTemplate')}
-                                    onChange={(id) => id && api.save({ content: templateBody(id, locale) })}
-                                />
-                            </span>
-                        )
-                    }
-                >
-                    <NoteWindow title={note.title} maximized={maximized} onMaximizedChange={setMaximized}>
-                        {(expanded) => (
-                            <MarkdownField
-                                value={note.content ?? ''}
-                                html={note.content_html}
-                                label={t('content')}
-                                placeholder={t('contentPlaceholder')}
-                                readOnly={deleted}
-                                toolbar={expanded}
-                                mentions={{
-                                    people,
-                                    add: (full_name) =>
-                                        write('post', `/notes/${note.id}/people`, { full_name })
-                                            // The next @ offers the person just added.
-                                            .then(() => router.reload({ only: ['people'] }))
-                                            .catch((error: unknown) => {
-                                                notice(common('error'));
-
-                                                throw error;
-                                            }),
-                                }}
-                                toolbarEnd={
-                                    <Menu>
-                                        <MenuTrigger
-                                            render={
-                                                <Button variant="ghost" size="sm" className="h-10 gap-2 px-3 text-sm" />
-                                            }
-                                        >
-                                            <Download className="size-4.5" aria-hidden={true} />
-                                            {t('export')}
-                                        </MenuTrigger>
-                                        <MenuContent>
-                                            {EXPORTS.map(({ format, name }) => (
-                                                <MenuItem
-                                                    key={format}
-                                                    // NOTES-B29: the file holds what is on screen, so it waits for the save.
-                                                    onClick={() =>
-                                                        api.settled(() =>
-                                                            window.location.assign(
-                                                                `/notes/${note.id}/exports/${format}`,
-                                                            ),
-                                                        )
-                                                    }
-                                                >
-                                                    {name}
-                                                </MenuItem>
-                                            ))}
-                                        </MenuContent>
-                                    </Menu>
-                                }
-                                save={(content) => api.save({ content })}
-                                toggle={(index) =>
-                                    api.settled(() =>
-                                        act('patch', `/notes/${note.id}/checklist-items/${index}`, api.revision()),
-                                    )
-                                }
-                            />
-                        )}
-                    </NoteWindow>
-                </RecordSection>
             </fieldset>
+            <RecordSection
+                title={t('content')}
+                // NOTES-B27: an empty note can still start from a template.
+                aside={
+                    !note.content &&
+                    !deleted && (
+                        <span className="ms-auto">
+                            <TemplateSelect
+                                value=""
+                                size="sm"
+                                label={t('insertTemplate')}
+                                onChange={(id) => id && api.save({ content: templateBody(id, locale) })}
+                            />
+                        </span>
+                    )
+                }
+            >
+                <NoteWindow title={note.title} maximized={maximized} onMaximizedChange={setMaximized}>
+                    {(expanded) => (
+                        <MarkdownField
+                            value={note.content ?? ''}
+                            html={note.content_html}
+                            label={t('content')}
+                            placeholder={t('contentPlaceholder')}
+                            readOnly={deleted}
+                            toolbar={expanded}
+                            mentions={{
+                                people,
+                                add: lockedMeta
+                                    ? undefined
+                                    : (full_name) =>
+                                          write('post', `/notes/${note.id}/people`, { full_name })
+                                              // The next @ offers the person just added.
+                                              .then(() => router.reload({ only: ['people'] }))
+                                              .catch((error: unknown) => {
+                                                  notice(common('error'));
+
+                                                  throw error;
+                                              }),
+                            }}
+                            toolbarEnd={
+                                <Menu>
+                                    <MenuTrigger
+                                        render={
+                                            <Button variant="ghost" size="sm" className="h-10 gap-2 px-3 text-sm" />
+                                        }
+                                    >
+                                        <Download className="size-4.5" aria-hidden={true} />
+                                        {t('export')}
+                                    </MenuTrigger>
+                                    <MenuContent>
+                                        {EXPORTS.map(({ format, name }) => (
+                                            <MenuItem
+                                                key={format}
+                                                // NOTES-B29: the file holds what is on screen, so it waits for the save.
+                                                onClick={() =>
+                                                    api.settled(() =>
+                                                        window.location.assign(`/notes/${note.id}/exports/${format}`),
+                                                    )
+                                                }
+                                            >
+                                                {name}
+                                            </MenuItem>
+                                        ))}
+                                    </MenuContent>
+                                </Menu>
+                            }
+                            save={(content) => api.save({ content })}
+                            toggle={(index) =>
+                                api.settled(() =>
+                                    act('patch', `/notes/${note.id}/checklist-items/${index}`, api.revision()),
+                                )
+                            }
+                        />
+                    )}
+                </NoteWindow>
+            </RecordSection>
             <NoteTasks note={note} attachable={attachable} />
             {note.participants.length > 0 && (
                 <RecordSection title={t('participants')} ruled={true}>
@@ -241,6 +242,11 @@ export function NoteDetail({ note, today, tags, people, committees, attachable, 
 export function NoteArchiveItem({ note, api }: { note: NoteRecord; api: RecordApi<NotePatch> }) {
     const t = useTranslations('notes');
     const act = useNoteAction();
+
+    if (note.can_edit === false) {
+        return null;
+    }
+
     const archived = note.archived_at !== null;
     const Icon = archived ? ArchiveRestore : Archive;
 

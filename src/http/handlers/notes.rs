@@ -95,7 +95,7 @@ pub async fn index(
             detail => inertia::lazy(async move || open_record(&user, filters.panel).await),
             tags => inertia::lazy(actions::notes::tags),
             people => inertia::lazy(actions::people::directory),
-            committees => inertia::lazy(async move || actions::committees::choices(narrowed).await),
+            committees => inertia::lazy(async move || actions::committees::choices(narrowed, viewer).await),
             attachable_tasks => inertia::optional(actions::notes::tasks::attachable),
             today => today()?,
             messages => Locale::of(&request).messages(&["common", "notes", "committees", "errors"]),
@@ -125,7 +125,11 @@ pub async fn store(user: Authenticated<User>, Valid(input): Valid<NewNote>) -> l
 }
 
 pub async fn update(user: Authenticated<User>, note: Note, Valid(input): Valid<EditNote>) -> laravel::Result<Redirect> {
-    user.authorize(NotePolicy::update, &note).await?;
+    if input.content_only() {
+        user.authorize(NotePolicy::update_content, &note).await?;
+    } else {
+        user.authorize(NotePolicy::update, &note).await?;
+    }
 
     if actions::notes::over_tagged(&note, &input) {
         invalid!(tags => "rule_violation");

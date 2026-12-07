@@ -222,27 +222,17 @@ impl KpiPolicy {
         }
     }
 
-    /// Only the KPI's assigned owner (or an administrator) may set targets.
-    /// Unowned KPIs may be updated by their creator or full-workspace members.
+    /// Only the KPI creator or an administrator may set targets.
+    /// Assigned non-creator owners view targets read-only and may only log readings.
     pub async fn set_targets(user: &User, kpi: &Kpi) -> laravel::Result<Access> {
         if kpi.deleted_at.is_some() {
             return Ok(Access::deny("Trashed KPIs cannot be updated."));
         }
-        if user.is_admin() {
+        if user.is_admin() || kpi.created_by == Some(user.id) || (user.sees_all() && kpi.owner_id.is_none()) {
             return Ok(Access::allow());
         }
-        if let Some(owner_id) = kpi.owner_id {
-            let person_id = user.linked_person_id().await?;
-            if person_id == Some(owner_id) {
-                return Ok(Access::allow());
-            }
-            if Self::is_visible(user, kpi).await? {
-                return Ok(Access::deny("Only the KPI owner can set targets."));
-            }
-            return Ok(Access::deny_as_not_found());
-        }
-        if user.sees_all() || kpi.created_by == Some(user.id) {
-            Ok(Access::allow())
+        if Self::is_visible(user, kpi).await? {
+            Ok(Access::deny("Only the creator or an administrator can set targets."))
         } else {
             Ok(Access::deny_as_not_found())
         }

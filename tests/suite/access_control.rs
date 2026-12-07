@@ -151,7 +151,7 @@ async fn own_scoped_member_sees_only_created_or_owned_kpis_and_only_kpi_owner_or
         .await
         .assert_not_found();
 
-    // Assigned KPI owner CAN log readings and set targets, CANNOT edit definition or delete (403).
+    // Assigned KPI owner CAN log readings, CANNOT set targets, edit definition, or delete (403).
     app.post(route!(kpi_readings::store, &owned)?)
         .acting_as(&owner_user)
         .json(json!({"reading_date": "2026-08-01", "value": "95"}))
@@ -161,7 +161,7 @@ async fn own_scoped_member_sees_only_created_or_owned_kpis_and_only_kpi_owner_or
         .acting_as(&owner_user)
         .json(json!({"items": [{"year": 2026, "period": 3, "target_value": "98"}]}))
         .await
-        .assert_redirect();
+        .assert_forbidden();
     app.patch(route!(kpis::update, &owned)?)
         .acting_as(&owner_user)
         .json(json!({"revision": 1, "name": "Hijacked"}))
@@ -173,14 +173,14 @@ async fn own_scoped_member_sees_only_created_or_owned_kpis_and_only_kpi_owner_or
         .await
         .assert_forbidden();
 
-    // Assigned KPI detail marks definition read-only, hides delete, and allows setting targets.
+    // Assigned KPI detail marks definition and targets read-only and hides delete.
     app.get(format!("/kpis?panel={}", owned.id))
         .acting_as(&owner_user)
         .await
         .assert_inertia()
         .equals("detail.can_edit", false)
         .equals("detail.can_delete", false)
-        .equals("detail.can_set_targets", true);
+        .equals("detail.can_set_targets", false);
 
     // Non-owner member (even with `all` scope) CANNOT set targets on someone else's owned KPI.
     app.get(format!("/kpis?panel={}", owned.id))
@@ -263,14 +263,30 @@ async fn own_scoped_member_sees_only_created_or_participating_notes_and_cannot_e
         .await
         .assert_not_found();
 
-    // Participant CAN export & edit, CANNOT delete (403).
+    // Participant CAN export & edit content only, CANNOT edit metadata (title/tags/etc.) or delete (403).
+    app.get(format!("/notes?panel={}", shared.id))
+        .acting_as(&member)
+        .await
+        .assert_inertia()
+        .equals("detail.can_edit", false)
+        .equals("detail.can_delete", false);
     app.get(route!(note_exports::show, shared.id, "docx")?)
         .acting_as(&member)
         .await
         .assert_ok();
+    app.patch(route!(notes::update, &shared)?)
+        .acting_as(&member)
+        .json(json!({"revision": 1, "content": "Updated body by @Noura"}))
+        .await
+        .assert_redirect();
+    app.patch(route!(notes::update, &shared)?)
+        .acting_as(&member)
+        .json(json!({"revision": 2, "title": "Hijacked title"}))
+        .await
+        .assert_forbidden();
     app.delete(route!(notes::destroy, &shared)?)
         .acting_as(&member)
-        .json(json!({"revision": 1, "op": OP}))
+        .json(json!({"revision": 2, "op": OP}))
         .await
         .assert_forbidden();
 
@@ -327,13 +343,25 @@ async fn own_scoped_member_has_read_only_directory_and_no_leaks_in_search_home_o
         .has_count("detail.tasks", 0)
         .has_count("detail.recent_notes", 0);
 
-    // CommitteeDetail hides tasks and notes the member cannot see.
+    // Other people's committees are hidden from list, counts, detail, and search.
+    app.get(route!(committees::index)?)
+        .acting_as(&member)
+        .await
+        .assert_inertia()
+        .has_count("committees.data", 0)
+        .equals("counts.all", 0);
     app.get(format!("{}?panel={}", route!(committees::index)?, committee.id))
         .acting_as(&member)
         .await
         .assert_inertia()
-        .has_count("detail.tasks", 0)
-        .has_count("detail.notes", 0);
+        .equals("detail", serde_json::Value::Null);
+
+    let committee_search = app
+        .get(format!("{}?q=Audit", route!(search::index)?))
+        .acting_as(&member)
+        .await;
+    committee_search.assert_ok();
+    assert_eq!(committee_search.json()["hits"].as_array().unwrap().len(), 0);
 
     // Global search returns zero hits for hidden items.
     let found = app
