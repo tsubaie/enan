@@ -1,8 +1,10 @@
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
+use laravel::validation::invalid;
 
 use crate::actions;
 use crate::actions::mail_settings::Server;
+use crate::mail::is_blocked_host;
 use crate::models::{MailSettingsPolicy, User};
 use crate::support::locale::Locale;
 
@@ -42,6 +44,10 @@ pub async fn show(user: Authenticated<User>, request: Request) -> laravel::Resul
 }
 
 pub async fn update(user: Authenticated<User>, Valid(input): Valid<SaveMailSettings>) -> laravel::Result<Redirect> {
+    if is_blocked_host(&input.host) {
+        invalid!(host => "invalid");
+    }
+
     actions::mail_settings::save(
         &user,
         Server {

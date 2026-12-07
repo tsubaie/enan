@@ -92,13 +92,17 @@ pub async fn resolve_google_user(google_id: &str, verified_email: Option<&str>) 
     let user = match (linked, verified_email) {
         (Some(user), _) => Some(user),
         // The first time, the member is found by the address Google verified, and linked.
-        (None, Some(email)) => match User::first_where(User::email.eq(email.to_lowercase())).await? {
-            Some(mut user) if user.is_active => {
+        (None, Some(email)) => match User::first_where(
+            User::email.eq(email.to_lowercase()) & User::google_id.is_null() & User::is_active.eq(true),
+        )
+        .await?
+        {
+            Some(mut user) => {
                 laravel::model::update!(user { google_id }).await?;
 
                 Some(user)
             }
-            _ => None,
+            None => None,
         },
         (None, None) => None,
     };

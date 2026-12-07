@@ -318,3 +318,97 @@ async fn admin_b60_the_servers_own_password_is_kept_for_its_own_host_and_user_on
 
     Ok(())
 }
+
+#[laravel::test]
+async fn admin_b60_private_and_internal_smtp_hosts_are_refused(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+
+    for host in ["localhost", "127.0.0.1", "10.0.0.1", "169.254.169.254", "postgres"] {
+        app.put(route!(handler::update)?)
+            .from("/")
+            .acting_as(&admin)
+            .form([("host", host), ("port", "587"), ("from_address", "office@example.com")])
+            .await
+            .assert_redirect_back_with_errors(&["host"]);
+    }
+
+    assert_eq!(MailSettings::query().count().await?, 0);
+
+    Ok(())
+}
+
+fn with_private_smtp_allowed() -> Application {
+    app::testing::configure()
+        .with_env("SMTP_ALLOW_PRIVATE", "true")
+        .create()
+}
+
+#[laravel::test(app = with_private_smtp_allowed)]
+async fn admin_b60_private_smtp_host_is_allowed_when_opted_in(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+
+    app.put(route!(handler::update)?)
+        .from("/")
+        .acting_as(&admin)
+        .form([
+            ("host", "127.0.0.1"),
+            ("port", "1025"),
+            ("from_address", "office@example.com"),
+        ])
+        .await
+        .assert_redirect_back_without_errors();
+
+    assert_eq!(MailSettings::query().count().await?, 1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b61_test_email_endpoint_is_throttled(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let _mail = mail::fake();
+
+    app.put(route!(handler::update)?)
+        .from("/")
+        .acting_as(&admin)
+        .form(SERVER)
+        .await;
+
+    for _ in 0..5 {
+        app.post(route!(mail_tests::store)?)
+            .from("/")
+            .acting_as(&admin)
+            .await
+            .assert_redirect_back_without_errors();
+    }
+
+    app.post(route!(mail_tests::store)?)
+        .from("/")
+        .acting_as(&admin)
+        .await
+        .assert_status(429);
+
+    Ok(())
+}
+
+fn with_loopback_env_smtp() -> Application {
+    app::testing::configure()
+        .with_envs([
+            ("SMTP_HOST", "127.0.0.1"),
+            ("SMTP_PORT", "2525"),
+            ("MAIL_FROM", "office@example.com"),
+        ])
+        .create()
+}
+
+#[laravel::test(app = with_loopback_env_smtp)]
+async fn admin_b61_smtp_transport_refuses_env_configured_private_host(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+
+    // Without mail::fake(), the real SmtpTransport runs and rejects the loopback host as "network".
+    let outcome = mail_settings::send_test(&admin, app::support::locale::Locale::En).await?;
+    assert_eq!(outcome, Err("network"));
+    let _ = app;
+
+    Ok(())
+}

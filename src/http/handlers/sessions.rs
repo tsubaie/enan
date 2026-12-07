@@ -42,9 +42,13 @@ pub async fn create(request: Request) -> laravel::Result<Response> {
 
 pub async fn store(auth: Auth<User>, login: ValidRequest<Login>) -> laravel::Result<Redirect> {
     let limit = Limit::per_minute(5);
+    let email_limit = Limit::per(20, 15.minutes());
     let key = format!("login:{}|{}", login.email, login.request().ip());
+    let email_key = format!("login-email:{}", login.email);
 
-    if rate_limit::check(&key, limit).await?.is_err() {
+    // Counted before checking, so guesses sent all at once stay within the limit...
+    if rate_limit::attempt(&key, limit).await?.is_err() || rate_limit::attempt(&email_key, email_limit).await?.is_err()
+    {
         invalid!(email => "rate_limited");
     }
 
@@ -53,7 +57,6 @@ pub async fn store(auth: Auth<User>, login: ValidRequest<Login>) -> laravel::Res
     let user = match auth.validate(&login.email, &login.password).await? {
         Some(user) if user.is_active && sign_in_methods::is_enabled("password").await? => user,
         _ => {
-            rate_limit::hit(&key, limit).await?;
             sign_in_methods::record_failure(&login.email, "password").await?;
             invalid!(email => "credentials_wrong");
         }
@@ -62,6 +65,7 @@ pub async fn store(auth: Auth<User>, login: ValidRequest<Login>) -> laravel::Res
     sign_in_methods::record(&user, "password").await?;
 
     rate_limit::clear(&key).await?;
+    rate_limit::clear(&email_key).await?;
     auth.login(&user).await?;
 
     Ok(Redirect::intended(home::show, ()))

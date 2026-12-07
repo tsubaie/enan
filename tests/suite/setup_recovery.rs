@@ -275,6 +275,13 @@ async fn admin_b02_recovery_resets_an_active_administrator_once(app: Application
         Err("state")
     );
 
+    // The database enforces uniqueness on token_hash so concurrent requests cannot reuse a token.
+    let duplicate = laravel::model::create!(RecoveryToken {
+        token_hash: app::support::digest::sha256(RECOVERY_TOKEN),
+    })
+    .await;
+    assert!(duplicate.is_err_and(|error| laravel::db::is_unique_violation(&error)));
+
     Ok(())
 }
 

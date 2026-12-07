@@ -13,6 +13,9 @@ pub struct MailServer {
     pub password: Option<String>,
     #[env("MAIL_FROM")]
     pub from: Option<String>,
+    /// Allow connecting to loopback, private, or internal network SMTP relays.
+    #[env("SMTP_ALLOW_PRIVATE", default = false)]
+    pub allow_private: bool,
 }
 
 /// ADMIN-B02 and ADMIN-B12: what only the operator of the server sets.
