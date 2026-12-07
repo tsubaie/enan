@@ -9,8 +9,8 @@ use comrak::nodes::{AstNode, ListType, NodeValue};
 use comrak::{Arena, parse_document};
 use docx_rs::{
     AbstractNumbering, BorderType, BreakType, Docx, Hyperlink, HyperlinkType, IndentLevel, Level, LevelJc, LevelText,
-    NumberFormat, Numbering, NumberingId, Paragraph, ParagraphBorder, ParagraphBorderPosition, Run, RunFonts,
-    SpecialIndentType, Start, Style, StyleType, Table, TableCell, TableRow,
+    NumberFormat, Numbering, NumberingId, Paragraph, ParagraphBorder, ParagraphBorderPosition, ParagraphBorders, Run,
+    RunFonts, SpecialIndentType, Start, Style, StyleType, Table, TableCell, TableRow,
 };
 use typst::foundations::{Dict, IntoValue};
 use typst_as_lib::{TypstEngine, TypstTemplateMainFile};
@@ -77,15 +77,34 @@ fn is_task_list<'a>(list: &'a AstNode<'a>) -> bool {
 
 // ---------------------------------------------------------------------------------------- PDF
 
-static FONTS: [&[u8]; 2] = [
+static BUNDLED_FONTS: [&[u8]; 2] = [
     include_bytes!("../../resources/fonts/IBMPlexSansArabic-Regular.ttf"),
     include_bytes!("../../resources/fonts/IBMPlexSansArabic-Bold.ttf"),
 ];
 
+fn pdf_fonts() -> Vec<Vec<u8>> {
+    let mut fonts: Vec<Vec<u8>> = BUNDLED_FONTS.iter().map(|bytes| bytes.to_vec()).collect();
+    let dir = std::env::var("FONTS_DIR").unwrap_or_else(|_| "storage/app/fonts".to_owned());
+
+    // Load optional runtime .ttf/.otf fonts (such as Sakkal Majalla) from FONTS_DIR when present.
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        let is_font = path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("ttf") || ext.eq_ignore_ascii_case("otf"));
+        if is_font && let Ok(bytes) = std::fs::read(&path) {
+            fonts.push(bytes);
+        }
+    }
+
+    fonts
+}
+
 static PAGE: LazyLock<TypstEngine<TypstTemplateMainFile>> = LazyLock::new(|| {
     TypstEngine::builder()
         .main_file(include_str!("export.typ"))
-        .fonts(FONTS)
+        .fonts(pdf_fonts())
         .build()
 });
 
@@ -225,8 +244,8 @@ fn typst_string(text: &str) -> String {
 const BULLETS: usize = 1;
 const NUMBERS: usize = 2;
 const INDENT: i32 = 720;
-// Fonts every copy of Word has, with Arabic in them.
-const WORD_FONT: &str = "Arial";
+// Default Word font with full Arabic support; falls back gracefully where not installed.
+const WORD_FONT: &str = "Sakkal Majalla";
 const WORD_CODE_FONT: &str = "Courier New";
 
 fn docx(document: &Document) -> laravel::Result<Vec<u8>> {
@@ -383,11 +402,15 @@ impl Word {
                 NodeValue::HtmlBlock(html) => self.code(html.literal.trim_end(), depth),
                 NodeValue::ThematicBreak(_) => {
                     let mut rule = self.paragraph();
-                    rule.property = rule.property.set_border(
-                        ParagraphBorder::new(ParagraphBorderPosition::Bottom)
-                            .val(BorderType::Single)
-                            .size(6)
-                            .color("999999"),
+                    // `ParagraphProperty::set_border` initializes `ParagraphBorders::default()`, which turns on all
+                    // four sides (drawing a box). Start from `with_empty()` so only the bottom line is drawn.
+                    rule.property = rule.property.set_borders(
+                        ParagraphBorders::with_empty().set(
+                            ParagraphBorder::new(ParagraphBorderPosition::Bottom)
+                                .val(BorderType::Single)
+                                .size(6)
+                                .color("999999"),
+                        ),
                     );
 
                     self.put(rule);
