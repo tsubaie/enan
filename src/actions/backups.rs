@@ -4,7 +4,7 @@ use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use laravel::process::{self, Process};
+use laravel::process::Process;
 use laravel::str::{self, Uuid};
 use serde::Serialize;
 use serde_json::json;
@@ -115,33 +115,29 @@ pub async fn create(dir: &Path) -> laravel::Result<Backup> {
 /// (or the local `postgres` Docker Compose service when `pg_dump` is not installed on the host).
 pub async fn snapshot_database(target: &Path) -> laravel::Result<()> {
     let url = database_url("pg_dump")?;
+    let pg = parse_postgres_url(&url)?;
     let file = target.to_string_lossy();
 
-    let result = match process::run([
+    let result = match Process::new([
         "pg_dump",
         "--format=custom",
         "--no-owner",
         "--no-privileges",
         "--file",
         file.as_ref(),
-        url.as_str(),
     ])
+    .envs(pg.env.iter().map(|(k, v)| (*k, v.as_str())))
+    .run()
     .await
     {
         Ok(result) => result,
         Err(error) if is_not_found(&error) => {
-            let docker = process::run([
-                "docker",
-                "compose",
-                "exec",
-                "-T",
-                "postgres",
-                "pg_dump",
-                "--format=custom",
-                "--no-owner",
-                "--no-privileges",
-                url.as_str(),
-            ])
+            let docker = Process::new(docker_pg_command(
+                &pg,
+                &["pg_dump", "--format=custom", "--no-owner", "--no-privileges"],
+            ))
+            .envs(pg.docker_env())
+            .run()
             .await
             .map_err(|err| {
                 if is_not_found(&err) {
@@ -154,7 +150,7 @@ pub async fn snapshot_database(target: &Path) -> laravel::Result<()> {
             if docker.failed() {
                 return Err(laravel::Error::msg(format!(
                     "pg_dump failed: {}",
-                    docker.error_output().trim()
+                    redact_secret(docker.error_output().trim(), &url, pg.password.as_deref())
                 )));
             }
 
@@ -168,7 +164,7 @@ pub async fn snapshot_database(target: &Path) -> laravel::Result<()> {
     if result.failed() {
         return Err(laravel::Error::msg(format!(
             "pg_dump failed: {}",
-            result.error_output().trim()
+            redact_secret(result.error_output().trim(), &url, pg.password.as_deref())
         )));
     }
 
@@ -186,36 +182,39 @@ pub async fn restore_database(dir: &Path, id: &str) -> laravel::Result<()> {
     }
 
     let url = database_url("pg_restore")?;
+    let pg = parse_postgres_url(&url)?;
     let dump = dir.join(id).join(DUMP);
     let dump_path = dump.to_string_lossy();
 
-    let result = match process::run([
+    let result = match Process::new([
         "pg_restore",
         "--clean",
         "--if-exists",
         "--no-owner",
         "--no-privileges",
         "--dbname",
-        url.as_str(),
+        pg.database.as_str(),
+        "--",
         dump_path.as_ref(),
     ])
+    .envs(pg.env.iter().map(|(k, v)| (*k, v.as_str())))
+    .run()
     .await
     {
         Ok(result) => result,
-        Err(error) if is_not_found(&error) => Process::new([
-            "docker",
-            "compose",
-            "exec",
-            "-T",
-            "postgres",
-            "pg_restore",
-            "--clean",
-            "--if-exists",
-            "--no-owner",
-            "--no-privileges",
-            "--dbname",
-            url.as_str(),
-        ])
+        Err(error) if is_not_found(&error) => Process::new(docker_pg_command(
+            &pg,
+            &[
+                "pg_restore",
+                "--clean",
+                "--if-exists",
+                "--no-owner",
+                "--no-privileges",
+                "--dbname",
+                pg.database.as_str(),
+            ],
+        ))
+        .envs(pg.docker_env())
         .input(fs::read(&dump)?)
         .run()
         .await
@@ -232,11 +231,144 @@ pub async fn restore_database(dir: &Path, id: &str) -> laravel::Result<()> {
     if result.failed() {
         return Err(laravel::Error::msg(format!(
             "pg_restore failed: {}",
-            result.error_output().trim()
+            redact_secret(result.error_output().trim(), &url, pg.password.as_deref())
         )));
     }
 
     Ok(())
+}
+
+struct PgConnection {
+    env: Vec<(&'static str, String)>,
+    database: String,
+    password: Option<String>,
+}
+
+impl PgConnection {
+    /// Env vars passed into the `postgres` container (omits host/port so it connects over local socket).
+    fn docker_env(&self) -> Vec<(&'static str, &str)> {
+        self.env
+            .iter()
+            .filter(|(key, _)| matches!(*key, "PGUSER" | "PGPASSWORD" | "PGDATABASE"))
+            .map(|(key, value)| (*key, value.as_str()))
+            .collect()
+    }
+}
+
+fn docker_pg_command(pg: &PgConnection, tool_args: &[&str]) -> Vec<String> {
+    let mut args = vec![
+        "docker".to_owned(),
+        "compose".to_owned(),
+        "exec".to_owned(),
+        "-T".to_owned(),
+    ];
+
+    // Passing `-e VAR` without `=value` forwards the value from the process env without exposing it in argv.
+    for (key, _) in pg.docker_env() {
+        args.push("-e".to_owned());
+        args.push(key.to_owned());
+    }
+    args.push("postgres".to_owned());
+    args.extend(tool_args.iter().map(|arg| (*arg).to_owned()));
+    args
+}
+
+/// Parses a `postgres://` or `postgresql://` URL into `PG*` env vars so credentials never appear in argv.
+fn parse_postgres_url(url: &str) -> laravel::Result<PgConnection> {
+    let rest = url
+        .strip_prefix("postgres://")
+        .or_else(|| url.strip_prefix("postgresql://"))
+        .ok_or_else(|| laravel::Error::msg("DATABASE_URL must use postgres:// or postgresql://."))?;
+    let (before_query, query) = rest.split_once('?').unwrap_or((rest, ""));
+    let (authority, path) = before_query.split_once('/').unwrap_or((before_query, ""));
+    let database = percent_decode(path.trim_start_matches('/'));
+
+    if database.is_empty() {
+        return Err(laravel::Error::msg("DATABASE_URL is missing a database name."));
+    }
+
+    let mut env = vec![("PGDATABASE", database.clone())];
+    let mut password = None;
+    let host_port = match authority.rsplit_once('@') {
+        Some((userinfo, host_port)) => {
+            let (user, pass) = match userinfo.split_once(':') {
+                Some((user, pass)) => (user, Some(percent_decode(pass))),
+                None => (userinfo, None),
+            };
+            if !user.is_empty() {
+                env.push(("PGUSER", percent_decode(user)));
+            }
+            if let Some(pass) = pass {
+                env.push(("PGPASSWORD", pass.clone()));
+                password = Some(pass);
+            }
+            host_port
+        }
+        None => authority,
+    };
+
+    let (host, port) = if let Some(bracketed) = host_port.strip_prefix('[') {
+        match bracketed.split_once(']') {
+            Some((host, after)) => (host, after.strip_prefix(':').filter(|p| !p.is_empty())),
+            None => (host_port, None),
+        }
+    } else {
+        match host_port.rsplit_once(':') {
+            Some((host, port)) if !port.is_empty() => (host, Some(port)),
+            _ => (host_port, None),
+        }
+    };
+
+    if !host.is_empty() {
+        env.push(("PGHOST", percent_decode(host)));
+    }
+    if let Some(port) = port {
+        env.push(("PGPORT", port.to_owned()));
+    }
+    for pair in query.split('&') {
+        if let Some((key, value)) = pair.split_once('=')
+            && key == "sslmode"
+            && !value.is_empty()
+        {
+            env.push(("PGSSLMODE", percent_decode(value)));
+        }
+    }
+
+    Ok(PgConnection {
+        env,
+        database,
+        password,
+    })
+}
+
+fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let Ok(hex) = std::str::from_utf8(&bytes[i + 1..i + 3])
+            && let Ok(byte) = u8::from_str_radix(hex, 16)
+        {
+            out.push(byte);
+            i += 3;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn redact_secret(text: &str, url: &str, password: Option<&str>) -> String {
+    let mut cleaned = text.replace(url, "[redacted]");
+    if let Some(password) = password.filter(|pass| !pass.is_empty()) {
+        cleaned = cleaned.replace(password, "[redacted]");
+    }
+    cleaned
 }
 
 fn database_url(tool: &str) -> laravel::Result<String> {
@@ -362,4 +494,43 @@ pub async fn archive(actor: &User, dir: &Path, id: &str) -> laravel::Result<Opti
     .await?;
 
     Ok(Some(bytes))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn postgres_url_parses_into_env_vars_and_redacts_secrets() {
+        let url = "postgres://enan:s3cr%40t%3Apass@db.internal:5433/enan_prod?sslmode=require";
+        let pg = parse_postgres_url(url).expect("valid postgres url");
+
+        assert_eq!(pg.database, "enan_prod");
+        assert_eq!(pg.password.as_deref(), Some("s3cr@t:pass"));
+        assert!(pg.env.contains(&("PGHOST", "db.internal".to_owned())));
+        assert!(pg.env.contains(&("PGPORT", "5433".to_owned())));
+        assert!(pg.env.contains(&("PGUSER", "enan".to_owned())));
+        assert!(pg.env.contains(&("PGPASSWORD", "s3cr@t:pass".to_owned())));
+        assert!(pg.env.contains(&("PGDATABASE", "enan_prod".to_owned())));
+        assert!(pg.env.contains(&("PGSSLMODE", "require".to_owned())));
+
+        let cleaned = redact_secret(
+            &format!("connection failed for {url} (password s3cr@t:pass)"),
+            url,
+            pg.password.as_deref(),
+        );
+        assert!(!cleaned.contains("s3cr@t:pass"));
+        assert!(!cleaned.contains("s3cr%40t%3Apass"));
+    }
+
+    #[test]
+    fn postgres_url_handles_ipv6_and_rejects_missing_db() {
+        let pg = parse_postgres_url("postgresql://enan@[::1]:5432/enan").expect("ipv6 url");
+        assert!(pg.env.contains(&("PGHOST", "::1".to_owned())));
+        assert!(pg.env.contains(&("PGPORT", "5432".to_owned())));
+        assert_eq!(pg.password, None);
+
+        assert!(parse_postgres_url("postgres://enan@localhost/").is_err());
+        assert!(parse_postgres_url("sqlite://app.db").is_err());
+    }
 }
