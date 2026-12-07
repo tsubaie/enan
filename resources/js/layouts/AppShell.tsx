@@ -309,7 +309,7 @@ function MobileNav() {
                             <span className="min-w-0 flex-1 truncate">{t('notifications.title')}</span>
                             {unread > 0 && <CountCircle key={unread}>{count(unread)}</CountCircle>}
                         </Link>
-                        {user?.is_admin && (
+                        {user?.can_administer && (
                             <Link
                                 href="/admin"
                                 aria-current={isPathActive(path, '/admin') ? 'page' : undefined}
@@ -572,7 +572,7 @@ function AccountMenu({ user }: { user: NonNullable<SharedProps['user']> }) {
                         <UserCog aria-hidden={true} className="size-4" />
                         {t('account')}
                     </Link>
-                    {user.is_admin && (
+                    {user.can_administer && (
                         <Link
                             href={user.update_available ? '/admin/updates' : '/admin'}
                             className={menuItem}

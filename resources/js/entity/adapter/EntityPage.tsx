@@ -468,7 +468,7 @@ function RecordPanel<D extends Revised, P extends object>(props: RecordProps<D, 
             saving={api.state}
             close={() => api.leave(props.close)}
             pending={api.acting}
-            remove={record.deleted_at ? undefined : () => void api.remove()}
+            remove={record.deleted_at || record.can_delete === false ? undefined : () => void api.remove()}
             menu={record.deleted_at ? undefined : props.menu?.(record, recordApi)}
         >
             <div className="mb-4 grid gap-3 empty:hidden">

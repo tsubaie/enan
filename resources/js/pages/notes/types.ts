@@ -45,6 +45,8 @@ export type NoteRecord = Note & {
     deleted_at: string | null;
     deleted_op_id: string | null;
     activity: Activity[];
+    can_edit?: boolean;
+    can_delete?: boolean;
 };
 
 /** What a save may carry (`EditNote` in src/actions/notes.rs), without the revision. */

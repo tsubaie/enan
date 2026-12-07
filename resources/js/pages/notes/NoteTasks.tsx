@@ -26,6 +26,7 @@ export function NoteTasks({ note, attachable }: Props) {
     const act = useAction('notes');
     const notice = useNotice();
     const deleted = note.deleted_at !== null;
+    const locked = deleted || note.can_edit === false;
     const done = note.tasks.filter((task) => task.status === 'completed').length;
     const url = `/notes/${note.id}/tasks`;
 
@@ -39,7 +40,7 @@ export function NoteTasks({ note, attachable }: Props) {
             },
         );
 
-    if (deleted && note.tasks.length === 0) {
+    if (locked && note.tasks.length === 0) {
         return null;
     }
 
@@ -61,11 +62,11 @@ export function NoteTasks({ note, attachable }: Props) {
         >
             <LinkedTasks
                 tasks={note.tasks}
-                add={deleted ? undefined : (title) => run('post', url, { title })}
+                add={locked ? undefined : (title) => run('post', url, { title })}
                 addLabel={t('taskTitle')}
                 addPlaceholder={t('addTask')}
                 rowAction={
-                    deleted
+                    locked
                         ? undefined
                         : (task) => (
                               <Button
@@ -81,7 +82,7 @@ export function NoteTasks({ note, attachable }: Props) {
                           )
                 }
                 addAside={
-                    deleted ? undefined : (
+                    locked ? undefined : (
                         /* The list is asked for when it is opened, so it holds what can be attached now. */
                         <Menu onOpenChange={(open) => open && router.reload({ only: ['attachable_tasks'] })}>
                             <MenuTrigger

@@ -1,5 +1,6 @@
 //! Every feature test, linked into one test binary: one link instead of one per file.
 
+mod access_control;
 mod account;
 mod admin_backups;
 mod admin_jobs;

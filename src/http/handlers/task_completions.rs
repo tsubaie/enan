@@ -9,7 +9,7 @@ use crate::actions::tasks::Completion;
 use crate::models::{Task, TaskPolicy, User};
 
 #[laravel::input]
-#[validate(authenticated)]
+#[validate(authorize(TaskPolicy::view, route("task")))]
 pub struct CompleteTask {
     #[validate(required)]
     pub revision: i64,
@@ -20,7 +20,7 @@ pub struct CompleteTask {
 }
 
 #[laravel::input]
-#[validate(authenticated)]
+#[validate(authorize(TaskPolicy::view, route("task")))]
 pub struct UndoCompletion {
     #[validate(required)]
     pub op: Uuid,
@@ -31,7 +31,7 @@ pub async fn store(
     task: Task,
     Valid(input): Valid<CompleteTask>,
 ) -> laravel::Result<Redirect> {
-    user.authorize(TaskPolicy::update, &task).await?;
+    user.authorize(TaskPolicy::work, &task).await?;
 
     match actions::tasks::complete(&user, &task, input.revision, input.op, input.force).await? {
         Completion::Done => Ok(Redirect::back()),
@@ -49,7 +49,7 @@ pub async fn destroy(
     task: Task,
     Valid(input): Valid<UndoCompletion>,
 ) -> laravel::Result<Redirect> {
-    user.authorize(TaskPolicy::update, &task).await?;
+    user.authorize(TaskPolicy::work, &task).await?;
 
     answer(actions::tasks::undo_completion(&user, &task, input.op).await?)
 }

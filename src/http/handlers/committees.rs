@@ -12,7 +12,7 @@ use crate::support::locale::Locale;
 use crate::support::tasks::today;
 
 #[laravel::input]
-#[validate(authenticated)]
+#[validate(authorize(CommitteePolicy::view, route("committee")))]
 pub struct DeleteCommittee {
     #[validate(required)]
     pub revision: i64,
@@ -46,11 +46,13 @@ pub async fn index(
 ) -> laravel::Result<Page> {
     user.authorize(CommitteePolicy::view_any, ()).await?;
 
+    let viewer = user.viewer_scope().await?;
     let query = CommitteeQuery {
         view: filters.view.unwrap_or_default(),
         search: filters.q,
         scope: filters.scope,
         sort: filters.sort,
+        viewer,
     };
     let applied = Applied {
         view: query.view,
@@ -86,7 +88,7 @@ async fn open_record(user: &User, panel: Option<Uuid>) -> laravel::Result<Option
         return Ok(None);
     }
 
-    actions::committees::detail(committee).await.map(Some)
+    actions::committees::detail(committee, user).await.map(Some)
 }
 
 pub async fn store(user: Authenticated<User>, Valid(input): Valid<NewCommittee>) -> laravel::Result<Redirect> {

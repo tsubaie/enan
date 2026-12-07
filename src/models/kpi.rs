@@ -1,4 +1,4 @@
-use laravel::auth::policy;
+use laravel::auth::{Access, policy};
 use laravel::db::Condition;
 use laravel::model::{BelongsTo, Faker, HasMany, IntoCreate, create, factory, model};
 use laravel::numeric::Decimal;
@@ -8,7 +8,7 @@ use laravel::time::civil::Date;
 use laravel::time::{Timestamp, ToSpan};
 use serde::{Deserialize, Serialize};
 
-use crate::models::{Objective, Person, User};
+use crate::models::{Objective, Person, User, ViewerScope};
 use crate::support::kpis::search_text;
 
 /// Which way is better.
@@ -154,41 +154,133 @@ impl KpiTarget {
     }
 }
 
+impl Kpi {
+    /// Filter for KPIs visible to `viewer`. `None` means the user sees all KPIs.
+    pub fn visible_to(viewer: Option<ViewerScope>) -> Option<Condition> {
+        let viewer = viewer?;
+        let own = Kpi::created_by.eq(viewer.user_id);
+
+        Some(match viewer.person_id {
+            Some(person_id) => own | Kpi::owner_id.eq(person_id),
+            None => own,
+        })
+    }
+}
+
 pub struct KpiPolicy;
 
 #[policy]
 impl KpiPolicy {
+    fn before(user: &User, ability: &str) -> Option<bool> {
+        if matches!(ability, "update" | "record_reading" | "set_targets" | "comment") {
+            return None;
+        }
+
+        user.sees_all().then_some(true)
+    }
+
     pub fn view_any(_user: &User) -> bool {
         true
     }
 
-    pub fn view(_user: &User, _kpi: &Kpi) -> bool {
-        true
+    pub async fn view(user: &User, kpi: &Kpi) -> laravel::Result<Access> {
+        if Self::is_visible(user, kpi).await? {
+            Ok(Access::allow())
+        } else {
+            Ok(Access::deny_as_not_found())
+        }
     }
 
     pub fn create(_user: &User) -> bool {
         true
     }
 
-    /// Its definition, its readings and its targets. A KPI in the trash is read, not written.
-    pub fn update(_user: &User, kpi: &Kpi) -> bool {
-        kpi.deleted_at.is_none()
+    /// Editing the KPI definition. A KPI in the trash is read, not written.
+    pub async fn update(user: &User, kpi: &Kpi) -> laravel::Result<Access> {
+        if kpi.deleted_at.is_some() {
+            return Ok(Access::deny("Trashed KPIs cannot be edited."));
+        }
+        if user.sees_all() || kpi.created_by == Some(user.id) {
+            return Ok(Access::allow());
+        }
+        if Self::is_visible(user, kpi).await? {
+            Ok(Access::deny("Only the creator can edit this KPI."))
+        } else {
+            Ok(Access::deny_as_not_found())
+        }
     }
 
-    pub fn delete(_user: &User, _kpi: &Kpi) -> bool {
-        true
+    /// Logging, editing, or deleting readings on a KPI the member created or owns.
+    pub async fn record_reading(user: &User, kpi: &Kpi) -> laravel::Result<Access> {
+        if kpi.deleted_at.is_some() {
+            return Ok(Access::deny("Trashed KPIs cannot be updated."));
+        }
+        if Self::is_visible(user, kpi).await? {
+            Ok(Access::allow())
+        } else {
+            Ok(Access::deny_as_not_found())
+        }
     }
 
-    pub fn restore(_user: &User, _kpi: &Kpi) -> bool {
-        true
+    /// Only the KPI creator or an administrator may set targets.
+    /// Assigned non-creator owners view targets read-only and may only log readings.
+    pub async fn set_targets(user: &User, kpi: &Kpi) -> laravel::Result<Access> {
+        if kpi.deleted_at.is_some() {
+            return Ok(Access::deny("Trashed KPIs cannot be updated."));
+        }
+        if user.is_admin() || kpi.created_by == Some(user.id) || (user.sees_all() && kpi.owner_id.is_none()) {
+            return Ok(Access::allow());
+        }
+        if Self::is_visible(user, kpi).await? {
+            Ok(Access::deny("Only the creator or an administrator can set targets."))
+        } else {
+            Ok(Access::deny_as_not_found())
+        }
     }
 
-    pub fn reorder(_user: &User) -> bool {
-        true
+    pub async fn delete(user: &User, kpi: &Kpi) -> laravel::Result<Access> {
+        Self::creator_only(user, kpi).await
     }
 
-    pub fn comment(_user: &User, kpi: &Kpi) -> bool {
-        kpi.deleted_at.is_none()
+    pub async fn restore(user: &User, kpi: &Kpi) -> laravel::Result<Access> {
+        Self::creator_only(user, kpi).await
+    }
+
+    pub fn reorder(user: &User) -> bool {
+        user.sees_all()
+    }
+
+    pub async fn comment(user: &User, kpi: &Kpi) -> laravel::Result<Access> {
+        if kpi.deleted_at.is_some() {
+            return Ok(Access::deny("Trashed KPIs cannot be commented on."));
+        }
+        if Self::is_visible(user, kpi).await? {
+            Ok(Access::allow())
+        } else {
+            Ok(Access::deny_as_not_found())
+        }
+    }
+}
+
+impl KpiPolicy {
+    async fn is_visible(user: &User, kpi: &Kpi) -> laravel::Result<bool> {
+        if user.sees_all() || kpi.created_by == Some(user.id) {
+            return Ok(true);
+        }
+
+        let person_id = user.linked_person_id().await?;
+        Ok(person_id.is_some() && kpi.owner_id == person_id)
+    }
+
+    async fn creator_only(user: &User, kpi: &Kpi) -> laravel::Result<Access> {
+        if kpi.created_by == Some(user.id) {
+            return Ok(Access::allow());
+        }
+        if Self::is_visible(user, kpi).await? {
+            Ok(Access::deny("Only the creator can modify this KPI."))
+        } else {
+            Ok(Access::deny_as_not_found())
+        }
     }
 }
 

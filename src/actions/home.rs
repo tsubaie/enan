@@ -5,6 +5,7 @@ use crate::actions::committees::{CommitteeQuery, CommitteeRow};
 use crate::actions::kpis::{KpiQuery, KpiRow};
 use crate::actions::notes::{NoteQuery, NoteRow};
 use crate::actions::{committees, kpis, notes, tasks};
+use crate::models::ViewerScope;
 use crate::support::committees::{CommitteeSort, CommitteeView};
 use crate::support::kpis::KpiView;
 use crate::support::notes::NoteView;
@@ -28,8 +29,8 @@ pub struct Section<T> {
     pub items: Vec<T>,
 }
 
-pub async fn summary() -> laravel::Result<Home> {
-    let kpis = kpis::list(&KpiQuery {
+pub async fn summary(viewer: Option<ViewerScope>) -> laravel::Result<Home> {
+    let kpi_query = KpiQuery {
         view: KpiView::Attention,
         search: None,
         sort: None,
@@ -37,14 +38,16 @@ pub async fn summary() -> laravel::Result<Home> {
         category: None,
         owner: None,
         period: None,
-    });
-    let committees = committees::list(&CommitteeQuery {
+        viewer,
+    };
+    let committee_query = CommitteeQuery {
         view: CommitteeView::Open,
         search: None,
         scope: None,
         sort: Some(CommitteeSort::OpenTasks),
-    });
-    let notes = notes::list(&NoteQuery {
+        viewer,
+    };
+    let note_query = NoteQuery {
         view: NoteView::ThisWeek,
         sort: None,
         search: None,
@@ -52,10 +55,14 @@ pub async fn summary() -> laravel::Result<Home> {
         tag: None,
         person: None,
         committee: None,
-    });
+        viewer,
+    };
+    let kpis = kpis::list(&kpi_query);
+    let committees = committees::list(&committee_query);
+    let notes = notes::list(&note_query);
 
     Ok(Home {
-        tasks: tasks::home(today()?).await?,
+        tasks: tasks::home(today()?, viewer).await?,
         kpis: section(kpis.await?),
         committees: section(committees.await?),
         notes: section(notes.await?),

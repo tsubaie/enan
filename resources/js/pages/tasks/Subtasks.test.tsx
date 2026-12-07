@@ -274,6 +274,23 @@ describe('Subtasks', () => {
         expect(screen.queryByRole('textbox')).toBeNull();
         expect(screen.queryByRole('button')).toBeNull();
     });
+
+    it('ACCESS-I07: subtasks with can_edit=false and can_delete=false keep toggle but hide rename and details', () => {
+        mount({
+            ...record,
+            subtasks: [
+                { ...line('a', 'Admin subtask'), can_edit: false, can_delete: false },
+                { ...line('b', 'My subtask'), can_edit: true, can_delete: true },
+            ],
+            deleted_subtasks: [],
+        });
+
+        expect(screen.getByRole('checkbox', { name: 'Complete Admin subtask' })).toBeTruthy();
+        expect(screen.queryByDisplayValue('Admin subtask')).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Subtask details: Admin subtask' })).toBeNull();
+        expect(screen.getByDisplayValue('My subtask')).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'Subtask details: My subtask' })).toBeTruthy();
+    });
 });
 
 describe('useGroupAction', () => {

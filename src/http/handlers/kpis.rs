@@ -12,7 +12,7 @@ use crate::support::locale::Locale;
 use crate::support::tasks::today;
 
 #[laravel::input]
-#[validate(authenticated)]
+#[validate(authorize(KpiPolicy::view, route("kpi")))]
 pub struct DeleteKpi {
     #[validate(required)]
     pub revision: i64,
@@ -57,6 +57,7 @@ pub async fn index(
 ) -> laravel::Result<Page> {
     user.authorize(KpiPolicy::view_any, ()).await?;
 
+    let viewer = user.viewer_scope().await?;
     let query = KpiQuery {
         view: filters.view.unwrap_or_default(),
         search: filters.q.clone(),
@@ -65,6 +66,7 @@ pub async fn index(
         category: filters.category.clone(),
         owner: Named::parse(filters.owner.as_deref()),
         period: filters.period,
+        viewer,
     };
     let applied = Applied {
         view: query.view,

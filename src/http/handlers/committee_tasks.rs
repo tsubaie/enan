@@ -6,7 +6,7 @@ use crate::actions::tasks::NewTask;
 use crate::models::{Committee, CommitteePolicy, CommitteeStatus, TaskPolicy, TaskStatus, User};
 
 #[laravel::input]
-#[validate(authenticated)]
+#[validate(authorize(CommitteePolicy::view, route("committee")))]
 pub struct NewCommitteeTask {
     #[validate(required, max_length(500))]
     pub title: String,
@@ -18,7 +18,6 @@ pub async fn store(
     committee: Committee,
     Valid(input): Valid<NewCommitteeTask>,
 ) -> laravel::Result<Redirect> {
-    user.authorize(CommitteePolicy::view, &committee).await?;
     user.authorize(TaskPolicy::create, ()).await?;
 
     if committee.deleted_at.is_some() || committee.status != CommitteeStatus::Active {

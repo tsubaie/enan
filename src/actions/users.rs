@@ -7,7 +7,7 @@ use serde::Serialize;
 use serde_json::json;
 
 use crate::actions::audit;
-use crate::models::{LoginSession, Person, PersonKind, Role, User};
+use crate::models::{AccessScope, LoginSession, Person, PersonKind, Role, User};
 use crate::support::people::search_text as person_search_text;
 
 const TEMPORARY_PASSWORD_LENGTH: usize = 24;
@@ -20,6 +20,7 @@ pub struct Member {
     pub name: String,
     pub email: String,
     pub role: Role,
+    pub access_scope: AccessScope,
     pub is_active: bool,
     /// ADMIN-B06: the person this member is in the directory.
     pub person: Option<LinkedPerson>,
@@ -91,6 +92,7 @@ pub async fn list() -> laravel::Result<Vec<Member>> {
             name: user.name,
             email: user.email,
             role: user.role,
+            access_scope: user.access_scope,
             is_active: user.is_active,
         })
         .collect())
@@ -121,8 +123,14 @@ pub async fn create(
     name: &str,
     email: &str,
     role: Role,
+    access_scope: AccessScope,
     directory: DirectoryLink,
 ) -> laravel::Result<Result<(User, String), Refused>> {
+    let access_scope = if role == Role::Admin {
+        AccessScope::All
+    } else {
+        access_scope
+    };
     let password = str::random(TEMPORARY_PASSWORD_LENGTH);
     let mut tx = db::begin().await?;
 
@@ -132,6 +140,7 @@ pub async fn create(
                 name: name,
                 email: email,
                 role: role,
+                access_scope: access_scope,
                 password: password.as_str(),
                 email_verified_at: laravel::now(),
             })
@@ -141,7 +150,12 @@ pub async fn create(
                 Some(actor),
                 "user.created",
                 user.id,
-                json!({ "name": user.name, "email": user.email, "role": user.role }),
+                json!({
+                    "name": user.name,
+                    "email": user.email,
+                    "role": user.role,
+                    "access_scope": user.access_scope,
+                }),
             )
             .await?;
 
@@ -240,8 +254,14 @@ pub async fn update(
     revision: i64,
     name: &str,
     role: Role,
+    access_scope: AccessScope,
     is_active: bool,
 ) -> laravel::Result<Result<(), Refused>> {
+    let access_scope = if role == Role::Admin {
+        AccessScope::All
+    } else {
+        access_scope
+    };
     db::transaction(async |_| {
         let leaving = member.is_admin() && (role != Role::Admin || !is_active);
 
@@ -267,6 +287,7 @@ pub async fn update(
             .update()
             .name(name)
             .role(role)
+            .access_scope(access_scope)
             .is_active(is_active)
             .increment(User::revision, 1)
             .await?;
@@ -283,7 +304,13 @@ pub async fn update(
             Some(actor),
             "user.updated",
             member.id,
-            json!({ "name": name, "role": role, "is_active": is_active, "_name": member.name }),
+            json!({
+                "name": name,
+                "role": role,
+                "access_scope": access_scope,
+                "is_active": is_active,
+                "_name": member.name,
+            }),
         )
         .await?;
 

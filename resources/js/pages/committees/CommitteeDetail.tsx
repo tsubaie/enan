@@ -38,6 +38,7 @@ export function CommitteeDetail({ committee, today, api }: Props) {
     const notice = useNotice();
     const date = usePlainDate();
     const deleted = committee.deleted_at !== null;
+    const readOnly = deleted || committee.can_edit === false;
     // COMM-B03: a committee that is archived or in the trash takes no new work.
     const open = !deleted && committee.status === 'active';
 
@@ -54,7 +55,7 @@ export function CommitteeDetail({ committee, today, api }: Props) {
     return (
         <div className="grid min-w-0 gap-7">
             <div className="record-hero min-w-0">
-                {deleted ? (
+                {readOnly ? (
                     <h2 tabIndex={-1} dir="auto" className={cn(recordTitle, 'plaintext px-2 outline-none')}>
                         {committee.name}
                     </h2>
@@ -72,7 +73,7 @@ export function CommitteeDetail({ committee, today, api }: Props) {
                     </span>
                 )}
             </div>
-            <fieldset disabled={deleted} data-autosave={true} className="grid min-w-0">
+            <fieldset disabled={readOnly} data-autosave={true} className="grid min-w-0">
                 <PropertySheet>
                     <Property label={t('scope')} quiet={true}>
                         <ChoiceSelect

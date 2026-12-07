@@ -15,7 +15,7 @@ pub struct ReadingParams {
 }
 
 #[laravel::input]
-#[validate(authenticated)]
+#[validate(authorize(KpiPolicy::view, route("kpi")))]
 pub struct NewReading {
     #[validate(required)]
     pub reading_date: Date,
@@ -29,7 +29,7 @@ pub struct NewReading {
 }
 
 #[laravel::input]
-#[validate(authenticated)]
+#[validate(authorize(KpiPolicy::view, route("kpi")))]
 pub struct EditReading {
     #[validate(required)]
     pub revision: i64,
@@ -38,7 +38,7 @@ pub struct EditReading {
 }
 
 pub async fn store(user: Authenticated<User>, kpi: Kpi, Valid(input): Valid<NewReading>) -> laravel::Result<Redirect> {
-    user.authorize(KpiPolicy::update, &kpi).await?;
+    user.authorize(KpiPolicy::record_reading, &kpi).await?;
 
     answer(
         actions::kpis::add_reading(
@@ -78,7 +78,7 @@ pub async fn destroy(
 
 /// The KPI's reading: a reading is only ever reached through the KPI it belongs to.
 async fn held(user: &User, kpi: &Kpi, reading: Uuid) -> laravel::Result<KpiReading> {
-    user.authorize(KpiPolicy::update, kpi).await?;
+    user.authorize(KpiPolicy::record_reading, kpi).await?;
 
     KpiReading::query()
         .filter(KpiReading::id.eq(reading) & KpiReading::kpi_id.eq(kpi.id))

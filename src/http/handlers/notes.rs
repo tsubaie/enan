@@ -7,20 +7,20 @@ use serde::Serialize;
 use super::people::saved;
 use crate::actions;
 use crate::actions::notes::{EditNote, NewNote, NoteDetail, NoteQuery};
-use crate::models::{Note, NotePolicy, NoteType, User};
+use crate::models::{Committee, CommitteePolicy, Note, NotePolicy, NoteType, User};
 use crate::support::locale::Locale;
 use crate::support::notes::{NoteSort, NoteView};
 use crate::support::tasks::today;
 
 #[laravel::input]
-#[validate(authenticated)]
+#[validate(authorize(NotePolicy::view, route("note")))]
 pub struct AtRevision {
     #[validate(required)]
     pub revision: i64,
 }
 
 #[laravel::input]
-#[validate(authenticated)]
+#[validate(authorize(NotePolicy::view, route("note")))]
 pub struct DeleteNote {
     #[validate(required)]
     pub revision: i64,
@@ -61,6 +61,7 @@ pub async fn index(
 ) -> laravel::Result<Page> {
     user.authorize(NotePolicy::view_any, ()).await?;
 
+    let viewer = user.viewer_scope().await?;
     let query = NoteQuery {
         view: filters.view.unwrap_or_default(),
         sort: filters.sort,
@@ -69,6 +70,7 @@ pub async fn index(
         tag: filters.tag,
         person: filters.person,
         committee: filters.committee,
+        viewer,
     };
     let applied = Applied {
         view: query.view,
@@ -91,10 +93,10 @@ pub async fn index(
             counts => inertia::lazy(async move || actions::notes::counts(&counted).await),
             filters => applied,
             detail => inertia::lazy(async move || open_record(&user, filters.panel).await),
-            tags => inertia::lazy(actions::notes::tags),
+            tags => inertia::lazy(async move || actions::notes::tags(viewer).await),
             people => inertia::lazy(actions::people::directory),
-            committees => inertia::lazy(async move || actions::committees::choices(narrowed).await),
-            attachable_tasks => inertia::optional(actions::notes::tasks::attachable),
+            committees => inertia::lazy(async move || actions::committees::choices(narrowed, viewer).await),
+            attachable_tasks => inertia::optional(async move || actions::notes::tasks::attachable(viewer).await),
             today => today()?,
             messages => Locale::of(&request).messages(&["common", "notes", "committees", "errors"]),
         },
@@ -113,17 +115,34 @@ async fn open_record(user: &User, panel: Option<Uuid>) -> laravel::Result<Option
         return Ok(None);
     }
 
-    actions::notes::detail(note).await.map(Some)
+    actions::notes::detail(note, user).await.map(Some)
 }
 
 pub async fn store(user: Authenticated<User>, Valid(input): Valid<NewNote>) -> laravel::Result<Redirect> {
+    if let Some(committee_id) = input.committee_id
+        && let Some(committee) = Committee::find(committee_id).await?
+    {
+        user.authorize(CommitteePolicy::view, &committee).await?;
+    }
+
     let note = actions::notes::create(&user, input).await?;
 
     Ok(redirect!(index).with_query([("panel", note.id.to_string())]))
 }
 
 pub async fn update(user: Authenticated<User>, note: Note, Valid(input): Valid<EditNote>) -> laravel::Result<Redirect> {
-    user.authorize(NotePolicy::update, &note).await?;
+    if input.content_only() {
+        user.authorize(NotePolicy::update_content, &note).await?;
+    } else {
+        user.authorize(NotePolicy::update, &note).await?;
+    }
+
+    if let Some(Some(committee_id)) = input.committee_id.present()
+        && Some(*committee_id) != note.committee_id
+        && let Some(committee) = Committee::find(*committee_id).await?
+    {
+        user.authorize(CommitteePolicy::view, &committee).await?;
+    }
 
     if actions::notes::over_tagged(&note, &input) {
         invalid!(tags => "rule_violation");

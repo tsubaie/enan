@@ -17,7 +17,7 @@ pub async fn update(
     Params(params): Params<ChecklistItemParams>,
     Valid(input): Valid<AtRevision>,
 ) -> laravel::Result<Redirect> {
-    user.authorize(NotePolicy::update, &note).await?;
+    user.authorize(NotePolicy::update_content, &note).await?;
 
     match actions::notes::toggle_item(&user, &note, params.index, input.revision).await? {
         Some(toggled) => saved(toggled),

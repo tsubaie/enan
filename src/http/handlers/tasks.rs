@@ -7,12 +7,12 @@ use serde::Serialize;
 
 use crate::actions;
 use crate::actions::tasks::{EditTask, NewTask, TaskDetail, TaskQuery, Write};
-use crate::models::{Task, TaskPolicy, TaskPriority, User};
+use crate::models::{Committee, CommitteePolicy, Note, NotePolicy, Task, TaskPolicy, TaskPriority, User};
 use crate::support::locale::Locale;
 use crate::support::tasks::{TaskSort, TaskView, today};
 
 #[laravel::input]
-#[validate(authenticated)]
+#[validate(authorize(TaskPolicy::view, route("task")))]
 pub struct DeleteTask {
     #[validate(required)]
     pub revision: i64,
@@ -54,7 +54,8 @@ pub async fn index(
 ) -> laravel::Result<Page> {
     user.authorize(TaskPolicy::view_any, ()).await?;
 
-    let default_view = actions::tasks::default_view().await?;
+    let viewer = user.viewer_scope().await?;
+    let default_view = actions::tasks::default_view(viewer).await?;
     let query = TaskQuery {
         view: filters.view.unwrap_or(default_view),
         search: filters.q,
@@ -63,6 +64,7 @@ pub async fn index(
         due: filters.due,
         owner: filters.owner,
         committee: filters.committee,
+        viewer,
     };
     let applied = Applied {
         view: query.view,
@@ -88,7 +90,7 @@ pub async fn index(
             today => today()?,
             assignees => inertia::lazy(actions::people::assignable),
             mentionable => inertia::lazy(actions::people::directory),
-            committees => inertia::lazy(async move || actions::committees::choices(narrowed).await),
+            committees => inertia::lazy(async move || actions::committees::choices(narrowed, viewer).await),
             messages => Locale::of(&request).messages(&["common", "tasks", "committees", "errors"]),
         },
     ))
@@ -112,6 +114,22 @@ async fn open_record(user: &User, panel: Option<Uuid>) -> laravel::Result<Option
 }
 
 pub async fn store(user: Authenticated<User>, Valid(input): Valid<NewTask>) -> laravel::Result<Redirect> {
+    if let Some(parent_id) = input.parent_id
+        && let Some(parent) = Task::find(parent_id).await?
+    {
+        user.authorize(TaskPolicy::work, &parent).await?;
+    }
+    if let Some(committee_id) = input.committee_id
+        && let Some(committee) = Committee::find(committee_id).await?
+    {
+        user.authorize(CommitteePolicy::view, &committee).await?;
+    }
+    if let Some(note_id) = input.source_note_id
+        && let Some(note) = Note::find(note_id).await?
+    {
+        user.authorize(NotePolicy::update, &note).await?;
+    }
+
     let subtask = input.parent_id.is_some();
 
     let Some(task) = actions::tasks::create(&user, input).await? else {
@@ -127,6 +145,13 @@ pub async fn store(user: Authenticated<User>, Valid(input): Valid<NewTask>) -> l
 
 pub async fn update(user: Authenticated<User>, task: Task, Valid(input): Valid<EditTask>) -> laravel::Result<Redirect> {
     user.authorize(TaskPolicy::update, &task).await?;
+
+    if let Some(Some(committee_id)) = input.committee_id.present()
+        && Some(*committee_id) != task.committee_id
+        && let Some(committee) = Committee::find(*committee_id).await?
+    {
+        user.authorize(CommitteePolicy::view, &committee).await?;
+    }
 
     if !actions::committees::takes_work(input.committee_id.present(), task.committee_id).await? {
         invalid!(committee_id => "archived");

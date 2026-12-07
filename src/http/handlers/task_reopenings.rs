@@ -5,7 +5,7 @@ use crate::actions;
 use crate::models::{Task, TaskPolicy, User};
 
 #[laravel::input]
-#[validate(authenticated)]
+#[validate(authorize(TaskPolicy::view, route("task")))]
 pub struct ReopenTask {
     #[validate(required)]
     pub revision: i64,
@@ -16,7 +16,7 @@ pub async fn store(
     task: Task,
     Valid(input): Valid<ReopenTask>,
 ) -> laravel::Result<Redirect> {
-    user.authorize(TaskPolicy::update, &task).await?;
+    user.authorize(TaskPolicy::work, &task).await?;
 
     answer(actions::tasks::reopen(&user, &task, input.revision).await?)
 }

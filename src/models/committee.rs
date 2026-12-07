@@ -1,4 +1,4 @@
-use laravel::auth::policy;
+use laravel::auth::{Access, policy};
 use laravel::db::Condition;
 use laravel::model::{Faker, HasMany, IntoCreate, create, factory, model};
 use laravel::prelude::*;
@@ -6,7 +6,7 @@ use laravel::str::Uuid;
 use laravel::time::{Timestamp, ToSpan};
 use serde::{Deserialize, Serialize};
 
-use crate::models::{Note, Task, TaskStatus, User};
+use crate::models::{Note, Task, TaskStatus, User, ViewerScope};
 use crate::support::committees::search_text;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
@@ -49,6 +49,8 @@ pub struct Committee {
     pub updated_at: Timestamp,
     pub deleted_at: Option<Timestamp>,
 
+    #[has_many(filter = Task::deleted_at.is_null() & Task::parent_id.is_null())]
+    pub tasks: HasMany<Task>,
     // COMM-B02: the four figures a card carries, each over the committee's live top-level tasks.
     #[has_many(filter = Task::deleted_at.is_null() & Task::parent_id.is_null() & Task::status.ne(TaskStatus::Completed))]
     pub open_tasks: HasMany<Task>,
@@ -76,38 +78,88 @@ impl Committee {
     pub fn active() -> Condition {
         Committee::live() & Committee::status.eq(CommitteeStatus::Active)
     }
+
+    /// Filter for committees visible to `viewer`. `None` means the user sees all committees.
+    pub fn visible_to(viewer: Option<ViewerScope>) -> Option<Condition> {
+        let viewer = viewer?;
+        let mut visible = Committee::created_by.eq(viewer.user_id);
+
+        if let Some(tasks) = Task::directly_visible_to(Some(viewer)) {
+            visible |= Committee::tasks.exists_where(tasks);
+        }
+        if let Some(notes) = Note::visible_to(Some(viewer)) {
+            visible |= Committee::notes.exists_where(notes);
+        }
+
+        Some(visible)
+    }
 }
 
 pub struct CommitteePolicy;
 
 #[policy]
 impl CommitteePolicy {
+    fn before(user: &User) -> Option<bool> {
+        user.sees_all().then_some(true)
+    }
+
     pub fn view_any(_user: &User) -> bool {
         true
     }
 
-    pub fn view(_user: &User, _committee: &Committee) -> bool {
-        true
+    pub async fn view(user: &User, committee: &Committee) -> laravel::Result<Access> {
+        if Self::is_visible(user, committee).await? {
+            Ok(Access::allow())
+        } else {
+            Ok(Access::deny_as_not_found())
+        }
     }
 
     pub fn create(_user: &User) -> bool {
-        true
+        false
     }
 
-    pub fn update(_user: &User, _committee: &Committee) -> bool {
-        true
+    pub async fn update(user: &User, committee: &Committee) -> laravel::Result<Access> {
+        Self::read_only(user, committee).await
     }
 
     pub fn update_any(_user: &User) -> bool {
-        true
+        false
     }
 
-    pub fn delete(_user: &User, _committee: &Committee) -> bool {
-        true
+    pub async fn delete(user: &User, committee: &Committee) -> laravel::Result<Access> {
+        Self::read_only(user, committee).await
     }
 
-    pub fn restore(_user: &User, _committee: &Committee) -> bool {
-        true
+    pub async fn restore(user: &User, committee: &Committee) -> laravel::Result<Access> {
+        Self::read_only(user, committee).await
+    }
+}
+
+impl CommitteePolicy {
+    /// ACCESS-I01: a hidden committee is not found; a visible one is read-only.
+    async fn read_only(user: &User, committee: &Committee) -> laravel::Result<Access> {
+        if Self::is_visible(user, committee).await? {
+            Ok(Access::deny("Committees are read-only for your access level."))
+        } else {
+            Ok(Access::deny_as_not_found())
+        }
+    }
+
+    async fn is_visible(user: &User, committee: &Committee) -> laravel::Result<bool> {
+        if user.sees_all() || committee.created_by == Some(user.id) {
+            return Ok(true);
+        }
+
+        let scope = user.viewer_scope().await?;
+        let Some(filter) = Committee::visible_to(scope) else {
+            return Ok(true);
+        };
+
+        Committee::query()
+            .filter(Committee::id.eq(committee.id) & filter)
+            .exists()
+            .await
     }
 }
 

@@ -194,4 +194,56 @@ describe('TaskDetail', () => {
         expect(screen.queryByRole('textbox', { name: 'Task title' })).toBeNull();
         expect(screen.getByRole<HTMLFieldSetElement>('group').disabled).toBe(true);
     });
+
+    it('ACCESS-I07: an assigned task with can_edit=false renders read-only fields and a plain heading', () => {
+        renderWithMessages(
+            <TaskDetail
+                people={[]}
+                committees={[]}
+                task={{ ...record, can_edit: false, can_delete: false }}
+                today={today}
+                api={{ save: () => {}, errors: {}, close: () => {}, settled: (run) => run(), revision: () => 1 }}
+            />,
+        );
+
+        expect(screen.getByRole('heading', { level: 2, name: 'Send the board pack' })).toBeTruthy();
+        expect(screen.queryByRole('textbox', { name: 'Task title' })).toBeNull();
+        expect(screen.getByRole<HTMLFieldSetElement>('group').disabled).toBe(true);
+    });
+
+    it('ACCESS-I04 ACCESS-I07: a subtask_only parent renders only its title and subtasks', () => {
+        renderWithMessages(
+            <TaskDetail
+                people={[]}
+                committees={[]}
+                task={{
+                    ...record,
+                    subtask_only: true,
+                    can_edit: false,
+                    can_delete: false,
+                    can_comment: false,
+                    description: null,
+                    priority: null,
+                    due_date: null,
+                    subtasks: [
+                        {
+                            ...task,
+                            id: 'sub-1',
+                            title: 'Prepare slide 3',
+                            deleted_op_id: null,
+                            can_edit: false,
+                            can_delete: false,
+                        },
+                    ],
+                }}
+                today={today}
+                api={{ save: () => {}, errors: {}, close: () => {}, settled: (run) => run(), revision: () => 1 }}
+            />,
+        );
+
+        expect(screen.getByRole('heading', { level: 2, name: 'Send the board pack' })).toBeTruthy();
+        expect(screen.getByText('Prepare slide 3')).toBeTruthy();
+        expect(screen.queryByRole('group')).toBeNull();
+        expect(screen.queryByRole('textbox', { name: 'Description' })).toBeNull();
+    });
 });

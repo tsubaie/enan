@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use laravel::auth::Authorizable;
 use laravel::db::{self, Builder, Condition};
 use laravel::model::{Relation, create};
 use laravel::pagination::Paginator;
@@ -11,7 +12,7 @@ use serde::Serialize;
 
 use crate::actions::{audit, notes, tasks};
 use crate::models::{
-    AuditEntry, Committee, CommitteePolicy, CommitteeScope, CommitteeStatus, Note, Task, TaskStatus, User,
+    AuditEntry, Committee, CommitteePolicy, CommitteeScope, CommitteeStatus, Note, Task, TaskStatus, User, ViewerScope,
 };
 use crate::support::committees::{CommitteeSort, CommitteeView, search_text};
 use crate::support::search::normalize;
@@ -27,6 +28,7 @@ pub struct CommitteeQuery {
     pub search: Option<String>,
     pub scope: Option<CommitteeScope>,
     pub sort: Option<CommitteeSort>,
+    pub viewer: Option<ViewerScope>,
 }
 
 #[derive(Debug, Default, PartialEq, Eq, Serialize)]
@@ -57,7 +59,7 @@ pub struct NewCommittee {
 }
 
 #[laravel::input(fills = Committee)]
-#[validate(authenticated)]
+#[validate(authorize(CommitteePolicy::view, route("committee")))]
 pub struct EditCommittee {
     #[fill(skip)]
     #[validate(required)]
@@ -119,6 +121,8 @@ pub struct CommitteeDetail {
     pub updated_at: Timestamp,
     pub deleted_op_id: Option<Uuid>,
     pub activity: Vec<audit::Activity>,
+    pub can_edit: bool,
+    pub can_delete: bool,
 }
 
 /// One line of the Activity tab: which kind of record, and the audit log's `kind.verb`.
@@ -176,7 +180,7 @@ pub async fn list(query: &CommitteeQuery) -> laravel::Result<Paginator<Committee
     let today = today()?;
     // COMM-B02: internal committees first in every order, so the two groups never interleave.
     let rows = narrowed(query)
-        .filter(in_view(query.view, today))
+        .filter(in_view(query.view, today, query.viewer))
         .in_order_of(Committee::scope, [CommitteeScope::Internal, CommitteeScope::External]);
 
     let rows = match query.sort {
@@ -188,9 +192,13 @@ pub async fn list(query: &CommitteeQuery) -> laravel::Result<Paginator<Committee
         Some(CommitteeSort::Name) | None => rows,
     };
 
-    let page = counted(rows.order_by(db::raw!("lower(name)")).order_by(Committee::id), today)
-        .paginate(PAGE)
-        .await?;
+    let page = counted(
+        rows.order_by(db::raw!("lower(name)")).order_by(Committee::id),
+        today,
+        query.viewer,
+    )
+    .paginate(PAGE)
+    .await?;
 
     Ok(page.map(CommitteeRow::of))
 }
@@ -215,7 +223,7 @@ pub async fn counts(query: &CommitteeQuery) -> laravel::Result<CommitteeCounts> 
         .select(views.map(|(view, name)| {
             db::expr(
                 narrowed(query)
-                    .filter(in_view(view, today))
+                    .filter(in_view(view, today, query.viewer))
                     .select_column(Committee::id)
                     .select([db::col("*").count()]),
             )
@@ -237,19 +245,29 @@ pub async fn counts(query: &CommitteeQuery) -> laravel::Result<CommitteeCounts> 
     })
 }
 
-pub async fn detail(committee: Committee) -> laravel::Result<CommitteeDetail> {
+pub async fn detail(committee: Committee, viewer: &User) -> laravel::Result<CommitteeDetail> {
+    let scope = viewer.viewer_scope().await?;
     // COMM-B05: the card's figures and the record's are one query's.
-    let counted = counted(Committee::query().filter(Committee::id.eq(committee.id)), today()?)
-        .first_or_fail()
-        .await?;
+    let counted = counted(
+        Committee::query().filter(Committee::id.eq(committee.id)),
+        today()?,
+        scope,
+    )
+    .first_or_fail()
+    .await?;
     let note_count = counted.notes.count();
 
+    let can_edit = viewer.can(CommitteePolicy::update, &committee).await?;
+    let can_delete = viewer.can(CommitteePolicy::delete, &committee).await?;
+
     Ok(CommitteeDetail {
-        tasks: tasks::of_committee(committee.id).await?,
-        notes: notes::of_committee(committee.id).await?,
+        tasks: tasks::of_committee(committee.id, scope).await?,
+        notes: notes::of_committee(committee.id, scope).await?,
         note_count,
-        linked_activity: linked_activity(&committee).await?,
+        linked_activity: linked_activity(&committee, scope).await?,
         activity: audit::history(committee.id, committee.created_at, "", Vec::new()).await?,
+        can_edit,
+        can_delete,
         description: committee.description,
         created_at: committee.created_at,
         updated_at: committee.updated_at,
@@ -497,13 +515,14 @@ pub async fn reorder(user: &User, ids: &[Uuid]) -> laravel::Result<bool> {
 
 /// The committees new work can be given to, by name, and with them the one a list is narrowed to,
 /// which may be archived or in the trash: the pickers leave that one out (COMM-I03).
-pub async fn choices(current: Option<Uuid>) -> laravel::Result<Vec<CommitteeChoice>> {
+pub async fn choices(current: Option<Uuid>, viewer: Option<ViewerScope>) -> laravel::Result<Vec<CommitteeChoice>> {
     let offered = match current {
         Some(current) => Committee::active() | Committee::id.eq(current),
         None => Committee::active(),
     };
     let committees = Committee::query()
         .filter(offered)
+        .filter(Committee::visible_to(viewer))
         .order_by(db::raw!("lower(name)"))
         .order_by(Committee::id)
         .get()
@@ -529,16 +548,22 @@ pub async fn takes_work(sent: Option<&Option<Uuid>>, current: Option<Uuid>) -> l
 /// COMM-B03: the audit entries about the committee and about the tasks and notes that name it,
 /// with the making of each, which the audit log does not hold.
 // shortcut: the newest 50 only, where the original pages by cursor, and every task and note id is bound to the query (PostgreSQL takes 65,535); page when a committee outgrows either.
-async fn linked_activity(committee: &Committee) -> laravel::Result<Vec<LinkedActivity>> {
+async fn linked_activity(committee: &Committee, viewer: Option<ViewerScope>) -> laravel::Result<Vec<LinkedActivity>> {
     // Only what an entry needs: a note's content can be 50,000 characters.
-    let made_at = |table: &'static str| {
-        db::table(table)
-            .filter(db::col("committee_id").eq(committee.id))
-            .select(["id", "created_at"])
-            .get::<(Uuid, Timestamp)>()
-    };
-    let tasks = made_at("tasks").await?;
-    let notes = made_at("notes").await?;
+    let tasks: Vec<(Uuid, Timestamp)> = Task::query()
+        .filter(Task::committee_id.eq(committee.id))
+        .filter(Task::directly_visible_to(viewer))
+        .select_column(Task::id)
+        .select(["id", "created_at"])
+        .get()
+        .await?;
+    let notes: Vec<(Uuid, Timestamp)> = Note::query()
+        .filter(Note::committee_id.eq(committee.id))
+        .filter(Note::visible_to(viewer))
+        .select_column(Note::id)
+        .select(["id", "created_at"])
+        .get()
+        .await?;
 
     let made = |id: Uuid, kind: &'static str, at: Timestamp| LinkedActivity {
         id,
@@ -592,27 +617,40 @@ async fn is_taken(name: &str, except: Option<Uuid>) -> laravel::Result<bool> {
         .await
 }
 
-fn counted(query: Builder<Committee>, today: Date) -> Builder<Committee> {
+fn counted(query: Builder<Committee>, today: Date, viewer: Option<ViewerScope>) -> Builder<Committee> {
+    let task_scope = Task::directly_visible_to(viewer);
+    let note_scope = Note::visible_to(viewer);
+
     query
         .with_count((
-            Committee::open_tasks,
-            Committee::completed_tasks,
-            Committee::overdue_tasks.query(|tasks| tasks.filter(Task::due_date.lt(today))),
-            Committee::today_tasks.query(|tasks| tasks.filter(Task::due_date.eq(today))),
+            Committee::open_tasks.query(|tasks| tasks.filter(task_scope.clone())),
+            Committee::completed_tasks.query(|tasks| tasks.filter(task_scope.clone())),
+            Committee::overdue_tasks.query(|tasks| tasks.filter(Task::due_date.lt(today)).filter(task_scope.clone())),
+            Committee::today_tasks.query(|tasks| tasks.filter(Task::due_date.eq(today)).filter(task_scope.clone())),
             // The notes its tab and the Notes list show: an archived one is in neither.
-            Committee::notes.query(|notes| notes.filter(!Note::archived())),
+            Committee::notes.query(|notes| notes.filter(!Note::archived()).filter(note_scope.clone())),
         ))
-        .with_max(Committee::notes, Note::note_date)
+        .with_max(
+            Committee::notes.query(|notes| notes.filter(note_scope.clone())),
+            Note::note_date,
+        )
 }
 
 fn at_revision(committee: &Committee, revision: i64) -> Builder<Committee> {
     Committee::query().filter(Committee::id.eq(committee.id) & Committee::revision.eq(revision))
 }
 
-fn in_view(view: CommitteeView, today: Date) -> Condition {
+fn in_view(view: CommitteeView, today: Date, viewer: Option<ViewerScope>) -> Condition {
     let open = Task::open() & Task::top_level();
+    let task_scope = Task::directly_visible_to(viewer);
     let holding = |tasks: Condition| {
-        Committee::live() & Committee::id.is_in(Task::query().select_column(Task::committee_id).filter(tasks))
+        Committee::live()
+            & Committee::id.is_in(
+                Task::query()
+                    .select_column(Task::committee_id)
+                    .filter(tasks)
+                    .filter(task_scope.clone()),
+            )
     };
 
     match view {
@@ -631,6 +669,7 @@ fn narrowed(query: &CommitteeQuery) -> Builder<Committee> {
     let phrase = query.search.as_deref().map(|search| normalize(search.trim()));
 
     Committee::query()
+        .filter(Committee::visible_to(query.viewer))
         .filter(
             phrase
                 .filter(|phrase| !phrase.is_empty())

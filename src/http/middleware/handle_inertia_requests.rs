@@ -1,10 +1,9 @@
 use laravel::context;
 use laravel::inertia::{self, Props, props};
 use laravel::prelude::*;
-use laravel::str::Uuid;
 
 use crate::actions;
-use crate::models::User;
+use crate::models::{User, UserPolicy};
 use crate::support::locale::Locale;
 use crate::support::settings::{ARABIC_NUMERALS, NAME, THEME, USER_NUMERALS, WALLPAPER};
 
@@ -17,14 +16,15 @@ struct Nav {
     notifications: u64,
 }
 
-async fn nav(user: Option<Uuid>) -> laravel::Result<Option<Nav>> {
+async fn nav(user: Option<User>) -> laravel::Result<Option<Nav>> {
     let Some(user) = user else {
         return Ok(None);
     };
 
+    let viewer = user.viewer_scope().await?;
     Ok(Some(Nav {
-        tasks: actions::tasks::open_count().await?,
-        notifications: actions::notifications::unread_count(user).await?,
+        tasks: actions::tasks::open_count(viewer).await?,
+        notifications: actions::notifications::unread_count(user.id).await?,
     }))
 }
 
@@ -33,6 +33,7 @@ impl inertia::Middleware for HandleInertiaRequests {
         let locale = Locale::of(request);
         let user: Option<User> = request.user().await?;
 
+        let nav_user = user.clone();
         let user_id = user.as_ref().map(|user| user.id);
         let setting =
             |key: &str, otherwise: &str| context::get_hidden::<String>(key).unwrap_or_else(|| otherwise.to_owned());
@@ -43,13 +44,18 @@ impl inertia::Middleware for HandleInertiaRequests {
             _ => "western",
         };
 
+        let can_administer = match &user {
+            Some(user) => user.can(UserPolicy::view_any, ()).await?,
+            None => false,
+        };
+
         Ok(props! {
             // ADMIN-B07: the workspace's name is a setting once an administrator saved one.
             name => setting(NAME, &laravel::config().app.name),
             user => user.map(|user| serde_json::json!({
-                "name": user.name, "email": user.email, "is_admin": user.is_admin(),
+                "name": user.name, "email": user.email, "can_administer": can_administer,
                 // ADMIN-B58: an administrator sees in the sidebar that a new release waits.
-                "update_available": user.is_admin() && actions::updater::announced(),
+                "update_available": can_administer && actions::updater::announced(),
             })),
             // ACCT-B04: the theme is the member's own, read on the server for every page; dark until they choose.
             theme => setting(THEME, "dark"),
@@ -60,7 +66,7 @@ impl inertia::Middleware for HandleInertiaRequests {
             dir => locale.dir(),
             messages => locale.messages(&["common", "home", "errors"]),
             // TASKS-B17: counted when the page renders, after the handler's own writes...
-            nav => inertia::lazy(async move || nav(user_id).await),
+            nav => inertia::lazy(async move || nav(nav_user).await),
             // NOTIF-B07: the bell's lines, read only when the bell is opened.
             notices => inertia::optional(async move || match user_id {
                 Some(user) => actions::notifications::preview(user).await.map(Some),

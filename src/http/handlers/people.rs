@@ -48,11 +48,13 @@ pub async fn index(
 ) -> laravel::Result<Page> {
     user.authorize(PersonPolicy::view_any, ()).await?;
 
+    let viewer = user.viewer_scope().await?;
     let query = PersonQuery {
         view: filters.view.unwrap_or_default(),
         search: filters.q,
         tag: filters.tag,
         organization: filters.organization,
+        viewer,
     };
     let applied = Applied {
         view: query.view,

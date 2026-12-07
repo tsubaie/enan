@@ -1,6 +1,6 @@
 use std::sync::atomic::{AtomicI64, Ordering};
 
-use laravel::auth::policy;
+use laravel::auth::{Access, policy};
 use laravel::db::Condition;
 use laravel::model::{BelongsTo, Faker, HasMany, IntoCreate, create, factory, model};
 use laravel::prelude::*;
@@ -9,7 +9,7 @@ use laravel::time::civil::Date;
 use laravel::time::{Timestamp, ToSpan};
 use serde::{Deserialize, Serialize};
 
-use crate::models::{Committee, Note, Person, User};
+use crate::models::{Committee, Note, Person, User, ViewerScope};
 use crate::support::tasks::search_text;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
@@ -80,6 +80,16 @@ pub struct Task {
 
 // The framework's soft deletes add the column only, so every query goes through these scopes...
 impl Task {
+    /// ACCESS-B02: a task's definition is changed by whoever created it, or by the full workspace.
+    pub fn editable_by(&self, user: &User) -> bool {
+        user.sees_all() || self.created_by == Some(user.id)
+    }
+
+    /// ACCESS-I06: the tasks `editable_by` the user, as a query condition for bulk writes.
+    pub fn editable_to(user: &User) -> Option<Condition> {
+        (!user.sees_all()).then(|| Task::created_by.eq(user.id))
+    }
+
     pub fn live() -> Condition {
         Task::deleted_at.is_null()
     }
@@ -95,42 +105,156 @@ impl Task {
     pub fn open() -> Condition {
         Task::live() & Task::status.ne(TaskStatus::Completed)
     }
+
+    /// Tasks the viewer created or directly owns (excludes `subtask_only` parents so parent metadata never leaks).
+    pub fn directly_visible_to(viewer: Option<ViewerScope>) -> Option<Condition> {
+        let viewer = viewer?;
+        let own = Task::created_by.eq(viewer.user_id);
+
+        Some(match viewer.person_id {
+            Some(person_id) => own | Task::owner_id.eq(person_id),
+            None => own,
+        })
+    }
+
+    /// Filter for tasks visible in the `All` view, including parent tasks holding a live subtask assigned to `viewer`.
+    pub fn visible_to(viewer: Option<ViewerScope>) -> Option<Condition> {
+        let direct = Self::directly_visible_to(viewer)?;
+        let Some(person_id) = viewer.and_then(|v| v.person_id) else {
+            return Some(direct);
+        };
+
+        // Match TASKS-B05: include parent tasks that hold a live subtask assigned to this person.
+        let holding = Task::query()
+            .select_column(Task::parent_id)
+            .filter(Task::owner_id.eq(person_id) & Task::live());
+
+        Some(direct | Task::id.is_in(holding))
+    }
+    /// True when a scoped viewer only sees this parent task because they own a subtask inside it.
+    pub fn is_subtask_only_for(&self, viewer: Option<ViewerScope>) -> bool {
+        let Some(viewer) = viewer else {
+            return false;
+        };
+
+        self.created_by != Some(viewer.user_id) && (viewer.person_id.is_none() || self.owner_id != viewer.person_id)
+    }
 }
 
 pub struct TaskPolicy;
 
 #[policy]
 impl TaskPolicy {
+    fn before(user: &User, ability: &str) -> Option<bool> {
+        if ability == "comment" {
+            return None;
+        }
+
+        user.sees_all().then_some(true)
+    }
+
     pub fn view_any(_user: &User) -> bool {
         true
     }
 
-    pub fn view(_user: &User, _task: &Task) -> bool {
-        true
+    pub async fn view(user: &User, task: &Task) -> laravel::Result<Access> {
+        if Self::is_visible(user, task).await? {
+            Ok(Access::allow())
+        } else {
+            Ok(Access::deny_as_not_found())
+        }
     }
 
     pub fn create(_user: &User) -> bool {
         true
     }
 
-    pub fn update(_user: &User, _task: &Task) -> bool {
-        true
+    /// Completing, reopening, and working on subtasks of a task the member created or directly owns.
+    /// A member who only owns a child subtask can work on that subtask, not on the parent task itself.
+    pub async fn work(user: &User, task: &Task) -> laravel::Result<Access> {
+        if Self::is_directly_accessible(user, task).await? {
+            Ok(Access::allow())
+        } else if Self::is_visible(user, task).await? {
+            Ok(Access::deny("You only have access to your assigned subtasks."))
+        } else {
+            Ok(Access::deny_as_not_found())
+        }
     }
 
-    pub fn delete(_user: &User, _task: &Task) -> bool {
-        true
+    pub async fn update(user: &User, task: &Task) -> laravel::Result<Access> {
+        Self::creator_only(user, task).await
+    }
+
+    pub async fn delete(user: &User, task: &Task) -> laravel::Result<Access> {
+        Self::creator_only(user, task).await
     }
 
     pub fn delete_any(_user: &User) -> bool {
         true
     }
 
-    pub fn restore(_user: &User, _task: &Task) -> bool {
-        true
+    pub async fn restore(user: &User, task: &Task) -> laravel::Result<Access> {
+        Self::creator_only(user, task).await
     }
 
-    pub fn comment(_user: &User, task: &Task) -> bool {
-        task.deleted_at.is_none()
+    pub async fn comment(user: &User, task: &Task) -> laravel::Result<Access> {
+        if task.deleted_at.is_some() {
+            return Ok(Access::deny("Trashed tasks cannot be commented on."));
+        }
+        if Self::is_directly_accessible(user, task).await? {
+            Ok(Access::allow())
+        } else if Self::is_visible(user, task).await? {
+            Ok(Access::deny("You only have access to your assigned subtasks."))
+        } else {
+            Ok(Access::deny_as_not_found())
+        }
+    }
+}
+
+impl TaskPolicy {
+    async fn is_directly_accessible(user: &User, task: &Task) -> laravel::Result<bool> {
+        if user.sees_all() || task.created_by == Some(user.id) {
+            return Ok(true);
+        }
+
+        let person_id = user.linked_person_id().await?;
+        if person_id.is_some() && task.owner_id == person_id {
+            return Ok(true);
+        }
+
+        if let Some(parent_id) = task.parent_id
+            && let Some(parent) = Task::find(parent_id).await?
+        {
+            return Ok(parent.created_by == Some(user.id) || (person_id.is_some() && parent.owner_id == person_id));
+        }
+
+        Ok(false)
+    }
+
+    async fn is_visible(user: &User, task: &Task) -> laravel::Result<bool> {
+        if Self::is_directly_accessible(user, task).await? {
+            return Ok(true);
+        }
+
+        if let Some(person_id) = user.linked_person_id().await? {
+            return Task::query()
+                .filter(Task::parent_id.eq(task.id) & Task::live() & Task::owner_id.eq(person_id))
+                .exists()
+                .await;
+        }
+
+        Ok(false)
+    }
+
+    async fn creator_only(user: &User, task: &Task) -> laravel::Result<Access> {
+        if task.editable_by(user) {
+            return Ok(Access::allow());
+        }
+        if Self::is_visible(user, task).await? {
+            Ok(Access::deny("Only the creator can modify this task."))
+        } else {
+            Ok(Access::deny_as_not_found())
+        }
     }
 }
 

@@ -1,3 +1,4 @@
+use laravel::auth::Authorizable;
 use laravel::db::{self, Builder, Condition};
 use laravel::model::create;
 use laravel::pagination::Paginator;
@@ -11,7 +12,9 @@ use serde::Serialize;
 use crate::actions::committees::CommitteeChoice;
 use crate::actions::{audit, comments};
 use crate::events::TaskAssigned;
-use crate::models::{Committee, Note, Person, Task, TaskPolicy, TaskPriority, TaskStatus, User};
+use crate::models::{
+    Committee, Note, NotePolicy, Person, Task, TaskPolicy, TaskPriority, TaskStatus, User, ViewerScope,
+};
 use crate::support::tasks::{Band, TaskSort, TaskView, band_of, normalize, search_text, today};
 
 mod completion;
@@ -35,6 +38,7 @@ pub struct TaskQuery {
     pub due: Option<Date>,
     pub owner: Option<Uuid>,
     pub committee: Option<Uuid>,
+    pub viewer: Option<ViewerScope>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -91,7 +95,7 @@ pub struct NewTask {
 }
 
 #[laravel::input]
-#[validate(authenticated)]
+#[validate(authorize(TaskPolicy::view, route("task")))]
 pub struct EditTask {
     #[validate(required)]
     pub revision: i64,
@@ -124,6 +128,9 @@ pub struct TaskRow {
     pub source_note: Option<SourceNote>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub subtasks: Option<Progress>,
+    /// True when the viewer only owns a subtask inside this parent task; all parent metadata is redacted.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub subtask_only: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -159,6 +166,8 @@ pub struct TaskDetail {
     pub activity: Vec<audit::Activity>,
     pub comments: Vec<comments::Posted>,
     pub can_comment: bool,
+    pub can_edit: bool,
+    pub can_delete: bool,
     pub max_pinned_comments: usize,
 }
 
@@ -196,14 +205,37 @@ impl TaskRow {
             priority: task.priority,
             due_date: task.due_date,
             subtasks: None,
+            subtask_only: false,
         }
+    }
+
+    fn for_viewer(task: Task, today: Date, viewer: Option<ViewerScope>) -> Self {
+        if task.is_subtask_only_for(viewer) {
+            return Self {
+                id: task.id,
+                revision: task.revision,
+                title: task.title,
+                description: None,
+                status: TaskStatus::NextAction,
+                priority: None,
+                due_date: None,
+                band: None,
+                owner: None,
+                committee: None,
+                source_note: None,
+                subtasks: None,
+                subtask_only: true,
+            };
+        }
+
+        Self::of(task, today)
     }
 }
 
 pub async fn list(query: &TaskQuery) -> laravel::Result<Paginator<TaskRow>> {
     let today = today()?;
 
-    let rows = narrowed(query).filter(in_view(query.view, today));
+    let rows = narrowed(query, query.view).filter(in_view(query.view, today));
 
     let page = ordered(rows, query.view, query.sort)
         .with((Task::owner, Task::committee, Task::source_note))
@@ -211,16 +243,23 @@ pub async fn list(query: &TaskQuery) -> laravel::Result<Paginator<TaskRow>> {
         .paginate(PAGE)
         .await?;
 
-    Ok(page.map(|task| TaskRow {
-        subtasks: Progress::of(&task),
-        ..TaskRow::of(task, today)
+    Ok(page.map(|task| {
+        let subtasks = (!task.is_subtask_only_for(query.viewer))
+            .then(|| Progress::of(&task))
+            .flatten();
+        TaskRow {
+            subtasks,
+            ..TaskRow::for_viewer(task, today, query.viewer)
+        }
     }))
 }
 
 /// COMM-B03: the first open tasks of a committee, as the tasks list orders and shows them.
-pub async fn of_committee(committee: Uuid) -> laravel::Result<Vec<TaskRow>> {
+pub async fn of_committee(committee: Uuid, viewer: Option<ViewerScope>) -> laravel::Result<Vec<TaskRow>> {
     let today = today()?;
-    let rows = Task::query().filter(Task::committee_id.eq(committee) & in_view(TaskView::All, today));
+    let rows = Task::query()
+        .filter(Task::committee_id.eq(committee) & in_view(TaskView::All, today))
+        .filter(Task::directly_visible_to(viewer));
 
     let tasks = ordered(rows, TaskView::All, None)
         .with((Task::owner, Task::source_note))
@@ -231,9 +270,14 @@ pub async fn of_committee(committee: Uuid) -> laravel::Result<Vec<TaskRow>> {
 
     Ok(tasks
         .into_iter()
-        .map(|task| TaskRow {
-            subtasks: Progress::of(&task),
-            ..TaskRow::of(task, today)
+        .map(|task| {
+            let subtasks = (!task.is_subtask_only_for(viewer))
+                .then(|| Progress::of(&task))
+                .flatten();
+            TaskRow {
+                subtasks,
+                ..TaskRow::for_viewer(task, today, viewer)
+            }
         })
         .collect())
 }
@@ -276,7 +320,7 @@ pub async fn counts(query: &TaskQuery) -> laravel::Result<TaskCounts> {
     })
 }
 
-pub async fn default_view() -> laravel::Result<TaskView> {
+pub async fn default_view(viewer: Option<ViewerScope>) -> laravel::Result<TaskView> {
     // ADMIN-B07: the view an administrator chose (`tasks.default_view`) wins over the one worked out.
     if let Some(view) = laravel::context::get_hidden::<TaskView>(crate::support::settings::TASKS_VIEW) {
         return Ok(view);
@@ -284,6 +328,7 @@ pub async fn default_view() -> laravel::Result<TaskView> {
 
     let due = Task::query()
         .filter(in_view(TaskView::Today, today()?))
+        .filter(Task::directly_visible_to(viewer))
         .exists()
         .await?;
 
@@ -292,8 +337,42 @@ pub async fn default_view() -> laravel::Result<TaskView> {
 
 pub async fn detail(mut task: Task, viewer: &User, can_comment: bool) -> laravel::Result<TaskDetail> {
     let today = today()?;
+    let scope = viewer.viewer_scope().await?;
+    let subtask_only = task.is_subtask_only_for(scope);
+
+    if subtask_only {
+        let person_id = scope.and_then(|s| s.person_id);
+        let (all_subtasks, _) = subtasks::checklist(viewer, &task, today).await?;
+        let own_subtasks = all_subtasks
+            .into_iter()
+            .filter(|subtask| person_id.is_some() && subtask.row.owner.as_ref().map(|o| o.id) == person_id)
+            .collect();
+
+        return Ok(TaskDetail {
+            subtasks: own_subtasks,
+            deleted_subtasks: Vec::new(),
+            activity: Vec::new(),
+            comments: Vec::new(),
+            can_comment: false,
+            can_edit: false,
+            can_delete: false,
+            max_pinned_comments: comments::max_pinned(),
+            created_at: task.created_at,
+            updated_at: task.updated_at,
+            deleted_at: task.deleted_at,
+            deleted_op_id: None,
+            row: TaskRow::for_viewer(task, today, scope),
+        });
+    }
+
+    let can_edit = viewer.can(TaskPolicy::update, &task).await?;
+    let can_delete = viewer.can(TaskPolicy::delete, &task).await?;
     task.load((Task::owner, Task::committee, Task::source_note)).await?;
-    let (subtasks, deleted_subtasks) = subtasks::checklist(&task, today).await?;
+    let hide_source_note = match task.source_note.try_loaded().and_then(Option::as_ref) {
+        Some(note) => !viewer.can(NotePolicy::view, note).await?,
+        None => false,
+    };
+    let (subtasks, deleted_subtasks) = subtasks::checklist(viewer, &task, today).await?;
     // The trashed ones too: when a subtask went to the trash is part of the record's history.
     let parts = Task::query()
         .filter(Task::parent_id.eq(task.id))
@@ -308,18 +387,29 @@ pub async fn detail(mut task: Task, viewer: &User, can_comment: bool) -> laravel
         })
         .collect();
 
+    let created_at = task.created_at;
+    let updated_at = task.updated_at;
+    let deleted_at = task.deleted_at;
+    let deleted_op_id = task.deleted_op_id;
+    let mut row = TaskRow::of(task, today);
+    if hide_source_note {
+        row.source_note = None;
+    }
+
     Ok(TaskDetail {
         subtasks,
         deleted_subtasks,
-        activity: audit::history(task.id, task.created_at, "subtask", parts).await?,
-        comments: comments::list("task", task.id, viewer).await?,
+        activity: audit::history(row.id, created_at, "subtask", parts).await?,
+        comments: comments::list("task", row.id, viewer).await?,
         can_comment,
+        can_edit,
+        can_delete,
         max_pinned_comments: comments::max_pinned(),
-        created_at: task.created_at,
-        updated_at: task.updated_at,
-        deleted_at: task.deleted_at,
-        deleted_op_id: task.deleted_op_id,
-        row: TaskRow::of(task, today),
+        created_at,
+        updated_at,
+        deleted_at,
+        deleted_op_id,
+        row,
     })
 }
 
@@ -557,8 +647,10 @@ pub async fn restore(user: &User, task: &Task, revision: i64, op: Uuid) -> larav
 
 pub async fn delete_many(user: &User, op: Uuid, ids: &[Uuid], reason: Option<String>) -> laravel::Result<u64> {
     // A delete loses nothing a reader wrote and can be undone, so it does not name revisions...
-    let delete = Task::query()
+    let query = Task::query()
         .filter(Task::id.is_in(ids) & Task::live())
+        .filter(Task::editable_to(user));
+    let delete = query
         .update()
         .increment(Task::revision, 1)
         .deleted_at(laravel::now())
@@ -573,11 +665,17 @@ pub async fn delete_many(user: &User, op: Uuid, ids: &[Uuid], reason: Option<Str
             return Ok(0);
         }
 
-        for task in of_operation(op).get().await? {
+        let deleted_tasks = of_operation(op)
+            .filter(Task::id.is_in(ids) & Task::updated_by.eq(user.id))
+            .get()
+            .await?;
+        let deleted_ids: Vec<Uuid> = deleted_tasks.iter().map(|task| task.id).collect();
+
+        for task in deleted_tasks {
             audit::record(user, "task.deleted", task.id, reason.clone()).await?;
         }
 
-        subtasks::trash_under(user, ids, op).await?;
+        subtasks::trash_under(user, &deleted_ids, op).await?;
 
         Ok(deleted)
     })
@@ -586,15 +684,20 @@ pub async fn delete_many(user: &User, op: Uuid, ids: &[Uuid], reason: Option<Str
 
 pub async fn restore_operation(user: &User, op: Uuid) -> laravel::Result<u64> {
     db::transaction(async |_| {
-        let rows = of_operation(op).get().await?;
+        let query = of_operation(op).filter(Task::editable_to(user));
+        let rows = query.get().await?;
 
         Ok(subtasks::restore(user, &rows).await? as u64)
     })
     .await
 }
 
-pub async fn open_count() -> laravel::Result<u64> {
-    Task::query().filter(in_view(TaskView::All, today()?)).count().await
+pub async fn open_count(viewer: Option<ViewerScope>) -> laravel::Result<u64> {
+    Task::query()
+        .filter(in_view(TaskView::All, today()?))
+        .filter(Task::visible_to(viewer))
+        .count()
+        .await
 }
 
 fn at_revision(task: &Task, revision: i64) -> Builder<Task> {
@@ -662,8 +765,23 @@ fn ordered(query: Builder<Task>, view: TaskView, sort: Option<TaskSort>) -> Buil
     query.order_by(Task::id.desc())
 }
 
-fn narrowed(query: &TaskQuery) -> Builder<Task> {
+fn narrowed(query: &TaskQuery, view: TaskView) -> Builder<Task> {
+    // Only the unfiltered `All` view includes `subtask_only` parents; every status/due-date view or
+    // parent-metadata facet uses `directly_visible_to` so parent due dates/status/priority never leak.
+    let visibility = if view == TaskView::All
+        && query.priority.is_none()
+        && query.due.is_none()
+        && query.owner.is_none()
+        && query.committee.is_none()
+        && query.search.as_deref().is_none_or(|s| s.trim().is_empty())
+    {
+        Task::visible_to(query.viewer)
+    } else {
+        Task::directly_visible_to(query.viewer)
+    };
+
     Task::query()
+        .filter(visibility)
         .filter(matching(query.search.as_deref()))
         .filter(query.priority.map(|priority| Task::priority.eq(priority)))
         .filter(query.due.map(|day| Task::due_date.eq(day)))
@@ -682,7 +800,7 @@ fn of_owner(owner: Uuid) -> Condition {
 
 fn tally(query: &TaskQuery, view: TaskView, today: Date, name: &str) -> db::Selection {
     db::expr(
-        narrowed(query)
+        narrowed(query, view)
             .filter(in_view(view, today))
             .select_column(Task::id)
             .select([db::col("*").count()]),

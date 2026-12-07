@@ -4,7 +4,7 @@ use serde::Serialize;
 
 use crate::actions::audit;
 use crate::actions::tasks::{self, NewTask};
-use crate::models::{Note, Task, TaskStatus, User};
+use crate::models::{Note, Task, TaskStatus, User, ViewerScope};
 
 const ATTACHABLE: u64 = 50;
 
@@ -24,9 +24,10 @@ pub struct Attachable {
 }
 
 /// The note's tasks as it lists them: the open ones first, each group in the order it was added.
-pub async fn list(note: &Note) -> laravel::Result<Vec<NoteTask>> {
+pub async fn list(note: &Note, viewer: Option<ViewerScope>) -> laravel::Result<Vec<NoteTask>> {
     let tasks = note
         .tasks()
+        .filter(Task::directly_visible_to(viewer))
         .order_by(Task::status.eq(TaskStatus::Completed).into_expr())
         .order_by(Task::created_at)
         .order_by(Task::id)
@@ -45,9 +46,10 @@ pub async fn list(note: &Note) -> laravel::Result<Vec<NoteTask>> {
 }
 
 /// TASKS-B22: the tasks a note can take: open, on their own, and from no note yet.
-pub async fn attachable() -> laravel::Result<Vec<Attachable>> {
+pub async fn attachable(viewer: Option<ViewerScope>) -> laravel::Result<Vec<Attachable>> {
     let tasks = Task::query()
         .filter(unlinked())
+        .filter(Task::directly_visible_to(viewer))
         .doesnt_have(Task::subtasks)
         .order_by(Task::updated_at.desc())
         .order_by(Task::id)

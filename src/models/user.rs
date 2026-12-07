@@ -1,4 +1,4 @@
-use laravel::auth::{Authenticatable, RememberToken, policy};
+use laravel::auth::{Access, Authenticatable, RememberToken, policy};
 use laravel::db::Condition;
 use laravel::hash::PasswordHash;
 use laravel::model::{Faker, IntoCreate, create, factory, model};
@@ -7,12 +7,29 @@ use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
+use crate::models::Person;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
 pub enum Role {
     Admin,
     #[default]
     Member,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum AccessScope {
+    #[default]
+    Own,
+    All,
+}
+
+/// Resolved identity for ownership-scoped queries (`None` means full workspace visibility).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ViewerScope {
+    pub user_id: Uuid,
+    pub person_id: Option<Uuid>,
 }
 
 #[model]
@@ -31,6 +48,8 @@ pub struct User {
     #[default]
     pub role: Role,
     #[default]
+    pub access_scope: AccessScope,
+    #[default]
     pub is_active: bool,
     /// ADMIN-B65: the Google account this member signs in with, once they have used it.
     #[serde(skip)]
@@ -42,6 +61,30 @@ pub struct User {
 impl User {
     pub fn is_admin(&self) -> bool {
         self.is_active && self.role == Role::Admin
+    }
+
+    pub fn sees_all(&self) -> bool {
+        self.is_admin() || self.access_scope == AccessScope::All
+    }
+
+    pub async fn linked_person_id(&self) -> laravel::Result<Option<Uuid>> {
+        Ok(Person::query()
+            .filter(Person::live() & Person::user_id.eq(self.id))
+            .first()
+            .await?
+            .map(|person| person.id))
+    }
+
+    /// Returns `None` when the user sees the whole workspace, or their resolved `(user_id, person_id)`.
+    pub async fn viewer_scope(&self) -> laravel::Result<Option<ViewerScope>> {
+        if self.sees_all() {
+            return Ok(None);
+        }
+
+        Ok(Some(ViewerScope {
+            user_id: self.id,
+            person_id: self.linked_person_id().await?,
+        }))
     }
 
     /// ADMIN-B04: the administrators who can still sign in.
@@ -66,6 +109,18 @@ impl UserPolicy {
     pub fn update(user: &User, _member: &User) -> bool {
         user.is_admin()
     }
+
+    /// ADMIN-B03: the changed hash signs its owner out before the page could show it, so one's own
+    /// password changes on the account page.
+    pub fn reset_password(user: &User, member: &User) -> Access {
+        if !user.is_admin() {
+            Access::deny("This action is unauthorized.")
+        } else if member.id == user.id {
+            Access::deny("Change your own password on the account page.")
+        } else {
+            Access::allow()
+        }
+    }
 }
 
 #[factory(User)]
@@ -78,11 +133,16 @@ impl UserFactory {
             email: fake.unique().email(),
             email_verified_at: laravel::now(),
             password: "password",
+            access_scope: AccessScope::All,
         })
     }
 
     pub fn admin(self) -> Self {
-        self.state(|user, _| user.role(Role::Admin))
+        self.state(|user, _| user.role(Role::Admin).access_scope(AccessScope::All))
+    }
+
+    pub fn scoped(self) -> Self {
+        self.state(|user, _| user.access_scope(AccessScope::Own))
     }
 
     pub fn inactive(self) -> Self {
