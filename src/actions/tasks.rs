@@ -521,28 +521,38 @@ pub async fn delete(
 }
 
 pub async fn restore(user: &User, task: &Task, revision: i64, op: Uuid) -> laravel::Result<Write> {
-    db::transaction(async |_| {
-        let removed = at_revision(task, revision)
-            .filter(Task::deleted_op_id.eq(op))
-            .exists()
-            .await?;
+    let mut tx = db::begin().await?;
+    let outcome = tx
+        .scope(async |_| {
+            let removed = at_revision(task, revision)
+                .filter(Task::deleted_op_id.eq(op))
+                .exists()
+                .await?;
 
-        if !removed {
-            return Ok(Write::Stale);
-        }
+            if !removed {
+                return Ok(Write::Stale);
+            }
 
-        let rows = of_operation(op)
-            .filter(Task::id.eq(task.id) | Task::parent_id.eq(task.id))
-            .get()
-            .await?;
+            let rows = of_operation(op)
+                .filter(Task::id.eq(task.id) | Task::parent_id.eq(task.id))
+                .get()
+                .await?;
 
-        if subtasks::restore(user, &rows).await? < rows.len() {
-            return Ok(Write::Refused);
-        }
+            if subtasks::restore(user, &rows).await? < rows.len() {
+                return Ok(Write::Refused);
+            }
 
-        Ok(Write::Done)
-    })
-    .await
+            Ok(Write::Done)
+        })
+        .await?;
+
+    if outcome == Write::Done {
+        tx.commit().await?;
+    } else {
+        tx.rollback().await?;
+    }
+
+    Ok(outcome)
 }
 
 pub async fn delete_many(user: &User, op: Uuid, ids: &[Uuid], reason: Option<String>) -> laravel::Result<u64> {

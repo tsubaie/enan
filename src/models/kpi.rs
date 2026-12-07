@@ -73,6 +73,11 @@ pub struct Kpi {
     /// KPIS-B30: whether the owner is reminded of a period that has no reading yet.
     #[default]
     pub reminders_enabled: bool,
+    /// KPIS-B30: tracks the last period reminder independently of the 30-day notification purge.
+    #[serde(skip)]
+    pub last_reminded_at: Option<Date>,
+    #[serde(skip)]
+    pub last_reminded_owner_id: Option<Uuid>,
     #[default]
     #[serde(skip)]
     pub search_text: String,

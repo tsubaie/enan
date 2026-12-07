@@ -242,11 +242,11 @@ fn docx(document: &Document) -> laravel::Result<Vec<u8>> {
     word.put(
         word.paragraph()
             .style("Title")
-            .add_run(Run::new().add_text(document.title)),
+            .add_run(Run::new().add_text(xml_text(document.title))),
     );
     word.put(
         word.paragraph()
-            .add_run(Run::new().add_text(document.subtitle).color("666666")),
+            .add_run(Run::new().add_text(xml_text(document.subtitle)).color("666666")),
     );
     word.blocks(parse_document(&arena, document.markdown, &options()), 0, false);
 
@@ -421,7 +421,8 @@ impl Word {
 
         match self.mark.take() {
             Some(Mark::Listed(numbering, level)) => {
-                paragraph.numbering(NumberingId::new(numbering), IndentLevel::new(level))
+                // `levels()` defines OOXML numbering levels 0..=8.
+                paragraph.numbering(NumberingId::new(numbering), IndentLevel::new(level.min(8)))
             }
             Some(Mark::Task(done)) => paragraph
                 .indent(Some(indent), Some(SpecialIndentType::Hanging(360)), None, None)
@@ -445,7 +446,7 @@ impl Word {
             if index > 0 {
                 run = run.add_break(BreakType::TextWrapping);
             }
-            run = run.add_text(line);
+            run = run.add_text(xml_text(line));
         }
 
         let paragraph = Paragraph::new().add_run(run);
@@ -460,7 +461,7 @@ impl Word {
 fn inlines<'a>(parent: &'a AstNode<'a>, face: &Face, mut paragraph: Paragraph) -> Paragraph {
     for node in parent.children() {
         let said = |text: &str, face: &Face, paragraph: Paragraph| {
-            let run = styled(Run::new().add_text(text), face);
+            let run = styled(Run::new().add_text(xml_text(text)), face);
 
             match &face.link {
                 Some(url) => paragraph.add_hyperlink(Hyperlink::new(url, HyperlinkType::External).add_run(run)),
@@ -519,6 +520,13 @@ fn inlines<'a>(parent: &'a AstNode<'a>, face: &Face, mut paragraph: Paragraph) -
     }
 
     paragraph
+}
+
+/// Strips XML 1.0 illegal control characters so Word never rejects the generated `.docx`.
+fn xml_text(text: &str) -> String {
+    text.chars()
+        .filter(|letter| !letter.is_control() || matches!(letter, '\t' | '\n' | '\r'))
+        .collect()
 }
 
 fn styled(mut run: Run, face: &Face) -> Run {

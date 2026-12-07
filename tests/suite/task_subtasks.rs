@@ -406,3 +406,31 @@ async fn tasks_b09_grouping_refuses_a_parent_or_a_subtask_by_name(app: Applicati
 
     Ok(())
 }
+
+#[laravel::test]
+async fn tasks_b09_grouping_refuses_a_task_with_a_trashed_subtask(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let parent = Task::factory().titled("Has trashed subtask").create().await?;
+    let subtask = Task::factory().subtask_of(&parent).create().await?;
+    let plain = Task::factory().create().await?;
+
+    app.delete(route!(tasks::destroy, &subtask)?)
+        .acting_as(&user)
+        .from(&route!(tasks::index)?)
+        .json(json!({"revision": 1, "op": OP}))
+        .await
+        .assert_redirect_to(route!(tasks::index)?);
+
+    app.post(route!(task_groups::store)?)
+        .acting_as(&user)
+        .from(&route!(tasks::index)?)
+        .json(json!({"title": "Board meeting", "ids": [parent.id, plain.id]}))
+        .await
+        .assert_invalid(&["ids"])
+        .assert_session_has("inertia.flash_data.refused", ["Has trashed subtask"]);
+
+    assert_eq!(reloaded(&parent).await?.parent_id, None);
+    assert_eq!(reloaded(&plain).await?.parent_id, None);
+
+    Ok(())
+}
