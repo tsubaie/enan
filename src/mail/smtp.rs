@@ -3,9 +3,11 @@ use std::net::{IpAddr, ToSocketAddrs};
 use std::time::Duration;
 
 use laravel::mail::{Email, SentMessage, Transport};
+use laravel::prelude::*;
 use laravel::task;
 use lettre::message::{Mailbox, MultiPart};
 use lettre::transport::smtp::authentication::Credentials;
+use lettre::transport::smtp::client::{Tls, TlsParameters};
 use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
 
 use crate::actions::{mail_settings, settings};
@@ -56,16 +58,28 @@ impl Transport for SmtpTransport {
         .map_err(|_| MailFailure("rejected"))?;
 
         let port = u16::try_from(server.port).unwrap_or(587);
-
-        ensure_public_host(&server.host, port).await?;
+        let pinned = resolve_public_ip(&server.host, port).await?;
 
         // ADMIN-B61: port 465 is TLS from the first byte; any other port must upgrade with STARTTLS.
-        let relay = if server.port == 465 {
-            AsyncSmtpTransport::<Tokio1Executor>::relay(&server.host)
-        } else {
-            AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&server.host)
+        // Pinning the validated IP avoids a second DNS lookup (DNS rebinding) while keeping SNI on server.host.
+        let relay = match pinned {
+            Some(ip) => {
+                let tls = TlsParameters::new(server.host.clone()).map_err(|_| MailFailure("tls"))?;
+                let tls = if server.port == 465 {
+                    Tls::Wrapper(tls)
+                } else {
+                    Tls::Required(tls)
+                };
+
+                AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(ip.to_string()).tls(tls)
+            }
+            None => if server.port == 465 {
+                AsyncSmtpTransport::<Tokio1Executor>::relay(&server.host)
+            } else {
+                AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&server.host)
+            }
+            .map_err(|_| MailFailure("tls"))?,
         }
-        .map_err(|_| MailFailure("tls"))?
         .port(port)
         .timeout(Some(Duration::from_secs(20)));
 
@@ -123,17 +137,19 @@ pub fn is_blocked_host(host: &str) -> bool {
     host.parse::<IpAddr>().is_ok_and(is_non_public_ip)
 }
 
-async fn ensure_public_host(host: &str, port: u16) -> laravel::Result<()> {
+async fn resolve_public_ip(host: &str, port: u16) -> laravel::Result<Option<IpAddr>> {
     if laravel::config().section::<MailServer>().allow_private {
-        return Ok(());
+        return Ok(None);
     }
     if is_blocked_host(host) {
         return Err(MailFailure("network").into());
     }
 
     let target = (host.to_owned(), port);
-    let addresses = task::spawn_blocking(move || target.to_socket_addrs().map(|iter| iter.collect::<Vec<_>>()))
+    let lookup = task::spawn_blocking(move || target.to_socket_addrs().map(|iter| iter.collect::<Vec<_>>()));
+    let addresses = task::timeout(5.seconds(), lookup)
         .await
+        .map_err(|_| MailFailure("network"))?
         .map_err(|_| MailFailure("network"))?
         .map_err(|_| MailFailure("network"))?;
 
@@ -141,7 +157,7 @@ async fn ensure_public_host(host: &str, port: u16) -> laravel::Result<()> {
         return Err(MailFailure("network").into());
     }
 
-    Ok(())
+    Ok(Some(addresses[0].ip()))
 }
 
 fn is_non_public_ip(ip: IpAddr) -> bool {
@@ -166,6 +182,42 @@ fn is_non_public_ip(ip: IpAddr) -> bool {
                 || v6.is_multicast()
                 || (first & 0xfe00) == 0xfc00
                 || (first & 0xffc0) == 0xfe80
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn non_public_ips_are_classified_and_public_ips_pass() {
+        for blocked in [
+            "127.0.0.1",
+            "10.0.0.1",
+            "172.16.0.1",
+            "192.168.1.1",
+            "169.254.169.254",
+            "100.64.0.1",
+            "0.0.0.0",
+            "224.0.0.1",
+            "192.0.2.1",
+            "::1",
+            "::",
+            "fc00::1",
+            "fd12:3456::1",
+            "fe80::1",
+            "ff02::1",
+            "::ffff:127.0.0.1",
+            "::ffff:169.254.169.254",
+        ] {
+            let ip: IpAddr = blocked.parse().expect("valid IP");
+            assert!(is_non_public_ip(ip), "{blocked} should be blocked");
+        }
+
+        for public in ["1.1.1.1", "8.8.8.8", "93.184.216.34", "2606:4700:4700::1111"] {
+            let ip: IpAddr = public.parse().expect("valid IP");
+            assert!(!is_non_public_ip(ip), "{public} should be allowed");
         }
     }
 }
