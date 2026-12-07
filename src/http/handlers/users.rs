@@ -1,11 +1,22 @@
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
+use laravel::str::Uuid;
 use laravel::validation::invalid;
+use serde::{Deserialize, Serialize};
 
 use crate::actions;
-use crate::actions::users::Refused;
+use crate::actions::users::{DirectoryLink, Refused};
 use crate::models::{Role, User, UserPolicy};
 use crate::support::locale::Locale;
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum DirectoryChoice {
+    #[default]
+    Create,
+    Link,
+    None,
+}
 
 #[laravel::input]
 #[validate(authorize(UserPolicy::create))]
@@ -18,6 +29,9 @@ pub struct NewUser {
     pub email: String,
     #[serde(default)]
     pub role: Role,
+    #[serde(default)]
+    pub directory: DirectoryChoice,
+    pub person_id: Option<Uuid>,
 }
 
 #[laravel::input]
@@ -38,14 +52,24 @@ pub async fn index(user: Authenticated<User>, request: Request) -> laravel::Resu
         "admin/Users",
         props! {
             members => actions::users::list().await?,
-            people => inertia::defer(actions::people::directory),
+            people => inertia::defer(actions::users::linkable_people),
             messages => Locale::of(&request).messages(&["common", "admin", "account", "auth", "errors"]),
         },
     ))
 }
 
 pub async fn store(user: Authenticated<User>, Valid(input): Valid<NewUser>) -> laravel::Result<Redirect> {
-    let (_, password) = actions::users::create(&user, &input.name, &input.email, input.role).await?;
+    let directory = match (input.directory, input.person_id) {
+        (DirectoryChoice::Create, _) => DirectoryLink::Create,
+        (DirectoryChoice::Link, Some(person_id)) => DirectoryLink::Link(person_id),
+        (DirectoryChoice::Link, None) => invalid!(person_id => "person_taken"),
+        (DirectoryChoice::None, _) => DirectoryLink::None,
+    };
+
+    let (_, password) = match actions::users::create(&user, &input.name, &input.email, input.role, directory).await? {
+        Ok(created) => created,
+        Err(outcome) => return refused(Err(outcome)),
+    };
 
     // ADMIN-B03: the temporary password is shown once, and is never stored where a page could read it again.
     inertia::flash("temporary_password", password)?;

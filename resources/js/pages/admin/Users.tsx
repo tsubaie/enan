@@ -27,7 +27,8 @@ type Member = {
     is_active: boolean;
     person: { id: string; name: string } | null;
 };
-type Person = { id: string; full_name: string };
+type Person = { id: string; full_name: string; email: string | null; user_id: string | null };
+type DirectoryChoice = 'create' | 'link' | 'none';
 type Props = { members: Member[]; people?: Person[] };
 
 const NONE = 'none';
@@ -108,7 +109,7 @@ export default function Users({ members, people }: Props) {
             <Dialog open={adding} onOpenChange={setAdding}>
                 <DialogContent closeLabel={c('close')}>
                     <DialogTitle>{t('addUser')}</DialogTitle>
-                    <NewMember />
+                    {adding && <NewMember people={people} />}
                 </DialogContent>
             </Dialog>
             <Dialog open={Boolean(member)} onOpenChange={(open) => !open && setSelected(null)}>
@@ -152,12 +153,17 @@ function useTemporaryPassword() {
     return typeof flash.temporary_password === 'string' ? flash.temporary_password : null;
 }
 
-export function NewMember() {
+export function NewMember({ people }: { people?: Person[] }) {
     const t = useTranslations('admin');
     const a = useTranslations('auth');
     const c = useTranslations('common');
     const errors = useTranslations('errors');
     const roles = useRoles();
+    const unlinked = people?.filter((person) => person.user_id === null) ?? [];
+    const [directory, setDirectory] = useState<DirectoryChoice>('create');
+    const [personId, setPersonId] = useState('');
+    const [name, setName] = useState('');
+    const [email, setEmail] = useState('');
     const [role, setRole] = useState<Role>('member');
     const [done, setDone] = useState(false);
     const password = useTemporaryPassword();
@@ -165,6 +171,21 @@ export function NewMember() {
     if (done && password) {
         return <TemporaryPassword password={password} />;
     }
+
+    const directoryChoices: { value: DirectoryChoice; label: string; text: string }[] = [
+        { value: 'create', label: t('directoryCreate'), text: t('directoryCreate') },
+        { value: 'link', label: t('directoryLink'), text: t('directoryLink') },
+        { value: 'none', label: t('directoryNone'), text: t('directoryNone') },
+    ];
+    const pickPerson = (nextId: string) => {
+        setPersonId(nextId);
+        const chosen = unlinked.find((person) => person.id === nextId);
+
+        if (chosen) {
+            setName(chosen.full_name);
+            setEmail(chosen.email ?? '');
+        }
+    };
 
     return (
         <Form
@@ -176,8 +197,60 @@ export function NewMember() {
         >
             {({ errors: failed, processing }) => (
                 <>
+                    <Field label={t('directoryProfile')}>
+                        {(control) => (
+                            <ChoiceSelect
+                                id={control.id}
+                                name="directory"
+                                label={t('directoryProfile')}
+                                items={directoryChoices}
+                                value={directory}
+                                onChange={(next) => {
+                                    setDirectory(next);
+                                    if (next !== 'link') {
+                                        setPersonId('');
+                                    }
+                                }}
+                            />
+                        )}
+                    </Field>
+                    {directory === 'link' && (
+                        <Field label={t('linkedPerson')} error={failed.person_id && errors('rule_violation')}>
+                            {(control) =>
+                                people === undefined ? (
+                                    <p className="text-sm text-text-muted">{c('loading')}</p>
+                                ) : unlinked.length > 0 ? (
+                                    <ChoiceSelect
+                                        id={control.id}
+                                        name="person_id"
+                                        label={t('linkedPerson')}
+                                        items={[
+                                            { value: '', label: t('choosePerson'), text: t('choosePerson') },
+                                            ...unlinked.map((person) => ({
+                                                value: person.id,
+                                                label: person.full_name,
+                                                text: person.full_name,
+                                            })),
+                                        ]}
+                                        value={personId}
+                                        onChange={pickPerson}
+                                    />
+                                ) : (
+                                    <p className="text-sm text-text-muted">{t('noUnlinkedPeople')}</p>
+                                )
+                            }
+                        </Field>
+                    )}
                     <Field label={t('name')} error={failed.name && errors('validation_failed')}>
-                        {(control) => <Input name="name" required {...control} />}
+                        {(control) => (
+                            <Input
+                                name="name"
+                                value={name}
+                                onChange={(event) => setName(event.target.value)}
+                                required
+                                {...control}
+                            />
+                        )}
                     </Field>
                     <Field
                         label={a('email')}
@@ -185,7 +258,16 @@ export function NewMember() {
                             failed.email && (failed.email === 'email_taken' ? errors('email_taken') : a('emailInvalid'))
                         }
                     >
-                        {(control) => <Input name="email" type="email" required {...control} />}
+                        {(control) => (
+                            <Input
+                                name="email"
+                                type="email"
+                                value={email}
+                                onChange={(event) => setEmail(event.target.value)}
+                                required
+                                {...control}
+                            />
+                        )}
                     </Field>
                     <Field label={t('role')}>
                         {(control) => (
@@ -199,7 +281,7 @@ export function NewMember() {
                             />
                         )}
                     </Field>
-                    <Button disabled={processing} type="submit">
+                    <Button disabled={processing || (directory === 'link' && !personId)} type="submit">
                         {processing ? c('saving') : t('addUser')}
                     </Button>
                 </>

@@ -62,7 +62,7 @@ Status: **done**, **partly** (what is missing), **left out** (why).
 - ADMIN-B03 **partly.** `/admin/users` lists members, adds one with a temporary password shown once, edits the name, the role and whether the member is active, and makes a new temporary password, for anyone but oneself (one's own password changes on the account page). Nobody deactivates their own account (ACCT-B07). A deactivated member is signed out at their next request and is sent no sign-in code. Missing: an administrator seeing and ending another member's sessions one by one (deactivating or resetting a password ends them all). An address another member holds is refused as taken, in those words, and not as malformed.
 - ADMIN-B04 **done.** The last active administrator cannot be demoted or deactivated.
 - ADMIN-B05 **done** in [account.md](account.md).
-- ADMIN-B06 **done.** The edit dialog links a member to one person; a person already linked is refused. A new member is linked at once to the unlinked person in the directory who has the same email, if there is one.
+- ADMIN-B06 **done.** The edit dialog links a member to one person; a person already linked is refused. Adding a member defaults to linking an unlinked live person with the same email (case-insensitive) or creating a new internal assignable person in the same transaction, and also lets the administrator explicitly link an existing unlinked person (pre-filling name and email) or create an account without a directory profile. From a live unlinked person's record in People, an administrator can also grant workspace access directly (`POST /people/{person}/user`) and receive the one-time temporary password.
 
 ### Settings
 
