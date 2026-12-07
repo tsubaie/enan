@@ -53,15 +53,28 @@ export default function Backups({ backups, in_progress = false }: Props) {
             return;
         }
 
-        if (!in_progress && status !== 'backup-started') {
-            // Poll once more in case the job finished right as the page reloaded.
+        if (!in_progress && !pending) {
+            // Poll once more in case the job finished right as the page reloaded; stop if it failed/ended without a new backup.
             const check = window.setTimeout(() => {
-                router.reload({ only: ['backups', 'in_progress'] });
+                router.reload({
+                    only: ['backups', 'in_progress'],
+                    onSuccess: (page) => {
+                        const next = page.props as unknown as Props;
+                        const nextLatest = next.backups[0]?.id ?? null;
+
+                        if (!next.in_progress && (!nextLatest || nextLatest === baselineId)) {
+                            setPhase('idle');
+                        }
+                    },
+                    onError: () => setPhase('idle'),
+                    onHttpException: () => setPhase('idle'),
+                    onNetworkError: () => setPhase('idle'),
+                });
             }, 800);
 
             return () => window.clearTimeout(check);
         }
-    }, [phase, in_progress, latestId, baselineId, status]);
+    }, [phase, in_progress, pending, latestId, baselineId]);
 
     // Smoothly advance the bar and poll the server while the backup job is running.
     useEffect(() => {
@@ -110,7 +123,7 @@ export default function Backups({ backups, in_progress = false }: Props) {
         setHighlightedId(null);
         setPhase('running');
         setProgress(18);
-        send({ url: '/admin/backups', method: 'post' });
+        send({ url: '/admin/backups', method: 'post', fail: () => setPhase('idle') });
     };
 
     return (

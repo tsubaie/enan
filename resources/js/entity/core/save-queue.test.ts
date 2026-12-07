@@ -132,4 +132,26 @@ describe('save queue', () => {
         expect(await queue.settle()).toBe(true);
         expect(states.at(-1)).toBe('idle');
     });
+
+    it('EP-B10: fixing a validation error saves immediately without clicking Retry', async () => {
+        const { calls, states, queue } = setup();
+
+        queue.save(task, { title: '' });
+        calls[0]?.done.reject(new SaveError('invalid', { title: 'required' }));
+        await tick();
+
+        expect(states).toEqual(['saving', 'error']);
+
+        queue.save(task, { title: 'Fixed' });
+        await tick();
+
+        expect(calls).toHaveLength(2);
+        expect(calls[1]?.input).toEqual({ title: 'Fixed' });
+
+        calls[1]?.done.resolve({ id: 'a', revision: 2 });
+        await tick();
+
+        expect(states).toEqual(['saving', 'error', 'saving', 'saved']);
+        expect(await queue.settle()).toBe(true);
+    });
 });

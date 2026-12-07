@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import { posted, server } from '@/testing/inertia';
@@ -109,6 +110,28 @@ describe('KpiTargets', () => {
         expect(screen.getByRole('table', { name: 'Quarterly targets for Revenue' })).toBeTruthy();
         expect(screen.getByText('50%')).toBeTruthy();
         expect(screen.queryByRole('button', { name: 'Set year' })).toBeNull();
+    });
+
+    it('KPIS-B08: switching frequency from quarterly to monthly resizes draft so months 5-12 are editable', () => {
+        function Switchable() {
+            const [frequency, setFrequency] = useState<'quarterly' | 'monthly'>('quarterly');
+
+            return (
+                <>
+                    <button type="button" onClick={() => setFrequency('monthly')}>
+                        Switch to monthly
+                    </button>
+                    <KpiTargets kpi={{ ...kpi, frequency }} today="2026-08-10" editable={true} />
+                </>
+            );
+        }
+
+        renderWithMessages(<Switchable />);
+        fireEvent.click(screen.getByRole('button', { name: 'Switch to monthly' }));
+
+        const may = screen.getByLabelText('May') as HTMLInputElement;
+        fireEvent.change(may, { target: { value: '75' } });
+        expect(may.value).toBe('75');
     });
 });
 
