@@ -193,6 +193,9 @@ export function useRecord<D extends Revised, P extends object>(record: D, option
                 discarding.current = true;
                 queue.discard();
                 action?.();
+                window.setTimeout(() => {
+                    discarding.current = false;
+                }, 0);
             } else if (how === 'retry') {
                 void retryQueue()
                     .then(() => queue.settle())
