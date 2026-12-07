@@ -211,3 +211,45 @@ async fn notif_b19_a_late_task_given_to_someone_else_tells_its_new_owner(app: Ap
 
     Ok(())
 }
+
+#[laravel::test]
+async fn kpis_b30_quarterly_kpi_is_not_reminded_again_after_30_day_notification_purge(
+    app: Application,
+) -> laravel::Result<()> {
+    let (owner, person) = member("Amal Hassan").await?;
+    let (second, second_person) = member("Sara Ali").await?;
+
+    app.travel_to("2026-01-02T08:00:00Z".parse::<Timestamp>()?);
+    let kpi = create!(Kpi::factory() {
+        owner_id: person.id,
+        frequency: app::models::Frequency::Quarterly,
+    })
+    .await?;
+
+    app.job(SendKpiReminders).await.assert_succeeded();
+    assert_eq!(kinds(&owner).await?, vec![NotificationKind::KpiReadingDue]);
+
+    // Read and purge after 31 days (still inside Q1): no duplicate reminder is sent.
+    Notification::query()
+        .filter(Notification::user_id.eq(owner.id))
+        .update()
+        .read_at(laravel::now())
+        .await?;
+    app.travel(31.days());
+    app.job(PurgeNotifications).await.assert_succeeded();
+    assert_eq!(Notification::query().count().await?, 0);
+
+    app.job(SendKpiReminders).await.assert_succeeded();
+    assert_eq!(kinds(&owner).await?, vec![]);
+
+    // Reassigning the KPI to another owner still notifies the new owner once for the quarter.
+    Kpi::query()
+        .filter(Kpi::id.eq(kpi.id))
+        .update()
+        .owner_id(second_person.id)
+        .await?;
+    app.job(SendKpiReminders).await.assert_succeeded();
+    assert_eq!(kinds(&second).await?, vec![NotificationKind::KpiReadingDue]);
+
+    Ok(())
+}

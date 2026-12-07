@@ -171,7 +171,9 @@ pub async fn kpis() -> laravel::Result<()> {
         };
         let read = latest_reading.get(&kpi.id).is_some_and(|date| *date >= opens);
         let cutoff = midnight(opens, &zone)?;
-        let reminded = latest_reminded.get(&(kpi.id, user_id)).is_some_and(|at| *at >= cutoff);
+        let reminded = (kpi.last_reminded_at.is_some_and(|at| at >= opens)
+            && kpi.last_reminded_owner_id == Some(owner))
+            || latest_reminded.get(&(kpi.id, user_id)).is_some_and(|at| *at >= cutoff);
 
         if read || reminded {
             continue;
@@ -184,6 +186,12 @@ pub async fn kpis() -> laravel::Result<()> {
             &[owner],
         )
         .await?;
+        Kpi::query()
+            .filter(Kpi::id.eq(kpi.id))
+            .update()
+            .last_reminded_at(today)
+            .last_reminded_owner_id(owner)
+            .await?;
     }
 
     Ok(())

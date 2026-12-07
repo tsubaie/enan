@@ -139,9 +139,11 @@ pub async fn restore(user: &User, rows: &[Task]) -> laravel::Result<usize> {
             restore = restore.sort_order(next_order(Some(parent)).await?);
         }
 
-        restored += usize::try_from(restore.await?).unwrap_or(0);
-
-        audit::record(user, "task.restored", row.id, None).await?;
+        let changed = usize::try_from(restore.await?).unwrap_or(0);
+        if changed > 0 {
+            restored += changed;
+            audit::record(user, "task.restored", row.id, None).await?;
+        }
     }
 
     Ok(restored)
@@ -199,8 +201,9 @@ pub async fn reorder(user: &User, parent: &Task, ids: &[Uuid]) -> laravel::Resul
 
 pub async fn group(user: &User, title: String, ids: &[Uuid]) -> laravel::Result<Grouping> {
     let chosen = Task::query().filter(Task::id.is_in(ids)).get().await?;
+    // Match PostgreSQL's `tasks_depth_check()` trigger, which inspects all rows including trashed subtasks.
     let parents: HashSet<Uuid> = Task::query()
-        .filter(Task::parent_id.is_in(ids) & Task::live())
+        .filter(Task::parent_id.is_in(ids))
         .get()
         .await?
         .iter()
