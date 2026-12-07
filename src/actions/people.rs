@@ -8,7 +8,7 @@ use laravel::validation::Sometimes;
 use serde::Serialize;
 
 use crate::actions::{audit, comments};
-use crate::models::{Note, Person, PersonKind, PersonPolicy, Task, TaskStatus, User};
+use crate::models::{Note, Person, PersonKind, PersonPolicy, Role, Task, TaskStatus, User};
 use crate::support::people::{PersonView, search_text};
 use crate::support::search::normalize;
 use crate::support::tasks::{Band, band_of, today};
@@ -117,6 +117,14 @@ pub struct MentioningNote {
 }
 
 #[derive(Debug, Serialize)]
+pub struct PersonAccount {
+    pub id: Uuid,
+    pub email: String,
+    pub role: Role,
+    pub is_active: bool,
+}
+
+#[derive(Debug, Serialize)]
 pub struct PersonDetail {
     #[serde(flatten)]
     pub row: PersonRow,
@@ -132,6 +140,10 @@ pub struct PersonDetail {
     pub comments: Vec<comments::Posted>,
     pub can_comment: bool,
     pub max_pinned_comments: usize,
+    /// ADMIN-B06: linked workspace account, shown only to administrators.
+    pub account: Option<PersonAccount>,
+    /// ADMIN-B06: whether the viewer may grant workspace access to this person.
+    pub can_grant_access: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -313,6 +325,17 @@ pub async fn detail(person: Person, viewer: &User, can_comment: bool) -> laravel
         })
         .collect();
 
+    let account = match (viewer.is_admin(), person.user_id) {
+        (true, Some(user_id)) => User::find(user_id).await?.map(|member| PersonAccount {
+            id: member.id,
+            email: member.email,
+            role: member.role,
+            is_active: member.is_active,
+        }),
+        _ => None,
+    };
+    let can_grant_access = viewer.is_admin() && person.deleted_at.is_none() && person.user_id.is_none();
+
     Ok(PersonDetail {
         tasks,
         recent_notes,
@@ -320,6 +343,8 @@ pub async fn detail(person: Person, viewer: &User, can_comment: bool) -> laravel
         comments: comments::list("person", person.id, viewer).await?,
         can_comment,
         max_pinned_comments: comments::max_pinned(),
+        account,
+        can_grant_access,
         notes: person.notes.clone(),
         created_at: person.created_at,
         updated_at: person.updated_at,

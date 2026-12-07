@@ -51,6 +51,10 @@ export type PersonRecord = Person & {
     comments: Comment[];
     can_comment: boolean;
     max_pinned_comments: number;
+    /** ADMIN-B06: linked workspace account, shown only to administrators. */
+    account: { id: string; email: string; role: 'admin' | 'member'; is_active: boolean } | null;
+    /** ADMIN-B06: whether the viewer may grant workspace access to this person. */
+    can_grant_access: boolean;
 };
 
 /** What a save may carry (`EditPerson` in src/actions/people.rs), without the revision. */

@@ -1,5 +1,5 @@
-use app::http::handlers::{sessions, user_password_resets, user_people, users};
-use app::models::{AuditEntry, LoginSession, Person, Role, User};
+use app::http::handlers::{people, person_users, sessions, user_password_resets, user_people, users};
+use app::models::{AuditEntry, LoginSession, Person, PersonKind, Role, User};
 use laravel::model::create;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
@@ -409,6 +409,229 @@ async fn admin_b06_creating_a_member_auto_links_a_person_with_different_email_ca
         .first_or_fail()
         .await?;
     assert_eq!(Person::find_or_fail(person.id).await?.user_id, Some(created.id));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b06_adding_a_member_creates_an_internal_assignable_person_by_default(
+    app: Application,
+) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+
+    app.post(route!(users::store)?)
+        .from("/")
+        .acting_as(&admin)
+        .form([
+            ("name", "Sara Al-Mansoor"),
+            ("email", "sara@office.sa"),
+            ("role", "member"),
+        ])
+        .await
+        .assert_redirect_back_without_errors();
+
+    let created = User::query()
+        .filter(User::email.eq("sara@office.sa"))
+        .first_or_fail()
+        .await?;
+    let person = Person::query()
+        .filter(Person::user_id.eq(created.id))
+        .first_or_fail()
+        .await?;
+
+    assert_eq!(person.full_name, "Sara Al-Mansoor");
+    assert_eq!(person.email.as_deref(), Some("sara@office.sa"));
+    assert_eq!(person.kind, PersonKind::Internal);
+    assert!(person.is_assignable);
+    assert_eq!(
+        AuditEntry::query()
+            .filter(AuditEntry::action.eq("person.created") & AuditEntry::subject_id.eq(person.id))
+            .count()
+            .await?,
+        1
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b06_adding_a_member_can_link_an_existing_person_and_refuses_taken_or_trashed(
+    app: Application,
+) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let free = Person::factory().named("Tariq").create().await?;
+    let taken = create!(Person::factory() {
+        full_name: "Taken",
+        user_id: admin.id,
+    })
+    .await?;
+    let trashed = Person::factory().named("Gone").trashed().create().await?;
+
+    app.post(route!(users::store)?)
+        .from("/")
+        .acting_as(&admin)
+        .form([
+            ("name", "Tariq"),
+            ("email", "tariq@office.sa"),
+            ("role", "member"),
+            ("directory", "link"),
+            ("person_id", free.id.to_string().as_str()),
+        ])
+        .await
+        .assert_redirect_back_without_errors();
+
+    let tariq = User::query()
+        .filter(User::email.eq("tariq@office.sa"))
+        .first_or_fail()
+        .await?;
+    assert_eq!(Person::find_or_fail(free.id).await?.user_id, Some(tariq.id));
+
+    // Linking a taken or trashed person is refused and rolls back the user insert.
+    for bad in [taken.id, trashed.id] {
+        app.post(route!(users::store)?)
+            .from("/")
+            .acting_as(&admin)
+            .form([
+                ("name", "Nope"),
+                ("email", format!("nope-{bad}@office.sa").as_str()),
+                ("role", "member"),
+                ("directory", "link"),
+                ("person_id", bad.to_string().as_str()),
+            ])
+            .await
+            .assert_redirect_back_with_errors(&["person_id"]);
+    }
+
+    assert_eq!(User::query().count().await?, 2);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b06_adding_a_member_with_directory_none_creates_account_only(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let existing = create!(Person::factory() {
+        full_name: "Service",
+        email: "bot@office.sa",
+    })
+    .await?;
+
+    app.post(route!(users::store)?)
+        .from("/")
+        .acting_as(&admin)
+        .form([
+            ("name", "Service Account"),
+            ("email", "bot@office.sa"),
+            ("role", "member"),
+            ("directory", "none"),
+        ])
+        .await
+        .assert_redirect_back_without_errors();
+
+    assert_eq!(Person::query().count().await?, 1);
+    assert_eq!(Person::find_or_fail(existing.id).await?.user_id, None);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b06_granting_workspace_access_from_a_person_creates_and_links_the_member(
+    app: Application,
+) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let member = User::factory().create().await?;
+    let person = create!(Person::factory() {
+        full_name: "Layla",
+        email: "layla@office.sa",
+    })
+    .await?;
+    let trashed = Person::factory().named("Archived").trashed().create().await?;
+
+    // Non-admins are refused.
+    app.post(route!(person_users::store, person.id)?)
+        .from("/")
+        .acting_as(&member)
+        .form([("email", "layla@office.sa"), ("role", "member")])
+        .await
+        .assert_status(403);
+
+    // Trashed people cannot be granted access and no user is created.
+    app.post(route!(person_users::store, trashed.id)?)
+        .from("/")
+        .acting_as(&admin)
+        .form([("email", "archived@office.sa"), ("role", "member")])
+        .await
+        .assert_redirect_back_with_errors(&["person_id"]);
+
+    // Happy path creates the user, links the person, and flashes a temporary password once.
+    let page = app
+        .post(route!(person_users::store, person.id)?)
+        .from(&format!("{}?panel={}", route!(people::index)?, person.id))
+        .acting_as(&admin)
+        .form([("email", "layla@office.sa"), ("role", "member")])
+        .follow_redirects()
+        .await;
+
+    let _password = temporary_password(&page);
+    let created = User::query()
+        .filter(User::email.eq("layla@office.sa"))
+        .first_or_fail()
+        .await?;
+    assert_eq!(created.name, "Layla");
+    assert_eq!(Person::find_or_fail(person.id).await?.user_id, Some(created.id));
+
+    // Granting access a second time is refused and rolls back cleanly.
+    app.post(route!(person_users::store, person.id)?)
+        .from("/")
+        .acting_as(&admin)
+        .form([("email", "layla-second@office.sa"), ("role", "member")])
+        .await
+        .assert_redirect_back_with_errors(&["person_id"]);
+    assert_eq!(User::query().count().await?, 3);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b06_person_detail_hides_workspace_access_from_non_admins(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let member = User::factory().create().await?;
+    let unlinked = Person::factory().named("Unlinked").create().await?;
+    let linked = create!(Person::factory() {
+        full_name: "Linked",
+        user_id: member.id,
+    })
+    .await?;
+
+    // Non-admin sees neither grant button nor account details.
+    app.get(format!("{}?panel={}", route!(people::index)?, unlinked.id))
+        .acting_as(&member)
+        .await
+        .assert_inertia()
+        .equals("detail.can_grant_access", false)
+        .equals("detail.account", serde_json::Value::Null);
+
+    app.get(format!("{}?panel={}", route!(people::index)?, linked.id))
+        .acting_as(&member)
+        .await
+        .assert_inertia()
+        .equals("detail.can_grant_access", false)
+        .equals("detail.account", serde_json::Value::Null);
+
+    // Admin sees grant capability on unlinked live person, and account summary on linked person.
+    app.get(format!("{}?panel={}", route!(people::index)?, unlinked.id))
+        .acting_as(&admin)
+        .await
+        .assert_inertia()
+        .equals("detail.can_grant_access", true)
+        .equals("detail.account", serde_json::Value::Null);
+
+    app.get(format!("{}?panel={}", route!(people::index)?, linked.id))
+        .acting_as(&admin)
+        .await
+        .assert_inertia()
+        .equals("detail.can_grant_access", false)
+        .equals("detail.account.email", member.email);
 
     Ok(())
 }

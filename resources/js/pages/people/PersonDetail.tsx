@@ -1,9 +1,15 @@
-import { Link } from '@inertiajs/react';
-import { ChevronRight, CornerDownRight } from 'lucide-react';
+import { Form, Link, usePage } from '@inertiajs/react';
+import { ChevronRight, CornerDownRight, UserPlus } from 'lucide-react';
+import { useState } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { Avatar, HUES, hueOf, initials, tintOf } from '@/components/Avatar';
+import { Button } from '@/components/Button';
 import { Checkbox } from '@/components/Checkbox';
+import { ChoiceSelect } from '@/components/ChoiceSelect';
+import { Dialog, DialogContent, DialogTitle } from '@/components/Dialog';
+import { Field } from '@/components/Field';
+import { Input } from '@/components/Input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/Popover';
 import { Property, PropertySheet } from '@/components/Property';
 import { RecordSection } from '@/components/RecordSection';
@@ -149,6 +155,7 @@ export function PersonDetail({ person, today, tags, api, me, mentionable }: Prop
                     />
                 </RecordSection>
             </fieldset>
+            {(person.account !== null || person.can_grant_access) && <WorkspaceAccess person={person} />}
             {person.tasks.length > 0 && <AssignedTasks person={person} today={today} />}
             {person.recent_notes.length > 0 && <MentioningNotes person={person} today={today} />}
             <EntityComments
@@ -160,6 +167,133 @@ export function PersonDetail({ person, today, tags, api, me, mentionable }: Prop
                 {...comments}
             />
         </div>
+    );
+}
+
+function WorkspaceAccess({ person }: { person: PersonRecord }) {
+    const t = useTranslations('people');
+    const c = useTranslations('common');
+    const [open, setOpen] = useState(false);
+
+    return (
+        <RecordSection title={t('workspaceAccess')} ruled={true}>
+            {person.account ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-2 text-sm">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <span
+                            className={cn(
+                                'inline-flex h-6 items-center rounded-full px-2.5 text-xs font-medium',
+                                person.account.is_active
+                                    ? 'bg-success/12 text-success'
+                                    : 'bg-text/[0.06] text-text-muted',
+                            )}
+                        >
+                            {person.account.is_active ? c('active') : c('inactive')}
+                        </span>
+                        <span className="text-xs text-text-muted">
+                            {person.account.role === 'admin' ? t('roleAdmin') : t('roleMember')}
+                        </span>
+                        <span className="text-xs text-text-muted" dir="ltr">
+                            {person.account.email}
+                        </span>
+                    </div>
+                    <Link
+                        href="/admin/users"
+                        className="text-xs font-medium text-accent underline-offset-4 hover:underline"
+                    >
+                        {t('manageInAdmin')}
+                    </Link>
+                </div>
+            ) : (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-2 text-sm">
+                    <span className="text-text-muted">{t('noAccountYet')}</span>
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-8 gap-1.5 rounded-full px-3 text-xs"
+                        onClick={() => setOpen(true)}
+                    >
+                        <UserPlus className="size-3.5" aria-hidden={true} />
+                        {t('grantAccess')}
+                    </Button>
+                </div>
+            )}
+            <Dialog open={open} onOpenChange={setOpen}>
+                <DialogContent closeLabel={c('close')}>
+                    <DialogTitle>{t('grantAccessTitle', { name: person.full_name })}</DialogTitle>
+                    {open && <GrantAccessForm key={person.id} person={person} />}
+                </DialogContent>
+            </Dialog>
+        </RecordSection>
+    );
+}
+
+function GrantAccessForm({ person }: { person: PersonRecord }) {
+    const t = useTranslations('people');
+    const c = useTranslations('common');
+    const errors = useTranslations('errors');
+    const [role, setRole] = useState<'admin' | 'member'>('member');
+    const [done, setDone] = useState(false);
+    const flash = usePage().flash as { temporary_password?: unknown };
+    const password = typeof flash.temporary_password === 'string' ? flash.temporary_password : null;
+
+    if (done && password) {
+        return (
+            <div className="grid gap-3">
+                <p>{t('temporaryPassword')}</p>
+                <code className="rounded-lg bg-surface-raised p-4 break-all" dir="ltr">
+                    {password}
+                </code>
+            </div>
+        );
+    }
+
+    const roles: { value: 'admin' | 'member'; label: string; text: string }[] = [
+        { value: 'member', label: t('roleMember'), text: t('roleMember') },
+        { value: 'admin', label: t('roleAdmin'), text: t('roleAdmin') },
+    ];
+
+    return (
+        <Form
+            action={`/people/${person.id}/user`}
+            method="post"
+            className="grid gap-4"
+            options={{ preserveScroll: true, preserveState: true }}
+            onSuccess={() => setDone(true)}
+        >
+            {({ errors: failed, processing }) => (
+                <>
+                    <p className="text-sm text-text-muted">{t('grantAccessDescription')}</p>
+                    {failed.person_id && <p className="text-sm text-danger">{errors('rule_violation')}</p>}
+                    <Field
+                        label={t('email')}
+                        error={
+                            failed.email &&
+                            (failed.email === 'email_taken' ? errors('email_taken') : errors('validation_failed'))
+                        }
+                    >
+                        {(control) => (
+                            <Input name="email" type="email" defaultValue={person.email ?? ''} required {...control} />
+                        )}
+                    </Field>
+                    <Field label={t('accountRole')}>
+                        {(control) => (
+                            <ChoiceSelect
+                                id={control.id}
+                                name="role"
+                                label={t('accountRole')}
+                                items={roles}
+                                value={role}
+                                onChange={setRole}
+                            />
+                        )}
+                    </Field>
+                    <Button disabled={processing} type="submit">
+                        {processing ? c('saving') : t('grantAccess')}
+                    </Button>
+                </>
+            )}
+        </Form>
     );
 }
 

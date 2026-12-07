@@ -7,7 +7,8 @@ use serde::Serialize;
 use serde_json::json;
 
 use crate::actions::audit;
-use crate::models::{LoginSession, Person, Role, User};
+use crate::models::{LoginSession, Person, PersonKind, Role, User};
+use crate::support::people::search_text as person_search_text;
 
 const TEMPORARY_PASSWORD_LENGTH: usize = 24;
 
@@ -28,6 +29,26 @@ pub struct Member {
 pub struct LinkedPerson {
     pub id: Uuid,
     pub name: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct LinkablePerson {
+    pub id: Uuid,
+    pub full_name: String,
+    pub email: Option<String>,
+    pub user_id: Option<Uuid>,
+}
+
+/// How creating a member connects to the People directory.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DirectoryLink {
+    /// Link an existing unlinked live person with the same email, or create a new internal assignable person.
+    #[default]
+    Create,
+    /// Atomically link this specific live, unlinked person.
+    Link(Uuid),
+    /// Account only: create no directory profile and do not auto-link.
+    None,
 }
 
 /// Why a change to a member was refused.
@@ -75,46 +96,142 @@ pub async fn list() -> laravel::Result<Vec<Member>> {
         .collect())
 }
 
-/// ADMIN-B03: the new member and the temporary password, which is shown once and stored only hashed.
-pub async fn create(actor: &User, name: &str, email: &str, role: Role) -> laravel::Result<(User, String)> {
-    let password = str::random(TEMPORARY_PASSWORD_LENGTH);
+pub async fn linkable_people() -> laravel::Result<Vec<LinkablePerson>> {
+    let people = Person::query()
+        .filter(Person::live())
+        .order_by(db::raw!("lower(full_name)"))
+        .order_by(Person::id)
+        .get()
+        .await?;
 
-    let user = db::transaction(async |_| {
-        let user = create!(User {
-            name: name,
-            email: email,
-            role: role,
-            password: password.as_str(),
-            email_verified_at: laravel::now(),
+    Ok(people
+        .into_iter()
+        .map(|person| LinkablePerson {
+            id: person.id,
+            full_name: person.full_name,
+            email: person.email,
+            user_id: person.user_id,
+        })
+        .collect())
+}
+
+/// ADMIN-B03: the new member and the temporary password, which is shown once and stored only hashed.
+pub async fn create(
+    actor: &User,
+    name: &str,
+    email: &str,
+    role: Role,
+    directory: DirectoryLink,
+) -> laravel::Result<Result<(User, String), Refused>> {
+    let password = str::random(TEMPORARY_PASSWORD_LENGTH);
+    let mut tx = db::begin().await?;
+
+    let outcome = tx
+        .scope(async |_| {
+            let user = create!(User {
+                name: name,
+                email: email,
+                role: role,
+                password: password.as_str(),
+                email_verified_at: laravel::now(),
+            })
+            .await?;
+
+            audit::record_change(
+                Some(actor),
+                "user.created",
+                user.id,
+                json!({ "name": user.name, "email": user.email, "role": user.role }),
+            )
+            .await?;
+
+            match directory {
+                DirectoryLink::Create => {
+                    // ADMIN-B06: reuse an existing unlinked live person with the same email, else create one.
+                    #[derive(db::FromRow)]
+                    struct Matched {
+                        id: Uuid,
+                    }
+                    let user_id = user.id;
+                    let user_email = &user.email;
+                    let matched = db::query!(
+                        "UPDATE people SET user_id = {user_id} WHERE id = (
+                            SELECT id FROM people
+                            WHERE deleted_at IS NULL AND user_id IS NULL AND LOWER(email) = LOWER({user_email})
+                            LIMIT 1
+                        ) RETURNING id"
+                    )
+                    .select_as::<Matched>()
+                    .await?
+                    .into_iter()
+                    .next();
+
+                    let linked_id = match matched {
+                        Some(row) => row.id,
+                        None => {
+                            let search_text = person_search_text(&user.name, [None, None, None, Some(&user.email)]);
+                            let person = create!(Person {
+                                full_name: user.name.as_str(),
+                                email: user.email.as_str(),
+                                kind: PersonKind::Internal,
+                                is_assignable: true,
+                                user_id: user.id,
+                                search_text,
+                                created_by: actor.id,
+                                updated_by: actor.id,
+                            })
+                            .await?;
+
+                            audit::record(actor, "person.created", person.id, None).await?;
+                            person.id
+                        }
+                    };
+
+                    audit::record_change(
+                        Some(actor),
+                        "user.person_linked",
+                        user.id,
+                        json!({ "person_id": linked_id, "_name": user.name }),
+                    )
+                    .await?;
+                }
+                DirectoryLink::Link(person_id) => {
+                    let linked = Person::query()
+                        .filter(Person::id.eq(person_id) & Person::live() & Person::user_id.is_null())
+                        .update()
+                        .user_id(user.id)
+                        .updated_by(actor.id)
+                        .await?;
+
+                    if linked == 0 {
+                        return Ok(Err(Refused::PersonTaken));
+                    }
+
+                    audit::record_change(
+                        Some(actor),
+                        "user.person_linked",
+                        user.id,
+                        json!({ "person_id": person_id, "_name": user.name }),
+                    )
+                    .await?;
+                }
+                DirectoryLink::None => {}
+            }
+
+            Ok(Ok(user))
         })
         .await?;
 
-        audit::record_change(
-            Some(actor),
-            "user.created",
-            user.id,
-            json!({ "name": user.name, "email": user.email, "role": user.role }),
-        )
-        .await?;
-
-        // A person in the directory with the same address is this member.
-        let user_id = user.id;
-        let user_email = &user.email;
-        db::query!(
-            "UPDATE people SET user_id = {user_id} WHERE id = (
-                SELECT id FROM people
-                WHERE deleted_at IS NULL AND user_id IS NULL AND LOWER(email) = LOWER({user_email})
-                LIMIT 1
-            )"
-        )
-        .statement()
-        .await?;
-
-        Ok(user)
-    })
-    .await?;
-
-    Ok((user, password))
+    match outcome {
+        Ok(user) => {
+            tx.commit().await?;
+            Ok(Ok((user, password)))
+        }
+        Err(refused) => {
+            tx.rollback().await?;
+            Ok(Err(refused))
+        }
+    }
 }
 
 pub async fn update(
