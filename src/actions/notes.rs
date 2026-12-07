@@ -574,7 +574,11 @@ pub async fn delete_many(user: &User, op: Uuid, ids: &[Uuid]) -> laravel::Result
             return Ok(0);
         }
 
-        for note in of_operation(op).get().await? {
+        for note in of_operation(op)
+            .filter(Note::id.is_in(ids) & Note::updated_by.eq(user.id))
+            .get()
+            .await?
+        {
             audit::record_diff(
                 user,
                 "note.deleted",

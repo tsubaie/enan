@@ -666,7 +666,10 @@ pub async fn delete_many(user: &User, op: Uuid, ids: &[Uuid], reason: Option<Str
             return Ok(0);
         }
 
-        let deleted_tasks = of_operation(op).get().await?;
+        let deleted_tasks = of_operation(op)
+            .filter(Task::id.is_in(ids) & Task::updated_by.eq(user.id))
+            .get()
+            .await?;
         let deleted_ids: Vec<Uuid> = deleted_tasks.iter().map(|task| task.id).collect();
 
         for task in deleted_tasks {

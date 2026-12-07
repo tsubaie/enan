@@ -7,7 +7,7 @@ use serde::Serialize;
 
 use crate::actions;
 use crate::actions::tasks::{EditTask, NewTask, TaskDetail, TaskQuery, Write};
-use crate::models::{Task, TaskPolicy, TaskPriority, User};
+use crate::models::{Committee, CommitteePolicy, Note, NotePolicy, Task, TaskPolicy, TaskPriority, User};
 use crate::support::locale::Locale;
 use crate::support::tasks::{TaskSort, TaskView, today};
 
@@ -119,6 +119,16 @@ pub async fn store(user: Authenticated<User>, Valid(input): Valid<NewTask>) -> l
     {
         user.authorize(TaskPolicy::work, &parent).await?;
     }
+    if let Some(committee_id) = input.committee_id
+        && let Some(committee) = Committee::find(committee_id).await?
+    {
+        user.authorize(CommitteePolicy::view, &committee).await?;
+    }
+    if let Some(note_id) = input.source_note_id
+        && let Some(note) = Note::find(note_id).await?
+    {
+        user.authorize(NotePolicy::update, &note).await?;
+    }
 
     let subtask = input.parent_id.is_some();
 
@@ -135,6 +145,13 @@ pub async fn store(user: Authenticated<User>, Valid(input): Valid<NewTask>) -> l
 
 pub async fn update(user: Authenticated<User>, task: Task, Valid(input): Valid<EditTask>) -> laravel::Result<Redirect> {
     user.authorize(TaskPolicy::update, &task).await?;
+
+    if let Some(Some(committee_id)) = input.committee_id.present()
+        && Some(*committee_id) != task.committee_id
+        && let Some(committee) = Committee::find(*committee_id).await?
+    {
+        user.authorize(CommitteePolicy::view, &committee).await?;
+    }
 
     if !actions::committees::takes_work(input.committee_id.present(), task.committee_id).await? {
         invalid!(committee_id => "archived");

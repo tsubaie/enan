@@ -660,5 +660,28 @@ async fn bulk_actions_and_linked_views_enforce_ownership_boundaries(app: Applica
     assert!(!activity.iter().any(|entry| entry["id"] == admin_parent.id.to_string()));
     assert!(!activity.iter().any(|entry| entry["id"] == secret_note.id.to_string()));
 
+    // 6. Cannot link a new task or note to a hidden committee, nor a task to a hidden/shared note.
+    let hidden_committee = Committee::factory().named("Executive Only").create().await?;
+    app.post(route!(tasks::store)?)
+        .acting_as(&member)
+        .json(json!({"title": "Probe", "committee_id": hidden_committee.id}))
+        .await
+        .assert_not_found();
+    app.post(route!(notes::store)?)
+        .acting_as(&member)
+        .json(json!({"title": "Probe", "committee_id": hidden_committee.id}))
+        .await
+        .assert_not_found();
+    app.post(route!(tasks::store)?)
+        .acting_as(&member)
+        .json(json!({"title": "Probe", "source_note_id": secret_note.id}))
+        .await
+        .assert_not_found();
+    app.post(route!(tasks::store)?)
+        .acting_as(&member)
+        .json(json!({"title": "Probe", "source_note_id": shared_note.id}))
+        .await
+        .assert_forbidden();
+
     Ok(())
 }

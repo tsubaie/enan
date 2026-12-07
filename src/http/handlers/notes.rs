@@ -7,7 +7,7 @@ use serde::Serialize;
 use super::people::saved;
 use crate::actions;
 use crate::actions::notes::{EditNote, NewNote, NoteDetail, NoteQuery};
-use crate::models::{Note, NotePolicy, NoteType, User};
+use crate::models::{Committee, CommitteePolicy, Note, NotePolicy, NoteType, User};
 use crate::support::locale::Locale;
 use crate::support::notes::{NoteSort, NoteView};
 use crate::support::tasks::today;
@@ -119,6 +119,12 @@ async fn open_record(user: &User, panel: Option<Uuid>) -> laravel::Result<Option
 }
 
 pub async fn store(user: Authenticated<User>, Valid(input): Valid<NewNote>) -> laravel::Result<Redirect> {
+    if let Some(committee_id) = input.committee_id
+        && let Some(committee) = Committee::find(committee_id).await?
+    {
+        user.authorize(CommitteePolicy::view, &committee).await?;
+    }
+
     let note = actions::notes::create(&user, input).await?;
 
     Ok(redirect!(index).with_query([("panel", note.id.to_string())]))
@@ -129,6 +135,13 @@ pub async fn update(user: Authenticated<User>, note: Note, Valid(input): Valid<E
         user.authorize(NotePolicy::update_content, &note).await?;
     } else {
         user.authorize(NotePolicy::update, &note).await?;
+    }
+
+    if let Some(Some(committee_id)) = input.committee_id.present()
+        && Some(*committee_id) != note.committee_id
+        && let Some(committee) = Committee::find(*committee_id).await?
+    {
+        user.authorize(CommitteePolicy::view, &committee).await?;
     }
 
     if actions::notes::over_tagged(&note, &input) {

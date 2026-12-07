@@ -5,6 +5,7 @@ use crate::actions::committees::{CommitteeQuery, CommitteeRow};
 use crate::actions::kpis::{KpiQuery, KpiRow};
 use crate::actions::notes::{NoteQuery, NoteRow};
 use crate::actions::{committees, kpis, notes, tasks};
+use crate::models::ViewerScope;
 use crate::support::committees::{CommitteeSort, CommitteeView};
 use crate::support::kpis::KpiView;
 use crate::support::notes::NoteView;
@@ -27,8 +28,6 @@ pub struct Section<T> {
     pub count: u64,
     pub items: Vec<T>,
 }
-
-use crate::models::ViewerScope;
 
 pub async fn summary(viewer: Option<ViewerScope>) -> laravel::Result<Home> {
     let kpi_query = KpiQuery {
