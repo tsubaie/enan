@@ -157,7 +157,16 @@ async fn resolve_public_ip(host: &str, port: u16) -> laravel::Result<Option<IpAd
         return Err(MailFailure("network").into());
     }
 
-    Ok(Some(addresses[0].ip()))
+    // Prefer IPv4 when DNS returns both AAAA and A records, since default Docker networks are IPv4-only.
+    Ok(pick_ip(&addresses))
+}
+
+fn pick_ip(addresses: &[std::net::SocketAddr]) -> Option<IpAddr> {
+    addresses
+        .iter()
+        .find(|address| address.is_ipv4())
+        .or_else(|| addresses.first())
+        .map(std::net::SocketAddr::ip)
 }
 
 fn is_non_public_ip(ip: IpAddr) -> bool {
@@ -219,5 +228,15 @@ mod tests {
             let ip: IpAddr = public.parse().expect("valid IP");
             assert!(!is_non_public_ip(ip), "{public} should be allowed");
         }
+    }
+
+    #[test]
+    fn pick_ip_prefers_ipv4_over_ipv6_and_falls_back_to_ipv6() {
+        let v6: std::net::SocketAddr = "[2606:4700:4700::1111]:587".parse().expect("v6");
+        let v4: std::net::SocketAddr = "1.1.1.1:587".parse().expect("v4");
+
+        assert_eq!(pick_ip(&[v6, v4]), Some(v4.ip()));
+        assert_eq!(pick_ip(&[v6]), Some(v6.ip()));
+        assert_eq!(pick_ip(&[]), None);
     }
 }
