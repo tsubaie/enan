@@ -106,7 +106,7 @@ type Props<T extends Entity, D extends Revised, P> = {
     bulkActions?: BulkAction<T>[];
     record: (record: D, api: RecordApi<P>) => ReactNode;
     /** EP-B50: the module's own entries in the record's menu, such as archiving a note. */
-    recordMenu?: (record: D) => ReactNode;
+    recordMenu?: (record: D, api: RecordApi<P>) => ReactNode;
     /** A record that is read, not edited: edits still waiting when it turns out so are dropped (EP-B10). */
     readOnly?: (record: D) => boolean;
     createForm: (api: CreateApi) => ReactNode;
@@ -426,7 +426,7 @@ type RecordProps<D extends Revised, P extends object> = {
     guard: { current: Leave };
     readOnly?: ((record: D) => boolean) | undefined;
     render: (record: D, api: RecordApi<P>) => ReactNode;
-    menu?: ((record: D) => ReactNode) | undefined;
+    menu?: ((record: D, api: RecordApi<P>) => ReactNode) | undefined;
 };
 
 // The open record: its saves, its delete and restore, and what the reader is told about each.
@@ -454,6 +454,14 @@ function RecordPanel<D extends Revised, P extends object>(props: RecordProps<D, 
         };
     });
 
+    const recordApi: RecordApi<P> = {
+        save: api.save,
+        errors: api.error?.fields ?? {},
+        close: () => api.leave(props.close),
+        settled: api.leave,
+        revision: api.revision,
+    };
+
     return (
         <EntityPanel
             name={props.name}
@@ -461,7 +469,7 @@ function RecordPanel<D extends Revised, P extends object>(props: RecordProps<D, 
             close={() => api.leave(props.close)}
             pending={api.acting}
             remove={record.deleted_at ? undefined : () => void api.remove()}
-            menu={record.deleted_at ? undefined : props.menu?.(record)}
+            menu={record.deleted_at ? undefined : props.menu?.(record, recordApi)}
         >
             <div className="mb-4 grid gap-3 empty:hidden">
                 {api.state === 'conflict' && (
@@ -473,12 +481,7 @@ function RecordPanel<D extends Revised, P extends object>(props: RecordProps<D, 
                 {api.failed && <ErrorPanel>{t('error')}</ErrorPanel>}
                 {record.deleted_at && <p className="text-sm text-text-muted">{t('inTrash')}</p>}
             </div>
-            {props.render(record, {
-                save: api.save,
-                errors: api.error?.fields ?? {},
-                close: () => api.leave(props.close),
-                settled: api.leave,
-            })}
+            {props.render(record, recordApi)}
             {/* EP-B37: every record ends the same way; a module renders no delete of its own. */}
             <EntityFooter pending={api.acting} restore={record.deleted_at ? () => void api.restore() : undefined}>
                 <EntityUpdated at={record.updated_at} />

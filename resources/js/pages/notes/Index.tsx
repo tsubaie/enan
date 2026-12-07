@@ -98,7 +98,7 @@ export default function Index({
                     api={api}
                 />
             )}
-            recordMenu={(note) => <NoteArchiveItem note={note} />}
+            recordMenu={(note, api) => <NoteArchiveItem note={note} api={api} />}
             createForm={(api) => (
                 // COMM-B03: a note started from a committee, or from the list narrowed to one, starts in it.
                 <CreateNote api={api} today={today} committees={committees} committee={filters.committee ?? ''} />

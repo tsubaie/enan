@@ -524,15 +524,7 @@ impl Updater {
 
     /// Downloads whatever the reference names now. Slow on a new release, so it has its own deadline.
     async fn pull(&self, reference: &str) -> laravel::Result<()> {
-        let (repository, tag) = match reference.rsplit_once(':') {
-            Some((repository, tag)) if !tag.contains('/') => (repository, tag),
-            _ => (reference, "latest"),
-        };
-        let path = format!(
-            "/images/create?fromImage={}&tag={}",
-            urlencode(repository),
-            urlencode(tag)
-        );
+        let path = pull_path(reference);
         let (code, body) = self.request("POST", &path, None, 30.minutes()).await?;
 
         // Docker answers 200 and reports a failed pull in the stream.
@@ -613,13 +605,7 @@ impl Updater {
             .find_map(|(_, endpoint)| endpoint["IPAddress"].as_str().filter(|address| !address.is_empty()))
             .ok_or_else(|| laravel::Error::msg("the new container shares no network with the updater"))?;
         // Outside local development the app answers only for the host in APP_URL.
-        let host = laravel::config()
-            .app
-            .url
-            .split("://")
-            .last()
-            .unwrap_or_default()
-            .to_owned();
+        let host = app_url_host(&laravel::config().app.url).to_owned();
         let result = Process::new([
             "curl".to_owned(),
             "-sS".to_owned(),
@@ -727,6 +713,31 @@ impl Updater {
     }
 }
 
+fn pull_path(reference: &str) -> String {
+    if reference.contains('@') {
+        return format!("/images/create?fromImage={}", urlencode(reference));
+    }
+
+    let (repository, tag) = match reference.rsplit_once(':') {
+        Some((repository, tag)) if !tag.contains('/') => (repository, tag),
+        _ => (reference, "latest"),
+    };
+
+    format!(
+        "/images/create?fromImage={}&tag={}",
+        urlencode(repository),
+        urlencode(tag)
+    )
+}
+
+fn app_url_host(url: &str) -> &str {
+    url.split_once("://")
+        .map_or(url, |(_, rest)| rest)
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or_default()
+}
+
 fn tail(text: &str, lines: usize) -> String {
     let all: Vec<&str> = text.lines().collect();
 
@@ -740,4 +751,35 @@ fn urlencode(text: &str) -> String {
             other => format!("%{other:02X}"),
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{app_url_host, pull_path};
+
+    #[test]
+    fn pull_path_handles_tags_ports_and_sha256_digests() {
+        assert_eq!(
+            pull_path("ghcr.io/org/enan:v1.2.3"),
+            "/images/create?fromImage=ghcr.io/org/enan&tag=v1.2.3"
+        );
+        assert_eq!(
+            pull_path("registry:5000/org/enan"),
+            "/images/create?fromImage=registry%3A5000/org/enan&tag=latest"
+        );
+        assert_eq!(
+            pull_path("ghcr.io/org/enan@sha256:abcdef0123"),
+            "/images/create?fromImage=ghcr.io/org/enan%40sha256%3Aabcdef0123"
+        );
+    }
+
+    #[test]
+    fn app_url_host_strips_scheme_and_trailing_path() {
+        assert_eq!(app_url_host("https://enan.example.com/"), "enan.example.com");
+        assert_eq!(
+            app_url_host("https://enan.example.com:8443/app?x=1"),
+            "enan.example.com:8443"
+        );
+        assert_eq!(app_url_host("http://localhost:8000"), "localhost:8000");
+    }
 }
