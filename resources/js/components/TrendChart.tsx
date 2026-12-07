@@ -270,25 +270,27 @@ export function TrendChart({ series, labels, format, formatCompact, tone = 'seri
                 })}
             </svg>
             {/* The same figures as a table, for a reader who is not shown the drawing. */}
-            <table className="sr-only">
-                <caption>{labels.caption}</caption>
-                <thead>
-                    <tr>
-                        <th scope="col">{labels.period}</th>
-                        <th scope="col">{labels.value}</th>
-                        {hasTarget && <th scope="col">{labels.target}</th>}
-                    </tr>
-                </thead>
-                <tbody>
-                    {series.map((point) => (
-                        <tr key={point.key}>
-                            <th scope="row">{point.label}</th>
-                            <td>{point.value === null ? '' : format(point.value)}</td>
-                            {hasTarget && <td>{point.target === null ? '' : format(point.target)}</td>}
+            <div className="sr-only">
+                <table>
+                    <caption>{labels.caption}</caption>
+                    <thead>
+                        <tr>
+                            <th scope="col">{labels.period}</th>
+                            <th scope="col">{labels.value}</th>
+                            {hasTarget && <th scope="col">{labels.target}</th>}
                         </tr>
-                    ))}
-                </tbody>
-            </table>
+                    </thead>
+                    <tbody>
+                        {series.map((point) => (
+                            <tr key={point.key}>
+                                <th scope="row">{point.label}</th>
+                                <td>{point.value === null ? '' : format(point.value)}</td>
+                                {hasTarget && <td>{point.target === null ? '' : format(point.target)}</td>}
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            </div>
         </figure>
     );
 }
