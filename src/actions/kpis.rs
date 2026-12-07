@@ -205,8 +205,29 @@ pub enum TargetsWrite {
 }
 
 pub async fn list(query: &KpiQuery) -> laravel::Result<Paginator<KpiRow>> {
-    let mut rows: Vec<Ranked> = measured(query)
-        .await?
+    let rows = measured(query).await?;
+
+    Ok(paginate_measured(rows, query))
+}
+
+/// How many KPIs each view holds under the current search, facets and compared period.
+pub async fn counts(query: &KpiQuery) -> laravel::Result<HashMap<KpiView, usize>> {
+    let rows = measured(query).await?;
+
+    Ok(count_measured(&rows))
+}
+
+/// Computes both the paginated list and view counts from a single `measured()` pass on full page loads.
+pub async fn list_and_counts(query: &KpiQuery) -> laravel::Result<(Paginator<KpiRow>, HashMap<KpiView, usize>)> {
+    let rows = measured(query).await?;
+    let counts = count_measured(&rows);
+    let page = paginate_measured(rows, query);
+
+    Ok((page, counts))
+}
+
+fn paginate_measured(rows: Vec<Ranked>, query: &KpiQuery) -> Paginator<KpiRow> {
+    let mut rows: Vec<Ranked> = rows
         .into_iter()
         .filter(|ranked| in_view(&ranked.row, query.view))
         .collect();
@@ -223,17 +244,14 @@ pub async fn list(query: &KpiQuery) -> laravel::Result<Paginator<KpiRow>> {
         .map(|ranked| ranked.row)
         .collect();
 
-    Ok(Paginator::new(shown, total, PAGE, page))
+    Paginator::new(shown, total, PAGE, page)
 }
 
-/// How many KPIs each view holds under the current search, facets and compared period.
-pub async fn counts(query: &KpiQuery) -> laravel::Result<HashMap<KpiView, usize>> {
-    let rows = measured(query).await?;
-
-    Ok(VIEWS
+fn count_measured(rows: &[Ranked]) -> HashMap<KpiView, usize> {
+    VIEWS
         .into_iter()
         .map(|view| (view, rows.iter().filter(|ranked| in_view(&ranked.row, view)).count()))
-        .collect())
+        .collect()
 }
 
 pub async fn detail(mut kpi: Kpi, viewer: &User, can_comment: bool) -> laravel::Result<KpiDetail> {

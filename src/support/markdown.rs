@@ -53,14 +53,18 @@ fn mark_mentions<'a>(arena: &'a Arena<'a>, node: Node<'a>, names: &[&str]) {
     let piece = |value: &str| -> Node<'a> { arena.alloc(AstNode::from(NodeValue::Text(value.to_owned().into()))) };
     let place = node.data().sourcepos.start;
     let mut from = 0;
+    let mut cursor_byte = 0;
+    let mut cursor_col = place.column;
 
     for (at, _) in text.match_indices('@') {
         let Some(name) = (at >= from).then(|| named(&text[at + 1..], names)).flatten() else {
             continue;
         };
         let end = at + 1 + name.len();
-        // The pill says where its name is written, so the page can take that name out again.
-        let column = place.column + text[..at].chars().count();
+        // Advance the char-column cursor incrementally so many mentions stay O(N) instead of O(N^2).
+        cursor_col += text[cursor_byte..at].chars().count();
+        cursor_byte = at;
+        let column = cursor_col;
         let last = column + text[at..end].chars().count() - 1;
         let mark = arena.alloc(AstNode::from(Ast::new_with_sourcepos(
             NodeValue::Highlight,

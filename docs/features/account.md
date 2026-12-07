@@ -10,7 +10,7 @@ What belongs to the signed-in person: their name and email, their password, wher
 
 ## Data model
 
-No table of its own. The account is the member's row in `users`; a preference is a row in `settings` owned by the member (`user.locale`, `user.timezone`, `user.theme`, `user.numerals`); a session is a row in the framework's `sessions`.
+No table of its own. The account is the member's row in `users`; a preference is a row in `settings` owned by the member (`user.locale`, `user.theme`, `user.numerals`); a session is a row in the framework's `sessions`.
 
 ## Invariants
 

@@ -32,7 +32,7 @@ pub const WORKSPACE_KEYS: &[&str] = &[
 ];
 
 /// ACCT-B04: a member's own preferences. With no value saved, the workspace's applies (ACCT-I03).
-pub const USER_KEYS: &[&str] = &["user.locale", "user.timezone", "user.theme", "user.numerals"];
+pub const USER_KEYS: &[&str] = &["user.locale", "user.theme", "user.numerals"];
 
 pub const WALLPAPERS: &[&str] = &["ribbon", "copper", "jade", "neon", "folds", "stone", "arc", "sky"];
 pub const SIGN_IN_METHODS: &[&str] = &["password", "code", "google", "passkey"];
@@ -45,7 +45,6 @@ pub fn default_of(key: &str) -> Option<Value> {
         // `tasks.default_view`: none chosen means the view is worked out from what is due.
         "workspace.principal_person_id" | "notes.default_type" | "tasks.default_view" => Value::Null,
         "workspace.default_locale" | "user.locale" => json!("en"),
-        "user.timezone" => json!("UTC"),
         "workspace.arabic_numerals" => json!(false),
         "workspace.wallpaper" => json!("jade"),
         "retention.trash_days" => json!(30),
@@ -72,7 +71,7 @@ pub fn accept(key: &str, value: &Value) -> Option<Value> {
         }
         "workspace.principal_person_id" => value.is_null() || value.as_str().is_some_and(is_uuid),
         "workspace.default_locale" | "user.locale" => one_of(value, &["en", "ar"]),
-        "workspace.timezone" | "user.timezone" => value.as_str().is_some_and(is_timezone),
+        "workspace.timezone" => value.as_str().is_some_and(is_timezone),
         "workspace.arabic_numerals" => value.is_boolean(),
         "workspace.wallpaper" => one_of(value, WALLPAPERS),
         // ADMIN-B48: 0 means never.

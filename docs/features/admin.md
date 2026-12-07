@@ -25,14 +25,14 @@ Everything but `users` and `people` is made by `2026_12_06_000000_create_workspa
 
 | Where | What it holds |
 |---|---|
-| `users` (in `0001_01_01_000000_create_users_table`) | `users.role`, `is_active`, `revision`, `last_login_at`, `password_changed_at`, `google_id`. `last_login_at` and `password_changed_at` are unused: the original shows neither, so nothing writes them; the audit log has each sign-in and password change. |
+| `users` (in `0001_01_01_000000_create_users_table`) | `users.role`, `is_active`, `revision`, `google_id` (the audit log records each sign-in and password change). |
 | `settings` | `settings` (`key`, `owner`, `value` jsonb, `updated_by`), one row a key and owner. |
 | `audit_log` | `audit_log.details` jsonb, and an index on the time. |
 | `people` | `people.user_id`, unique. |
 | `workspace_setup`, `recovery_tokens` | `workspace_setup` (the setup token's hash, the completed submission) and `recovery_tokens` (hashes of used tokens). |
 | `mail_settings` | `mail_settings`, one row, the password encrypted. |
 
-The registry of settings is `src/support/settings.rs`: `workspace.name`, `workspace.principal_person_id`, `workspace.default_locale`, `workspace.timezone`, `workspace.arabic_numerals`, `workspace.wallpaper`, `retention.trash_days`, `retention.backup_count`, `auth.sign_in_methods`, `notes.types`, `notes.default_type`, `notes.templates`, `kpis.status_thresholds`, `tasks.default_view`, and a member's own `user.locale`, `user.timezone`, `user.theme`, `user.numerals`.
+The registry of settings is `src/support/settings.rs`: `workspace.name`, `workspace.principal_person_id`, `workspace.default_locale`, `workspace.timezone`, `workspace.arabic_numerals`, `workspace.wallpaper`, `retention.trash_days`, `retention.backup_count`, `auth.sign_in_methods`, `notes.types`, `notes.default_type`, `notes.templates`, `kpis.status_thresholds`, `tasks.default_view`, and a member's own `user.locale`, `user.theme`, `user.numerals`.
 
 A backup is a folder under `BACKUP_DIR` (default `storage/app/backups`) holding the database's copy and `manifest.json` (time, size, SHA-256).
 
@@ -66,7 +66,7 @@ Status: **done**, **partly** (what is missing), **left out** (why).
 
 ### Settings
 
-- ADMIN-B07 **partly.** Each setting is a plain-language row with the control its value calls for, saved on its own, validated by the registry, audited (a note vocabulary by its key alone), with Reset to default once it differs. The workspace's name, time zone (searchable with live UTC offsets), wallpaper, numerals (`workspace.arabic_numerals`, overridable per member via `user.numerals`) and the tasks' default view take effect at the next request. Until one is saved, the name is the server's `APP_NAME` and the time zone its `WORKSPACE_TIMEZONE`; with no tasks view chosen ("Automatic") the list opens on Today when something is due, else on Next action. Missing: nothing reads `workspace.principal_person_id`, `workspace.default_locale`, or a member's `user.timezone` yet. They are stored and shown, and change nothing else: the language still comes from the reader's cookie or browser. The sign-in code email names the workspace by the saved name.
+- ADMIN-B07 **partly.** Each setting is a plain-language row with the control its value calls for, saved on its own, validated by the registry, audited (a note vocabulary by its key alone), with Reset to default once it differs. The workspace's name, time zone (searchable with live UTC offsets), wallpaper, numerals (`workspace.arabic_numerals`, overridable per member via `user.numerals`) and the tasks' default view take effect at the next request. Until one is saved, the name is the server's `APP_NAME` and the time zone its `WORKSPACE_TIMEZONE`; with no tasks view chosen ("Automatic") the list opens on Today when something is due, else on Next action. Missing: nothing reads `workspace.principal_person_id` or `workspace.default_locale` yet. They are stored and shown, and change nothing else: the language still comes from the reader's cookie or browser. The sign-in code email names the workspace by the saved name.
 - ADMIN-B08 **partly.** The note types editor stores `notes.types` and `notes.default_type`. Missing: Notes still reads its types from its own enum, its database check and its page's constants, so a type added here is not yet offered on a note.
 - ADMIN-B30 **partly.** The note templates editor stores `notes.templates`. Missing: Notes still offers its two built-in templates.
 - ADMIN-B28 **left out.** Tag management waits for NOTES-B21.

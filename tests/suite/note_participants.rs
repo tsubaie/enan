@@ -1,6 +1,6 @@
 use app::http::handlers::{note_people, notes, people, sessions};
 use app::models::{Note, Person, PersonKind, User};
-use app::support::notes::mentioned;
+use app::support::notes::{MentionTarget, mentioned};
 use laravel::str::Uuid;
 use laravel::testing::prelude::*;
 use laravel::time::ToSpan;
@@ -25,7 +25,20 @@ async fn notes_b08_a_mention_is_a_whole_name_and_the_longest_one_wins(_app: Appl
     let ali = Person::factory().named("Ali").create().await?;
     let ali_hassan = Person::factory().named("Ali Hassan").create().await?;
     let sara = Person::factory().named("سارة العتيبي").create().await?;
-    let people = [ali.clone(), ali_hassan.clone(), sara.clone()];
+    let people = [
+        MentionTarget {
+            id: ali.id,
+            full_name: ali.full_name.clone(),
+        },
+        MentionTarget {
+            id: ali_hassan.id,
+            full_name: ali_hassan.full_name.clone(),
+        },
+        MentionTarget {
+            id: sara.id,
+            full_name: sara.full_name.clone(),
+        },
+    ];
     let found = |content: &str| mentioned(content, &people);
 
     assert_eq!(found("Met @Ali Hassan today."), [ali_hassan.id]);
