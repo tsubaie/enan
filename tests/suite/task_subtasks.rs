@@ -434,3 +434,56 @@ async fn tasks_b09_grouping_refuses_a_task_with_a_trashed_subtask(app: Applicati
 
     Ok(())
 }
+
+#[laravel::test]
+async fn tasks_i04_skipped_or_refused_restore_writes_no_extra_audit_entry(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let parent = Task::factory().create().await?;
+    let subtask = Task::factory().subtask_of(&parent).create().await?;
+    let standalone = Task::factory().create().await?;
+
+    // Delete `subtask` and `standalone` under one bulk op, then trash `parent` separately.
+    app.post(route!(task_deletions::store)?)
+        .acting_as(&user)
+        .from(&route!(tasks::index)?)
+        .json(json!({"op": OP, "ids": [subtask.id, standalone.id]}))
+        .await
+        .assert_redirect_to(route!(tasks::index)?);
+
+    let parent_op = "0195c1f0-0000-7000-8000-000000000009";
+    app.delete(route!(tasks::destroy, &parent)?)
+        .acting_as(&user)
+        .from(&route!(tasks::index)?)
+        .json(json!({"revision": 1, "op": parent_op}))
+        .await
+        .assert_redirect_to(route!(tasks::index)?);
+
+    // Undoing the bulk op restores `standalone` and skips `subtask` (trashed parent) without auditing `subtask`.
+    app.delete(route!(task_deletions::destroy, OP)?)
+        .acting_as(&user)
+        .from(&route!(tasks::index)?)
+        .await
+        .assert_redirect_to(route!(tasks::index)?);
+
+    assert!(reloaded(&standalone).await?.deleted_at.is_none());
+    assert!(reloaded(&subtask).await?.deleted_at.is_some());
+
+    // Restoring `subtask` directly is refused and rolls back cleanly with no audit entry.
+    app.post(route!(task_restorations::store, &subtask)?)
+        .acting_as(&user)
+        .from(&route!(tasks::index)?)
+        .form([("revision", "2"), ("op", OP)])
+        .await
+        .assert_redirect_back_with_errors(&["status"]);
+
+    assert!(reloaded(&subtask).await?.deleted_at.is_some());
+    assert_eq!(
+        app::models::AuditEntry::query()
+            .filter(app::models::AuditEntry::action.eq("task.restored"))
+            .count()
+            .await?,
+        1
+    );
+
+    Ok(())
+}
