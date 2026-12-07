@@ -6,8 +6,8 @@ use serde::Serialize;
 
 use crate::config::workspace::Workspace;
 use crate::events::CommentMentioned;
-use crate::models::{Comment, CommentLike, NotificationSubject, Person, User};
-use crate::support::notes::mentioned;
+use crate::models::{Comment, CommentLike, NotificationSubject, User};
+use crate::support::notes::{MentionTarget, mentioned};
 
 #[derive(Debug, Serialize)]
 pub struct Author {
@@ -65,7 +65,9 @@ async fn mentions(entity_type: &str, body: &str) -> laravel::Result<Option<(Noti
         return Ok(None);
     }
 
-    let people = Person::query().filter(Person::live()).get().await?;
+    let people = db::query!("SELECT id, full_name FROM people WHERE deleted_at IS NULL")
+        .select_as::<MentionTarget>()
+        .await?;
     let named = mentioned(body, &people);
 
     Ok((!named.is_empty()).then_some((subject, named)))

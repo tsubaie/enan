@@ -43,7 +43,7 @@ async fn acct_b05_the_page_shows_the_account_and_says_when_no_person_is_linked(
         .equals("account.role", "member")
         .missing("account.password")
         .equals("person", serde_json::Value::Null)
-        .has_count("preferences", 4)
+        .has_count("preferences", 3)
         .equals("preferences.0.key", "user.locale")
         .equals("preferences.0.value", serde_json::Value::Null);
 

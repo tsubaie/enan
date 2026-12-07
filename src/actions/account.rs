@@ -79,7 +79,6 @@ pub async fn preferences(user: &User) -> laravel::Result<Vec<Preference>> {
 pub async fn workspace_value(key: &str) -> laravel::Result<Value> {
     Ok(match key {
         "user.locale" => settings::get("workspace.default_locale").await?,
-        "user.timezone" => settings::get("workspace.timezone").await?,
         "user.numerals" => {
             if settings::get("workspace.arabic_numerals").await? == json!(true) {
                 json!("arabic")

@@ -580,3 +580,36 @@ async fn the_demonstration_scorecard_has_eight_kpis_in_every_status(app: Applica
 
     Ok(())
 }
+
+#[laravel::test]
+async fn partial_reloads_return_only_requested_kpi_props(app: Application) -> laravel::Result<()> {
+    in_august(&app)?;
+    let user = User::factory().create().await?;
+    let kpi = Kpi::factory().named("On-time delivery").create().await?;
+    read(&kpi, date(2026, 8, 1), "95").await?;
+    aim(&kpi, 2026, 3, "100").await?;
+
+    let page = app.get(route!(kpis::index)?).acting_as(&user).await.assert_inertia();
+
+    page.has_count("kpis.data", 1).equals("counts.all", 1);
+
+    // Filter/search/poll partial reloads request both `kpis` and `counts` together.
+    page.reload_only(&["kpis", "counts"])
+        .await
+        .has_count("kpis.data", 1)
+        .equals("counts.all", 1)
+        .missing("objectives");
+
+    // Partial reloads asking for only `counts` or only `kpis` still work independently.
+    page.reload_only(&["counts"])
+        .await
+        .equals("counts.all", 1)
+        .missing("kpis");
+
+    page.reload_only(&["kpis"])
+        .await
+        .has_count("kpis.data", 1)
+        .missing("counts");
+
+    Ok(())
+}

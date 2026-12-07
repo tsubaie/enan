@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use laravel::str::Uuid;
 
-use crate::models::{NoteType, Person};
+use crate::models::NoteType;
 use crate::support::markdown::{self, plain_text, prose};
 use crate::support::search::normalize;
 
@@ -81,9 +81,16 @@ pub fn search_text(title: &str, content: Option<&str>, tags: &[String]) -> Strin
     )
 }
 
+/// Minimal person projection for mention matching (avoids loading full `Person` rows with 50KB notes).
+#[derive(Clone, Debug, laravel::db::FromRow)]
+pub struct MentionTarget {
+    pub id: Uuid,
+    pub full_name: String,
+}
+
 /// NOTES-B08: the people a note's content mentions. A mention is `@` and a person's whole name with
 /// no letter or digit after it; at one `@` the longest name wins, so `@Ali Hassan` is not also Ali.
-pub fn mentioned(content: &str, people: &[Person]) -> Vec<Uuid> {
+pub fn mentioned(content: &str, people: &[MentionTarget]) -> Vec<Uuid> {
     let prose = prose(content);
     let mut found = Vec::new();
 

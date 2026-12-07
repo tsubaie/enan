@@ -15,7 +15,7 @@ use crate::events::NoteMentioned;
 use crate::models::{Committee, Note, NotePolicy, NoteType, Person, User};
 use crate::support::export::{Document, Format};
 use crate::support::markdown;
-use crate::support::notes::{Band, NoteSort, NoteView, band_of, mentioned, search_text};
+use crate::support::notes::{Band, MentionTarget, NoteSort, NoteView, band_of, mentioned, search_text};
 use crate::support::search::normalize;
 use crate::support::tasks::today;
 
@@ -329,7 +329,11 @@ async fn mention(user: &User, note: &Note, content: Option<&str>) -> laravel::Re
     let content = content.unwrap_or_default();
     // Someone in the trash stays a participant while the content names them (NOTES-I04).
     let people = match content.contains('@') {
-        true => Person::query().get().await?,
+        true => {
+            db::query!("SELECT id, full_name FROM people")
+                .select_as::<MentionTarget>()
+                .await?
+        }
         false => Vec::new(),
     };
 
