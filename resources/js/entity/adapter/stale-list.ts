@@ -2,16 +2,16 @@ import { router } from '@inertiajs/react';
 import { useEffect } from 'react';
 
 // A write made from the record panel leaves the rows behind it as they were. They are fetched again
-// once the panel is closed. Going back mounts the page afresh, which is why the flag lives outside
-// any component.
-let stale = false;
+// once the panel is closed on that same module. Going back mounts the page afresh, which is why the
+// path lives outside any component.
+let stalePath: string | null = null;
 
 export function markListStale() {
-    stale = true;
+    stalePath = window.location.pathname;
 }
 
 export function reloadList(listProp: string) {
-    stale = false;
+    stalePath = null;
     router.reload({ only: [listProp, 'counts', 'nav'], reset: [listProp] });
 }
 
@@ -21,8 +21,12 @@ export function useStaleList(listProp: string) {
             router.on('navigate', () => {
                 const query = new URLSearchParams(window.location.search);
 
-                if (stale && !query.has('panel') && !query.has('new')) {
-                    reloadList(listProp);
+                if (stalePath === window.location.pathname) {
+                    if (!query.has('panel') && !query.has('new')) {
+                        reloadList(listProp);
+                    }
+                } else {
+                    stalePath = null;
                 }
             }),
         [listProp],

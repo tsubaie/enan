@@ -98,12 +98,17 @@ pub async fn create(actor: &User, name: &str, email: &str, role: Role) -> larave
         .await?;
 
         // A person in the directory with the same address is this member.
-        Person::query()
-            .filter(Person::live() & Person::email.eq(&user.email) & Person::user_id.is_null())
-            .limit(1)
-            .update()
-            .user_id(user.id)
-            .await?;
+        let user_id = user.id;
+        let user_email = &user.email;
+        db::query!(
+            "UPDATE people SET user_id = {user_id} WHERE id = (
+                SELECT id FROM people
+                WHERE deleted_at IS NULL AND user_id IS NULL AND LOWER(email) = LOWER({user_email})
+                LIMIT 1
+            )"
+        )
+        .statement()
+        .await?;
 
         Ok(user)
     })

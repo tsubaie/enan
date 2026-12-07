@@ -229,5 +229,6 @@ export function useRecord<D extends Revised, P extends object>(record: D, option
 
                 await restoreWith(record.deleted_op_id, record.revision);
             }),
+        revision,
     };
 }

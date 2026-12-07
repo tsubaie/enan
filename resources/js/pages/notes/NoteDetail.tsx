@@ -55,13 +55,13 @@ function useNoteAction() {
     // The revision on screen is stale until the answer comes, so a second press waits for it.
     const busy = useRef(false);
 
-    return (method: 'post' | 'delete' | 'patch', url: string, note: NoteRecord) => {
+    return (method: 'post' | 'delete' | 'patch', url: string, revision: number) => {
         if (busy.current) {
             return;
         }
 
         busy.current = true;
-        void act(method, url, { revision: note.revision })
+        void act(method, url, { revision })
             .catch((error: unknown) =>
                 notice(error instanceof SaveError && error.fields?.revision ? errors('conflict') : common('error')),
             )
@@ -199,7 +199,11 @@ export function NoteDetail({ note, today, tags, people, committees, attachable, 
                                     </Menu>
                                 }
                                 save={(content) => api.save({ content })}
-                                toggle={(index) => act('patch', `/notes/${note.id}/checklist-items/${index}`, note)}
+                                toggle={(index) =>
+                                    api.settled(() =>
+                                        act('patch', `/notes/${note.id}/checklist-items/${index}`, api.revision()),
+                                    )
+                                }
                             />
                         )}
                     </NoteWindow>
@@ -234,14 +238,18 @@ export function NoteDetail({ note, today, tags, people, committees, attachable, 
 }
 
 // NOTES-B10: archiving is done to the note as a whole, so it sits in the record's menu.
-export function NoteArchiveItem({ note }: { note: NoteRecord }) {
+export function NoteArchiveItem({ note, api }: { note: NoteRecord; api: RecordApi<NotePatch> }) {
     const t = useTranslations('notes');
     const act = useNoteAction();
     const archived = note.archived_at !== null;
     const Icon = archived ? ArchiveRestore : Archive;
 
     return (
-        <MenuItem onClick={() => act(archived ? 'delete' : 'post', `/notes/${note.id}/archive`, note)}>
+        <MenuItem
+            onClick={() =>
+                api.settled(() => act(archived ? 'delete' : 'post', `/notes/${note.id}/archive`, api.revision()))
+            }
+        >
             <Icon aria-hidden={true} />
             {t(archived ? 'unarchive' : 'archive')}
         </MenuItem>

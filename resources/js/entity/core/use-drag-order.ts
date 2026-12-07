@@ -1,4 +1,4 @@
-import { useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 
 import { EASE, GLIDE, still, useSlide } from './use-slide';
 
@@ -17,8 +17,11 @@ export function useDragOrder(ids: string[], commit: (ids: string[]) => Promise<v
     const [drag, setDrag] = useState<Drag | null>(null);
     // A dropped row is already where it belongs, so the order that follows it has nothing to glide.
     const placed = useRef(false);
+    const cleanupRef = useRef<(() => void) | null>(null);
     const shown = order ?? ids;
     const { ref: row, elements: rows } = useSlide(shown, placed);
+
+    useEffect(() => () => cleanupRef.current?.(), []);
 
     const grip = (id: string) => ({
         onPointerDown: (event: ReactPointerEvent<HTMLElement>) => {
@@ -47,18 +50,24 @@ export function useDragOrder(ids: string[], commit: (ids: string[]) => Promise<v
                     boxes.filter((box, at) => at < from && own.top + dy < middle(box)).length;
                 setDrag({ ...base, to, dy, settling: false });
             };
-            const end = (ended: PointerEvent) => {
+            let settleTimer: ReturnType<typeof setTimeout> | null = null;
+            const detachListeners = () => {
                 document.removeEventListener('pointermove', move);
                 document.removeEventListener('pointerup', end);
                 document.removeEventListener('pointercancel', end);
+            };
+            const end = (ended: PointerEvent) => {
+                detachListeners();
 
                 const dropped = ended.type === 'pointerup' ? to : from;
                 const rest =
                     dropped > from ? sum(boxes.slice(from + 1, dropped + 1)) : -sum(boxes.slice(dropped, from));
 
                 setDrag({ ...base, to: dropped, dy: rest, settling: true });
-                setTimeout(
+                settleTimer = setTimeout(
                     () => {
+                        settleTimer = null;
+                        cleanupRef.current = null;
                         const next = ids.filter((other) => other !== id);
 
                         next.splice(dropped, 0, id);
@@ -73,6 +82,15 @@ export function useDragOrder(ids: string[], commit: (ids: string[]) => Promise<v
                     },
                     still() ? 0 : GLIDE,
                 );
+            };
+
+            cleanupRef.current = () => {
+                detachListeners();
+                if (settleTimer !== null) {
+                    clearTimeout(settleTimer);
+                    settleTimer = null;
+                }
+                cleanupRef.current = null;
             };
 
             event.preventDefault();

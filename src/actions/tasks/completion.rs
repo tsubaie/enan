@@ -99,43 +99,60 @@ pub async fn undo(user: &User, task: &Task, op: Uuid) -> laravel::Result<Write> 
         .get()
         .await?;
 
-    db::transaction(async |_| {
-        let mut plan = Vec::with_capacity(items.len());
+    let mut tx = db::begin().await?;
+    let outcome = tx
+        .scope(async |_| {
+            let mut plan = Vec::with_capacity(items.len());
 
-        for item in &items {
-            let row = Task::query()
-                .filter(Task::id.eq(item.task_id) & Task::live() & Task::status.eq(TaskStatus::Completed))
-                .filter(Task::revision.eq(item.completed_revision))
-                .first()
-                .await?;
+            for item in &items {
+                let row = Task::query()
+                    .filter(Task::id.eq(item.task_id) & Task::live() & Task::status.eq(TaskStatus::Completed))
+                    .filter(Task::revision.eq(item.completed_revision))
+                    .first()
+                    .await?;
 
-            match row {
-                Some(row) => plan.push((item, row)),
-                None => return Ok(Write::Stale),
+                match row {
+                    Some(row) => plan.push((item, row)),
+                    None => return Ok(Write::Stale),
+                }
             }
-        }
 
-        for (item, row) in plan {
-            at_revision(&row, row.revision)
+            let marked = TaskCompletion::query()
+                .filter(TaskCompletion::id.eq(op) & TaskCompletion::undone_at.is_null())
                 .update()
-                .increment(Task::revision, 1)
-                .status(item.previous_status)
-                .completed_at(None::<Timestamp>)
-                .updated_by(user.id)
+                .undone_at(laravel::now())
                 .await?;
 
-            audit::record(user, "task.completion_undone", row.id, None).await?;
-        }
+            if marked == 0 {
+                return Ok(Write::Done);
+            }
 
-        TaskCompletion::query()
-            .filter(TaskCompletion::id.eq(op))
-            .update()
-            .undone_at(laravel::now())
-            .await?;
+            for (item, row) in plan {
+                let updated = at_revision(&row, row.revision)
+                    .update()
+                    .increment(Task::revision, 1)
+                    .status(item.previous_status)
+                    .completed_at(None::<Timestamp>)
+                    .updated_by(user.id)
+                    .await?;
 
-        Ok(Write::Done)
-    })
-    .await
+                if updated == 0 {
+                    return Ok(Write::Stale);
+                }
+
+                audit::record(user, "task.completion_undone", row.id, None).await?;
+            }
+
+            Ok(Write::Done)
+        })
+        .await?;
+
+    match outcome {
+        Write::Done => tx.commit().await?,
+        Write::Stale | Write::Refused => tx.rollback().await?,
+    }
+
+    Ok(outcome)
 }
 
 pub async fn reopen(user: &User, task: &Task, revision: i64) -> laravel::Result<Write> {

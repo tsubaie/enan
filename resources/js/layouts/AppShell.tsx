@@ -138,7 +138,7 @@ function useFreshCounts() {
     usePoll(60_000, { only: ['nav'] });
 
     useEffect(() => {
-        const refresh = () => router.reload({ only: ['nav'] });
+        const refresh = () => router.reload({ only: ['nav'], async: true });
 
         window.addEventListener('focus', refresh);
 

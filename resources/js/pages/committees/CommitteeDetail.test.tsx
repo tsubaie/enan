@@ -60,6 +60,7 @@ const api = {
     errors: {},
     close: () => {},
     settled: (run: () => void) => run(),
+    revision: () => 1,
 };
 
 const mount = (record: CommitteeRecord = committee) =>

@@ -1,5 +1,6 @@
 use app::http::handlers::{sessions, user_password_resets, user_people, users};
 use app::models::{AuditEntry, LoginSession, Person, Role, User};
+use laravel::model::create;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 
@@ -381,6 +382,33 @@ async fn acct_b07_an_administrator_cannot_deactivate_themselves(app: Application
         .assert_redirect_back_with_errors(&["is_active"]);
 
     assert!(User::find_or_fail(admin.id).await?.is_active);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b06_creating_a_member_auto_links_a_person_with_different_email_case(
+    app: Application,
+) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let person = create!(Person::factory() {
+        full_name: "Noura",
+        email: "Noura@Example.com",
+    })
+    .await?;
+
+    app.post(route!(users::store)?)
+        .from("/")
+        .acting_as(&admin)
+        .form([("name", "Noura"), ("email", "noura@example.com"), ("role", "member")])
+        .await
+        .assert_redirect_back_without_errors();
+
+    let created = User::query()
+        .filter(User::email.eq("noura@example.com"))
+        .first_or_fail()
+        .await?;
+    assert_eq!(Person::find_or_fail(person.id).await?.user_id, Some(created.id));
 
     Ok(())
 }
