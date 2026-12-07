@@ -151,3 +151,30 @@ async fn trying_many_addresses_from_one_place_is_throttled(app: Application) -> 
 
     Ok(())
 }
+
+#[laravel::test]
+async fn failed_passwords_across_many_addresses_are_throttled_per_email(app: Application) -> laravel::Result<()> {
+    let user = member("ada@example.com").await?;
+    let login = route!(sessions::create)?;
+
+    for n in 1..=20_u8 {
+        app.post(route!(sessions::store)?)
+            .from(&login)
+            .with_ip([198, 51, 100, n])
+            .form([("email", user.email.as_str()), ("password", "wrong")])
+            .await
+            .assert_redirect_back_with_errors(&["email"])
+            .assert_guest();
+    }
+
+    // Even from a fresh IP with the right password, the per-email limit blocks the 21st try.
+    app.post(route!(sessions::store)?)
+        .from(&login)
+        .with_ip([198, 51, 100, 21])
+        .form([("email", user.email.as_str()), ("password", "correct horse")])
+        .await
+        .assert_redirect_back_with_errors(&["email"])
+        .assert_guest();
+
+    Ok(())
+}

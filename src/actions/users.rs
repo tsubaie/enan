@@ -123,8 +123,18 @@ pub async fn update(
     db::transaction(async |_| {
         let leaving = member.is_admin() && (role != Role::Admin || !is_active);
 
-        if leaving && User::query().filter(User::active_admins()).count().await? <= 1 {
-            return Ok(Err(Refused::LastAdmin));
+        if leaving {
+            // Lock active admins in deterministic order so concurrent demotions cannot leave zero.
+            let admins = User::query()
+                .filter(User::active_admins())
+                .order_by(User::id.asc())
+                .lock_for_update()
+                .get()
+                .await?;
+
+            if admins.len() <= 1 {
+                return Ok(Err(Refused::LastAdmin));
+            }
         }
         if !is_active && member.id == actor.id {
             return Ok(Err(Refused::OwnAccount));

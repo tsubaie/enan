@@ -151,7 +151,9 @@ pub fn routes(route: &mut Router) {
             route.get("/mail", mail_settings::show);
             route.put("/mail", mail_settings::update);
             route.delete("/mail", mail_settings::destroy);
-            route.post("/mail/test", mail_tests::store);
+            route
+                .post("/mail/test", mail_tests::store)
+                .middleware(Throttle::per_minute(5).bucket("mail-test"));
             route.get("/backups", backups::index);
             route.post("/backups", backups::store);
             route.delete("/backups/{backup}", backups::destroy);

@@ -245,6 +245,39 @@ async fn admin_b65_google_refuses_an_unverified_email_and_a_deactivated_member(
         .await
         .assert_redirect_to(route!(sessions::create)?)
         .assert_guest();
+    app.assert_database_has("users", json!({ "id": inactive.id.to_string(), "google_id": null }))
+        .await;
+
+    Ok(())
+}
+
+#[laravel::test(app = with_google_client)]
+async fn admin_b65_google_does_not_overwrite_an_existing_google_link(app: Application) -> laravel::Result<()> {
+    let member = User::factory().create().await?;
+
+    {
+        let _social = social::fake().with(
+            Provider::GOOGLE,
+            social::User::fake("google-1").verified_email(member.email.as_str()),
+        );
+
+        app.get(route!(google_sign_ins::show)?)
+            .await
+            .assert_authenticated_as(&member);
+    }
+
+    // Another Google account presenting the same verified email cannot replace the link.
+    let _social = social::fake().with(
+        Provider::GOOGLE,
+        social::User::fake("google-2").verified_email(member.email.as_str()),
+    );
+
+    app.get(route!(google_sign_ins::show)?)
+        .await
+        .assert_redirect_to(route!(sessions::create)?)
+        .assert_guest();
+    app.assert_database_has("users", json!({ "id": member.id.to_string(), "google_id": "google-1" }))
+        .await;
 
     Ok(())
 }

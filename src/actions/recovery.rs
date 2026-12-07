@@ -26,7 +26,7 @@ pub async fn recover(token: &str, email: &str, password: &Password) -> laravel::
         return Ok(Err("forbidden"));
     }
 
-    db::transaction(async |_| {
+    let result = db::transaction(async |_| {
         if RecoveryToken::query()
             .filter(RecoveryToken::token_hash.eq(&digest))
             .exists()
@@ -38,9 +38,11 @@ pub async fn recover(token: &str, email: &str, password: &Password) -> laravel::
             return Ok(Err("not_found"));
         };
 
+        // Claim the single-use token before changing the password; the unique index on token_hash
+        // ensures only one concurrent request can redeem it.
+        create!(RecoveryToken { token_hash: &digest }).await?;
         update!(user { password }).await?;
         users::end_sessions(user.id).await?;
-        create!(RecoveryToken { token_hash: &digest }).await?;
         audit::record_change(Some(&user), "user.recovered", user.id, json!({})).await?;
 
         // ADMIN-B64: the new password must be usable, so password sign-in comes back on.
@@ -54,5 +56,10 @@ pub async fn recover(token: &str, email: &str, password: &Password) -> laravel::
 
         Ok(Ok(()))
     })
-    .await
+    .await;
+
+    match result {
+        Err(error) if db::is_unique_violation(&error) => Ok(Err("state")),
+        other => other,
+    }
 }
