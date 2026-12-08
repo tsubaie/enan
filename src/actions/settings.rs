@@ -1,12 +1,95 @@
+use std::collections::HashMap;
+use std::sync::RwLock;
+
 use laravel::db;
 use laravel::model::create;
+use laravel::prelude::Dates;
 use laravel::str::Uuid;
+use laravel::time::{Timestamp, ToSpan};
 use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::actions::{audit, sign_in_methods};
 use crate::models::{AuditEntry, Person, Setting, User};
 use crate::support::settings::{USER_KEYS, WORKSPACE_KEYS, accept, default_of};
+
+const CACHE_TTL_SECONDS: i64 = 30;
+const MAX_CACHED_OWNERS: usize = 512;
+
+type SettingMap = HashMap<String, Value>;
+
+/// In-process per-application cache for workspace settings and member preferences.
+/// Scoped to the `Application` container so each test gets an isolated cache, and invalidated
+/// immediately on writes while expiring after 30 s so separate worker processes stay fresh.
+pub struct SettingsCache {
+    entries: RwLock<HashMap<String, (Timestamp, SettingMap)>>,
+}
+
+impl SettingsCache {
+    pub fn new() -> Self {
+        Self {
+            entries: RwLock::new(HashMap::new()),
+        }
+    }
+
+    fn get(&self, owner: &str) -> Option<HashMap<String, Value>> {
+        let now = laravel::now().timestamp();
+        let guard = self.entries.read().ok()?;
+        let (expires_at, values) = guard.get(owner)?;
+
+        (now < *expires_at).then(|| values.clone())
+    }
+
+    fn put(&self, owner: &str, values: HashMap<String, Value>) {
+        let now = laravel::now();
+        let now_ts = now.timestamp();
+        let Ok(mut guard) = self.entries.write() else {
+            return;
+        };
+
+        if guard.len() >= MAX_CACHED_OWNERS && !guard.contains_key(owner) {
+            guard.retain(|_, (expires_at, _)| now_ts < *expires_at);
+            if guard.len() >= MAX_CACHED_OWNERS {
+                guard.clear();
+            }
+        }
+
+        guard.insert(
+            owner.to_owned(),
+            (now.plus(CACHE_TTL_SECONDS.seconds()).timestamp(), values),
+        );
+    }
+
+    pub fn forget(&self, owner: &str) {
+        if let Ok(mut guard) = self.entries.write() {
+            guard.remove(owner);
+        }
+    }
+}
+
+impl Default for SettingsCache {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+async fn load_owner(owner: &str) -> laravel::Result<HashMap<String, Value>> {
+    let cache = laravel::resolve::<SettingsCache>().await?;
+
+    if let Some(cached) = cache.get(owner) {
+        return Ok(cached);
+    }
+
+    let rows = Setting::query().filter(Setting::owner.eq(owner)).get().await?;
+    let map: HashMap<String, Value> = rows
+        .into_iter()
+        .filter_map(|row| Some((row.key.clone(), accept(&row.key, &row.value)?)))
+        .collect();
+
+    cache.put(owner, map.clone());
+
+    Ok(map)
+}
 
 /// ADMIN-B07: a workspace setting as its editor shows it: what it is now and what it is by default.
 #[derive(Debug, Serialize)]
@@ -43,31 +126,36 @@ pub async fn all() -> laravel::Result<Vec<SettingRow>> {
         .collect())
 }
 
-/// What every page needs, in one query: the workspace's saved values of `keys`, and with a member
-/// their own saved preferences, each as `(key, value)`. A key nobody saved is absent.
+/// What every page needs: workspace saved values for `keys`, plus a member's own saved preferences.
+/// Served from `SettingsCache` on warm requests so middleware avoids per-request DB round-trips.
 pub async fn for_request(keys: &[&str], member: Option<&User>) -> laravel::Result<Vec<(String, Value)>> {
-    let own = member.map(|member| member.id.to_string()).unwrap_or_default();
-    let rows = Setting::query()
-        .filter(
-            (Setting::owner.eq(Setting::WORKSPACE) & Setting::key.is_in(keys.iter().copied()))
-                | (Setting::owner.eq(&own) & Setting::key.is_in(USER_KEYS.iter().copied())),
-        )
-        .get()
-        .await?;
+    let workspace = load_owner(Setting::WORKSPACE).await?;
+    let mut pairs: Vec<(String, Value)> = keys
+        .iter()
+        .filter_map(|key| workspace.get(*key).map(|value| ((*key).to_owned(), value.clone())))
+        .collect();
 
-    Ok(rows
-        .into_iter()
-        .filter_map(|row| Some((row.key.clone(), accept(&row.key, &row.value)?)))
-        .collect())
+    if let Some(member) = member {
+        let own = member.id.to_string();
+        let prefs = load_owner(&own).await?;
+        for &key in USER_KEYS {
+            if let Some(value) = prefs.get(key) {
+                pairs.push((key.to_owned(), value.clone()));
+            }
+        }
+    }
+
+    Ok(pairs)
 }
 
 /// The workspace's value for a key of the registry: what was saved, or the default when nothing
 /// was, or when what was saved is no longer a value the key accepts.
 pub async fn get(key: &str) -> laravel::Result<Value> {
-    let saved = Setting::first_where(Setting::key.eq(key) & Setting::owner.eq(Setting::WORKSPACE)).await?;
+    let workspace = load_owner(Setting::WORKSPACE).await?;
 
-    Ok(saved
-        .and_then(|row| accept(key, &row.value))
+    Ok(workspace
+        .get(key)
+        .cloned()
         .or_else(|| default_of(key))
         .unwrap_or_default())
 }
@@ -93,7 +181,7 @@ pub async fn update(actor: &User, key: &str, value: &Value) -> laravel::Result<R
         }));
     };
 
-    db::transaction(async |_| {
+    let saved = db::transaction(async |_| {
         // The principal names a person who exists and is not in the trash. Nothing reads it yet (ADMIN-B07).
         if key == "workspace.principal_person_id"
             && let Some(id) = value.as_str().and_then(|id| id.parse::<Uuid>().ok())
@@ -112,7 +200,13 @@ pub async fn update(actor: &User, key: &str, value: &Value) -> laravel::Result<R
 
         Ok(Ok(value))
     })
-    .await
+    .await?;
+
+    if saved.is_ok() {
+        laravel::resolve::<SettingsCache>().await?.forget(Setting::WORKSPACE);
+    }
+
+    Ok(saved)
 }
 
 /// Saves and audits without the registry's checks, for a caller that has made them (setup, recovery).
@@ -166,6 +260,7 @@ pub async fn set_preference(user: &User, key: &str, value: Option<&Value>) -> la
             .filter(Setting::key.eq(key) & Setting::owner.eq(&owner))
             .delete()
             .await?;
+        laravel::resolve::<SettingsCache>().await?.forget(&owner);
 
         return Ok(Ok(()));
     };
@@ -188,6 +283,7 @@ async fn store(owner: &str, key: &str, value: &Value, actor: Option<&User>) -> l
         }),
     )
     .await?;
+    laravel::resolve::<SettingsCache>().await?.forget(owner);
 
     Ok(())
 }

@@ -448,3 +448,28 @@ async fn admin_b07_numerals_setting_is_shared_and_overridable_per_member(app: Ap
 
     Ok(())
 }
+
+#[laravel::test]
+async fn settings_cache_invalidates_on_write_and_expires_after_ttl(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+
+    // Warm the cache with the initial default.
+    assert_eq!(settings::text("workspace.timezone").await?, "UTC");
+
+    // Writing through `settings::write` invalidates the cache immediately.
+    settings::write(Some(&admin), "workspace.timezone", &json!("Asia/Riyadh")).await?;
+    assert_eq!(settings::text("workspace.timezone").await?, "Asia/Riyadh");
+
+    // A direct DB change (simulating another process) is picked up once the 30 s TTL expires.
+    Setting::query()
+        .filter(Setting::owner.eq(Setting::WORKSPACE) & Setting::key.eq("workspace.timezone"))
+        .update()
+        .value(json!("Europe/London"))
+        .await?;
+    assert_eq!(settings::text("workspace.timezone").await?, "Asia/Riyadh");
+
+    app.travel(31.seconds());
+    assert_eq!(settings::text("workspace.timezone").await?, "Europe/London");
+
+    Ok(())
+}
