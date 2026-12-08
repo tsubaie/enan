@@ -33,9 +33,11 @@ export function useDueLabel(today: string) {
 
         if (task.band === 'overdue') {
             const label =
-                task.due_date === addDays(today, -1)
-                    ? t('yesterday')
-                    : format.relativeTime(due, { now: atUtc(today), unit: 'day' });
+                task.due_date === today
+                    ? t('today')
+                    : task.due_date === addDays(today, -1)
+                      ? t('yesterday')
+                      : format.relativeTime(due, { now: atUtc(today), unit: 'day' });
 
             return { label, absolute, tone: 'danger' };
         }

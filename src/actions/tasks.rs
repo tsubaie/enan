@@ -15,7 +15,9 @@ use crate::events::TaskAssigned;
 use crate::models::{
     Committee, Note, NotePolicy, Person, Task, TaskPolicy, TaskPriority, TaskStatus, User, ViewerScope,
 };
-use crate::support::tasks::{Band, TaskSort, TaskView, band_of, normalize, search_text, today};
+use crate::support::tasks::{
+    Band, TaskSort, TaskView, band_of, normalize, overdue_before, past_cutoff, search_text, today,
+};
 
 mod completion;
 mod home;
@@ -67,6 +69,7 @@ pub struct TaskCounts {
     pub someday: u64,
     pub snoozed: u64,
     pub completed: u64,
+    pub closed: u64,
     pub trash: u64,
 }
 
@@ -79,7 +82,7 @@ pub struct NewTask {
     #[validate(max_length(50000))]
     pub description: Option<String>,
     #[serde(default)]
-    #[validate(not_one_of("completed"))]
+    #[validate(not_one_of("completed", "closed"))]
     pub status: TaskStatus,
     pub priority: Option<TaskPriority>,
     pub due_date: Option<Date>,
@@ -174,9 +177,9 @@ pub struct TaskDetail {
 }
 
 impl TaskRow {
-    fn of(task: Task, today: Date) -> Self {
+    fn of(task: Task, today: Date, past_cutoff: bool) -> Self {
         Self {
-            band: band_of(task.status == TaskStatus::Completed, task.due_date, today),
+            band: band_of(task.status.is_finished(), task.due_date, today, past_cutoff),
             owner: task.owner.try_loaded().and_then(Option::as_ref).map(|owner| Owner {
                 id: owner.id,
                 name: owner.name().to_owned(),
@@ -212,7 +215,7 @@ impl TaskRow {
         }
     }
 
-    fn for_viewer(task: Task, today: Date, viewer: Option<ViewerScope>) -> Self {
+    fn for_viewer(task: Task, today: Date, past_cutoff: bool, viewer: Option<ViewerScope>) -> Self {
         if task.is_subtask_only_for(viewer) {
             return Self {
                 id: task.id,
@@ -232,14 +235,15 @@ impl TaskRow {
             };
         }
 
-        Self::of(task, today)
+        Self::of(task, today, past_cutoff)
     }
 }
 
 pub async fn list(query: &TaskQuery) -> laravel::Result<Paginator<TaskRow>> {
     let today = today()?;
+    let past_cutoff = past_cutoff()?;
 
-    let rows = narrowed(query, query.view).filter(in_view(query.view, today));
+    let rows = narrowed(query, query.view).filter(in_view(query.view, today, past_cutoff));
 
     let page = ordered(rows, query.view, query.sort)
         .with((Task::owner, Task::committee, Task::source_note))
@@ -253,7 +257,7 @@ pub async fn list(query: &TaskQuery) -> laravel::Result<Paginator<TaskRow>> {
             .flatten();
         TaskRow {
             subtasks,
-            ..TaskRow::for_viewer(task, today, query.viewer)
+            ..TaskRow::for_viewer(task, today, past_cutoff, query.viewer)
         }
     }))
 }
@@ -261,8 +265,9 @@ pub async fn list(query: &TaskQuery) -> laravel::Result<Paginator<TaskRow>> {
 /// COMM-B03: the first open tasks of a committee, as the tasks list orders and shows them.
 pub async fn of_committee(committee: Uuid, viewer: Option<ViewerScope>) -> laravel::Result<Vec<TaskRow>> {
     let today = today()?;
+    let past_cutoff = past_cutoff()?;
     let rows = Task::query()
-        .filter(Task::committee_id.eq(committee) & in_view(TaskView::All, today))
+        .filter(Task::committee_id.eq(committee) & in_view(TaskView::All, today, past_cutoff))
         .filter(Task::directly_visible_to(viewer));
 
     let tasks = ordered(rows, TaskView::All, None)
@@ -280,7 +285,7 @@ pub async fn of_committee(committee: Uuid, viewer: Option<ViewerScope>) -> larav
                 .flatten();
             TaskRow {
                 subtasks,
-                ..TaskRow::for_viewer(task, today, viewer)
+                ..TaskRow::for_viewer(task, today, past_cutoff, viewer)
             }
         })
         .collect())
@@ -288,6 +293,7 @@ pub async fn of_committee(committee: Uuid, viewer: Option<ViewerScope>) -> larav
 
 pub async fn counts(query: &TaskQuery) -> laravel::Result<TaskCounts> {
     let today = today()?;
+    let past_cutoff = past_cutoff()?;
     let count = |sum: Option<i64>| u64::try_from(sum.unwrap_or(0)).unwrap_or(0);
 
     let views = [
@@ -301,12 +307,13 @@ pub async fn counts(query: &TaskQuery) -> laravel::Result<TaskCounts> {
         (TaskView::Someday, "someday"),
         (TaskView::Snoozed, "snoozed"),
         (TaskView::Completed, "completed"),
+        (TaskView::Closed, "closed"),
         (TaskView::Trash, "trash"),
     ];
     // PostgreSQL does not add up booleans, so each view is counted by its own subquery, in one statement...
     let tally: Option<Tally> = Task::query()
         .select_column(Task::id)
-        .select(views.map(|(view, name)| tally(query, view, today, name)))
+        .select(views.map(|(view, name)| tally(query, view, today, past_cutoff, name)))
         .first()
         .await?;
     let tally = tally.unwrap_or_default();
@@ -322,6 +329,7 @@ pub async fn counts(query: &TaskQuery) -> laravel::Result<TaskCounts> {
         someday: count(tally.someday),
         snoozed: count(tally.snoozed),
         completed: count(tally.completed),
+        closed: count(tally.closed),
         trash: count(tally.trash),
     })
 }
@@ -333,7 +341,7 @@ pub async fn default_view(viewer: Option<ViewerScope>) -> laravel::Result<TaskVi
     }
 
     let due = Task::query()
-        .filter(in_view(TaskView::Today, today()?))
+        .filter(in_view(TaskView::Today, today()?, past_cutoff()?))
         .filter(Task::directly_visible_to(viewer))
         .exists()
         .await?;
@@ -367,7 +375,7 @@ pub async fn detail(mut task: Task, viewer: &User, can_comment: bool) -> laravel
             updated_at: task.updated_at,
             deleted_at: task.deleted_at,
             deleted_op_id: None,
-            row: TaskRow::for_viewer(task, today, scope),
+            row: TaskRow::for_viewer(task, today, past_cutoff()?, scope),
         });
     }
 
@@ -397,7 +405,7 @@ pub async fn detail(mut task: Task, viewer: &User, can_comment: bool) -> laravel
     let updated_at = task.updated_at;
     let deleted_at = task.deleted_at;
     let deleted_op_id = task.deleted_op_id;
-    let mut row = TaskRow::of(task, today);
+    let mut row = TaskRow::of(task, today, past_cutoff()?);
     if hide_source_note {
         row.source_note = None;
     }
@@ -460,7 +468,7 @@ pub async fn create(user: &User, input: NewTask) -> laravel::Result<Option<Task>
 }
 
 pub async fn update(user: &User, task: &Task, input: EditTask) -> laravel::Result<Write> {
-    if input.status.present() == Some(&TaskStatus::Completed) {
+    if input.status.present().is_some_and(|status| status.is_finished()) {
         return Ok(Write::Refused);
     }
 
@@ -471,7 +479,7 @@ pub async fn update(user: &User, task: &Task, input: EditTask) -> laravel::Resul
     };
 
     let mut save = at_revision(task, input.revision)
-        .filter(Task::live() & Task::status.ne(TaskStatus::Completed))
+        .filter(Task::open())
         .update()
         .increment(Task::revision, 1)
         .updated_by(user.id)
@@ -770,9 +778,57 @@ pub async fn unsnooze(user: &User, task: &Task, revision: i64) -> laravel::Resul
     .await
 }
 
+pub async fn close(user: &User, task: &Task, revision: i64) -> laravel::Result<Write> {
+    if task.parent_id.is_some() {
+        return Ok(Write::Refused);
+    }
+
+    let save = at_revision(task, revision)
+        .filter(Task::open() & Task::top_level())
+        .update()
+        .increment(Task::revision, 1)
+        .status(TaskStatus::Closed)
+        .closed_at(laravel::now())
+        .snoozed_until(None::<Date>)
+        .snoozed_by(None::<Uuid>)
+        .updated_by(user.id);
+
+    db::transaction(async |_| {
+        if save.await? == 0 {
+            return Ok(Write::Stale);
+        }
+
+        audit::record_diff(user, "task.closed", task.id, audit::Changes::new().named(&task.title)).await?;
+
+        Ok(Write::Done)
+    })
+    .await
+}
+
+pub async fn reopen_closed(user: &User, task: &Task, revision: i64) -> laravel::Result<Write> {
+    let save = at_revision(task, revision)
+        .filter(Task::live() & Task::top_level() & Task::status.eq(TaskStatus::Closed))
+        .update()
+        .increment(Task::revision, 1)
+        .status(TaskStatus::NextAction)
+        .closed_at(None::<Timestamp>)
+        .updated_by(user.id);
+
+    db::transaction(async |_| {
+        if save.await? == 0 {
+            return Ok(Write::Stale);
+        }
+
+        audit::record(user, "task.reopened", task.id, None).await?;
+
+        Ok(Write::Done)
+    })
+    .await
+}
+
 pub async fn open_count(viewer: Option<ViewerScope>) -> laravel::Result<u64> {
     Task::query()
-        .filter(in_view(TaskView::All, today()?))
+        .filter(in_view(TaskView::All, today()?, past_cutoff()?))
         .filter(Task::visible_to(viewer))
         .count()
         .await
@@ -786,7 +842,7 @@ fn of_operation(op: Uuid) -> Builder<Task> {
     Task::query().filter(Task::trashed() & Task::deleted_op_id.eq(op))
 }
 
-fn in_view(view: TaskView, today: Date) -> Condition {
+fn in_view(view: TaskView, today: Date, past_cutoff: bool) -> Condition {
     let open = Task::active(today);
 
     let rows = match view {
@@ -796,7 +852,7 @@ fn in_view(view: TaskView, today: Date) -> Condition {
         TaskView::Waiting => open & Task::status.eq(TaskStatus::WaitingOn),
         TaskView::Someday => open & Task::status.eq(TaskStatus::Someday),
         TaskView::Today => open & Task::due_date.le(today),
-        TaskView::Overdue => open & Task::due_date.lt(today),
+        TaskView::Overdue => open & Task::due_date.lt(overdue_before(today, past_cutoff)),
         TaskView::Upcoming => open & Task::due_date.gt(today) & Task::due_date.le(today.saturating_add(7.days())),
         TaskView::Snoozed => Task::snoozed(today),
         TaskView::Completed => {
@@ -804,6 +860,7 @@ fn in_view(view: TaskView, today: Date) -> Condition {
                 & Task::status.eq(TaskStatus::Completed)
                 & Task::completed_at.ge(laravel::now().minus(COMPLETED_DAYS.days()))
         }
+        TaskView::Closed => Task::live() & Task::status.eq(TaskStatus::Closed),
         TaskView::Trash => Task::trashed(),
     };
 
@@ -834,6 +891,7 @@ fn ordered(query: Builder<Task>, view: TaskView, sort: Option<TaskSort>) -> Buil
         (Some(TaskSort::UpdatedAt), _) => query.order_by(Task::updated_at.desc()),
         (None, TaskView::Snoozed) => query.order_by(Task::snoozed_until),
         (None, TaskView::Completed) => query.order_by(Task::completed_at.desc()),
+        (None, TaskView::Closed) => query.order_by(Task::closed_at.desc()),
         (None, TaskView::Trash) => query.order_by(Task::deleted_at.desc()),
         (None, _) => query
             .order_by(undated_last())
@@ -873,15 +931,15 @@ fn narrowed(query: &TaskQuery, view: TaskView) -> Builder<Task> {
 fn of_owner(owner: Uuid) -> Condition {
     let holding = Task::query()
         .select_column(Task::parent_id)
-        .filter(Task::owner_id.eq(owner) & Task::live() & Task::status.ne(TaskStatus::Completed));
+        .filter(Task::owner_id.eq(owner) & Task::open());
 
     Task::owner_id.eq(owner) | Task::id.is_in(holding)
 }
 
-fn tally(query: &TaskQuery, view: TaskView, today: Date, name: &str) -> db::Selection {
+fn tally(query: &TaskQuery, view: TaskView, today: Date, past_cutoff: bool, name: &str) -> db::Selection {
     db::expr(
         narrowed(query, view)
-            .filter(in_view(view, today))
+            .filter(in_view(view, today, past_cutoff))
             .select_column(Task::id)
             .select([db::col("*").count()]),
     )
@@ -900,5 +958,6 @@ struct Tally {
     someday: Option<i64>,
     snoozed: Option<i64>,
     completed: Option<i64>,
+    closed: Option<i64>,
     trash: Option<i64>,
 }

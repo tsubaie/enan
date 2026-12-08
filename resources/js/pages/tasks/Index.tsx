@@ -11,7 +11,7 @@ import type { SharedProps } from '@/types/shared';
 import { useTaskColumns } from './columns';
 import { CreateTask } from './CreateTask';
 import { useGroupAction } from './GroupTasks';
-import { TaskDetail } from './TaskDetail';
+import { TaskCloseItem, TaskDetail } from './TaskDetail';
 import { TaskRow } from './TaskRow';
 import { TaskSnoozeButton } from './TaskSnooze';
 import { TaskToggle } from './TaskToggle';
@@ -83,15 +83,20 @@ export default function Index({
             row={(task) => <TaskRow task={task} today={today} />}
             columns={columns}
             pageSize={tasks.per_page}
-            // A task in the trash is restored, not completed.
-            rowAction={filters.view === 'trash' ? undefined : (task) => <TaskToggle task={task} />}
+            // A task in the trash or closed is restored/reopened, not completed.
+            rowAction={
+                filters.view === 'trash' || filters.view === 'closed' ? undefined : (task) => <TaskToggle task={task} />
+            }
             // What is already in the trash has nowhere further to go.
             bulkRemove={
                 filters.view === 'trash' ? undefined : { url: '/tasks/deletions', message: t('tasks.deletedManyToast') }
             }
-            // TASKS-B09: what is in the trash, completed or snoozed is not gathered under a new parent.
+            // TASKS-B09: what is in the trash, completed, closed or snoozed is not gathered under a new parent.
             bulkActions={
-                filters.view === 'trash' || filters.view === 'completed' || filters.view === 'snoozed'
+                filters.view === 'trash' ||
+                filters.view === 'completed' ||
+                filters.view === 'closed' ||
+                filters.view === 'snoozed'
                     ? []
                     : [groupTasks]
             }
@@ -108,6 +113,7 @@ export default function Index({
                 />
             )}
             recordActions={(task, api) => <TaskSnoozeButton task={task} today={today} api={api} />}
+            recordMenu={(task, api) => <TaskCloseItem task={task} api={api} />}
             createForm={(api) => (
                 <CreateTask
                     api={api}

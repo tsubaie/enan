@@ -39,6 +39,7 @@ async fn read_all(app: &Application, user: &User) {
 async fn notif_b18_an_open_tasks_owner_hears_on_the_day_it_is_due_and_once_when_it_is_late(
     app: Application,
 ) -> laravel::Result<()> {
+    app.travel_to(date(2026, 12, 8).at(10, 0, 0, 0).in_tz("UTC")?.timestamp());
     let (owner, person) = member("Amal Hassan").await?;
     let today = laravel::now().date();
     Task::factory().owned_by(&person).due(today).create().await?;

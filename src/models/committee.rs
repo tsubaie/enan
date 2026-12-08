@@ -52,14 +52,14 @@ pub struct Committee {
     #[has_many(filter = Task::deleted_at.is_null() & Task::parent_id.is_null())]
     pub tasks: HasMany<Task>,
     // COMM-B02: the four figures a card carries, each over the committee's live top-level tasks.
-    #[has_many(filter = Task::deleted_at.is_null() & Task::parent_id.is_null() & Task::status.ne(TaskStatus::Completed))]
+    #[has_many(filter = Task::deleted_at.is_null() & Task::parent_id.is_null() & Task::status.ne(TaskStatus::Completed) & Task::status.ne(TaskStatus::Closed))]
     pub open_tasks: HasMany<Task>,
     #[has_many(filter = Task::deleted_at.is_null() & Task::parent_id.is_null() & Task::status.eq(TaskStatus::Completed))]
     pub completed_tasks: HasMany<Task>,
     // The open tasks twice more, so one query can count the late ones and today's beside them...
-    #[has_many(filter = Task::deleted_at.is_null() & Task::parent_id.is_null() & Task::status.ne(TaskStatus::Completed))]
+    #[has_many(filter = Task::deleted_at.is_null() & Task::parent_id.is_null() & Task::status.ne(TaskStatus::Completed) & Task::status.ne(TaskStatus::Closed))]
     pub overdue_tasks: HasMany<Task>,
-    #[has_many(filter = Task::deleted_at.is_null() & Task::parent_id.is_null() & Task::status.ne(TaskStatus::Completed))]
+    #[has_many(filter = Task::deleted_at.is_null() & Task::parent_id.is_null() & Task::status.ne(TaskStatus::Completed) & Task::status.ne(TaskStatus::Closed))]
     pub today_tasks: HasMany<Task>,
     #[has_many(filter = Note::deleted_at.is_null())]
     pub notes: HasMany<Note>,

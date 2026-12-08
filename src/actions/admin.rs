@@ -2,7 +2,7 @@ use laravel::time::Timestamp;
 use serde::Serialize;
 
 use crate::actions::{self, audit, backups};
-use crate::models::{Committee, CommitteeStatus, Kpi, Note, Objective, Person, QueuedJob, Role, Task, TaskStatus};
+use crate::models::{Committee, CommitteeStatus, Kpi, Note, Objective, Person, QueuedJob, Role, Task};
 
 #[derive(Serialize)]
 pub struct MemberCounts {
@@ -38,20 +38,13 @@ pub struct Overview {
 pub async fn overview() -> laravel::Result<Overview> {
     let members = actions::users::list().await?;
     let today = crate::support::tasks::today()?;
+    let overdue_before = crate::support::tasks::overdue_before(today, crate::support::tasks::past_cutoff()?);
     let backup_rows = backups::rows(&backups::dir());
     let mail = actions::mail_settings::status().await?;
 
-    let open_tasks = Task::query()
-        .filter(Task::live() & Task::parent_id.is_null() & Task::status.ne(TaskStatus::Completed))
-        .count()
-        .await?;
+    let open_tasks = Task::query().filter(Task::open() & Task::top_level()).count().await?;
     let overdue_tasks = Task::query()
-        .filter(
-            Task::live()
-                & Task::parent_id.is_null()
-                & Task::status.ne(TaskStatus::Completed)
-                & Task::due_date.lt(today),
-        )
+        .filter(Task::open() & Task::top_level() & Task::due_date.lt(overdue_before))
         .count()
         .await?;
     let live_notes = Note::query()

@@ -10,6 +10,7 @@ import {
     Play,
     Sun,
     Trash2,
+    XCircle,
 } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 
@@ -39,6 +40,7 @@ export function useTaskViews(): View[] {
         { id: 'all', label: t('all'), icon: ListChecks, section: organize },
         { id: 'snoozed', label: t('snoozed'), icon: AlarmClock, section: archive },
         { id: 'completed', label: t('completed'), icon: CheckCircle2, section: archive },
+        { id: 'closed', label: t('closed'), icon: XCircle, section: archive },
         { id: 'trash', label: t('trash'), icon: Trash2, section: archive },
     ];
 }
@@ -93,7 +95,7 @@ export function useTaskGroup(view: string): (task: Task) => Group | null {
     const t = useTranslations('tasks');
 
     return (task) =>
-        task.band && view !== 'trash' && view !== 'snoozed'
+        task.band && view !== 'trash' && view !== 'snoozed' && view !== 'closed'
             ? { key: task.band, heading: t(task.band), tone: tones[task.band] }
             : null;
 }

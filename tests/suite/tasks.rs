@@ -1,4 +1,4 @@
-use app::http::handlers::{sessions, task_completions, task_snoozes, tasks};
+use app::http::handlers::{sessions, task_closures, task_completions, task_snoozes, tasks};
 use app::models::{Task, TaskStatus, User};
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -53,8 +53,14 @@ async fn the_list_shows_live_top_level_tasks_newest_first(app: Application) -> l
 
 #[laravel::test]
 async fn tasks_b03_a_row_carries_its_band(app: Application) -> laravel::Result<()> {
+    app.travel_to(
+        laravel::time::civil::date(2026, 12, 8)
+            .at(10, 0, 0, 0)
+            .in_tz("UTC")?
+            .timestamp(),
+    );
     let user = User::factory().create().await?;
-    let today = laravel::time::today();
+    let today = laravel::now().date();
 
     Task::factory().create().await?;
     for days in [8, 7, 0, -1] {
@@ -401,6 +407,114 @@ async fn tasks_b23_completing_a_snoozed_task_clears_the_snooze(app: Application)
     assert_eq!(done.status, TaskStatus::Completed);
     assert_eq!(done.snoozed_until, None);
     assert_eq!(done.snoozed_by, None);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn tasks_b03_a_task_due_today_becomes_overdue_at_6pm(app: Application) -> laravel::Result<()> {
+    let before_cutoff = laravel::time::civil::date(2026, 12, 8)
+        .at(17, 59, 0, 0)
+        .in_tz("UTC")?
+        .timestamp();
+    app.travel_to(before_cutoff);
+
+    let user = User::factory().create().await?;
+    let today = laravel::now().date();
+    let task = Task::factory().due(today).create().await?;
+
+    app.get(all()?)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("tasks.data.0.id", task.id.to_string())
+        .equals("tasks.data.0.band", "today")
+        .equals("counts.overdue", 0);
+
+    app.travel(1.minutes());
+
+    app.get(all()?)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("tasks.data.0.id", task.id.to_string())
+        .equals("tasks.data.0.band", "overdue")
+        .equals("counts.overdue", 1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn tasks_b24_closing_a_task_moves_it_to_closed_keeps_it_read_only_and_reopens_on_delete(
+    app: Application,
+) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let until = laravel::now().date().saturating_add(7.days());
+    let task = create!(Task::factory() {
+        snoozed_until: Some(until),
+        snoozed_by: Some(user.id),
+    })
+    .await?;
+
+    // Guests are refused.
+    app.post(route!(task_closures::store, &task)?)
+        .json(json!({"revision": 1}))
+        .await
+        .assert_unauthorized();
+
+    // Closing moves the task to Closed, clears snooze, and hides it from active views.
+    app.post(route!(task_closures::store, &task)?)
+        .acting_as(&user)
+        .json(json!({"revision": 1}))
+        .await
+        .assert_redirect();
+
+    let closed = Task::find_or_fail(task.id).await?;
+    assert_eq!(closed.status, TaskStatus::Closed);
+    assert!(closed.closed_at.is_some());
+    assert_eq!(closed.snoozed_until, None);
+    assert_eq!(closed.snoozed_by, None);
+
+    app.get(all()?)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .has_count("tasks.data", 0)
+        .equals("counts.all", 0)
+        .equals("counts.closed", 1);
+
+    app.get(format!("{}?view=closed", route!(tasks::index)?))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .has_count("tasks.data", 1)
+        .equals("tasks.data.0.id", task.id.to_string())
+        .equals("tasks.data.0.status", "closed");
+
+    // A closed task refuses plain edits until reopened.
+    app.patch(route!(tasks::update, &task)?)
+        .acting_as(&user)
+        .json(json!({"revision": closed.revision, "title": "Edited"}))
+        .await
+        .assert_unprocessable();
+
+    // Reopening returns it to active views.
+    app.delete(route!(task_closures::destroy, &task)?)
+        .acting_as(&user)
+        .json(json!({"revision": closed.revision}))
+        .await
+        .assert_redirect();
+
+    let reopened = Task::find_or_fail(task.id).await?;
+    assert_eq!(reopened.status, TaskStatus::NextAction);
+    assert_eq!(reopened.closed_at, None);
+
+    app.get(all()?)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .has_count("tasks.data", 1)
+        .equals("counts.closed", 0);
 
     Ok(())
 }

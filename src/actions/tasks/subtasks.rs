@@ -9,7 +9,7 @@ use serde::Serialize;
 
 use super::{TaskRow, Write, at_revision};
 use crate::actions::audit;
-use crate::models::{Task, TaskStatus, User};
+use crate::models::{Task, User};
 use crate::support::tasks::search_text;
 
 #[derive(Debug, Default, PartialEq, Eq, Serialize)]
@@ -74,6 +74,7 @@ pub async fn checklist(viewer: &User, task: &Task, today: Date) -> laravel::Resu
         .get()
         .await?;
 
+    let past_cutoff = crate::support::tasks::past_cutoff()?;
     let (mut shown, mut trashed) = (Vec::new(), Vec::new());
 
     for child in children {
@@ -82,13 +83,13 @@ pub async fn checklist(viewer: &User, task: &Task, today: Date) -> laravel::Resu
             None => child.deleted_at.is_none(),
         };
         let is_creator = child.editable_by(viewer);
-        let can_edit = is_creator && child.deleted_at.is_none() && child.status != TaskStatus::Completed;
+        let can_edit = is_creator && child.deleted_at.is_none() && !child.status.is_finished();
         let can_delete = is_creator && child.deleted_at.is_none();
         let subtask = Subtask {
             deleted_op_id: child.deleted_op_id,
             can_edit,
             can_delete,
-            row: TaskRow::of(child, today),
+            row: TaskRow::of(child, today, past_cutoff),
         };
 
         if with_parent {

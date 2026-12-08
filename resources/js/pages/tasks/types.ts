@@ -1,7 +1,7 @@
 import type { Activity, Comment } from '@/entity/core/types';
 import type { CommitteeChoice } from '@/pages/committees/types';
 
-export type TaskStatus = 'inbox' | 'next_action' | 'waiting_on' | 'someday' | 'completed';
+export type TaskStatus = 'inbox' | 'next_action' | 'waiting_on' | 'someday' | 'completed' | 'closed';
 export type TaskPriority = 'low' | 'medium' | 'high' | 'urgent';
 export type TaskBand = 'overdue' | 'today' | 'week' | 'later' | 'nodate';
 
@@ -45,9 +45,9 @@ export type Task = {
 export const progressOf = (task: Pick<Task, 'subtasks'>) =>
     task.subtasks && !Array.isArray(task.subtasks) ? task.subtasks : undefined;
 
-/** A task in the trash or already completed is read, not edited. */
+/** A task in the trash or already completed/closed is read, not edited. */
 export const isReadOnly = (task: Pick<TaskRecord, 'status' | 'deleted_at'>) =>
-    task.deleted_at !== null || task.status === 'completed';
+    task.deleted_at !== null || task.status === 'completed' || task.status === 'closed';
 
 /** One line of a record's checklist (`Subtask` in src/actions/tasks/subtasks.rs). */
 export type Subtask = Omit<Task, 'subtasks'> & {

@@ -159,6 +159,7 @@
             "due_date_changed": "Due date changed",
             "updated": "Edited",
             "completed": "Completed",
+            "closed": "Closed",
             "completion_undone": "Completion undone",
             "reopened": "Reopened",
             "snoozed": "Snoozed",
@@ -758,6 +759,7 @@
         "someday": "Someday / maybe",
         "snoozed": "Snoozed",
         "completed": "Completed",
+        "closed": "Closed",
         "trash": "Trash",
         "next_action": "Next action",
         "waiting_on": "Waiting on",
@@ -816,7 +818,13 @@
         "snoozedToast": "Task snoozed until {date}",
         "wokeToast": "Task woken up",
         "undoSnoozeFailed": "Could not undo. The task has changed since it was snoozed.",
-        "snoozeFutureRequired": "Pick a date after today."
+        "snoozeFutureRequired": "Pick a date after today.",
+        "closeTask": "Close task",
+        "reopenTask": "Reopen task",
+        "closedHint": "Reopen from the menu to edit this closed task.",
+        "closedToast": "Task closed",
+        "reopenedToast": "Task reopened",
+        "undoCloseFailed": "Could not undo. The task has changed since it was closed."
     },
     "notes": {
         "sectionOverview": "Overview",

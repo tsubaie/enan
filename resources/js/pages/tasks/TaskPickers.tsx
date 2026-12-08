@@ -1,5 +1,5 @@
 import { Avatar } from '@/components/Avatar';
-import { CheckCircle2, Clock, Flag, Inbox, Moon, Play, type LucideIcon } from 'lucide-react';
+import { CheckCircle2, Clock, Flag, Inbox, Moon, Play, XCircle, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
 
@@ -21,6 +21,7 @@ const statusIcons: Record<TaskStatus, LucideIcon> = {
     waiting_on: Clock,
     someday: Moon,
     completed: CheckCircle2,
+    closed: XCircle,
 };
 
 const statusTone: Record<TaskStatus, string> = {
@@ -29,6 +30,7 @@ const statusTone: Record<TaskStatus, string> = {
     waiting_on: 'bg-warning',
     someday: 'bg-text-muted/60',
     completed: 'bg-success',
+    closed: 'bg-text-muted/60',
 };
 
 const priorityTone: Record<TaskPriority, string> = {
@@ -56,10 +58,11 @@ type PickerProps<V> = {
     size?: Size;
 };
 
-// TASKS-B02: completing is its own action, so "Completed" is listed only for a task that is.
+// TASKS-B02: completing and closing are their own actions, so they are listed only for a task already in that state.
 export function StatusSelect({ value, onChange, name, id, size }: PickerProps<TaskStatus>) {
     const t = useTranslations('tasks');
-    const statuses = value === 'completed' ? (['completed', ...openStatuses] as TaskStatus[]) : openStatuses;
+    const statuses =
+        value === 'completed' || value === 'closed' ? ([value, ...openStatuses] as TaskStatus[]) : openStatuses;
 
     return (
         <ChoiceSelect

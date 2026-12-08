@@ -16,7 +16,7 @@ use crate::models::{
 };
 use crate::support::committees::{CommitteeSort, CommitteeView, search_text};
 use crate::support::search::normalize;
-use crate::support::tasks::today;
+use crate::support::tasks::{overdue_before, past_cutoff, today};
 
 const PAGE: u64 = 50;
 
@@ -178,9 +178,10 @@ impl CommitteeRow {
 
 pub async fn list(query: &CommitteeQuery) -> laravel::Result<Paginator<CommitteeRow>> {
     let today = today()?;
+    let late_before = overdue_before(today, past_cutoff()?);
     // COMM-B02: internal committees first in every order, so the two groups never interleave.
     let rows = narrowed(query)
-        .filter(in_view(query.view, today, query.viewer))
+        .filter(in_view(query.view, today, late_before, query.viewer))
         .in_order_of(Committee::scope, [CommitteeScope::Internal, CommitteeScope::External]);
 
     let rows = match query.sort {
@@ -195,6 +196,7 @@ pub async fn list(query: &CommitteeQuery) -> laravel::Result<Paginator<Committee
     let page = counted(
         rows.order_by(db::raw!("lower(name)")).order_by(Committee::id),
         today,
+        late_before,
         query.viewer,
     )
     .paginate(PAGE)
@@ -205,6 +207,7 @@ pub async fn list(query: &CommitteeQuery) -> laravel::Result<Paginator<Committee
 
 pub async fn counts(query: &CommitteeQuery) -> laravel::Result<CommitteeCounts> {
     let today = today()?;
+    let late_before = overdue_before(today, past_cutoff()?);
     let count = |sum: Option<i64>| u64::try_from(sum.unwrap_or(0)).unwrap_or(0);
 
     let views = [
@@ -223,7 +226,7 @@ pub async fn counts(query: &CommitteeQuery) -> laravel::Result<CommitteeCounts> 
         .select(views.map(|(view, name)| {
             db::expr(
                 narrowed(query)
-                    .filter(in_view(view, today, query.viewer))
+                    .filter(in_view(view, today, late_before, query.viewer))
                     .select_column(Committee::id)
                     .select([db::col("*").count()]),
             )
@@ -247,10 +250,13 @@ pub async fn counts(query: &CommitteeQuery) -> laravel::Result<CommitteeCounts> 
 
 pub async fn detail(committee: Committee, viewer: &User) -> laravel::Result<CommitteeDetail> {
     let scope = viewer.viewer_scope().await?;
+    let today = today()?;
+    let late_before = overdue_before(today, past_cutoff()?);
     // COMM-B05: the card's figures and the record's are one query's.
     let counted = counted(
         Committee::query().filter(Committee::id.eq(committee.id)),
-        today()?,
+        today,
+        late_before,
         scope,
     )
     .first_or_fail()
@@ -617,7 +623,12 @@ async fn is_taken(name: &str, except: Option<Uuid>) -> laravel::Result<bool> {
         .await
 }
 
-fn counted(query: Builder<Committee>, today: Date, viewer: Option<ViewerScope>) -> Builder<Committee> {
+fn counted(
+    query: Builder<Committee>,
+    today: Date,
+    late_before: Date,
+    viewer: Option<ViewerScope>,
+) -> Builder<Committee> {
     let task_scope = Task::directly_visible_to(viewer);
     let note_scope = Note::visible_to(viewer);
 
@@ -625,7 +636,8 @@ fn counted(query: Builder<Committee>, today: Date, viewer: Option<ViewerScope>) 
         .with_count((
             Committee::open_tasks.query(|tasks| tasks.filter(task_scope.clone())),
             Committee::completed_tasks.query(|tasks| tasks.filter(task_scope.clone())),
-            Committee::overdue_tasks.query(|tasks| tasks.filter(Task::due_date.lt(today)).filter(task_scope.clone())),
+            Committee::overdue_tasks
+                .query(|tasks| tasks.filter(Task::due_date.lt(late_before)).filter(task_scope.clone())),
             Committee::today_tasks.query(|tasks| tasks.filter(Task::due_date.eq(today)).filter(task_scope.clone())),
             // The notes its tab and the Notes list show: an archived one is in neither.
             Committee::notes.query(|notes| notes.filter(!Note::archived()).filter(note_scope.clone())),
@@ -640,7 +652,7 @@ fn at_revision(committee: &Committee, revision: i64) -> Builder<Committee> {
     Committee::query().filter(Committee::id.eq(committee.id) & Committee::revision.eq(revision))
 }
 
-fn in_view(view: CommitteeView, today: Date, viewer: Option<ViewerScope>) -> Condition {
+fn in_view(view: CommitteeView, today: Date, late_before: Date, viewer: Option<ViewerScope>) -> Condition {
     let open = Task::open() & Task::top_level();
     let task_scope = Task::directly_visible_to(viewer);
     let holding = |tasks: Condition| {
@@ -659,7 +671,7 @@ fn in_view(view: CommitteeView, today: Date, viewer: Option<ViewerScope>) -> Con
         CommitteeView::Archived => Committee::live() & Committee::status.eq(CommitteeStatus::Archived),
         CommitteeView::Trash => Committee::trashed(),
         CommitteeView::Open => holding(open),
-        CommitteeView::Overdue => holding(open & Task::due_date.lt(today)),
+        CommitteeView::Overdue => holding(open & Task::due_date.lt(late_before)),
         CommitteeView::Today => holding(open & Task::due_date.eq(today)),
         CommitteeView::Completed => holding(Task::live() & Task::top_level() & Task::status.eq(TaskStatus::Completed)),
     }

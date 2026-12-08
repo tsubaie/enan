@@ -55,13 +55,13 @@ pub struct Person {
     // Tasks and subtasks alike: a line of someone's checklist given to this person is work of theirs.
     #[has_many(
         foreign_key = "owner_id",
-        filter = Task::deleted_at.is_null() & Task::status.ne(TaskStatus::Completed)
+        filter = Task::deleted_at.is_null() & Task::status.ne(TaskStatus::Completed) & Task::status.ne(TaskStatus::Closed)
     )]
     pub open_tasks: HasMany<Task>,
     // The same tasks again, so the list can count the late ones beside the open ones in one query...
     #[has_many(
         foreign_key = "owner_id",
-        filter = Task::deleted_at.is_null() & Task::status.ne(TaskStatus::Completed)
+        filter = Task::deleted_at.is_null() & Task::status.ne(TaskStatus::Completed) & Task::status.ne(TaskStatus::Closed)
     )]
     pub late_tasks: HasMany<Task>,
     /// NOTES-B15: the notes whose content mentions this person, as the notes list shows them: not in

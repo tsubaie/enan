@@ -8,11 +8,11 @@ use crate::actions::audit;
 use crate::models::{Task, TaskCompletion, TaskCompletionItem, TaskStatus, User};
 
 fn open_subtasks(task: &Task) -> Builder<Task> {
-    Task::query().filter(Task::parent_id.eq(task.id) & Task::live() & Task::status.ne(TaskStatus::Completed))
+    Task::query().filter(Task::parent_id.eq(task.id) & Task::open())
 }
 
 async fn complete_row(user: &User, task: &Task, revision: i64, alone: bool) -> laravel::Result<bool> {
-    let mut row = at_revision(task, revision).filter(Task::live() & Task::status.ne(TaskStatus::Completed));
+    let mut row = at_revision(task, revision).filter(Task::open());
 
     if alone {
         // TASKS-A03 in the write itself, so a subtask added a moment ago still refuses it.

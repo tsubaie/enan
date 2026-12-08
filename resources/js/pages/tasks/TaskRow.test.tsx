@@ -78,6 +78,12 @@ describe('TaskRow', () => {
 
         expect(screen.getByText('Until Jan 2, 2027')).toBeTruthy();
     });
+
+    it('TASKS-B03: shows Today in danger tone when a task due today is past the 6 PM cutoff', () => {
+        renderWithMessages(<TaskRow task={{ ...task, due_date: today, band: 'overdue' }} today={today} />);
+
+        expect(screen.getByText('Today').closest('time')?.className).toContain('text-danger');
+    });
 });
 
 describe('TaskRow progress', () => {
@@ -283,5 +289,22 @@ describe('TaskDetail', () => {
 
         expect(screen.getByRole('button', { name: 'Change snooze' })).toBeTruthy();
         expect(screen.getByRole('button', { name: 'Wake now' })).toBeTruthy();
+    });
+
+    it('TASKS-B24: renders a closed task read-only without the completion toggle', () => {
+        const api = {
+            save: () => {},
+            errors: {},
+            close: () => {},
+            settled: (run: () => void) => run(),
+            revision: () => 1,
+        };
+        renderWithMessages(
+            <TaskDetail people={[]} committees={[]} task={{ ...record, status: 'closed' }} today={today} api={api} />,
+        );
+
+        expect(screen.getByText('Reopen from the menu to edit this closed task.')).toBeTruthy();
+        expect(screen.queryByRole('checkbox')).toBeNull();
+        expect(screen.getByRole<HTMLFieldSetElement>('group').disabled).toBe(true);
     });
 });
