@@ -105,4 +105,19 @@ describe('PageSkeleton', () => {
         expect(screen.getAllByRole('status')).toHaveLength(1);
         expect(screen.getByRole('status').textContent).toBe('Loading');
     });
+
+    it('EP-B56: list and admin skeletons apply flex layout directly to the visual wrapper so mobile fills full width', () => {
+        for (const shape of ['list', 'admin'] as const) {
+            const { unmount } = render(<PageSkeleton shape={shape} label="Loading" />);
+            const status = screen.getByRole('status');
+            const visual = status.querySelector('[aria-hidden="true"]');
+
+            expect(status.className).toContain('w-full');
+            expect(status.className).not.toContain('flex');
+            expect(visual?.className).toContain('flex');
+            expect(visual?.children.length).toBe(2);
+
+            unmount();
+        }
+    });
 });
