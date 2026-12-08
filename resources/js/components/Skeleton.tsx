@@ -7,9 +7,11 @@ import { cn } from '@/lib/cn';
 // pulse stops under reduced motion (EP-B15).
 export function Skeleton({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
     return (
-        <div role="status" className={cn('motion-safe:animate-pulse', className)}>
+        <div role="status" className="w-full motion-safe:animate-pulse">
             <span className="sr-only">{label}</span>
-            <div aria-hidden={true}>{children}</div>
+            <div aria-hidden={true} className={className}>
+                {children}
+            </div>
         </div>
     );
 }

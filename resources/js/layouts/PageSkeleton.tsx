@@ -99,12 +99,15 @@ export function PageSkeleton({ shape, label }: { shape: PageShape; label: string
 
     if (shape === 'list') {
         return (
-            <Skeleton label={label} className="flex gap-6 p-3 lg:p-6">
+            <Skeleton label={label} className="flex gap-6 p-3 pb-24 lg:p-6">
                 <Rail />
                 <div className="grid min-w-0 flex-1 content-start gap-2">
                     <Bar className="mb-2 h-10 w-full rounded-full" />
                     {Array.from({ length: 6 }, (_, row) => (
-                        <div key={row} className="grid min-h-14 content-center gap-2 rounded-2xl border px-3 py-3.5">
+                        <div
+                            key={row}
+                            className="grid min-h-14 content-center gap-2 rounded-2xl border border-border/60 bg-bg/50 px-3 py-3.5"
+                        >
                             <Bar className="h-3.5 w-2/5" />
                             <Bar className="h-3 w-1/4" />
                         </div>
