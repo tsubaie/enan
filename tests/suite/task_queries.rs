@@ -29,6 +29,9 @@ async fn the_list_page_asks_the_same_few_questions_however_long_it_is(app: Appli
     let user = User::factory().create().await?;
     Task::factory().create().await?;
 
+    // Warm the per-application settings cache so both measurements compare steady-state requests.
+    queries_for_the_list(&app, &user, 1).await?;
+
     let short = queries_for_the_list(&app, &user, 1).await?;
 
     for _ in 0..8 {
