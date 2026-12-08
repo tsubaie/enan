@@ -388,10 +388,13 @@ async fn ep_b54_a_page_with_comments_offers_everyone_to_mention(app: Application
     create!(Person::factory() { full_name: "Ali Hassan" }).await?;
 
     for page in [route!(tasks::index)?, route!(people::index)?, route!(kpis::index)?] {
-        app.get(page)
-            .acting_as(&user)
+        let rendered = app.get(page).acting_as(&user).await.assert_inertia();
+
+        rendered.missing("mentionable").deferred("default", &["mentionable"]);
+
+        rendered
+            .load_deferred_props()
             .await
-            .assert_inertia()
             .has_count("mentionable", 1)
             .equals("mentionable.0.full_name", "Ali Hassan");
     }

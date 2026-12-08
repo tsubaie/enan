@@ -107,7 +107,7 @@ pub async fn index(
             objectives => inertia::lazy(actions::objectives::options),
             categories => inertia::lazy(actions::kpis::categories),
             assignees => inertia::lazy(actions::people::assignable),
-            mentionable => inertia::lazy(actions::people::directory),
+            mentionable => inertia::defer(actions::people::directory),
             manages_objectives => manages_objectives,
             today => today()?,
             messages => Locale::of(&request).messages(&["common", "kpis", "tasks", "errors"]),
