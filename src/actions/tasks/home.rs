@@ -4,7 +4,7 @@ use laravel::time::ToSpan;
 use laravel::time::civil::Date;
 use serde::Serialize;
 
-use super::{TaskQuery, TaskRow, in_view, list};
+use super::{TaskQuery, TaskRow, in_view, list_page};
 use crate::actions::people::Assignee;
 use crate::models::{Person, Task, ViewerScope};
 use crate::support::tasks::{TaskView, overdue_before, past_cutoff};
@@ -80,13 +80,13 @@ async fn band(view: TaskView, due: Option<Date>, viewer: Option<ViewerScope>) ->
         committee: None,
         viewer,
     };
-    let page = list(&query).await?;
+    let page = list_page(&query, SHOWN as u64).await?;
     let count = page.total();
 
     Ok(Band {
         count,
         stale: 0,
-        items: page.into_items().into_iter().take(SHOWN).collect(),
+        items: page.into_items(),
     })
 }
 
