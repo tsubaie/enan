@@ -4,6 +4,7 @@ use laravel::model::create;
 use laravel::pagination::Paginator;
 use laravel::prelude::Dates;
 use laravel::str::Uuid;
+use laravel::task;
 use laravel::time::civil::Date;
 use laravel::time::{Timestamp, ToSpan};
 use laravel::validation::Sometimes;
@@ -298,32 +299,90 @@ pub async fn of_committee(committee: Uuid, viewer: Option<ViewerScope>) -> larav
 pub async fn counts(query: &TaskQuery) -> laravel::Result<TaskCounts> {
     let today = today()?;
     let past_cutoff = past_cutoff()?;
+    let late_before = overdue_before(today, past_cutoff);
+    let week_end = today.saturating_add(7.days());
+    let completed_since = laravel::now().minus(COMPLETED_DAYS.days());
     let count = |sum: Option<i64>| u64::try_from(sum.unwrap_or(0)).unwrap_or(0);
 
-    let views = [
-        (TaskView::All, "all"),
-        (TaskView::Today, "today"),
-        (TaskView::Overdue, "overdue"),
-        (TaskView::Upcoming, "upcoming"),
-        (TaskView::Next, "next"),
-        (TaskView::Waiting, "waiting"),
-        (TaskView::Inbox, "inbox"),
-        (TaskView::Someday, "someday"),
-        (TaskView::Snoozed, "snoozed"),
-        (TaskView::Completed, "completed"),
-        (TaskView::Closed, "closed"),
-        (TaskView::Trash, "trash"),
-    ];
-    // PostgreSQL does not add up booleans, so each view is counted by its own subquery, in one statement...
-    let tally: Option<Tally> = Task::query()
+    // Unfiltered `All` for a scoped viewer includes `subtask_only` parents (`Task::visible_to`),
+    // while every other view uses `directly_visible_to`.
+    let separate_all = query.viewer.is_some() && is_unfiltered(query);
+
+    let tally_query = narrowed(query, TaskView::Inbox)
+        .filter(Task::top_level())
         .select_column(Task::id)
-        .select(views.map(|(view, name)| tally(query, view, today, past_cutoff, name)))
-        .first()
-        .await?;
+        .select([
+            db::raw!(
+                "count(*) filter (where deleted_at is null and status not in ('completed', 'closed') \
+                 and (snoozed_until is null or snoozed_until <= {today}))"
+            )
+            .alias("all"),
+            db::raw!(
+                "count(*) filter (where deleted_at is null and status not in ('completed', 'closed') \
+                 and (snoozed_until is null or snoozed_until <= {today}) and due_date <= {today})"
+            )
+            .alias("today"),
+            db::raw!(
+                "count(*) filter (where deleted_at is null and status not in ('completed', 'closed') \
+                 and (snoozed_until is null or snoozed_until <= {today}) and due_date < {late_before})"
+            )
+            .alias("overdue"),
+            db::raw!(
+                "count(*) filter (where deleted_at is null and status not in ('completed', 'closed') \
+                 and (snoozed_until is null or snoozed_until <= {today}) \
+                 and due_date > {today} and due_date <= {week_end})"
+            )
+            .alias("upcoming"),
+            db::raw!(
+                "count(*) filter (where deleted_at is null and status = 'next_action' \
+                 and (snoozed_until is null or snoozed_until <= {today}))"
+            )
+            .alias("next"),
+            db::raw!(
+                "count(*) filter (where deleted_at is null and status = 'waiting_on' \
+                 and (snoozed_until is null or snoozed_until <= {today}))"
+            )
+            .alias("waiting"),
+            db::raw!(
+                "count(*) filter (where deleted_at is null and status = 'inbox' \
+                 and (snoozed_until is null or snoozed_until <= {today}))"
+            )
+            .alias("inbox"),
+            db::raw!(
+                "count(*) filter (where deleted_at is null and status = 'someday' \
+                 and (snoozed_until is null or snoozed_until <= {today}))"
+            )
+            .alias("someday"),
+            db::raw!(
+                "count(*) filter (where deleted_at is null and status not in ('completed', 'closed') \
+                 and snoozed_until > {today})"
+            )
+            .alias("snoozed"),
+            db::raw!(
+                "count(*) filter (where deleted_at is null and status = 'completed' \
+                 and completed_at >= {completed_since})"
+            )
+            .alias("completed"),
+            db::raw!("count(*) filter (where deleted_at is null and status = 'closed')").alias("closed"),
+            db::raw!("count(*) filter (where deleted_at is not null)").alias("trash"),
+        ])
+        .first::<Tally>();
+
+    let (tally, all_override) = task::try_join!(tally_query, async {
+        if separate_all {
+            narrowed(query, TaskView::All)
+                .filter(in_view(TaskView::All, today, past_cutoff))
+                .count()
+                .await
+                .map(Some)
+        } else {
+            Ok(None)
+        }
+    })?;
     let tally = tally.unwrap_or_default();
 
     Ok(TaskCounts {
-        all: count(tally.all),
+        all: all_override.unwrap_or_else(|| count(tally.all)),
         today: count(tally.today),
         overdue: count(tally.overdue),
         upcoming: count(tally.upcoming),
@@ -907,16 +966,18 @@ fn ordered(query: Builder<Task>, view: TaskView, sort: Option<TaskSort>) -> Buil
     query.order_by(Task::id.desc())
 }
 
-fn narrowed(query: &TaskQuery, view: TaskView) -> Builder<Task> {
-    // Only the unfiltered `All` view includes `subtask_only` parents; every status/due-date view or
-    // parent-metadata facet uses `directly_visible_to` so parent due dates/status/priority never leak.
-    let visibility = if view == TaskView::All
-        && query.priority.is_none()
+fn is_unfiltered(query: &TaskQuery) -> bool {
+    query.priority.is_none()
         && query.due.is_none()
         && query.owner.is_none()
         && query.committee.is_none()
         && query.search.as_deref().is_none_or(|s| s.trim().is_empty())
-    {
+}
+
+fn narrowed(query: &TaskQuery, view: TaskView) -> Builder<Task> {
+    // Only the unfiltered `All` view includes `subtask_only` parents; every status/due-date view or
+    // parent-metadata facet uses `directly_visible_to` so parent due dates/status/priority never leak.
+    let visibility = if view == TaskView::All && is_unfiltered(query) {
         Task::visible_to(query.viewer)
     } else {
         Task::directly_visible_to(query.viewer)
@@ -938,16 +999,6 @@ fn of_owner(owner: Uuid) -> Condition {
         .filter(Task::owner_id.eq(owner) & Task::open());
 
     Task::owner_id.eq(owner) | Task::id.is_in(holding)
-}
-
-fn tally(query: &TaskQuery, view: TaskView, today: Date, past_cutoff: bool, name: &str) -> db::Selection {
-    db::expr(
-        narrowed(query, view)
-            .filter(in_view(view, today, past_cutoff))
-            .select_column(Task::id)
-            .select([db::col("*").count()]),
-    )
-    .alias(name)
 }
 
 #[derive(db::FromRow, Default)]

@@ -251,28 +251,18 @@ pub async fn list(query: &PersonQuery) -> laravel::Result<Paginator<PersonRow>> 
 pub async fn counts(query: &PersonQuery) -> laravel::Result<PersonCounts> {
     let count = |sum: Option<i64>| u64::try_from(sum.unwrap_or(0)).unwrap_or(0);
 
-    let views = [
-        (PersonView::All, "all"),
-        (PersonView::Assignable, "assignable"),
-        (PersonView::Internal, "internal"),
-        (PersonView::External, "external"),
-        (PersonView::Trash, "trash"),
-    ];
-    // PostgreSQL does not add up booleans, so each view is counted by its own subquery, in one statement...
-    let tally: Option<Tally> = Person::query()
+    let tally: Tally = narrowed(query)
         .select_column(Person::id)
-        .select(views.map(|(view, name)| {
-            db::expr(
-                narrowed(query)
-                    .filter(in_view(view))
-                    .select_column(Person::id)
-                    .select([db::col("*").count()]),
-            )
-            .alias(name)
-        }))
+        .select([
+            db::raw!("count(*) filter (where deleted_at is null)").alias("all"),
+            db::raw!("count(*) filter (where deleted_at is null and is_assignable = true)").alias("assignable"),
+            db::raw!("count(*) filter (where deleted_at is null and kind = 'internal')").alias("internal"),
+            db::raw!("count(*) filter (where deleted_at is null and kind = 'external')").alias("external"),
+            db::raw!("count(*) filter (where deleted_at is not null)").alias("trash"),
+        ])
         .first()
-        .await?;
-    let tally = tally.unwrap_or_default();
+        .await?
+        .unwrap_or_default();
 
     Ok(PersonCounts {
         all: count(tally.all),
