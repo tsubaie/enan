@@ -16,6 +16,8 @@ Boards, councils and committees are standing bodies that generate notes and acti
 | status | `active` (default), `archived` |
 | view | `active` (default), `all`, `overdue`, `today`, `open`, `completed`, `archived`, `trash` |
 | sort | the module's own (name), `name`, `status`, `open_tasks`, `manual` |
+| member role | `chair`, `vice_chair`, `secretary`, `member` (default), `observer` |
+| decision status | `pending_implementation` (default), `implemented`, `deferred`, `superseded` |
 
 ## Data model
 
@@ -39,13 +41,49 @@ Indexes: `(status, deleted_at)`; unique on `lower(name)` where `deleted_at` is n
 
 `tasks.committee_id` and `notes.committee_id` are nullable foreign keys to `committees`, each indexed.
 
+Table `committee_members` (migrations `2026_12_08_000002_create_committee_members_table`, `2026_12_08_000003_committee_members_free_text`):
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid | primary key |
+| `revision` | integer | starts at 1; every write adds one |
+| `committee_id` | uuid | foreign key to `committees`, cascade on delete |
+| `name` | string(500) | required free-text member name |
+| `role` | string | check: `chair`, `vice_chair`, `secretary`, `member`, `observer` |
+| `sort_order` | integer | default 0 |
+| `created_by`, `updated_by` | uuid, nullable | users |
+| `deleted_op_id`, `deleted_at` | | soft delete and committee trash preservation |
+
+Indexes: unique on `(committee_id, lower(name))` where `deleted_at` is null; partial index on `committee_id` where `deleted_at` is null.
+
+Table `committee_decisions` (migration `2026_12_08_000004_create_committee_decisions_table`):
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid | primary key |
+| `revision` | integer | starts at 1; every write adds one |
+| `committee_id` | uuid | foreign key to `committees`, cascade on delete |
+| `reference_code` | string(64) | unique per committee (case-insensitive), auto-suggested as `RES-YYYY-NN` |
+| `title` | string(500) | required decision statement |
+| `rationale` | text, nullable | optional conditions or context |
+| `decision_date` | date | defaults to workspace today |
+| `status` | string | check: `pending_implementation`, `implemented`, `deferred`, `superseded` |
+| `source_note_id` | uuid, nullable | optional foreign key to `notes`, null on delete |
+| `search_text` | text | normalized reference code, title and rationale (indexed for global search) |
+| `created_by`, `updated_by` | uuid, nullable | users |
+| `deleted_op_id`, `deleted_at` | | soft delete and committee trash preservation |
+
+`tasks.decision_id` is a nullable foreign key to `committee_decisions` (`ON DELETE SET NULL`), indexed where `deleted_at` is null.
+
 ## Invariants
 
 | Id | Rule |
 |---|---|
 | COMM-I01 | A name is unique among committees not in the trash, whatever its case (as PostgreSQL's `lower()` folds it, accented letters included; Arabic has no case). A create, a rename or a restore that would break this is refused as an error on `name` (`duplicate`). The check and the write share a transaction; the unique index is the backstop. |
 | COMM-I02 | Archiving writes to the committee alone: its tasks and notes keep their committee, their revision and everything else. |
-| COMM-I03 | The trash keeps `committee_id` on tasks and notes, which go on naming the committee with "(Trash)" after its name; a restore puts everything back. |
+| COMM-I03 | The trash keeps `committee_id` on tasks and notes, which go on naming the committee with "(Trash)" after its name; soft-deleting a committee soft-deletes its live `committee_members` and `committee_decisions` under the same `deleted_op_id`, and a restore puts everything back. |
+| COMM-I04 | Member names are unique per committee (case-insensitive) among active seats (`committee_members_name_unique_idx`). Adding or renaming to an existing member name is refused as an error on `name` (`duplicate`). |
+| COMM-I05 | Decision reference codes are unique per committee (case-insensitive) among live decisions (`committee_decisions_ref_unique_idx`). Duplicate codes are refused as an error on `reference_code` (`duplicate`). |
 
 ## Behaviours
 
@@ -57,6 +95,8 @@ Indexes: `(status, deleted_at)`; unique on `lower(name)` where `deleted_at` is n
 | COMM-B04 | **Archive, unarchive, delete, restore, reorder.** Archiving and unarchiving are a save of the status, audited as `committee.archived` and `committee.unarchived`. Delete moves the committee to the trash from the record's menu and is undone from its toast (EP-B36, EP-B37). `PUT /committees/order` takes the ids in their new order: the committees named take the places they held, so the ones left out (archived, filtered out) never move; an order that repeats an id or names a committee in the trash is refused. |
 | COMM-B05 | **Stats.** A card's four figures (open, completed, overdue, due today) count the committee's live top-level tasks, and its last note date is the latest of its live notes; the list computes them with the rows, not a query a row. Due today is the workspace's today. |
 | COMM-B07 | **Freshness.** Tasks and notes are saved from their own pages, and every page is rendered from the database, so a card's counts are current whenever the Committees page is shown. |
+| COMM-B08 | **Structured Roster.** A committee's record shows its Leadership summary (Chair and Secretary) and Members section (`CommitteeMembers`) where editors add free-text member names with roles (`chair`, `vice_chair`, `secretary`, `member`, `observer`), change roles inline, and remove seats. List rows and the Ownership table column summarize the Chair and member count when a roster exists, falling back to `ownership` otherwise. |
+| COMM-B09 | **Decision Log.** A committee's record shows a Decisions section (`CommitteeDecisions`) ordered by `decision_date` descending, filterable by status, with auto-suggested `RES-YYYY-NN` reference codes, optional rationale and source note, inline status updates, 1-click follow-up task creation (`tasks.decision_id`) with completion progress, and global `⌘K` search integration. |
 
 ## Routes
 
@@ -68,6 +108,13 @@ Indexes: `(status, deleted_at)`; unique on `lower(name)` where `deleted_at` is n
 | DELETE | `/committees/{committee}` | `committees::destroy` |
 | POST | `/committees/{committee}/restoration` | `committee_restorations::store` |
 | PUT | `/committees/order` | `committee_orders::update` |
+| POST | `/committees/{committee}/members` | `committee_members::store` |
+| PATCH | `/committees/{committee}/members/{member}` | `committee_members::update` |
+| DELETE | `/committees/{committee}/members/{member}` | `committee_members::destroy` |
+| POST | `/committees/{committee}/decisions` | `committee_decisions::store` |
+| PATCH | `/committees/{committee}/decisions/{decision}` | `committee_decisions::update` |
+| DELETE | `/committees/{committee}/decisions/{decision}` | `committee_decisions::destroy` |
+| POST | `/committees/{committee}/decisions/{decision}/tasks` | `committee_decision_tasks::store` |
 
 `/tasks` and `/notes` take `committee=<id>` as a facet, and their create and save take `committee_id`. The facet offers the active committees, and the one the list is narrowed to when that one is archived or in the trash, named as such.
 
@@ -104,6 +151,7 @@ Indexes: `(status, deleted_at)`; unique on `lower(name)` where `deleted_at` is n
 ## Tests
 
 - `tests/suite/committees.rs`: every endpoint as a guest, with invalid input, and working, with the database state: create, the name rule, the list with its views, scope, search and sorts, the stats, saving, archiving, the trash and restore, reorder, activity.
+- `tests/suite/committee_members.rs`: structured roster add/update/remove, duplicate prevention, term validation, access control, list/detail summaries, person seats view, and soft-delete/restore preservation.
 - `tests/suite/committee_work.rs`: the committee on tasks and notes: create, move, clear, the facet, and what an archived or trashed committee refuses and keeps.
 - `resources/js/pages/committees/*.test.tsx`: the card, the create form, the record's tabs.
 

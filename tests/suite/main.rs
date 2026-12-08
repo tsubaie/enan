@@ -9,6 +9,7 @@ mod admin_settings;
 mod admin_sign_in;
 mod admin_users;
 mod comments;
+mod committee_members;
 mod committee_work;
 mod committees;
 mod fonts;

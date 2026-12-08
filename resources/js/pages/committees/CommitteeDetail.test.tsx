@@ -44,11 +44,6 @@ const committee: CommitteeRecord = {
     ],
     notes: [],
     note_count: 0,
-    linked_activity: [
-        { id: 'a2', kind: 'task', action: 'task.created', at: '2026-12-01T09:00:00Z' },
-        { id: 'a1', kind: 'committee', action: 'committee.archived', at: '2026-11-30T09:00:00Z' },
-        { id: 'a0', kind: 'note', action: 'note.title_changed', at: '2026-11-29T09:00:00Z' },
-    ],
     created_at: '2026-11-01T09:00:00Z',
     updated_at: '2026-12-01T09:00:00Z',
     deleted_op_id: null,
@@ -95,14 +90,6 @@ describe('CommitteeDetail', () => {
         expect(screen.queryByRole('link', { name: 'New note' })).toBeNull();
     });
 
-    it('COMM-A05: the activity disclosure names the kind of record and what was done to it', () => {
-        mount();
-
-        expect(screen.getByText('Task · Created')).toBeTruthy();
-        expect(screen.getByText('Committee · Archived')).toBeTruthy();
-        expect(screen.getByText('Note · Updated')).toBeTruthy();
-    });
-
     it('COMM-B03: the notes section says when there are none, and starts a note in the committee', () => {
         mount();
 
@@ -110,5 +97,63 @@ describe('CommitteeDetail', () => {
         expect(screen.getByRole('link', { name: 'New note' }).getAttribute('href')).toBe(
             `/notes?committee=${committee.id}&new=1`,
         );
+    });
+
+    it('COMM-B08 COMM-B09: renders free-text members without people links and logs/manages decisions', async () => {
+        mount({
+            ...committee,
+            next_decision_code: 'RES-2026-02',
+            members: [
+                {
+                    id: 'm1',
+                    revision: 1,
+                    name: 'Noura Al-Mansoor',
+                    role: 'chair',
+                    sort_order: 0,
+                },
+                {
+                    id: 'm2',
+                    revision: 1,
+                    name: 'Sara Al-Qahtani',
+                    role: 'secretary',
+                    sort_order: 1,
+                },
+            ],
+            decisions: [
+                {
+                    id: 'd1',
+                    revision: 1,
+                    reference_code: 'RES-2026-01',
+                    title: 'Approve Q4 CapEx reallocation',
+                    rationale: 'Subject to legal review',
+                    decision_date: '2026-12-01',
+                    status: 'pending_implementation',
+                    source_note: null,
+                    tasks_total: 1,
+                    tasks_completed: 1,
+                },
+            ],
+        });
+
+        // Members are plain text, not links to /people.
+        expect(screen.queryByRole('link', { name: /Noura Al-Mansoor/u })).toBeNull();
+        expect(screen.getAllByText('Noura Al-Mansoor').length).toBeGreaterThan(0);
+
+        // Decision card shows reference code, statement, and mark-implemented button when all tasks are done.
+        expect(screen.getByText('RES-2026-01')).toBeTruthy();
+        expect(screen.getByText('Approve Q4 CapEx reallocation')).toBeTruthy();
+
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Mark implemented' }));
+        });
+        expect(act_.mock.calls).toEqual([
+            ['patch', `/committees/${committee.id}/decisions/d1`, { revision: 1, status: 'implemented' }],
+        ]);
+
+        act_.mockClear();
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Remove Sara Al-Qahtani' }));
+        });
+        expect(act_.mock.calls).toEqual([['delete', `/committees/${committee.id}/members/m2`]]);
     });
 });

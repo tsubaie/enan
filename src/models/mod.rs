@@ -20,7 +20,10 @@ mod workspace_setup;
 
 pub use audit::{AuditEntry, AuditEntryPolicy};
 pub use comment::{Comment, CommentLike, CommentPolicy};
-pub use committee::{Committee, CommitteeFactory, CommitteePolicy, CommitteeScope, CommitteeStatus};
+pub use committee::{
+    Committee, CommitteeDecision, CommitteeFactory, CommitteeMember, CommitteeMemberRole, CommitteePolicy,
+    CommitteeScope, CommitteeStatus, DecisionStatus,
+};
 pub use kpi::{Direction, Frequency, Kpi, KpiFactory, KpiPolicy, KpiReading, KpiTarget, Unit};
 pub use note::{Note, NoteFactory, NotePolicy, NoteType};
 pub use notification::{Notification, NotificationKind, NotificationPolicy, NotificationSubject};

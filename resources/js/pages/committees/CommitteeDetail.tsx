@@ -1,7 +1,8 @@
 import { Link } from '@inertiajs/react';
 import { ChevronRight, NotebookPen, Plus } from 'lucide-react';
-import { useFormatter, useTranslations } from 'use-intl';
+import { useTranslations } from 'use-intl';
 
+import { Avatar } from '@/components/Avatar';
 import { ChoiceSelect } from '@/components/ChoiceSelect';
 import { Property, PropertySheet } from '@/components/Property';
 import { RecordSection } from '@/components/RecordSection';
@@ -15,7 +16,9 @@ import { cn } from '@/lib/cn';
 import { usePlainDate } from '@/lib/format';
 import { LinkedTasks } from '@/pages/tasks/LinkedTasks';
 
-import { scopes, statuses, type CommitteePatch, type CommitteeRecord, type LinkedActivity } from './types';
+import { CommitteeDecisions } from './CommitteeDecisions';
+import { CommitteeMembers } from './CommitteeMembers';
+import { scopes, statuses, type CommitteePatch, type CommitteeRecord } from './types';
 
 type Props = {
     committee: CommitteeRecord;
@@ -41,6 +44,9 @@ export function CommitteeDetail({ committee, today, api }: Props) {
     const readOnly = deleted || committee.can_edit === false;
     // COMM-B03: a committee that is archived or in the trash takes no new work.
     const open = !deleted && committee.status === 'active';
+    const members = committee.members ?? [];
+    const chair = members.find((member) => member.role === 'chair') ?? null;
+    const secretary = members.find((member) => member.role === 'secretary') ?? null;
 
     const addTask = (title: string) =>
         act('post', `/committees/${committee.id}/tasks`, { title }).then(
@@ -91,6 +97,26 @@ export function CommitteeDetail({ committee, today, api }: Props) {
                             onChange={(status) => api.save({ status })}
                         />
                     </Property>
+                    {(chair || secretary) && (
+                        <Property label={t('leadership')} quiet={true}>
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 py-1 text-sm">
+                                {chair && (
+                                    <span className="inline-flex items-center gap-1.5">
+                                        <span className="text-xs text-text-muted">{t('roleChair')}:</span>
+                                        <Avatar name={chair.name} size="xs" />
+                                        <bdi className="font-medium">{chair.name}</bdi>
+                                    </span>
+                                )}
+                                {secretary && (
+                                    <span className="inline-flex items-center gap-1.5">
+                                        <span className="text-xs text-text-muted">{t('roleSecretary')}:</span>
+                                        <Avatar name={secretary.name} size="xs" />
+                                        <bdi className="font-medium">{secretary.name}</bdi>
+                                    </span>
+                                )}
+                            </div>
+                        </Property>
+                    )}
                     <Property label={t('ownership')} quiet={true} empty={!committee.ownership}>
                         <TextValue
                             value={committee.ownership ?? ''}
@@ -109,6 +135,8 @@ export function CommitteeDetail({ committee, today, api }: Props) {
                     </Property>
                 </PropertySheet>
             </fieldset>
+            <CommitteeDecisions committee={committee} today={today} readOnly={readOnly} canAddTask={open} />
+            <CommitteeMembers committee={committee} readOnly={readOnly} />
             <RecordSection
                 ruled={true}
                 title={t('tasks')}
@@ -198,59 +226,6 @@ export function CommitteeDetail({ committee, today, api }: Props) {
                     </ul>
                 )}
             </RecordSection>
-            <details className="kpi-fold border-t border-border/60 pt-5">
-                <summary className="flex min-h-8 cursor-pointer list-none items-center gap-1.5 px-2 text-xs font-semibold text-text-muted">
-                    <ChevronRight className="size-3.5 shrink-0 rtl:rotate-180" aria-hidden={true} />
-                    {t('activity')}
-                    {committee.linked_activity.length > 0 && (
-                        <span className="rounded-md bg-text/8 px-1.5 py-px text-[0.6875rem] font-medium tabular-nums">
-                            {committee.linked_activity.length}
-                        </span>
-                    )}
-                </summary>
-                <div className="mt-2.5">
-                    <LinkedActivityList entries={committee.linked_activity} />
-                </div>
-            </details>
         </div>
-    );
-}
-
-const verbs: Record<string, string> = {
-    created: 'actionCreate',
-    archived: 'actionArchive',
-    unarchived: 'actionUnarchive',
-    deleted: 'actionDelete',
-    restored: 'actionRestore',
-    reordered: 'actionReorder',
-};
-
-const kinds = { committee: 'committee', task: 'taskEntity', note: 'noteEntity' } as const;
-
-// COMM-B03: what was done to the committee and to the work it holds, newest first, on a frosted sheet.
-function LinkedActivityList({ entries }: { entries: LinkedActivity[] }) {
-    const t = useTranslations('committees');
-    const format = useFormatter();
-
-    if (entries.length === 0) {
-        return <p className="px-2 text-sm text-text-muted">{t('noActivity')}</p>;
-    }
-
-    return (
-        <ul className="divide-y divide-text/[0.06] overflow-hidden rounded-2xl bg-text/[0.03] ring-1 ring-text/[0.08]">
-            {entries.map((entry) => (
-                <li key={entry.id + entry.action} className="grid gap-0.5 px-3.5 py-2.5 text-[0.8125rem]">
-                    <p>
-                        {t('activityEntry', {
-                            entity: t(kinds[entry.kind]),
-                            action: t(verbs[entry.action.split('.').at(-1) ?? ''] ?? 'actionUpdate'),
-                        })}
-                    </p>
-                    <time dateTime={entry.at} className="text-xs font-light text-text-muted">
-                        {format.dateTime(new Date(entry.at), { dateStyle: 'medium', timeStyle: 'short' })}
-                    </time>
-                </li>
-            ))}
-        </ul>
     );
 }

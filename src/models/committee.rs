@@ -1,8 +1,9 @@
 use laravel::auth::{Access, policy};
 use laravel::db::Condition;
-use laravel::model::{Faker, HasMany, IntoCreate, create, factory, model};
+use laravel::model::{BelongsTo, Faker, HasMany, IntoCreate, create, factory, model};
 use laravel::prelude::*;
 use laravel::str::Uuid;
+use laravel::time::civil::Date;
 use laravel::time::{Timestamp, ToSpan};
 use serde::{Deserialize, Serialize};
 
@@ -23,6 +24,39 @@ pub enum CommitteeStatus {
     #[default]
     Active,
     Archived,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum CommitteeMemberRole {
+    Chair,
+    ViceChair,
+    Secretary,
+    #[default]
+    Member,
+    Observer,
+}
+
+impl CommitteeMemberRole {
+    pub fn rank(self) -> u8 {
+        match self {
+            Self::Chair => 0,
+            Self::ViceChair => 1,
+            Self::Secretary => 2,
+            Self::Member => 3,
+            Self::Observer => 4,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum DecisionStatus {
+    #[default]
+    PendingImplementation,
+    Implemented,
+    Deferred,
+    Superseded,
 }
 
 #[model]
@@ -63,6 +97,10 @@ pub struct Committee {
     pub today_tasks: HasMany<Task>,
     #[has_many(filter = Note::deleted_at.is_null())]
     pub notes: HasMany<Note>,
+    #[has_many(filter = CommitteeMember::deleted_at.is_null())]
+    pub members: HasMany<CommitteeMember>,
+    #[has_many(filter = CommitteeDecision::deleted_at.is_null())]
+    pub decisions: HasMany<CommitteeDecision>,
 }
 
 impl Committee {
@@ -92,6 +130,77 @@ impl Committee {
         }
 
         Some(visible)
+    }
+}
+
+#[model(table = "committee_members")]
+pub struct CommitteeMember {
+    pub id: Uuid,
+    #[default]
+    pub revision: i64,
+    pub committee_id: Uuid,
+    pub name: String,
+    #[default]
+    pub role: CommitteeMemberRole,
+    #[default]
+    pub sort_order: i64,
+    pub created_by: Option<Uuid>,
+    pub updated_by: Option<Uuid>,
+    pub deleted_op_id: Option<Uuid>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+    pub deleted_at: Option<Timestamp>,
+
+    #[belongs_to(foreign_key = "committee_id")]
+    pub committee: BelongsTo<Committee>,
+}
+
+impl CommitteeMember {
+    pub fn live() -> Condition {
+        CommitteeMember::deleted_at.is_null()
+    }
+
+    pub fn trashed() -> Condition {
+        CommitteeMember::deleted_at.is_not_null()
+    }
+}
+
+#[model(table = "committee_decisions")]
+pub struct CommitteeDecision {
+    pub id: Uuid,
+    #[default]
+    pub revision: i64,
+    pub committee_id: Uuid,
+    pub reference_code: String,
+    pub title: String,
+    pub rationale: Option<String>,
+    pub decision_date: Date,
+    #[default]
+    pub status: DecisionStatus,
+    pub source_note_id: Option<Uuid>,
+    #[default]
+    #[serde(skip)]
+    pub search_text: String,
+    pub created_by: Option<Uuid>,
+    pub updated_by: Option<Uuid>,
+    pub deleted_op_id: Option<Uuid>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+    pub deleted_at: Option<Timestamp>,
+
+    #[belongs_to(foreign_key = "committee_id")]
+    pub committee: BelongsTo<Committee>,
+    #[belongs_to(foreign_key = "source_note_id")]
+    pub source_note: BelongsTo<Option<Note>>,
+}
+
+impl CommitteeDecision {
+    pub fn live() -> Condition {
+        CommitteeDecision::deleted_at.is_null()
+    }
+
+    pub fn trashed() -> Condition {
+        CommitteeDecision::deleted_at.is_not_null()
     }
 }
 

@@ -60,6 +60,8 @@ pub struct Task {
     pub committee_id: Option<Uuid>,
     /// NOTES-I05: the one note this task came out of, if any.
     pub source_note_id: Option<Uuid>,
+    /// Optional committee decision this task implements.
+    pub decision_id: Option<Uuid>,
     #[default]
     pub sort_order: i64,
     #[default]

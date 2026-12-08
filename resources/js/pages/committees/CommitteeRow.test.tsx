@@ -55,4 +55,20 @@ describe('CommitteeRow', () => {
         expect(screen.queryByText(/Last note/u)).toBeNull();
         expect(screen.getByText('Archived')).toBeTruthy();
     });
+
+    it('COMM-B08: displays the Chair name and additional member count when a roster is defined', () => {
+        renderWithMessages(
+            <CommitteeRow
+                committee={{
+                    ...committee,
+                    chair: 'Noura Al-Mansoor',
+                    member_count: 6,
+                }}
+            />,
+        );
+
+        expect(screen.getByText('Noura Al-Mansoor')).toBeTruthy();
+        expect(screen.getByText('+5')).toBeTruthy();
+        expect(screen.queryByText('Board of directors')).toBeNull();
+    });
 });

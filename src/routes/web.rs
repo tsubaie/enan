@@ -9,11 +9,12 @@ use crate::http::handlers::{
     update_statuses, updates, user_password_resets, user_people, users, workspace_setup,
 };
 use crate::http::handlers::{
-    code_logins, comment_likes, comment_pins, comments, committee_orders, committee_restorations, committee_tasks,
-    committees, home, locale, login_codes, note_archives, note_bulk_archives, note_bulk_tags, note_checklist_items,
-    note_deletions, note_exports, note_people, note_restorations, note_tasks, notes, people, person_deletions,
-    person_restorations, person_users, search, sessions, task_closures, task_completions, task_deletions, task_groups,
-    task_promotions, task_reopenings, task_restorations, task_snoozes, task_subtask_orders, tasks,
+    code_logins, comment_likes, comment_pins, comments, committee_decision_tasks, committee_decisions,
+    committee_members, committee_orders, committee_restorations, committee_tasks, committees, home, locale,
+    login_codes, note_archives, note_bulk_archives, note_bulk_tags, note_checklist_items, note_deletions, note_exports,
+    note_people, note_restorations, note_tasks, notes, people, person_deletions, person_restorations, person_users,
+    search, sessions, task_closures, task_completions, task_deletions, task_groups, task_promotions, task_reopenings,
+    task_restorations, task_snoozes, task_subtask_orders, tasks,
 };
 use crate::http::handlers::{
     kpi_orders, kpi_readings, kpi_restorations, kpi_targets, kpis, notification_read_all, notification_reads,
@@ -103,6 +104,22 @@ pub fn routes(route: &mut Router) {
         route.patch("/committees/{committee}", committees::update);
         route.delete("/committees/{committee}", committees::destroy);
         route.post("/committees/{committee}/restoration", committee_restorations::store);
+        route.post("/committees/{committee}/members", committee_members::store);
+        route.patch("/committees/{committee}/members/{member}", committee_members::update);
+        route.delete("/committees/{committee}/members/{member}", committee_members::destroy);
+        route.post("/committees/{committee}/decisions", committee_decisions::store);
+        route.patch(
+            "/committees/{committee}/decisions/{decision}",
+            committee_decisions::update,
+        );
+        route.delete(
+            "/committees/{committee}/decisions/{decision}",
+            committee_decisions::destroy,
+        );
+        route.post(
+            "/committees/{committee}/decisions/{decision}/tasks",
+            committee_decision_tasks::store,
+        );
         route.post("/committees/{committee}/tasks", committee_tasks::store);
         route.get("/kpis", kpis::index);
         route.post("/kpis", kpis::store);

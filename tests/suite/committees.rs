@@ -603,11 +603,6 @@ async fn comm_a05_activity_lists_what_was_done_to_the_committee_and_its_work(app
         .acting_as(&user)
         .await
         .assert_inertia()
-        .has_count("detail.linked_activity", 3)
-        .equals("detail.linked_activity.0.action", "committee.archived")
-        .equals("detail.linked_activity.0.kind", "committee")
-        .equals("detail.linked_activity.1.action", "task.created")
-        .equals("detail.linked_activity.2.action", "committee.created")
         .has_count("detail.activity", 1);
 
     Ok(())
