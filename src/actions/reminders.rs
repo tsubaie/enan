@@ -4,7 +4,7 @@ use laravel::str::Uuid;
 use laravel::time::civil::Date;
 use laravel::time::{Timestamp, ToSpan};
 
-use crate::actions::notifications::emit;
+use crate::actions::notifications::{emit, emit_to_users};
 use crate::actions::settings;
 use crate::models::{Kpi, KpiReading, Notification, NotificationKind, NotificationSubject, Person, Task};
 use crate::support::kpis::Period;
@@ -28,8 +28,10 @@ pub async fn tasks() -> laravel::Result<()> {
     let today = laravel::now().in_tz(&zone)?.date();
     let from = today.saturating_sub(LATE_DAYS.days());
 
+    wake_snoozed(today).await?;
+
     let owned = Task::query()
-        .filter(Task::open() & Task::owner_id.is_not_null() & Task::due_date.ge(from) & Task::due_date.le(today))
+        .filter(Task::active(today) & Task::owner_id.is_not_null() & Task::due_date.ge(from) & Task::due_date.le(today))
         .order_by(Task::id)
         .get()
         .await?;
@@ -197,9 +199,61 @@ pub async fn kpis() -> laravel::Result<()> {
     Ok(())
 }
 
+async fn wake_snoozed(today: Date) -> laravel::Result<()> {
+    let waking = Task::query()
+        .filter(Task::open() & Task::top_level() & Task::snoozed_until.le(today))
+        .order_by(Task::id)
+        .get()
+        .await?;
+
+    if waking.is_empty() {
+        return Ok(());
+    }
+
+    let owner_ids: Vec<Uuid> = waking.iter().filter_map(|task| task.owner_id).collect();
+    let owner_users = if owner_ids.is_empty() {
+        HashMap::new()
+    } else {
+        owner_user_map(&owner_ids).await?
+    };
+
+    for task in waking {
+        let cleared = Task::query()
+            .filter(Task::id.eq(task.id) & Task::snoozed_until.le(today))
+            .update()
+            .snoozed_until(None::<Date>)
+            .snoozed_by(None::<Uuid>)
+            .await?;
+
+        if cleared == 0 {
+            continue;
+        }
+
+        let mut users = Vec::new();
+        if let Some(user_id) = task.snoozed_by {
+            users.push(user_id);
+        }
+        if let Some(owner) = task.owner_id
+            && let Some(&user_id) = owner_users.get(&owner)
+        {
+            users.push(user_id);
+        }
+
+        emit_to_users(
+            None,
+            NotificationKind::TaskSnoozeEnded,
+            (NotificationSubject::Task, task.id),
+            &users,
+        )
+        .await?;
+    }
+
+    Ok(())
+}
+
 async fn owner_user_map(owner_ids: &[Uuid]) -> laravel::Result<HashMap<Uuid, Uuid>> {
     Ok(Person::query()
-        .filter(Person::id.is_in(owner_ids) & Person::user_id.is_not_null())
+        .filter(Person::live() & Person::id.is_in(owner_ids) & Person::user_id.is_not_null())
         .get()
         .await?
         .into_iter()

@@ -1,7 +1,7 @@
 use laravel::db::{self, Builder};
 use laravel::model::create;
 use laravel::str::Uuid;
-use laravel::time::Timestamp;
+use laravel::time::{Timestamp, civil::Date};
 
 use super::{Completion, Write, at_revision};
 use crate::actions::audit;
@@ -27,6 +27,8 @@ async fn complete_row(user: &User, task: &Task, revision: i64, alone: bool) -> l
         .increment(Task::revision, 1)
         .status(TaskStatus::Completed)
         .completed_at(laravel::now())
+        .snoozed_until(None::<Date>)
+        .snoozed_by(None::<Uuid>)
         .updated_by(user.id)
         .await?;
 

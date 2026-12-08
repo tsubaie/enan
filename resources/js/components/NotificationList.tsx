@@ -8,6 +8,7 @@ export type NoticeKind =
     | 'task.assigned'
     | 'task.due_today'
     | 'task.overdue'
+    | 'task.snooze_ended'
     | 'note.mentioned'
     | 'comment.mentioned'
     | 'kpi.off_target'
@@ -28,6 +29,7 @@ type Sentence =
     | 'taskAssigned'
     | 'taskDueToday'
     | 'taskOverdue'
+    | 'taskSnoozeEnded'
     | 'noteMentioned'
     | 'commentMentioned'
     | 'kpiOffTarget'
@@ -44,6 +46,7 @@ const looks: Record<NoticeKind, { icon: LucideIcon; tone: keyof typeof tones; se
     'task.assigned': { icon: ListChecks, tone: 'info', sentence: 'taskAssigned' },
     'task.due_today': { icon: Clock, tone: 'warning', sentence: 'taskDueToday' },
     'task.overdue': { icon: AlarmClock, tone: 'danger', sentence: 'taskOverdue' },
+    'task.snooze_ended': { icon: AlarmClock, tone: 'info', sentence: 'taskSnoozeEnded' },
     'note.mentioned': { icon: NotebookPen, tone: 'info', sentence: 'noteMentioned' },
     'comment.mentioned': { icon: MessageSquare, tone: 'info', sentence: 'commentMentioned' },
     'kpi.off_target': { icon: Target, tone: 'warning', sentence: 'kpiOffTarget' },

@@ -16,6 +16,8 @@ export type Task = {
     priority: TaskPriority | null;
     /** A calendar day, `YYYY-MM-DD`. */
     due_date: string | null;
+    /** Calendar day the snooze ends (`YYYY-MM-DD`), while snoozed. */
+    snoozed_until?: string | null;
     band: TaskBand | null;
     /** Who it is given to (TASKS-B10). A person in the trash still owns it (PEOPLE-I05). */
     owner: {

@@ -41,6 +41,7 @@ pub mod task_groups;
 pub mod task_promotions;
 pub mod task_reopenings;
 pub mod task_restorations;
+pub mod task_snoozes;
 pub mod task_subtask_orders;
 pub mod tasks;
 

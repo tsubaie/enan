@@ -18,6 +18,8 @@ type Props = {
     /** EP-B37: moves a live record to the trash, from the bar's menu. */
     remove?: (() => void) | undefined;
     pending?: boolean;
+    /** The module's own quick controls in the bar, beside the menu. */
+    actions?: ReactNode;
     /** The module's own entries in the menu, between the link and the trash. */
     menu?: ReactNode;
     children: ReactNode;
@@ -26,7 +28,7 @@ type Props = {
 // Ported from Enan's EntityPanel: the bar with the save state and the one way out (EP-B38), then
 // the record. EP-B50: beside it sits one menu for what is done to the record as a whole: copy its link, move it
 // to the trash.
-export function EntityPanel({ name, close, saving = 'idle', remove, pending = false, menu, children }: Props) {
+export function EntityPanel({ name, close, saving = 'idle', remove, pending = false, actions, menu, children }: Props) {
     const t = useTranslations('common');
     const notice = useNotice();
     // The address already names the open record (EP-B01), so the link is the address.
@@ -53,6 +55,7 @@ export function EntityPanel({ name, close, saving = 'idle', remove, pending = fa
                     {scrolled && <bdi className="min-w-0 truncate text-sm font-medium text-text">{name}</bdi>}
                 </div>
                 {saving !== 'idle' && <SaveStatus state={saving} />}
+                {actions}
                 <Menu>
                     <MenuTrigger
                         render={

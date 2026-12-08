@@ -7,6 +7,7 @@ import { renderWithMessages as renderBare } from '@/testing/render';
 
 import { TaskDetail } from './TaskDetail';
 import { TaskRow } from './TaskRow';
+import { TaskSnoozeButton } from './TaskSnooze';
 import type { Task, TaskRecord } from './types';
 
 const today = '2026-12-03';
@@ -70,6 +71,12 @@ describe('TaskRow', () => {
         expect(screen.queryByText('Medium')).toBeNull();
         expect(screen.queryByText('Next action')).toBeNull();
         expect(screen.getByText('Waiting on')).toBeTruthy();
+    });
+
+    it('TASKS-B23: shows the wake-up date on a snoozed task row', () => {
+        renderWithMessages(<TaskRow task={{ ...task, snoozed_until: '2027-01-02' }} today={today} />);
+
+        expect(screen.getByText('Until Jan 2, 2027')).toBeTruthy();
     });
 });
 
@@ -245,5 +252,36 @@ describe('TaskDetail', () => {
         expect(screen.getByText('Prepare slide 3')).toBeTruthy();
         expect(screen.queryByRole('group')).toBeNull();
         expect(screen.queryByRole('textbox', { name: 'Description' })).toBeNull();
+    });
+
+    it('TASKS-B23: offers Snooze in the panel bar and Wake now only while snoozed', () => {
+        const api = {
+            save: () => {},
+            errors: {},
+            close: () => {},
+            settled: (run: () => void) => run(),
+            revision: () => 1,
+        };
+        renderWithMessages(
+            <>
+                <TaskSnoozeButton task={record} today={today} api={api} />
+                <TaskDetail people={[]} committees={[]} task={record} today={today} api={api} />
+            </>,
+        );
+
+        expect(screen.getByRole('button', { name: 'Snooze' })).toBeTruthy();
+        expect(screen.queryByRole('button', { name: 'Wake now' })).toBeNull();
+
+        cleanup();
+        const snoozed = { ...record, snoozed_until: '2027-01-02' };
+        renderWithMessages(
+            <>
+                <TaskSnoozeButton task={snoozed} today={today} api={api} />
+                <TaskDetail people={[]} committees={[]} task={snoozed} today={today} api={api} />
+            </>,
+        );
+
+        expect(screen.getByRole('button', { name: 'Change snooze' })).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'Wake now' })).toBeTruthy();
     });
 });
