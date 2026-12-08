@@ -105,6 +105,8 @@ type Props<T extends Entity, D extends Revised, P> = {
     /** The module's own bulk actions. */
     bulkActions?: BulkAction<T>[];
     record: (record: D, api: RecordApi<P>) => ReactNode;
+    /** Quick controls in the record's bar, beside the menu. */
+    recordActions?: (record: D, api: RecordApi<P>) => ReactNode;
     /** EP-B50: the module's own entries in the record's menu, such as archiving a note. */
     recordMenu?: (record: D, api: RecordApi<P>) => ReactNode;
     /** A record that is read, not edited: edits still waiting when it turns out so are dropped (EP-B10). */
@@ -351,6 +353,7 @@ export function EntityPage<T extends Entity, D extends Revised, P extends object
                         guard={guard}
                         readOnly={props.readOnly}
                         render={props.record}
+                        actions={props.recordActions}
                         menu={props.recordMenu}
                     />
                 ) : panel.loading ? (
@@ -426,6 +429,7 @@ type RecordProps<D extends Revised, P extends object> = {
     guard: { current: Leave };
     readOnly?: ((record: D) => boolean) | undefined;
     render: (record: D, api: RecordApi<P>) => ReactNode;
+    actions?: ((record: D, api: RecordApi<P>) => ReactNode) | undefined;
     menu?: ((record: D, api: RecordApi<P>) => ReactNode) | undefined;
 };
 
@@ -469,6 +473,7 @@ function RecordPanel<D extends Revised, P extends object>(props: RecordProps<D, 
             close={() => api.leave(props.close)}
             pending={api.acting}
             remove={record.deleted_at || record.can_delete === false ? undefined : () => void api.remove()}
+            actions={record.deleted_at ? undefined : props.actions?.(record, recordApi)}
             menu={record.deleted_at ? undefined : props.menu?.(record, recordApi)}
         >
             <div className="mb-4 grid gap-3 empty:hidden">

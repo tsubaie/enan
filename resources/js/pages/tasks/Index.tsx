@@ -13,6 +13,7 @@ import { CreateTask } from './CreateTask';
 import { useGroupAction } from './GroupTasks';
 import { TaskDetail } from './TaskDetail';
 import { TaskRow } from './TaskRow';
+import { TaskSnoozeButton } from './TaskSnooze';
 import { TaskToggle } from './TaskToggle';
 import type { CommitteeChoice } from '@/pages/committees/types';
 
@@ -88,8 +89,12 @@ export default function Index({
             bulkRemove={
                 filters.view === 'trash' ? undefined : { url: '/tasks/deletions', message: t('tasks.deletedManyToast') }
             }
-            // TASKS-B09: what is in the trash or completed is not gathered under a new parent.
-            bulkActions={filters.view === 'trash' || filters.view === 'completed' ? [] : [groupTasks]}
+            // TASKS-B09: what is in the trash, completed or snoozed is not gathered under a new parent.
+            bulkActions={
+                filters.view === 'trash' || filters.view === 'completed' || filters.view === 'snoozed'
+                    ? []
+                    : [groupTasks]
+            }
             readOnly={isReadOnly}
             record={(task, api) => (
                 <TaskDetail
@@ -102,6 +107,7 @@ export default function Index({
                     mentionable={mentionable}
                 />
             )}
+            recordActions={(task, api) => <TaskSnoozeButton task={task} today={today} api={api} />}
             createForm={(api) => (
                 <CreateTask
                     api={api}

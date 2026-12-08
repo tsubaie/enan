@@ -65,6 +65,7 @@ pub struct TaskCounts {
     pub waiting: u64,
     pub inbox: u64,
     pub someday: u64,
+    pub snoozed: u64,
     pub completed: u64,
     pub trash: u64,
 }
@@ -121,6 +122,7 @@ pub struct TaskRow {
     pub status: TaskStatus,
     pub priority: Option<TaskPriority>,
     pub due_date: Option<Date>,
+    pub snoozed_until: Option<Date>,
     pub band: Option<Band>,
     pub owner: Option<Owner>,
     pub committee: Option<CommitteeChoice>,
@@ -204,6 +206,7 @@ impl TaskRow {
             status: task.status,
             priority: task.priority,
             due_date: task.due_date,
+            snoozed_until: task.snoozed_until.filter(|&until| until > today),
             subtasks: None,
             subtask_only: false,
         }
@@ -219,6 +222,7 @@ impl TaskRow {
                 status: TaskStatus::NextAction,
                 priority: None,
                 due_date: None,
+                snoozed_until: None,
                 band: None,
                 owner: None,
                 committee: None,
@@ -295,6 +299,7 @@ pub async fn counts(query: &TaskQuery) -> laravel::Result<TaskCounts> {
         (TaskView::Waiting, "waiting"),
         (TaskView::Inbox, "inbox"),
         (TaskView::Someday, "someday"),
+        (TaskView::Snoozed, "snoozed"),
         (TaskView::Completed, "completed"),
         (TaskView::Trash, "trash"),
     ];
@@ -315,6 +320,7 @@ pub async fn counts(query: &TaskQuery) -> laravel::Result<TaskCounts> {
         waiting: count(tally.waiting),
         inbox: count(tally.inbox),
         someday: count(tally.someday),
+        snoozed: count(tally.snoozed),
         completed: count(tally.completed),
         trash: count(tally.trash),
     })
@@ -692,6 +698,78 @@ pub async fn restore_operation(user: &User, op: Uuid) -> laravel::Result<u64> {
     .await
 }
 
+pub async fn snooze(user: &User, task: &Task, revision: i64, until: Date) -> laravel::Result<Write> {
+    if task.parent_id.is_some() || until <= today()? {
+        return Ok(Write::Refused);
+    }
+
+    let save = at_revision(task, revision)
+        .filter(Task::open() & Task::top_level())
+        .update()
+        .increment(Task::revision, 1)
+        .snoozed_until(until)
+        .snoozed_by(user.id)
+        .updated_by(user.id);
+
+    db::transaction(async |_| {
+        if save.await? == 0 {
+            return Ok(Write::Stale);
+        }
+
+        audit::record_diff(
+            user,
+            "task.snoozed",
+            task.id,
+            audit::Changes::new().named(&task.title).diff(
+                "snoozed_until",
+                task.snoozed_until.map(|day| day.to_string()),
+                Some(until.to_string()),
+            ),
+        )
+        .await?;
+
+        Ok(Write::Done)
+    })
+    .await
+}
+
+pub async fn unsnooze(user: &User, task: &Task, revision: i64) -> laravel::Result<Write> {
+    if task.snoozed_until.is_none() {
+        return Ok(if task.revision == revision {
+            Write::Done
+        } else {
+            Write::Stale
+        });
+    }
+
+    let save = at_revision(task, revision)
+        .filter(Task::open() & Task::top_level() & Task::snoozed_until.is_not_null())
+        .update()
+        .increment(Task::revision, 1)
+        .snoozed_until(None::<Date>)
+        .snoozed_by(None::<Uuid>)
+        .updated_by(user.id);
+
+    db::transaction(async |_| {
+        if save.await? == 0 {
+            return Ok(Write::Stale);
+        }
+
+        audit::record_diff(
+            user,
+            "task.unsnoozed",
+            task.id,
+            audit::Changes::new()
+                .named(&task.title)
+                .removed("snoozed_until", task.snoozed_until.map(|day| day.to_string())),
+        )
+        .await?;
+
+        Ok(Write::Done)
+    })
+    .await
+}
+
 pub async fn open_count(viewer: Option<ViewerScope>) -> laravel::Result<u64> {
     Task::query()
         .filter(in_view(TaskView::All, today()?))
@@ -709,7 +787,7 @@ fn of_operation(op: Uuid) -> Builder<Task> {
 }
 
 fn in_view(view: TaskView, today: Date) -> Condition {
-    let open = Task::live() & Task::status.ne(TaskStatus::Completed);
+    let open = Task::active(today);
 
     let rows = match view {
         TaskView::All => open,
@@ -720,6 +798,7 @@ fn in_view(view: TaskView, today: Date) -> Condition {
         TaskView::Today => open & Task::due_date.le(today),
         TaskView::Overdue => open & Task::due_date.lt(today),
         TaskView::Upcoming => open & Task::due_date.gt(today) & Task::due_date.le(today.saturating_add(7.days())),
+        TaskView::Snoozed => Task::snoozed(today),
         TaskView::Completed => {
             Task::live()
                 & Task::status.eq(TaskStatus::Completed)
@@ -753,6 +832,7 @@ fn ordered(query: Builder<Task>, view: TaskView, sort: Option<TaskSort>) -> Buil
         (Some(TaskSort::Title), _) => query.order_by(Task::title),
         (Some(TaskSort::CreatedAt), _) => query.order_by(Task::created_at.desc()),
         (Some(TaskSort::UpdatedAt), _) => query.order_by(Task::updated_at.desc()),
+        (None, TaskView::Snoozed) => query.order_by(Task::snoozed_until),
         (None, TaskView::Completed) => query.order_by(Task::completed_at.desc()),
         (None, TaskView::Trash) => query.order_by(Task::deleted_at.desc()),
         (None, _) => query
@@ -818,6 +898,7 @@ struct Tally {
     waiting: Option<i64>,
     inbox: Option<i64>,
     someday: Option<i64>,
+    snoozed: Option<i64>,
     completed: Option<i64>,
     trash: Option<i64>,
 }

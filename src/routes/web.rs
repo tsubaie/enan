@@ -13,7 +13,7 @@ use crate::http::handlers::{
     committees, home, locale, login_codes, note_archives, note_bulk_archives, note_bulk_tags, note_checklist_items,
     note_deletions, note_exports, note_people, note_restorations, note_tasks, notes, people, person_deletions,
     person_restorations, person_users, search, sessions, task_completions, task_deletions, task_groups,
-    task_promotions, task_reopenings, task_restorations, task_subtask_orders, tasks,
+    task_promotions, task_reopenings, task_restorations, task_snoozes, task_subtask_orders, tasks,
 };
 use crate::http::handlers::{
     kpi_orders, kpi_readings, kpi_restorations, kpi_targets, kpis, notification_read_all, notification_reads,
@@ -63,6 +63,8 @@ pub fn routes(route: &mut Router) {
         route.post("/tasks/{task}/completion", task_completions::store);
         route.delete("/tasks/{task}/completion", task_completions::destroy);
         route.post("/tasks/{task}/reopening", task_reopenings::store);
+        route.post("/tasks/{task}/snooze", task_snoozes::store);
+        route.delete("/tasks/{task}/snooze", task_snoozes::destroy);
         route.post("/tasks/{task}/promotion", task_promotions::store);
         route.put("/tasks/{task}/subtask-order", task_subtask_orders::update);
         route.post("/tasks/groups", task_groups::store);

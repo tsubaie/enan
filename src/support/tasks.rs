@@ -26,6 +26,7 @@ pub enum TaskView {
     Today,
     Overdue,
     Upcoming,
+    Snoozed,
     Completed,
     Trash,
     All,

@@ -15,6 +15,8 @@ pub enum NotificationKind {
     TaskDueToday,
     #[serde(rename = "task.overdue")]
     TaskOverdue,
+    #[serde(rename = "task.snooze_ended")]
+    TaskSnoozeEnded,
     #[serde(rename = "note.mentioned")]
     NoteMentioned,
     #[serde(rename = "comment.mentioned")]

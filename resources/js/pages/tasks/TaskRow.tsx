@@ -1,4 +1,4 @@
-import { CalendarDays, Landmark, NotebookPen } from 'lucide-react';
+import { AlarmClock, CalendarDays, Landmark, NotebookPen } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 
 import { Avatar } from '@/components/Avatar';
@@ -14,6 +14,7 @@ import {
     cardFactIcon,
 } from '@/entity/core/Card';
 import { cn } from '@/lib/cn';
+import { usePlainDate } from '@/lib/format';
 import { useCommitteeLabel } from '@/pages/committees/CommitteePicker';
 
 import { useDueLabel } from './due-label';
@@ -27,6 +28,7 @@ export function TaskRow({ task, today }: { task: Task; today: string }) {
     const due = useDueLabel(today)(task);
     const progress = progressOf(task);
     const committee = useCommitteeLabel();
+    const plainDate = usePlainDate();
     const status = task.status !== 'next_action' && task.status !== 'completed';
 
     if (task.subtask_only) {
@@ -72,6 +74,15 @@ export function TaskRow({ task, today }: { task: Task; today: string }) {
                     </Chip>
                 )}
                 <TaskPriorityMark priority={task.priority} />
+                {task.snoozed_until && (
+                    <time
+                        dateTime={task.snoozed_until}
+                        className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-accent/12 px-2.5 text-xs font-medium text-accent tabular-nums max-sm:h-auto max-sm:bg-transparent max-sm:px-0"
+                    >
+                        <AlarmClock className={cardFactIcon} aria-hidden={true} />
+                        {t('snoozedUntil', { date: plainDate(task.snoozed_until) })}
+                    </time>
+                )}
                 {due && task.due_date && (
                     <time
                         dateTime={task.due_date}

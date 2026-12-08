@@ -43,6 +43,8 @@ pub struct Task {
     pub status: TaskStatus,
     pub priority: Option<TaskPriority>,
     pub due_date: Option<Date>,
+    pub snoozed_until: Option<Date>,
+    pub snoozed_by: Option<Uuid>,
     pub completed_at: Option<Timestamp>,
     pub parent_id: Option<Uuid>,
     pub owner_id: Option<Uuid>,
@@ -138,6 +140,14 @@ impl Task {
         };
 
         self.created_by != Some(viewer.user_id) && (viewer.person_id.is_none() || self.owner_id != viewer.person_id)
+    }
+
+    pub fn snoozed(today: Date) -> Condition {
+        Task::open() & Task::snoozed_until.gt(today)
+    }
+
+    pub fn active(today: Date) -> Condition {
+        Task::open() & (Task::snoozed_until.is_null() | Task::snoozed_until.le(today))
     }
 }
 

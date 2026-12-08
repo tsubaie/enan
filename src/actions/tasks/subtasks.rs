@@ -256,6 +256,8 @@ pub async fn group(user: &User, title: String, ids: &[Uuid]) -> laravel::Result<
                 .increment(Task::revision, 1)
                 .parent_id(parent.id)
                 .sort_order(position)
+                .snoozed_until(None::<Date>)
+                .snoozed_by(None::<Uuid>)
                 .updated_by(user.id)
                 .await?;
         }

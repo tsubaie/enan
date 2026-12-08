@@ -15,6 +15,7 @@ import type { CommitteeChoice } from '@/pages/committees/types';
 
 import { Subtasks } from './Subtasks';
 import { DueDateField, OwnerSelect, PrioritySelect, StatusSelect } from './TaskPickers';
+import { TaskSnoozeBanner } from './TaskSnooze';
 import { TaskToggle } from './TaskToggle';
 import { isReadOnly, type Assignee, type TaskPatch, type TaskRecord } from './types';
 
@@ -56,6 +57,7 @@ export function TaskDetail({ task, today, people, committees, api, me, mentionab
     return (
         <div className="grid min-w-0 gap-7">
             {completed && !deleted && <p className="-mb-3 px-2 text-xs text-text-muted">{t('completedHint')}</p>}
+            <TaskSnoozeBanner task={task} api={api} />
             <div className="record-hero flex min-w-0 items-start gap-3">
                 {/* Beside the fields, not among them: a completed task's toggle is the way back to editing it. */}
                 {!deleted && (

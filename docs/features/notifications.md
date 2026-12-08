@@ -12,7 +12,7 @@ A member learns, inside the app, of what was done that concerns them and of what
 
 | Field | Values |
 |---|---|
-| kind | `task.assigned`, `task.due_today`, `task.overdue`, `note.mentioned`, `comment.mentioned`, `kpi.off_target`, `kpi.reading_due` |
+| kind | `task.assigned`, `task.due_today`, `task.overdue`, `task.snooze_ended`, `note.mentioned`, `comment.mentioned`, `kpi.off_target`, `kpi.reading_due` |
 | subject_type | `task`, `note`, `kpi`, `person` |
 | kind filter | `all` (default), `tasks`, `notes`, `kpis`, `comments` |
 
@@ -64,6 +64,7 @@ Index `(user_id, read_at, created_at)`. Unique `(user_id, kind, subject_id)` whe
 | NOTIF-B18 | **`task.due_today`**: from 04:00 in the workspace's time zone, the owner of an open task due that day is told, once. The run repeats each hour for the rest of the day and writes nothing more, so an hour the scheduler missed is caught up. |
 | NOTIF-B19 | **`task.overdue`**: in the same run, the owner of an open task up to 30 days late is told once, not again each morning it stays late. A task given to someone else while late tells its new owner too. A run that was missed is caught up by the next. |
 | NOTIF-B20 | While the bell's newest lines are read, the popover shows three placeholder lines in their shape, and a changed filter on the notifications page shows the feed's placeholder lines until the new lines arrive (EP-B56). |
+| NOTIF-B21 | **`task.snooze_ended`**: in the morning task reminder run (`SendTaskReminders`), an open top-level task whose `snoozed_until <= today` notifies its owner and whoever snoozed it once, then clears `snoozed_until` and `snoozed_by`. While snoozed, a task emits neither `task.due_today` nor `task.overdue`. |
 | KPIS-B30 | **`kpi.reading_due`**: in a run at the same hour, the owner of a live KPI with reminders on and no reading dated in the current period is told once a period. |
 
 ## How a line is written

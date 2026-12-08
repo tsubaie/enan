@@ -33,6 +33,7 @@ impl KindGroup {
     fn kinds(self) -> &'static [NotificationKind] {
         use NotificationKind::{
             CommentMentioned, KpiOffTarget, KpiReadingDue, NoteMentioned, TaskAssigned, TaskDueToday, TaskOverdue,
+            TaskSnoozeEnded,
         };
 
         match self {
@@ -40,12 +41,13 @@ impl KindGroup {
                 TaskAssigned,
                 TaskDueToday,
                 TaskOverdue,
+                TaskSnoozeEnded,
                 NoteMentioned,
                 CommentMentioned,
                 KpiOffTarget,
                 KpiReadingDue,
             ],
-            Self::Tasks => &[TaskAssigned, TaskDueToday, TaskOverdue],
+            Self::Tasks => &[TaskAssigned, TaskDueToday, TaskOverdue, TaskSnoozeEnded],
             Self::Notes => &[NoteMentioned],
             Self::Kpis => &[KpiOffTarget, KpiReadingDue],
             Self::Comments => &[CommentMentioned],
@@ -87,9 +89,31 @@ pub async fn emit(
     subject: (NotificationSubject, Uuid),
     people: &[Uuid],
 ) -> laravel::Result<()> {
+    let linked: Vec<Uuid> = Person::query()
+        .filter(Person::live() & Person::id.is_in(people) & Person::user_id.is_not_null())
+        .get()
+        .await?
+        .into_iter()
+        .filter_map(|person| person.user_id)
+        .collect();
+
+    emit_to_users(actor, kind, subject, &linked).await
+}
+
+/// NOTIF-B01..B03: a line for each active member in `users`, except whoever caused it.
+pub async fn emit_to_users(
+    actor: Option<Uuid>,
+    kind: NotificationKind,
+    subject: (NotificationSubject, Uuid),
+    users: &[Uuid],
+) -> laravel::Result<()> {
+    if users.is_empty() {
+        return Ok(());
+    }
+
     let (subject_type, subject_id) = subject;
 
-    for user_id in recipients(people, actor).await? {
+    for user_id in active_users(users, actor).await? {
         let refreshed = Notification::query()
             .filter(
                 Notification::user_id.eq(user_id)
@@ -218,18 +242,10 @@ pub async fn purge_expired() -> laravel::Result<u64> {
         .await
 }
 
-/// NOTIF-B01: only a person who is a member that can still sign in is told, and never of their own doing.
-async fn recipients(people: &[Uuid], actor: Option<Uuid>) -> laravel::Result<Vec<Uuid>> {
-    let linked: Vec<Uuid> = Person::query()
-        .filter(Person::live() & Person::id.is_in(people) & Person::user_id.is_not_null())
-        .get()
-        .await?
-        .into_iter()
-        .filter_map(|person| person.user_id)
-        .collect();
-
+/// NOTIF-B01: only a member that can still sign in is told, and never of their own doing.
+async fn active_users(users: &[Uuid], actor: Option<Uuid>) -> laravel::Result<Vec<Uuid>> {
     Ok(User::query()
-        .filter(User::id.is_in(&linked) & User::is_active.eq(true))
+        .filter(User::id.is_in(users) & User::is_active.eq(true))
         .get()
         .await?
         .into_iter()

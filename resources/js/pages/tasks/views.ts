@@ -1,4 +1,5 @@
 import {
+    AlarmClock,
     AlertCircle,
     CalendarDays,
     CheckCircle2,
@@ -36,6 +37,7 @@ export function useTaskViews(): View[] {
         { id: 'waiting', label: t('waiting'), icon: Clock, section: organize },
         { id: 'someday', label: t('someday'), icon: Moon, section: organize },
         { id: 'all', label: t('all'), icon: ListChecks, section: organize },
+        { id: 'snoozed', label: t('snoozed'), icon: AlarmClock, section: archive },
         { id: 'completed', label: t('completed'), icon: CheckCircle2, section: archive },
         { id: 'trash', label: t('trash'), icon: Trash2, section: archive },
     ];
@@ -91,5 +93,7 @@ export function useTaskGroup(view: string): (task: Task) => Group | null {
     const t = useTranslations('tasks');
 
     return (task) =>
-        task.band && view !== 'trash' ? { key: task.band, heading: t(task.band), tone: tones[task.band] } : null;
+        task.band && view !== 'trash' && view !== 'snoozed'
+            ? { key: task.band, heading: t(task.band), tone: tones[task.band] }
+            : null;
 }

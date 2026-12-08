@@ -253,3 +253,47 @@ async fn kpis_b30_quarterly_kpi_is_not_reminded_again_after_30_day_notification_
 
     Ok(())
 }
+
+#[laravel::test]
+async fn notif_b21_a_snoozed_task_stays_quiet_until_it_wakes_and_notifies_once(
+    app: Application,
+) -> laravel::Result<()> {
+    let (owner, person) = member("Amal Hassan").await?;
+    let (snoozer, _) = member("Tariq Salem").await?;
+    let today = laravel::now().date();
+    let until = today.saturating_add(10.days());
+
+    let owned = create!(Task::factory().owned_by(&person).due(today.saturating_sub(1.days())) {
+        snoozed_until: Some(until),
+        snoozed_by: Some(snoozer.id),
+    })
+    .await?;
+    let unassigned = create!(Task::factory() {
+        snoozed_until: Some(until),
+        snoozed_by: Some(snoozer.id),
+    })
+    .await?;
+
+    // While snoozed, neither overdue nor wake-up notifications are sent.
+    app.job(SendTaskReminders).await.assert_succeeded();
+    assert_eq!(kinds(&owner).await?, vec![]);
+    assert_eq!(kinds(&snoozer).await?, vec![]);
+
+    // Once the wake-up date arrives, running the job twice notifies once and clears the snooze.
+    app.travel(10.days());
+    app.job(SendTaskReminders).await.assert_succeeded();
+    app.job(SendTaskReminders).await.assert_succeeded();
+
+    assert_eq!(
+        kinds(&owner).await?,
+        vec![NotificationKind::TaskOverdue, NotificationKind::TaskSnoozeEnded]
+    );
+    assert_eq!(
+        kinds(&snoozer).await?,
+        vec![NotificationKind::TaskSnoozeEnded, NotificationKind::TaskSnoozeEnded]
+    );
+    assert_eq!(Task::find_or_fail(owned.id).await?.snoozed_until, None);
+    assert_eq!(Task::find_or_fail(unassigned.id).await?.snoozed_until, None);
+
+    Ok(())
+}

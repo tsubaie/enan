@@ -1,4 +1,4 @@
-use app::http::handlers::{sessions, task_completions, tasks};
+use app::http::handlers::{sessions, task_completions, task_snoozes, tasks};
 use app::models::{Task, TaskStatus, User};
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -285,6 +285,122 @@ async fn ep_b49_a_record_s_activity_includes_what_was_done_to_its_subtasks(app: 
         .equals("detail.activity.0.about", "Book the room")
         .equals("detail.activity.1.action", "subtask.added")
         .equals("detail.activity.1.actor", "Noura");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn tasks_b23_snoozing_hides_a_task_keeps_its_due_date_and_wakes_it_after_the_date(
+    app: Application,
+) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let today = laravel::now().date();
+    let due = today.saturating_sub(2.days());
+    let until = today.saturating_add(30.days());
+    let task = Task::factory().due(due).create().await?;
+
+    // Guests are refused.
+    app.post(route!(task_snoozes::store, &task)?)
+        .json(json!({"revision": 1, "until": until}))
+        .await
+        .assert_unauthorized();
+
+    // A date today or earlier is refused on `until`.
+    app.post(route!(task_snoozes::store, &task)?)
+        .acting_as(&user)
+        .json(json!({"revision": 1, "until": today}))
+        .await
+        .assert_unprocessable()
+        .assert_json_path("errors.until.0", "rule_violation");
+
+    // Snoozing hides the task from active views, keeps its due date, and lists it under Snoozed.
+    app.post(route!(task_snoozes::store, &task)?)
+        .acting_as(&user)
+        .json(json!({"revision": 1, "until": until}))
+        .await
+        .assert_redirect();
+
+    let saved = Task::find_or_fail(task.id).await?;
+    assert_eq!(saved.due_date, Some(due));
+    assert_eq!(saved.snoozed_until, Some(until));
+    assert_eq!(saved.snoozed_by, Some(user.id));
+
+    app.get(all()?)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .has_count("tasks.data", 0)
+        .equals("counts.all", 0)
+        .equals("counts.overdue", 0)
+        .equals("counts.snoozed", 1);
+
+    app.get(format!("{}?view=snoozed", route!(tasks::index)?))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .has_count("tasks.data", 1)
+        .equals("tasks.data.0.id", task.id.to_string())
+        .equals("tasks.data.0.due_date", due.to_string())
+        .equals("tasks.data.0.snoozed_until", until.to_string());
+
+    // Waking manually returns it to active views immediately.
+    app.delete(route!(task_snoozes::destroy, &task)?)
+        .acting_as(&user)
+        .json(json!({"revision": saved.revision}))
+        .await
+        .assert_redirect();
+
+    app.get(all()?)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .has_count("tasks.data", 1)
+        .equals("counts.snoozed", 0);
+
+    // Snoozing again and travelling 30 days forward wakes the task automatically.
+    let woken = Task::find_or_fail(task.id).await?;
+    app.post(route!(task_snoozes::store, &task)?)
+        .acting_as(&user)
+        .json(json!({"revision": woken.revision, "until": until}))
+        .await
+        .assert_redirect();
+
+    app.travel(30.days());
+
+    app.get(all()?)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .has_count("tasks.data", 1)
+        .equals("counts.all", 1)
+        .equals("counts.snoozed", 0);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn tasks_b23_completing_a_snoozed_task_clears_the_snooze(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let until = laravel::now().date().saturating_add(14.days());
+    let task = Task::factory().create().await?;
+
+    app.post(route!(task_snoozes::store, &task)?)
+        .acting_as(&user)
+        .json(json!({"revision": 1, "until": until}))
+        .await
+        .assert_redirect();
+
+    let snoozed = Task::find_or_fail(task.id).await?;
+    app.post(route!(task_completions::store, &task)?)
+        .acting_as(&user)
+        .json(json!({"revision": snoozed.revision, "op": "0195c1f0-0000-7000-8000-000000000099"}))
+        .await
+        .assert_redirect();
+
+    let done = Task::find_or_fail(task.id).await?;
+    assert_eq!(done.status, TaskStatus::Completed);
+    assert_eq!(done.snoozed_until, None);
+    assert_eq!(done.snoozed_by, None);
 
     Ok(())
 }
