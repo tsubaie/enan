@@ -211,36 +211,56 @@ pub async fn of_committee(committee: Uuid, viewer: Option<ViewerScope>) -> larav
 /// NOTES-B02: each view counted under the search and facets the list is under.
 pub async fn counts(query: &NoteQuery) -> laravel::Result<NoteCounts> {
     let today = today()?;
-    let searching = searching(query);
+    let week_start = today.saturating_sub(6.days());
+    let include_archived = searching(query);
     let count = |sum: Option<i64>| u64::try_from(sum.unwrap_or(0)).unwrap_or(0);
 
-    let views = [
-        (NoteView::All, "all"),
-        (NoteView::ThisWeek, "this_week"),
-        (NoteView::BoardMeeting, "board_meeting"),
-        (NoteView::ExecutiveMeeting, "executive_meeting"),
-        (NoteView::SectorMeeting, "sector_meeting"),
-        (NoteView::OneOnOne, "one_on_one"),
-        (NoteView::Personal, "personal"),
-        (NoteView::Other, "other"),
-        (NoteView::Archived, "archived"),
-        (NoteView::Trash, "trash"),
-    ];
-    // PostgreSQL does not add up booleans, so each view is counted by its own subquery, in one statement...
-    let tally: Option<Tally> = Note::query()
+    let tally: Tally = narrowed(query)
         .select_column(Note::id)
-        .select(views.map(|(view, name)| {
-            db::expr(
-                narrowed(query)
-                    .filter(in_view(view, searching, today))
-                    .select_column(Note::id)
-                    .select([db::col("*").count()]),
+        .select([
+            db::raw!("count(*) filter (where deleted_at is null and ({include_archived} or archived_at is null))")
+                .alias("all"),
+            db::raw!(
+                "count(*) filter (where deleted_at is null and ({include_archived} or archived_at is null) \
+                 and note_date between {week_start} and {today})"
             )
-            .alias(name)
-        }))
+            .alias("this_week"),
+            db::raw!(
+                "count(*) filter (where deleted_at is null and ({include_archived} or archived_at is null) \
+                 and note_type = 'board_meeting')"
+            )
+            .alias("board_meeting"),
+            db::raw!(
+                "count(*) filter (where deleted_at is null and ({include_archived} or archived_at is null) \
+                 and note_type = 'executive_meeting')"
+            )
+            .alias("executive_meeting"),
+            db::raw!(
+                "count(*) filter (where deleted_at is null and ({include_archived} or archived_at is null) \
+                 and note_type = 'sector_meeting')"
+            )
+            .alias("sector_meeting"),
+            db::raw!(
+                "count(*) filter (where deleted_at is null and ({include_archived} or archived_at is null) \
+                 and note_type = 'one_on_one')"
+            )
+            .alias("one_on_one"),
+            db::raw!(
+                "count(*) filter (where deleted_at is null and ({include_archived} or archived_at is null) \
+                 and note_type = 'personal')"
+            )
+            .alias("personal"),
+            db::raw!(
+                "count(*) filter (where deleted_at is null and ({include_archived} or archived_at is null) \
+                 and note_type = 'other')"
+            )
+            .alias("other"),
+            db::raw!("count(*) filter (where deleted_at is null and archived_at is not null)").alias("archived"),
+            db::raw!("count(*) filter (where deleted_at is not null)").alias("trash"),
+        ])
         .first()
-        .await?;
-    let tally = tally.unwrap_or_default();
+        .await?
+        .unwrap_or_default();
 
     Ok(NoteCounts {
         all: count(tally.all),
