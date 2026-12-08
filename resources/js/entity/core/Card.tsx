@@ -11,7 +11,7 @@ import { cn } from '@/lib/cn';
 // body is a control of its own (EP-B20).
 export function CardRow({ children }: { children: ReactNode }) {
     return (
-        <span className="flex min-w-0 flex-1 items-center justify-between gap-4 max-sm:flex-col max-sm:items-stretch max-sm:gap-1.5">
+        <span className="flex min-w-0 flex-1 flex-col items-stretch gap-1.5 @3xl:flex-row @3xl:items-center @3xl:justify-between @3xl:gap-4">
             {children}
         </span>
     );
@@ -23,7 +23,7 @@ export function CardBody({ children }: { children: ReactNode }) {
 
 export function CardTrail({ children }: { children: ReactNode }) {
     return (
-        <span className="flex shrink-0 items-center justify-end gap-2 empty:hidden max-sm:w-full max-sm:flex-wrap max-sm:justify-start max-sm:gap-x-3 max-sm:gap-y-1">
+        <span className="flex w-full shrink-0 flex-wrap items-center justify-start gap-x-2 gap-y-1.5 empty:hidden max-sm:gap-x-3 max-sm:gap-y-1 @3xl:w-auto @3xl:flex-nowrap @3xl:justify-end @3xl:gap-2">
             {children}
         </span>
     );
@@ -40,12 +40,12 @@ export function CardTitle({
     done?: boolean;
 }) {
     return (
-        <span className="flex min-w-0 shrink items-center gap-2">
+        <span className="flex max-w-full min-w-0 shrink-0 items-center gap-2">
             <span
                 dir="auto"
                 data-card-title={true}
                 className={cn(
-                    'plaintext min-w-0 truncate text-sm leading-snug font-medium text-text max-sm:line-clamp-2 max-sm:text-[15px] max-sm:whitespace-normal',
+                    'plaintext line-clamp-2 min-w-0 text-[15px] leading-snug font-medium text-text sm:text-sm @3xl:line-clamp-none @3xl:truncate',
                     done && 'text-text-muted line-through',
                 )}
             >
@@ -61,7 +61,7 @@ export function CardExcerpt({ children }: { children: ReactNode }) {
         <span
             dir="auto"
             data-card-excerpt={true}
-            className="plaintext hidden min-w-0 truncate text-xs font-normal text-text-muted/70 md:inline"
+            className="plaintext hidden min-w-0 flex-1 truncate text-xs font-normal text-text-muted/70 @3xl:inline"
         >
             {children}
         </span>
