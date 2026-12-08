@@ -9,8 +9,8 @@ use serde_json::json;
 
 use crate::actions::audit;
 use crate::models::{
-    AuditEntry, Comment, CommentLike, Committee, Kpi, KpiReading, KpiTarget, Note, Objective, Person, Setting, Task,
-    User,
+    AuditEntry, Comment, CommentLike, Committee, CommitteeDecision, CommitteeMember, Kpi, KpiReading, KpiTarget, Note,
+    Objective, Person, Setting, Task, User,
 };
 
 const CHUNK_SIZE: u64 = 500;
@@ -73,6 +73,20 @@ pub async fn snapshot_bytes() -> laravel::Result<Vec<u8>> {
             &mut counts,
             "committees",
             Committee::query().order_by(Committee::id),
+        )
+        .await?;
+        add_chunked(
+            &mut zip,
+            &mut counts,
+            "committee_members",
+            CommitteeMember::query().order_by(CommitteeMember::id),
+        )
+        .await?;
+        add_chunked(
+            &mut zip,
+            &mut counts,
+            "committee_decisions",
+            CommitteeDecision::query().order_by(CommitteeDecision::id),
         )
         .await?;
         add_chunked(

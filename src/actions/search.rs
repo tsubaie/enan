@@ -5,8 +5,8 @@ use laravel::task;
 use serde::Serialize;
 
 use crate::models::{
-    Committee, CommitteePolicy, Kpi, KpiPolicy, Note, NotePolicy, Person, PersonPolicy, Task, TaskPolicy, User,
-    ViewerScope,
+    Committee, CommitteeDecision, CommitteePolicy, Kpi, KpiPolicy, Note, NotePolicy, Person, PersonPolicy, Task,
+    TaskPolicy, User, ViewerScope,
 };
 use crate::support::search::normalize;
 
@@ -234,7 +234,7 @@ async fn search_committees(user: &User, phrase: &str) -> laravel::Result<Vec<Hit
         .get()
         .await?;
 
-    Ok(rows
+    let mut hits: Vec<Hit> = rows
         .into_iter()
         .map(|committee| Hit {
             module: "committees",
@@ -244,7 +244,39 @@ async fn search_committees(user: &User, phrase: &str) -> laravel::Result<Vec<Hit
             title: committee.name,
             subtitle: committee.ownership,
         })
-        .collect())
+        .collect();
+
+    let visible_committees = Committee::query()
+        .select_column(Committee::id)
+        .filter(Committee::live())
+        .filter(Committee::visible_to(viewer));
+    let decisions = CommitteeDecision::query()
+        .filter(
+            CommitteeDecision::live()
+                & CommitteeDecision::search_text.contains(phrase)
+                & CommitteeDecision::committee_id.is_in(visible_committees),
+        )
+        .with(CommitteeDecision::committee)
+        .order_by((!CommitteeDecision::search_text.starts_with(phrase)).into_expr())
+        .order_by(CommitteeDecision::decision_date.desc())
+        .order_by(CommitteeDecision::id.desc())
+        .limit(PER_MODULE_LIMIT)
+        .get()
+        .await?;
+
+    hits.extend(decisions.into_iter().map(|decision| Hit {
+        module: "committees",
+        rank: u8::from(!decision.search_text.starts_with(phrase)),
+        href: format!("/committees?view=all&panel={}", decision.committee_id),
+        id: decision.id,
+        title: format!("{} · {}", decision.reference_code, decision.title),
+        subtitle: Some(decision.committee.name.clone()),
+    }));
+
+    hits.sort_by_key(|hit| hit.rank);
+    hits.truncate(PER_MODULE_LIMIT as usize);
+
+    Ok(hits)
 }
 
 async fn search_kpis(user: &User, viewer: Option<ViewerScope>, phrase: &str) -> laravel::Result<Vec<Hit>> {

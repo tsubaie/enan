@@ -1,5 +1,6 @@
 import { useTranslations } from 'use-intl';
 
+import { Avatar } from '@/components/Avatar';
 import type { Column } from '@/entity/core/types';
 import { cn } from '@/lib/cn';
 import { useCount, usePlainDate } from '@/lib/format';
@@ -25,7 +26,32 @@ export function useCommitteeColumns(): Column<Committee>[] {
         {
             key: 'ownership',
             head: t('ownership'),
-            cell: (committee) => <bdi className="truncate">{committee.ownership}</bdi>,
+            cell: (committee) => {
+                const memberCount = committee.member_count ?? 0;
+                const chair = committee.chair ?? null;
+
+                if (chair) {
+                    return (
+                        <span className="inline-flex min-w-0 items-center gap-1.5">
+                            <Avatar name={chair} size="xs" />
+                            <bdi className="truncate">{chair}</bdi>
+                            {memberCount > 1 && (
+                                <span className="shrink-0 rounded-full bg-text/[0.06] px-1.5 py-px text-[0.6875rem] font-medium text-text-muted tabular-nums">
+                                    +{count(memberCount - 1)}
+                                </span>
+                            )}
+                        </span>
+                    );
+                }
+
+                if (memberCount > 0) {
+                    return (
+                        <span className="text-text-muted tabular-nums">{t('memberCount', { count: memberCount })}</span>
+                    );
+                }
+
+                return <bdi className="truncate">{committee.ownership}</bdi>;
+            },
         },
         {
             key: 'tasks',

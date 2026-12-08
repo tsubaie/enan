@@ -1,3 +1,6 @@
+mod decisions;
+mod members;
+
 use std::collections::HashSet;
 
 use laravel::auth::Authorizable;
@@ -10,17 +13,24 @@ use laravel::time::civil::Date;
 use laravel::validation::Sometimes;
 use serde::Serialize;
 
+pub use self::decisions::{
+    CommitteeDecisionSummary, DecisionSourceNote, DecisionWrite, EditCommitteeDecision, NewCommitteeDecision,
+    add_decision, add_decision_task, remove_decision, update_decision,
+};
+pub use self::members::{
+    CommitteeMemberSummary, EditCommitteeMember, MemberWrite, NewCommitteeMember, add_member, remove_member,
+    update_member,
+};
 use crate::actions::{audit, notes, tasks};
 use crate::models::{
-    AuditEntry, Committee, CommitteePolicy, CommitteeScope, CommitteeStatus, Note, Task, TaskStatus, User, ViewerScope,
+    Committee, CommitteeDecision, CommitteeMember, CommitteeMemberRole, CommitteePolicy, CommitteeScope,
+    CommitteeStatus, Note, Task, TaskStatus, User, ViewerScope,
 };
 use crate::support::committees::{CommitteeSort, CommitteeView, search_text};
 use crate::support::search::normalize;
 use crate::support::tasks::{overdue_before, past_cutoff, today};
 
 const PAGE: u64 = 50;
-
-const ACTIVITY: usize = 50;
 
 #[derive(Clone, Debug, Default)]
 pub struct CommitteeQuery {
@@ -103,6 +113,8 @@ pub struct CommitteeRow {
     pub status: CommitteeStatus,
     pub stats: Stats,
     pub last_note_date: Option<Date>,
+    pub chair: Option<String>,
+    pub member_count: u64,
     pub deleted_at: Option<Timestamp>,
 }
 
@@ -111,27 +123,19 @@ pub struct CommitteeDetail {
     #[serde(flatten)]
     pub row: CommitteeRow,
     pub description: Option<String>,
+    pub members: Vec<CommitteeMemberSummary>,
+    pub decisions: Vec<CommitteeDecisionSummary>,
+    pub next_decision_code: String,
     /// COMM-B03: the committee's open tasks and its notes, as their own lists show them.
     pub tasks: Vec<tasks::TaskRow>,
     pub notes: Vec<notes::NoteRow>,
     pub note_count: u64,
-    /// COMM-B03: what was done to the committee and to the work it holds, newest first.
-    pub linked_activity: Vec<LinkedActivity>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
     pub deleted_op_id: Option<Uuid>,
     pub activity: Vec<audit::Activity>,
     pub can_edit: bool,
     pub can_delete: bool,
-}
-
-/// One line of the Activity tab: which kind of record, and the audit log's `kind.verb`.
-#[derive(Debug, Serialize)]
-pub struct LinkedActivity {
-    pub id: Uuid,
-    pub kind: &'static str,
-    pub action: String,
-    pub at: Timestamp,
 }
 
 /// A committee as a task or a note names it, and as their pickers offer it.
@@ -156,7 +160,7 @@ impl From<&Committee> for CommitteeChoice {
 }
 
 impl CommitteeRow {
-    fn of(committee: Committee) -> Self {
+    fn of(committee: Committee, chair: Option<String>, member_count: u64) -> Self {
         Self {
             stats: Stats {
                 open: committee.open_tasks.count(),
@@ -165,6 +169,8 @@ impl CommitteeRow {
                 today: committee.today_tasks.count(),
             },
             last_note_date: committee.notes.max(Note::note_date),
+            chair,
+            member_count,
             id: committee.id,
             revision: committee.revision,
             name: committee.name,
@@ -206,7 +212,14 @@ pub async fn list_page(query: &CommitteeQuery, per_page: u64) -> laravel::Result
     .paginate(per_page)
     .await?;
 
-    Ok(page.map(CommitteeRow::of))
+    let committee_ids: Vec<Uuid> = page.items().iter().map(|committee| committee.id).collect();
+    let roster_summaries = members::roster_summaries(&committee_ids).await?;
+
+    Ok(page.map(|committee| {
+        let (chair, member_count) = roster_summaries.get(&committee.id).cloned().unwrap_or((None, 0));
+
+        CommitteeRow::of(committee, chair, member_count)
+    }))
 }
 
 pub async fn counts(query: &CommitteeQuery) -> laravel::Result<CommitteeCounts> {
@@ -269,12 +282,25 @@ pub async fn detail(committee: Committee, viewer: &User) -> laravel::Result<Comm
 
     let can_edit = viewer.can(CommitteePolicy::update, &committee).await?;
     let can_delete = viewer.can(CommitteePolicy::delete, &committee).await?;
+    let members = members::roster_of(&committee).await?;
+    let decisions = decisions::decisions_of(&committee, scope).await?;
+    let next_decision_code = decisions::next_code_from(
+        decisions.iter().map(|decision| decision.reference_code.as_str()),
+        today.year(),
+    );
+    let chair = members
+        .iter()
+        .find(|member| member.role == CommitteeMemberRole::Chair)
+        .map(|member| member.name.clone());
+    let member_count = members.len() as u64;
 
     Ok(CommitteeDetail {
         tasks: tasks::of_committee(committee.id, scope).await?,
         notes: notes::of_committee(committee.id, scope).await?,
         note_count,
-        linked_activity: linked_activity(&committee, scope).await?,
+        members,
+        decisions,
+        next_decision_code,
         activity: audit::history(committee.id, committee.created_at, "", Vec::new()).await?,
         can_edit,
         can_delete,
@@ -282,7 +308,7 @@ pub async fn detail(committee: Committee, viewer: &User) -> laravel::Result<Comm
         created_at: committee.created_at,
         updated_at: committee.updated_at,
         deleted_op_id: committee.deleted_op_id,
-        row: CommitteeRow::of(counted),
+        row: CommitteeRow::of(counted, chair, member_count),
     })
 }
 
@@ -424,11 +450,12 @@ fn changes(committee: &Committee, input: &EditCommittee, name: &str) -> Vec<(&'s
 
 pub async fn delete(user: &User, committee: &Committee, revision: i64, op: Uuid) -> laravel::Result<bool> {
     // COMM-I03: the tasks and notes of the committee keep naming it, so a restore puts everything back.
+    let now = laravel::now();
     let delete = at_revision(committee, revision)
         .filter(Committee::live())
         .update()
         .increment(Committee::revision, 1)
-        .deleted_at(laravel::now())
+        .deleted_at(now.clone())
         .deleted_op_id(op)
         .updated_by(user.id);
 
@@ -436,6 +463,22 @@ pub async fn delete(user: &User, committee: &Committee, revision: i64, op: Uuid)
         if delete.await? == 0 {
             return Ok(false);
         }
+
+        CommitteeMember::query()
+            .filter(CommitteeMember::committee_id.eq(committee.id) & CommitteeMember::live())
+            .update()
+            .deleted_at(now.clone())
+            .deleted_op_id(op)
+            .updated_by(user.id)
+            .await?;
+
+        CommitteeDecision::query()
+            .filter(CommitteeDecision::committee_id.eq(committee.id) & CommitteeDecision::live())
+            .update()
+            .deleted_at(now)
+            .deleted_op_id(op)
+            .updated_by(user.id)
+            .await?;
 
         audit::record_diff(
             user,
@@ -469,6 +512,30 @@ pub async fn restore(user: &User, committee: &Committee, revision: i64, op: Uuid
         if restore.await? == 0 {
             return Ok(Write::Stale);
         }
+
+        CommitteeMember::query()
+            .filter(
+                CommitteeMember::committee_id.eq(committee.id)
+                    & CommitteeMember::trashed()
+                    & CommitteeMember::deleted_op_id.eq(op),
+            )
+            .update()
+            .deleted_at(None::<Timestamp>)
+            .deleted_op_id(None::<Uuid>)
+            .updated_by(user.id)
+            .await?;
+
+        CommitteeDecision::query()
+            .filter(
+                CommitteeDecision::committee_id.eq(committee.id)
+                    & CommitteeDecision::trashed()
+                    & CommitteeDecision::deleted_op_id.eq(op),
+            )
+            .update()
+            .deleted_at(None::<Timestamp>)
+            .deleted_op_id(None::<Uuid>)
+            .updated_by(user.id)
+            .await?;
 
         audit::record(user, "committee.restored", committee.id, None).await?;
 
@@ -553,67 +620,6 @@ pub async fn takes_work(sent: Option<&Option<Uuid>>, current: Option<Uuid>) -> l
         }
         _ => Ok(true),
     }
-}
-
-/// COMM-B03: the audit entries about the committee and about the tasks and notes that name it,
-/// with the making of each, which the audit log does not hold.
-// shortcut: the newest 50 only, where the original pages by cursor, and every task and note id is bound to the query (PostgreSQL takes 65,535); page when a committee outgrows either.
-async fn linked_activity(committee: &Committee, viewer: Option<ViewerScope>) -> laravel::Result<Vec<LinkedActivity>> {
-    // Only what an entry needs: a note's content can be 50,000 characters.
-    let tasks: Vec<(Uuid, Timestamp)> = Task::query()
-        .filter(Task::committee_id.eq(committee.id))
-        .filter(Task::directly_visible_to(viewer))
-        .select_column(Task::id)
-        .select(["id", "created_at"])
-        .get()
-        .await?;
-    let notes: Vec<(Uuid, Timestamp)> = Note::query()
-        .filter(Note::committee_id.eq(committee.id))
-        .filter(Note::visible_to(viewer))
-        .select_column(Note::id)
-        .select(["id", "created_at"])
-        .get()
-        .await?;
-
-    let made = |id: Uuid, kind: &'static str, at: Timestamp| LinkedActivity {
-        id,
-        kind,
-        action: format!("{kind}.created"),
-        at,
-    };
-    let mut all: Vec<LinkedActivity> = [made(committee.id, "committee", committee.created_at)]
-        .into_iter()
-        .chain(tasks.iter().map(|(id, at)| made(*id, "task", *at)))
-        .chain(notes.iter().map(|(id, at)| made(*id, "note", *at)))
-        .collect();
-
-    let subjects: Vec<Uuid> = all.iter().map(|made| made.id).collect();
-    let kind_of = |subject: Uuid| {
-        if subject == committee.id {
-            "committee"
-        } else if tasks.iter().any(|(id, _)| *id == subject) {
-            "task"
-        } else {
-            "note"
-        }
-    };
-    let entries = AuditEntry::query()
-        .filter(AuditEntry::subject_id.is_in(&subjects))
-        .order_by(AuditEntry::id.desc())
-        .limit(ACTIVITY as u64)
-        .get()
-        .await?;
-
-    all.extend(entries.into_iter().map(|entry| LinkedActivity {
-        id: entry.id,
-        kind: kind_of(entry.subject_id),
-        action: entry.action,
-        at: entry.created_at,
-    }));
-    all.sort_by_key(|entry| std::cmp::Reverse((entry.at, entry.id)));
-    all.truncate(ACTIVITY);
-
-    Ok(all)
 }
 
 async fn is_taken(name: &str, except: Option<Uuid>) -> laravel::Result<bool> {

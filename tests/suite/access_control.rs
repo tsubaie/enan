@@ -1061,20 +1061,24 @@ async fn access_i05_i06_b11_bulk_operations_and_foreign_ids_enforce_ownership_bo
         .has_count("attachable_tasks", 1)
         .equals("attachable_tasks.0.title", "My second task");
 
-    // 4. Shared committee detail linked_activity excludes hidden tasks and notes.
+    // 4. Shared committee detail excludes hidden tasks and notes.
     let resp = app
         .get(format!("{}?panel={}", route!(committees::index)?, committee.id))
         .acting_as(&member)
         .await;
-    let activity = resp
-        .assert_inertia()
-        .prop("detail.linked_activity")
-        .unwrap()
-        .as_array()
-        .unwrap()
-        .clone();
-    assert!(!activity.iter().any(|entry| entry["id"] == admin_parent.id.to_string()));
-    assert!(!activity.iter().any(|entry| entry["id"] == secret_note.id.to_string()));
+    let detail = resp.assert_inertia();
+    let visible_tasks = detail.prop("detail.tasks").unwrap().as_array().unwrap();
+    let visible_notes = detail.prop("detail.notes").unwrap().as_array().unwrap();
+    assert!(
+        !visible_tasks
+            .iter()
+            .any(|entry| entry["id"] == admin_parent.id.to_string())
+    );
+    assert!(
+        !visible_notes
+            .iter()
+            .any(|entry| entry["id"] == secret_note.id.to_string())
+    );
 
     // 5. Cannot link a new or updated task/note to a hidden committee, nor a task to a hidden/shared note (ACCESS-I05).
     let hidden_committee = Committee::factory().named("Executive Only").create().await?;

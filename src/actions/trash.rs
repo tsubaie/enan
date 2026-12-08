@@ -5,7 +5,7 @@ use laravel::time::ToSpan;
 use serde_json::json;
 
 use crate::actions::{audit, settings};
-use crate::models::{AuditEntry, Kpi, KpiReading, KpiTarget};
+use crate::models::{AuditEntry, CommitteeMember, Kpi, KpiReading, KpiTarget};
 
 /// ADMIN-B48: deletes for good what has been in the trash longer than `retention.trash_days`
 /// (0 means never), with the item's own parts, and only while nothing else, live or trashed, still
@@ -75,7 +75,17 @@ pub async fn purge() -> laravel::Result<u64> {
             }
         }
 
-        // A KPI's readings and targets go with it; the ones deleted on their own go by their own date.
+        // A KPI's readings and targets and a committee's roster go with it; the ones deleted on their own go by their own date.
+        let committee_members = CommitteeMember::query()
+            .filter(CommitteeMember::deleted_at.lt(before))
+            .delete()
+            .await?;
+        let committee_decisions = db::query!(
+            "DELETE FROM committee_decisions WHERE deleted_at < {before}
+             AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.decision_id = committee_decisions.id)"
+        )
+        .delete()
+        .await?;
         let readings = KpiReading::query()
             .filter(KpiReading::deleted_at.lt(before))
             .delete()
@@ -96,7 +106,16 @@ pub async fn purge() -> laravel::Result<u64> {
         .delete()
         .await?;
 
-        let purged = tasks + notes + people + committees + kpis + objectives + readings + targets;
+        let purged = tasks
+            + notes
+            + people
+            + committees
+            + committee_members
+            + committee_decisions
+            + kpis
+            + objectives
+            + readings
+            + targets;
 
         if purged > 0 {
             let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
@@ -106,9 +125,10 @@ pub async fn purge() -> laravel::Result<u64> {
                 "trash.purged",
                 AuditEntry::WORKSPACE,
                 json!({
-                    "tasks": tasks, "notes": notes, "people": people, "committees": committees, "kpis": kpis,
-                    "objectives": objectives, "kpi_readings": readings, "kpi_targets": targets,
-                    "duration_ms": duration_ms,
+                    "tasks": tasks, "notes": notes, "people": people, "committees": committees,
+                    "committee_members": committee_members, "committee_decisions": committee_decisions,
+                    "kpis": kpis, "objectives": objectives, "kpi_readings": readings,
+                    "kpi_targets": targets, "duration_ms": duration_ms,
                 }),
             )
             .await?;

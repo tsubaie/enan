@@ -49,8 +49,8 @@ async fn admin_b48_the_purge_deletes_what_outstayed_the_retention(app: Applicati
     assert_eq!(
         details,
         json!({
-            "tasks": 1, "notes": 1, "people": 1, "committees": 1, "kpis": 0,
-            "objectives": 0, "kpi_readings": 0, "kpi_targets": 0,
+            "tasks": 1, "notes": 1, "people": 1, "committees": 1, "committee_members": 0, "committee_decisions": 0,
+            "kpis": 0, "objectives": 0, "kpi_readings": 0, "kpi_targets": 0,
         })
     );
 
