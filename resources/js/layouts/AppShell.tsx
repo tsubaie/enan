@@ -15,7 +15,7 @@ import {
     UserCog,
     UsersRound,
 } from 'lucide-react';
-import { createContext, use, useEffect, useState, type ReactNode } from 'react';
+import { createContext, use, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { IntlProvider, useTranslations } from 'use-intl';
 
@@ -74,6 +74,28 @@ function isPathActive(path: string, href: string) {
 // EP-B07: a page's title sits in the shell's header. The header owns the place and the page fills it.
 const TitleSlot = createContext<HTMLElement | null>(null);
 
+export type PollExtras = () => { only: string[]; reset?: string[] };
+
+const PollSlot = createContext<RefObject<PollExtras | null> | null>(null);
+
+// Lets the active page fold its own props into the shell's 60-second poll instead of firing a second one.
+export function useShellPoll(contribute: PollExtras) {
+    const slot = use(PollSlot);
+
+    useEffect(() => {
+        if (!slot) {
+            return;
+        }
+        slot.current = contribute;
+
+        return () => {
+            if (slot.current === contribute) {
+                slot.current = null;
+            }
+        };
+    }, [slot, contribute]);
+}
+
 export function ShellTitle({ children, after }: { children: ReactNode; after?: ReactNode }) {
     const slot = use(TitleSlot);
 
@@ -95,9 +117,10 @@ export function AppShell({ children }: { children: ReactNode }) {
     const { locale, dir, messages, numerals, user } = usePage<SharedProps>().props;
 
     const [title, setTitle] = useState<HTMLElement | null>(null);
+    const pagePoll = useRef<PollExtras | null>(null);
 
     useDocumentLanguage(locale, dir);
-    useFreshCounts();
+    useFreshCounts(pagePoll);
 
     return (
         <IntlProvider locale={intlLocale(locale, numerals)} messages={messages} timeZone="UTC">
@@ -110,11 +133,13 @@ export function AppShell({ children }: { children: ReactNode }) {
                             id="content"
                             className="min-h-0 min-w-0 flex-1 overflow-y-auto pb-[var(--mobile-nav-clear)] lg:pb-0"
                         >
-                            <TitleSlot value={title}>
-                                <Toasts>
-                                    <Arriving>{children}</Arriving>
-                                </Toasts>
-                            </TitleSlot>
+                            <PollSlot value={pagePoll}>
+                                <TitleSlot value={title}>
+                                    <Toasts>
+                                        <Arriving>{children}</Arriving>
+                                    </Toasts>
+                                </TitleSlot>
+                            </PollSlot>
                         </main>
                     </div>
                     <MobileNav />
@@ -134,8 +159,18 @@ function Arriving({ children }: { children: ReactNode }) {
 
 // NOTIF-B04, TASKS-B17: the shell's numbers are asked for again every minute, and when the reader
 // comes back to the window.
-function useFreshCounts() {
-    usePoll(60_000, { only: ['nav'] });
+function useFreshCounts(pagePoll: RefObject<PollExtras | null>) {
+    usePoll(60_000, () => {
+        const extra = pagePoll.current?.();
+        if (!extra) {
+            return { only: ['nav'] };
+        }
+
+        return {
+            only: ['nav', ...extra.only],
+            ...(extra.reset ? { reset: extra.reset } : {}),
+        };
+    });
 
     useEffect(() => {
         const refresh = () => router.reload({ only: ['nav'], async: true });

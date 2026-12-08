@@ -31,8 +31,8 @@ type Props = {
     today: string;
     /** TASKS-B10: the people a task can be given to. */
     assignees: Assignee[];
-    /** EP-B54: everyone a comment can mention. */
-    mentionable: Mentionable[];
+    /** EP-B54: everyone a comment can mention (deferred after first paint). */
+    mentionable?: Mentionable[] | undefined;
     /** The active committees, and the one the list is narrowed to. */
     committees: CommitteeChoice[];
 } & Pick<SharedProps, 'user'>;

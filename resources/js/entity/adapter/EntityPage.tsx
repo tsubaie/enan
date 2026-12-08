@@ -1,13 +1,13 @@
 import type { InfiniteScrollRef } from '@inertiajs/core';
-import { Head, InfiniteScroll, usePoll } from '@inertiajs/react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Head, InfiniteScroll } from '@inertiajs/react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/Dialog';
 import { ErrorPanel } from '@/components/ErrorPanel';
 import { Segmented } from '@/components/Segmented';
 import { ShowMore } from '@/components/ShowMore';
-import { ShellTitle } from '@/layouts/AppShell';
+import { ShellTitle, useShellPoll } from '@/layouts/AppShell';
 import { useGlobalSearch, useSearchScope } from '@/layouts/search-palette';
 
 import { EntityBulkBar } from '../core/EntityBulkBar';
@@ -415,7 +415,12 @@ function useBulkActions<T extends Entity>(
 // while only the first page is loaded: asking for the list again starts it from its first page, which
 // would take away rows the reader asked for with "Show more".
 function useRefresh(listProp: string, firstPageOnly: boolean) {
-    usePoll(60_000, () => (firstPageOnly ? { only: [listProp, 'counts'], reset: [listProp] } : { only: ['counts'] }));
+    const contribute = useCallback(
+        () => (firstPageOnly ? { only: [listProp, 'counts'], reset: [listProp] } : { only: ['counts'] }),
+        [listProp, firstPageOnly],
+    );
+
+    useShellPoll(contribute);
 }
 
 type RecordProps<D extends Revised, P extends object> = {

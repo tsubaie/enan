@@ -27,8 +27,8 @@ type Props = {
     organizations: string[];
     /** Today in the workspace's timezone, `YYYY-MM-DD`. */
     today: string;
-    /** EP-B54: everyone a comment can mention. */
-    mentionable: Mentionable[];
+    /** EP-B54: everyone a comment can mention (deferred after first paint). */
+    mentionable?: Mentionable[] | undefined;
 } & Pick<SharedProps, 'user'>;
 
 export default function Index({

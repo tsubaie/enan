@@ -30,8 +30,8 @@ type Props = {
     categories: string[];
     /** The people a KPI can be given to. */
     assignees: Assignee[];
-    /** EP-B54: everyone a comment can mention. */
-    mentionable: Mentionable[];
+    /** EP-B54: everyone a comment can mention (deferred after first paint). */
+    mentionable?: Mentionable[] | undefined;
     /** The reader may add, rename, order and delete objectives. */
     manages_objectives: boolean;
     /** Today in the workspace's timezone, `YYYY-MM-DD`. */
