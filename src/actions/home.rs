@@ -1,4 +1,5 @@
 use laravel::pagination::Paginator;
+use laravel::task;
 use serde::Serialize;
 
 use crate::actions::committees::{CommitteeQuery, CommitteeRow};
@@ -57,15 +58,19 @@ pub async fn summary(viewer: Option<ViewerScope>) -> laravel::Result<Home> {
         committee: None,
         viewer,
     };
-    let kpis = kpis::list(&kpi_query);
-    let committees = committees::list(&committee_query);
-    let notes = notes::list(&note_query);
+    let today = today()?;
+    let (tasks, kpis, committees, notes) = task::try_join!(
+        tasks::home(today, viewer),
+        kpis::list(&kpi_query),
+        committees::list_page(&committee_query, SHOWN as u64),
+        notes::list_page(&note_query, SHOWN as u64),
+    )?;
 
     Ok(Home {
-        tasks: tasks::home(today()?, viewer).await?,
-        kpis: section(kpis.await?),
-        committees: section(committees.await?),
-        notes: section(notes.await?),
+        tasks,
+        kpis: section(kpis),
+        committees: section(committees),
+        notes: section(notes),
     })
 }
 

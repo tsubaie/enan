@@ -1,6 +1,7 @@
 use laravel::context;
 use laravel::inertia::{self, Props, props};
 use laravel::prelude::*;
+use laravel::task;
 
 use crate::actions;
 use crate::models::{User, UserPolicy};
@@ -22,10 +23,12 @@ async fn nav(user: Option<User>) -> laravel::Result<Option<Nav>> {
     };
 
     let viewer = user.viewer_scope().await?;
-    Ok(Some(Nav {
-        tasks: actions::tasks::open_count(viewer).await?,
-        notifications: actions::notifications::unread_count(user.id).await?,
-    }))
+    let (tasks, notifications) = task::try_join!(
+        actions::tasks::open_count(viewer),
+        actions::notifications::unread_count(user.id),
+    )?;
+
+    Ok(Some(Nav { tasks, notifications }))
 }
 
 impl inertia::Middleware for HandleInertiaRequests {

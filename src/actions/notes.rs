@@ -168,6 +168,10 @@ impl NoteRow {
 }
 
 pub async fn list(query: &NoteQuery) -> laravel::Result<Paginator<NoteRow>> {
+    list_page(query, PAGE).await
+}
+
+pub async fn list_page(query: &NoteQuery, per_page: u64) -> laravel::Result<Paginator<NoteRow>> {
     let today = today()?;
     let notes = narrowed(query).filter(in_view(query.view, searching(query), today));
 
@@ -181,7 +185,7 @@ pub async fn list(query: &NoteQuery) -> laravel::Result<Paginator<NoteRow>> {
         .order_by(Note::id.desc())
         .with(Note::committee)
         .with_count((Note::tasks, Note::open_tasks))
-        .paginate(PAGE)
+        .paginate(per_page)
         .await?;
 
     Ok(page.map(|note| NoteRow::of(note, today)))

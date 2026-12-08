@@ -4,6 +4,7 @@ use laravel::db::{self, Builder};
 use laravel::model::create;
 use laravel::prelude::*;
 use laravel::str::Uuid;
+use laravel::task;
 use laravel::time::{Timestamp, ToSpan};
 use serde::{Deserialize, Serialize};
 
@@ -276,26 +277,46 @@ async fn notices(rows: Vec<Notification>) -> laravel::Result<Vec<Notice>> {
             .collect()
     };
 
+    let task_ids = of(NotificationSubject::Task);
+    let note_ids = of(NotificationSubject::Note);
+    let kpi_ids = of(NotificationSubject::Kpi);
+    let person_ids = of(NotificationSubject::Person);
+
+    let (tasks, notes, kpis, people) = task::try_join!(
+        async {
+            if task_ids.is_empty() {
+                Ok(Vec::new())
+            } else {
+                Task::query().filter(Task::id.is_in(&task_ids)).get().await
+            }
+        },
+        async {
+            if note_ids.is_empty() {
+                Ok(Vec::new())
+            } else {
+                Note::query().filter(Note::id.is_in(&note_ids)).get().await
+            }
+        },
+        async {
+            if kpi_ids.is_empty() {
+                Ok(Vec::new())
+            } else {
+                Kpi::query().filter(Kpi::id.is_in(&kpi_ids)).get().await
+            }
+        },
+        async {
+            if person_ids.is_empty() {
+                Ok(Vec::new())
+            } else {
+                Person::query().filter(Person::id.is_in(&person_ids)).get().await
+            }
+        },
+    )?;
+
     let mut titles: HashMap<Uuid, String> = HashMap::new();
-    let tasks = Task::query()
-        .filter(Task::id.is_in(of(NotificationSubject::Task)))
-        .get()
-        .await?;
     titles.extend(tasks.into_iter().map(|task| (task.id, task.title)));
-    let notes = Note::query()
-        .filter(Note::id.is_in(of(NotificationSubject::Note)))
-        .get()
-        .await?;
     titles.extend(notes.into_iter().map(|note| (note.id, note.title)));
-    let kpis = Kpi::query()
-        .filter(Kpi::id.is_in(of(NotificationSubject::Kpi)))
-        .get()
-        .await?;
     titles.extend(kpis.into_iter().map(|kpi| (kpi.id, kpi.name)));
-    let people = Person::query()
-        .filter(Person::id.is_in(of(NotificationSubject::Person)))
-        .get()
-        .await?;
     titles.extend(people.into_iter().map(|person| (person.id, person.name().to_owned())));
 
     Ok(rows

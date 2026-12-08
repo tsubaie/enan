@@ -1,3 +1,4 @@
+use laravel::task;
 use laravel::time::Timestamp;
 use serde::Serialize;
 
@@ -36,33 +37,38 @@ pub struct Overview {
 
 /// ADMIN-B39: workspace telemetry, system health, and recent audit activity for the admin overview.
 pub async fn overview() -> laravel::Result<Overview> {
-    let members = actions::users::list().await?;
     let today = crate::support::tasks::today()?;
     let overdue_before = crate::support::tasks::overdue_before(today, crate::support::tasks::past_cutoff()?);
     let backup_rows = backups::rows(&backups::dir());
-    let mail = actions::mail_settings::status().await?;
 
-    let open_tasks = Task::query().filter(Task::open() & Task::top_level()).count().await?;
-    let overdue_tasks = Task::query()
-        .filter(Task::open() & Task::top_level() & Task::due_date.lt(overdue_before))
-        .count()
-        .await?;
-    let live_notes = Note::query()
-        .filter(Note::live() & Note::archived_at.is_null())
-        .count()
-        .await?;
-    let archived_notes = Note::query()
-        .filter(Note::live() & Note::archived_at.is_not_null())
-        .count()
-        .await?;
-    let active_committees = Committee::query()
-        .filter(Committee::live() & Committee::status.eq(CommitteeStatus::Active))
-        .count()
-        .await?;
-    let total_committees = Committee::query().filter(Committee::live()).count().await?;
-    let live_kpis = Kpi::query().filter(Kpi::live()).count().await?;
-    let objectives = Objective::query().filter(Objective::live()).count().await?;
-    let people = Person::query().filter(Person::live()).count().await?;
+    let (members, mail, open_tasks, overdue_tasks, live_notes) = task::try_join!(
+        actions::users::list(),
+        actions::mail_settings::status(),
+        Task::query().filter(Task::open() & Task::top_level()).count(),
+        Task::query()
+            .filter(Task::open() & Task::top_level() & Task::due_date.lt(overdue_before))
+            .count(),
+        Note::query().filter(Note::live() & Note::archived_at.is_null()).count(),
+    )?;
+
+    let (archived_notes, active_committees, total_committees, live_kpis, objectives) = task::try_join!(
+        Note::query()
+            .filter(Note::live() & Note::archived_at.is_not_null())
+            .count(),
+        Committee::query()
+            .filter(Committee::live() & Committee::status.eq(CommitteeStatus::Active))
+            .count(),
+        Committee::query().filter(Committee::live()).count(),
+        Kpi::query().filter(Kpi::live()).count(),
+        Objective::query().filter(Objective::live()).count(),
+    )?;
+
+    let (people, failed_jobs, active_jobs, last_change) = task::try_join!(
+        Person::query().filter(Person::live()).count(),
+        actions::jobs::failed_count(),
+        QueuedJob::query().count(),
+        audit::last_change(),
+    )?;
 
     Ok(Overview {
         members: MemberCounts {
@@ -86,8 +92,8 @@ pub async fn overview() -> laravel::Result<Overview> {
         backups_count: backup_rows.len(),
         mail_ready: mail.source != "none",
         last_backup: backup_rows.first().map(|backup| backup.created_at),
-        failed_jobs: actions::jobs::failed_count().await?,
-        active_jobs: QueuedJob::query().count().await?,
-        last_change: audit::last_change().await?,
+        failed_jobs,
+        active_jobs,
+        last_change,
     })
 }
