@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::models::Person;
 
+const LINKED_PERSON_KEY: &str = "user.linked_person_id";
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
 pub enum Role {
@@ -67,12 +69,23 @@ impl User {
         self.is_admin() || self.access_scope == AccessScope::All
     }
 
+    /// Resolves the live person linked to this user, cached per HTTP request in `laravel::context`.
     pub async fn linked_person_id(&self) -> laravel::Result<Option<Uuid>> {
-        Ok(Person::query()
+        if let Some((cached_user, person_id)) = laravel::context::get_hidden::<(Uuid, Option<Uuid>)>(LINKED_PERSON_KEY)
+            && cached_user == self.id
+        {
+            return Ok(person_id);
+        }
+
+        let person_id = Person::query()
             .filter(Person::live() & Person::user_id.eq(self.id))
             .first()
             .await?
-            .map(|person| person.id))
+            .map(|person| person.id);
+
+        laravel::context::add_hidden(LINKED_PERSON_KEY, (self.id, person_id));
+
+        Ok(person_id)
     }
 
     /// Returns `None` when the user sees the whole workspace, or their resolved `(user_id, person_id)`.
