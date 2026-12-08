@@ -29,7 +29,7 @@ export function TaskRow({ task, today }: { task: Task; today: string }) {
     const progress = progressOf(task);
     const committee = useCommitteeLabel();
     const plainDate = usePlainDate();
-    const status = task.status !== 'next_action' && task.status !== 'completed';
+    const status = task.status !== 'next_action' && task.status !== 'completed' && task.status !== 'closed';
 
     if (task.subtask_only) {
         return (

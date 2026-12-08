@@ -7,7 +7,7 @@ use serde::Serialize;
 use super::{TaskQuery, TaskRow, in_view, list};
 use crate::actions::people::Assignee;
 use crate::models::{Person, Task, ViewerScope};
-use crate::support::tasks::TaskView;
+use crate::support::tasks::{TaskView, overdue_before, past_cutoff};
 
 const SHOWN: usize = 5;
 const STALE_DAYS: i64 = 30;
@@ -51,9 +51,12 @@ pub struct Holder {
 }
 
 pub async fn home(today: Date, viewer: Option<ViewerScope>) -> laravel::Result<TaskHome> {
+    let past_cutoff = past_cutoff()?;
     let overdue = band(TaskView::Overdue, None, viewer).await?;
     let stale = Task::query()
-        .filter(in_view(TaskView::Overdue, today) & Task::due_date.lt(today.saturating_sub(STALE_DAYS.days())))
+        .filter(
+            in_view(TaskView::Overdue, today, past_cutoff) & Task::due_date.lt(today.saturating_sub(STALE_DAYS.days())),
+        )
         .filter(Task::directly_visible_to(viewer))
         .count()
         .await?;
@@ -61,8 +64,8 @@ pub async fn home(today: Date, viewer: Option<ViewerScope>) -> laravel::Result<T
     Ok(TaskHome {
         overdue: Band { stale, ..overdue },
         today: band(TaskView::All, Some(today), viewer).await?,
-        week: week(today, viewer).await?,
-        waiting: waiting(today, viewer).await?,
+        week: week(today, past_cutoff, viewer).await?,
+        waiting: waiting(today, past_cutoff, viewer).await?,
     })
 }
 
@@ -88,10 +91,10 @@ async fn band(view: TaskView, due: Option<Date>, viewer: Option<ViewerScope>) ->
 }
 
 /// HOME-B14: today and the six days after it, each with the open top-level work due on it.
-async fn week(today: Date, viewer: Option<ViewerScope>) -> laravel::Result<Vec<Day>> {
+async fn week(today: Date, past_cutoff: bool, viewer: Option<ViewerScope>) -> laravel::Result<Vec<Day>> {
     let last = today.saturating_add(6.days());
     let due: Vec<(Date, i64)> = db::table("tasks")
-        .filter(in_view(TaskView::All, today) & Task::due_date.between(today, last))
+        .filter(in_view(TaskView::All, today, past_cutoff) & Task::due_date.between(today, last))
         .filter(Task::directly_visible_to(viewer))
         .select((Task::due_date, db::col("*").count()))
         .group_by([Task::due_date])
@@ -108,11 +111,12 @@ async fn week(today: Date, viewer: Option<ViewerScope>) -> laravel::Result<Vec<D
 }
 
 /// HOME-B10: the heaviest holders first, then the work no one living holds as one last entry.
-async fn waiting(today: Date, viewer: Option<ViewerScope>) -> laravel::Result<Waiting> {
+async fn waiting(today: Date, past_cutoff: bool, viewer: Option<ViewerScope>) -> laravel::Result<Waiting> {
     let living = || Person::query().filter(Person::live()).select_column(Person::id);
-    let waiting = in_view(TaskView::Waiting, today);
+    let waiting = in_view(TaskView::Waiting, today, past_cutoff);
     let visible = Task::directly_visible_to(viewer);
-    let late = db::raw!("count(*) filter (where due_date < {today})");
+    let late_before = overdue_before(today, past_cutoff);
+    let late = db::raw!("count(*) filter (where due_date < {late_before})");
 
     let held: Vec<(Uuid, i64, Option<Date>, i64)> = db::table("tasks")
         .filter(waiting.clone() & Task::owner_id.is_in(living()))

@@ -159,6 +159,7 @@
             "due_date_changed": "تغيير تاريخ الاستحقاق",
             "updated": "تعديل",
             "completed": "إكمال",
+            "closed": "إغلاق",
             "completion_undone": "تراجع عن الإكمال",
             "reopened": "إعادة فتح",
             "snoozed": "تأجيل",
@@ -758,6 +759,7 @@
         "someday": "لاحقًا / ربما",
         "snoozed": "مؤجّلة",
         "completed": "مكتملة",
+        "closed": "مغلقة",
         "trash": "المحذوفات",
         "next_action": "الإجراء التالي",
         "waiting_on": "بانتظار الآخرين",
@@ -816,7 +818,13 @@
         "snoozedToast": "أُجّلت المهمة حتى {date}",
         "wokeToast": "أُلغي تأجيل المهمة",
         "undoSnoozeFailed": "تعذّر التراجع. تغيّرت المهمة بعد تأجيلها.",
-        "snoozeFutureRequired": "اختر تاريخًا بعد اليوم."
+        "snoozeFutureRequired": "اختر تاريخًا بعد اليوم.",
+        "closeTask": "إغلاق المهمة",
+        "reopenTask": "إعادة فتح المهمة",
+        "closedHint": "أعد فتح المهمة من القائمة لتعديلها.",
+        "closedToast": "أُغلقت المهمة",
+        "reopenedToast": "أُعيد فتح المهمة",
+        "undoCloseFailed": "تعذّر التراجع. تغيّرت المهمة بعد إغلاقها."
     },
     "notes": {
         "sectionOverview": "نظرة عامة",

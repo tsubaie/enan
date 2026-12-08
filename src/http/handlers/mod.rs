@@ -35,6 +35,7 @@ pub mod person_restorations;
 pub mod person_users;
 pub mod search;
 pub mod sessions;
+pub mod task_closures;
 pub mod task_completions;
 pub mod task_deletions;
 pub mod task_groups;

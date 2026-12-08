@@ -9,6 +9,7 @@ use crate::actions::settings;
 use crate::models::{Kpi, KpiReading, Notification, NotificationKind, NotificationSubject, Person, Task};
 use crate::support::kpis::Period;
 use crate::support::settings::TIMEZONE;
+use crate::support::tasks::END_OF_DAY_HOUR;
 
 /// The hour of the workspace's day from which the reminders go out.
 const HOUR: i8 = 4;
@@ -25,7 +26,9 @@ pub async fn is_due() -> laravel::Result<bool> {
 /// task already told of is skipped, so running this twice writes nothing more.
 pub async fn tasks() -> laravel::Result<()> {
     let zone = zone().await?;
-    let today = laravel::now().in_tz(&zone)?.date();
+    let local = laravel::now().in_tz(&zone)?;
+    let today = local.date();
+    let past_cutoff = local.hour() >= END_OF_DAY_HOUR;
     let from = today.saturating_sub(LATE_DAYS.days());
 
     wake_snoozed(today).await?;
@@ -73,7 +76,7 @@ pub async fn tasks() -> laravel::Result<()> {
         let Some(&user_id) = owner_users.get(&owner) else {
             continue;
         };
-        let (kind, since) = match due == today {
+        let (kind, since) = match due == today && !past_cutoff {
             true => (NotificationKind::TaskDueToday, today),
             false => (NotificationKind::TaskOverdue, from),
         };

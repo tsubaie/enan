@@ -1,10 +1,13 @@
 import { Link } from '@inertiajs/react';
-import { NotebookPen } from 'lucide-react';
+import { NotebookPen, RotateCcw, XCircle } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 
+import { MenuItem } from '@/components/Menu';
 import { Property, PropertySheet } from '@/components/Property';
 import { RecordTextField } from '@/components/RecordTextField';
 import { RecordTitleField, recordTitle } from '@/components/RecordTitleField';
+import { useNotice, useUndoToast } from '@/components/Toast';
+import { SaveError, useAction } from '@/entity/adapter/useAction';
 import { useComments } from '@/entity/adapter/useComments';
 import { EntityComments } from '@/entity/core/EntityComments';
 import type { RecordApi } from '@/entity/core/types';
@@ -39,6 +42,7 @@ export function TaskDetail({ task, today, people, committees, api, me, mentionab
     const comments = useComments('task', task.id, 'tasks');
     const deleted = task.deleted_at !== null;
     const completed = task.status === 'completed';
+    const closed = task.status === 'closed';
     const locked = isReadOnly(task) || task.can_edit === false;
 
     if (task.subtask_only) {
@@ -57,10 +61,11 @@ export function TaskDetail({ task, today, people, committees, api, me, mentionab
     return (
         <div className="grid min-w-0 gap-7">
             {completed && !deleted && <p className="-mb-3 px-2 text-xs text-text-muted">{t('completedHint')}</p>}
+            {closed && !deleted && <p className="-mb-3 px-2 text-xs text-text-muted">{t('closedHint')}</p>}
             <TaskSnoozeBanner task={task} api={api} />
             <div className="record-hero flex min-w-0 items-start gap-3">
                 {/* Beside the fields, not among them: a completed task's toggle is the way back to editing it. */}
-                {!deleted && (
+                {!deleted && !closed && (
                     <div className="flex h-9 shrink-0 items-center ps-2">
                         <TaskToggle task={task} onCompleted={api.close} />
                     </div>
@@ -158,5 +163,55 @@ export function TaskDetail({ task, today, people, committees, api, me, mentionab
                 {...comments}
             />
         </div>
+    );
+}
+
+/** Record menu action between Copy link and Move to trash: close an open task or reopen a closed one. */
+export function TaskCloseItem({ task, api }: { task: TaskRecord; api: RecordApi<TaskPatch> }) {
+    const t = useTranslations('tasks');
+    const common = useTranslations('common');
+    const errors = useTranslations('errors');
+    const act = useAction('tasks');
+    const offerUndo = useUndoToast();
+    const notice = useNotice();
+
+    if (task.deleted_at !== null || task.status === 'completed' || task.can_edit === false || task.subtask_only) {
+        return null;
+    }
+
+    const closed = task.status === 'closed';
+    const Icon = closed ? RotateCcw : XCircle;
+
+    function run() {
+        api.settled(() => {
+            void (async () => {
+                const revision = api.revision();
+
+                try {
+                    await act(closed ? 'delete' : 'post', `/tasks/${task.id}/closure`, { revision });
+
+                    if (closed) {
+                        notice(t('reopenedToast'));
+                    } else {
+                        api.close();
+                        offerUndo({
+                            message: t('closedToast'),
+                            labels: { undo: common('undo'), failed: t('undoCloseFailed') },
+                            undo: () => act('delete', `/tasks/${task.id}/closure`, { revision: revision + 1 }),
+                        });
+                    }
+                } catch (error) {
+                    const fields = error instanceof SaveError ? error.fields : {};
+                    notice(fields.revision ? errors('conflict') : common('error'));
+                }
+            })();
+        });
+    }
+
+    return (
+        <MenuItem onClick={run}>
+            <Icon aria-hidden={true} />
+            {t(closed ? 'reopenTask' : 'closeTask')}
+        </MenuItem>
     );
 }

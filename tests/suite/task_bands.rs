@@ -7,13 +7,20 @@ use laravel::time::civil::date;
 fn tasks_b03_bands_follow_the_due_date() {
     let today = date(2026, 12, 3);
 
-    assert_eq!(band_of(false, None, today), Some(Band::Nodate));
-    assert_eq!(band_of(false, Some(date(2026, 12, 2)), today), Some(Band::Overdue));
-    assert_eq!(band_of(false, Some(today), today), Some(Band::Today));
-    assert_eq!(band_of(false, Some(date(2026, 12, 4)), today), Some(Band::Week));
-    assert_eq!(band_of(false, Some(date(2026, 12, 10)), today), Some(Band::Week));
-    assert_eq!(band_of(false, Some(date(2026, 12, 11)), today), Some(Band::Later));
-    assert_eq!(band_of(true, Some(date(2026, 12, 2)), today), None);
+    assert_eq!(band_of(false, None, today, false), Some(Band::Nodate));
+    assert_eq!(
+        band_of(false, Some(date(2026, 12, 2)), today, false),
+        Some(Band::Overdue)
+    );
+    assert_eq!(band_of(false, Some(today), today, false), Some(Band::Today));
+    assert_eq!(band_of(false, Some(today), today, true), Some(Band::Overdue));
+    assert_eq!(band_of(false, Some(date(2026, 12, 4)), today, false), Some(Band::Week));
+    assert_eq!(band_of(false, Some(date(2026, 12, 10)), today, false), Some(Band::Week));
+    assert_eq!(
+        band_of(false, Some(date(2026, 12, 11)), today, false),
+        Some(Band::Later)
+    );
+    assert_eq!(band_of(true, Some(date(2026, 12, 2)), today, false), None);
 }
 
 #[laravel::test]

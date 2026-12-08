@@ -21,6 +21,13 @@ pub enum TaskStatus {
     WaitingOn,
     Someday,
     Completed,
+    Closed,
+}
+
+impl TaskStatus {
+    pub fn is_finished(self) -> bool {
+        matches!(self, Self::Completed | Self::Closed)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
@@ -46,6 +53,7 @@ pub struct Task {
     pub snoozed_until: Option<Date>,
     pub snoozed_by: Option<Uuid>,
     pub completed_at: Option<Timestamp>,
+    pub closed_at: Option<Timestamp>,
     pub parent_id: Option<Uuid>,
     pub owner_id: Option<Uuid>,
     /// COMM-I03: kept when the committee is archived or in the trash.
@@ -105,7 +113,7 @@ impl Task {
     }
 
     pub fn open() -> Condition {
-        Task::live() & Task::status.ne(TaskStatus::Completed)
+        Task::live() & Task::status.ne(TaskStatus::Completed) & Task::status.ne(TaskStatus::Closed)
     }
 
     /// Tasks the viewer created or directly owns (excludes `subtask_only` parents so parent metadata never leaks).

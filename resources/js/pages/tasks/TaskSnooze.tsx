@@ -39,7 +39,12 @@ export function TaskSnoozeButton({ task, today, api }: Props) {
     const [open, setOpen] = useState(false);
     const [pending, setPending] = useState(false);
 
-    if (task.deleted_at !== null || task.status === 'completed' || task.can_edit === false) {
+    if (
+        task.deleted_at !== null ||
+        task.status === 'completed' ||
+        task.status === 'closed' ||
+        task.can_edit === false
+    ) {
         return null;
     }
 
@@ -102,7 +107,7 @@ export function TaskSnoozeButton({ task, today, api }: Props) {
             >
                 <AlarmClock className="size-4" aria-hidden={true} />
             </PopoverTrigger>
-            <PopoverContent align="end" className="grid w-64 gap-1 p-1.5">
+            <PopoverContent align="end" surface="elevated" className="grid w-64 gap-1 p-1.5">
                 {PRESETS.map(({ key, days }) => {
                     const target = addDays(today, days);
                     return (
@@ -146,7 +151,7 @@ export function TaskSnoozeBanner({ task, api }: Omit<Props, 'today'>) {
     const plainDate = usePlainDate();
     const [pending, setPending] = useState(false);
 
-    if (task.deleted_at !== null || task.status === 'completed' || !task.snoozed_until) {
+    if (task.deleted_at !== null || task.status === 'completed' || task.status === 'closed' || !task.snoozed_until) {
         return null;
     }
 

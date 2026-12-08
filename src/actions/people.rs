@@ -9,10 +9,10 @@ use laravel::validation::Sometimes;
 use serde::Serialize;
 
 use crate::actions::{audit, comments};
-use crate::models::{Note, Person, PersonKind, PersonPolicy, Role, Task, TaskStatus, User, UserPolicy, ViewerScope};
+use crate::models::{Note, Person, PersonKind, PersonPolicy, Role, Task, User, UserPolicy, ViewerScope};
 use crate::support::people::{PersonView, search_text};
 use crate::support::search::normalize;
-use crate::support::tasks::{Band, band_of, today};
+use crate::support::tasks::{Band, band_of, overdue_before, past_cutoff, today};
 
 const PAGE: u64 = 20;
 
@@ -221,6 +221,7 @@ impl PersonRow {
 
 pub async fn list(query: &PersonQuery) -> laravel::Result<Paginator<PersonRow>> {
     let today = today()?;
+    let late_before = overdue_before(today, past_cutoff()?);
     let task_scope = Task::directly_visible_to(query.viewer);
     let note_scope = Note::visible_to(query.viewer);
 
@@ -230,7 +231,7 @@ pub async fn list(query: &PersonQuery) -> laravel::Result<Paginator<PersonRow>> 
         .order_by(Person::id)
         .with_count((
             Person::open_tasks.query(|tasks| tasks.filter(task_scope.clone())),
-            Person::late_tasks.query(|tasks| tasks.filter(Task::due_date.lt(today)).filter(task_scope.clone())),
+            Person::late_tasks.query(|tasks| tasks.filter(Task::due_date.lt(late_before)).filter(task_scope.clone())),
             Person::mentioned_in.query(|notes| notes.filter(note_scope.clone())),
         ))
         .paginate(PAGE)
@@ -292,7 +293,11 @@ pub async fn detail(person: Person, viewer: &User, can_comment: bool) -> laravel
     };
 
     let open = owned().count().await?;
-    let late = owned().filter(Task::due_date.lt(today)).count().await?;
+    let past_cutoff = past_cutoff()?;
+    let late = owned()
+        .filter(Task::due_date.lt(overdue_before(today, past_cutoff)))
+        .count()
+        .await?;
     let shown = owned()
         .order_by(db::raw!("due_date is null"))
         .order_by(Task::due_date)
@@ -305,7 +310,7 @@ pub async fn detail(person: Person, viewer: &User, can_comment: bool) -> laravel
     let tasks = shown
         .into_iter()
         .map(|task| AssignedTask {
-            band: band_of(false, task.due_date, today),
+            band: band_of(false, task.due_date, today, past_cutoff),
             parent: parents
                 .iter()
                 .find(|parent| Some(parent.id) == task.parent_id)
@@ -723,7 +728,7 @@ pub fn distinct(tags: &[String]) -> Vec<String> {
 }
 
 fn open_task() -> Condition {
-    Task::live() & Task::status.ne(TaskStatus::Completed)
+    Task::open()
 }
 
 fn at_revision(person: &Person, revision: i64) -> Builder<Person> {

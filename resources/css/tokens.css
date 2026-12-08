@@ -507,15 +507,16 @@ html[data-wallpaper='sky'] {
     backdrop-filter: blur(28px) saturate(180%);
 }
 /* The rim and the shadow belong to every popup, the opaque surface included. */
-.dark :is([data-slot='popover-content'], [data-slot='select-content']) {
+.dark :is([data-slot='popover-content'], [data-slot='select-content'], [data-slot='menu-content']) {
     box-shadow:
         inset 0 1px 0 rgb(255 255 255 / 0.24),
         inset 0 0 0 1px rgb(255 255 255 / 0.1),
         0 24px 60px -20px rgb(0 0 0 / 0.75);
 }
-/* A popover that sits over dense text (the Review menu) takes the solid surface instead of the
-   glass, in every theme: the elevated ground, no image and no blur (PopoverContent `surface`). */
-[data-slot='popover-content'][data-surface='elevated'] {
+/* A popover that sits over dense text (the Review menu, action menus) takes the solid surface
+   instead of the glass, in every theme: the elevated ground, no image and no blur. */
+[data-slot='popover-content'][data-surface='elevated'],
+[data-slot='menu-content'] {
     background-color: var(--elevated);
     background-image: none;
     backdrop-filter: none;
@@ -1236,7 +1237,8 @@ mark.mention-typed button:hover {
 }
 /* Popups scale in from their anchor and out again (Base UI starting and ending styles). */
 [data-slot='select-content'],
-[data-slot='popover-content'] {
+[data-slot='popover-content'],
+[data-slot='menu-content'] {
     transform-origin: var(--transform-origin);
     transition:
         opacity 120ms ease,
@@ -1245,13 +1247,16 @@ mark.mention-typed button:hover {
 [data-slot='select-content'][data-starting-style],
 [data-slot='select-content'][data-ending-style],
 [data-slot='popover-content'][data-starting-style],
-[data-slot='popover-content'][data-ending-style] {
+[data-slot='popover-content'][data-ending-style],
+[data-slot='menu-content'][data-starting-style],
+[data-slot='menu-content'][data-ending-style] {
     opacity: 0;
     transform: scale(0.96);
 }
 @media (prefers-reduced-motion: reduce) {
     [data-slot='select-content'],
-    [data-slot='popover-content'] {
+    [data-slot='popover-content'],
+    [data-slot='menu-content'] {
         transition: none;
     }
 }
@@ -1276,7 +1281,8 @@ mark.mention-typed button:hover {
 }
 /* Popups scale in from their anchor and out again (Base UI starting and ending styles). */
 [data-slot='select-content'],
-[data-slot='popover-content'] {
+[data-slot='popover-content'],
+[data-slot='menu-content'] {
     transform-origin: var(--transform-origin);
     transition:
         opacity 120ms ease,
@@ -1285,13 +1291,16 @@ mark.mention-typed button:hover {
 [data-slot='select-content'][data-starting-style],
 [data-slot='select-content'][data-ending-style],
 [data-slot='popover-content'][data-starting-style],
-[data-slot='popover-content'][data-ending-style] {
+[data-slot='popover-content'][data-ending-style],
+[data-slot='menu-content'][data-starting-style],
+[data-slot='menu-content'][data-ending-style] {
     opacity: 0;
     transform: scale(0.96);
 }
 @media (prefers-reduced-motion: reduce) {
     [data-slot='select-content'],
-    [data-slot='popover-content'] {
+    [data-slot='popover-content'],
+    [data-slot='menu-content'] {
         transition: none;
     }
 }

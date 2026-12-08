@@ -59,7 +59,7 @@ pub struct Note {
     pub tasks: HasMany<Task>,
     #[has_many(
         foreign_key = "source_note_id",
-        filter = Task::deleted_at.is_null() & Task::status.ne(TaskStatus::Completed)
+        filter = Task::deleted_at.is_null() & Task::status.ne(TaskStatus::Completed) & Task::status.ne(TaskStatus::Closed)
     )]
     pub open_tasks: HasMany<Task>,
 }
