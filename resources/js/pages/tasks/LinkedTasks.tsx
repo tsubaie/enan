@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react';
 
 import { Avatar } from '@/components/Avatar';
 import { Input } from '@/components/Input';
+import { useReturnTo } from '@/entity/adapter/useReturnTo';
 import { cn } from '@/lib/cn';
 
 import { useDueLabel } from './due-label';
@@ -15,6 +16,8 @@ export type LinkedTask = Pick<Task, 'id' | 'revision' | 'title' | 'status'> &
 
 type Props = {
     tasks: LinkedTask[];
+    /** EP-B57: the name of the record that holds the list, which each task's panel offers to go back to. */
+    from: string;
     /** Today's ISO date for relative due pills; omit when tasks carry no due dates. */
     today?: string;
     /** Creates a task inline by title alone; omit when the parent record is read-only. */
@@ -43,8 +46,19 @@ const priorityTone: Record<TaskPriority, string> = {
 
 // Shared frosted task-list sheet for entities that hold related tasks (Committees, Notes, etc.):
 // compact single-line rows matching Subtasks, with a unified inline `+ Add task` row at the foot.
-export function LinkedTasks({ tasks, today, add, addLabel, addPlaceholder, rowAction, addAside, emptyText }: Props) {
+export function LinkedTasks({
+    tasks,
+    from,
+    today,
+    add,
+    addLabel,
+    addPlaceholder,
+    rowAction,
+    addAside,
+    emptyText,
+}: Props) {
     const [title, setTitle] = useState('');
+    const returnTo = useReturnTo(from);
     const dueLabel = useDueLabel(today ?? '');
 
     if (tasks.length === 0 && !add) {
@@ -70,7 +84,7 @@ export function LinkedTasks({ tasks, today, add, addLabel, addPlaceholder, rowAc
                                     <TaskToggle task={task} />
                                 </span>
                                 <Link
-                                    href={`/tasks?view=all&panel=${task.id}`}
+                                    href={returnTo(`/tasks?view=all&panel=${task.id}`)}
                                     className="min-w-0 flex-1 truncate rounded-md px-1.5 py-1 text-[0.8125rem] font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
                                 >
                                     <bdi

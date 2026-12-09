@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vite-plus/test';
 
-import { listUrl, panelKey, panelUrl, readPanel, showAllUrl } from './url-state';
+import {
+    listUrl,
+    panelKey,
+    panelUrl,
+    readPanel,
+    readReturn,
+    returnOrigin,
+    showAllUrl,
+    withoutReturn,
+    withReturn,
+} from './url-state';
 
 describe('url-state', () => {
     it('EP-B01: new=1 wins over panel', () => {
@@ -50,5 +60,36 @@ describe('url-state', () => {
         expect(panelKey({ panel: 'abc', creating: false })).toBe('abc');
         expect(panelKey({ panel: null, creating: true })).toBe('new');
         expect(panelKey({ panel: null, creating: false })).toBeNull();
+    });
+
+    it('EP-B57: a link remembers the record it came from, one step back only, and never its name', () => {
+        const from = '/committees?view=all&panel=c1&return_to=%2Fnotes%3Fpanel%3Dn0';
+        const href = withReturn('/notes?panel=n1', from);
+
+        expect(href).toBe('/notes?panel=n1&return_to=%2Fcommittees%3Fview%3Dall%26panel%3Dc1');
+        expect(readReturn(href)).toEqual({ href: '/committees?view=all&panel=c1', page: 'committees' });
+        expect(returnOrigin(from)).toBe('/committees?view=all&panel=c1');
+    });
+
+    it('EP-B57: only a record page of this app is a way back', () => {
+        const back = (to: string) => readReturn(`/notes?panel=n1&return_to=${encodeURIComponent(to)}`);
+
+        expect(back('/tasks?view=all&panel=t1')).toEqual({ href: '/tasks?view=all&panel=t1', page: 'tasks' });
+        expect(back('https://evil.example/committees')).toBeNull();
+        expect(back('//evil.example/committees')).toBeNull();
+        expect(back('/\\evil.example/committees')).toBeNull();
+        expect(back('/admin/users')).toBeNull();
+        expect(back('/committees/../admin')).toBeNull();
+        expect(back('javascript:alert(1)')).toBeNull();
+        expect(readReturn('/notes?panel=n1')).toBeNull();
+    });
+
+    it('EP-B57: opening another record, closing, or changing the list leaves the way back behind', () => {
+        const url = '/notes?panel=n1&return_to=%2Fcommittees%3Fpanel%3Dc1';
+
+        expect(panelUrl(url, { panel: 'n2' })).toBe('/notes?panel=n2');
+        expect(panelUrl(url, { panel: null })).toBe('/notes');
+        expect(listUrl(url, { view: 'all' })).toBe('/notes?view=all');
+        expect(withoutReturn(`http://localhost:8000${url}`)).toBe('http://localhost:8000/notes?panel=n1');
     });
 });

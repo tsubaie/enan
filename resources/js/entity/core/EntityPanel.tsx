@@ -1,4 +1,4 @@
-import { Ellipsis, Link2, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Ellipsis, Link2, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useTranslations } from 'use-intl';
 
@@ -8,6 +8,7 @@ import { SaveStatus } from '@/components/SaveStatus';
 import { useNotice } from '@/components/Toast';
 
 import type { SaveState } from './types';
+import { withoutReturn } from './url-state';
 
 type Props = {
     /** The record's name, shown in the bar once its heading has scrolled away. */
@@ -22,19 +23,32 @@ type Props = {
     actions?: ReactNode;
     /** The module's own entries in the menu, between the link and the trash. */
     menu?: ReactNode;
+    /** EP-B57: the record this one was opened from, to go back to. */
+    back?: { label: string; go: () => void } | undefined;
     children: ReactNode;
 };
 
 // Ported from Enan's EntityPanel: the bar with the save state and the one way out (EP-B38), then
 // the record. EP-B50: beside it sits one menu for what is done to the record as a whole: copy its link, move it
 // to the trash.
-export function EntityPanel({ name, close, saving = 'idle', remove, pending = false, actions, menu, children }: Props) {
+export function EntityPanel({
+    name,
+    close,
+    saving = 'idle',
+    remove,
+    pending = false,
+    actions,
+    menu,
+    back,
+    children,
+}: Props) {
     const t = useTranslations('common');
     const notice = useNotice();
-    // The address already names the open record (EP-B01), so the link is the address.
+    // The address already names the open record (EP-B01), so the link is the address, less the
+    // way back that belongs to this reader's path (EP-B57).
     const copyLink = () =>
         void Promise.resolve()
-            .then(() => navigator.clipboard.writeText(window.location.href))
+            .then(() => navigator.clipboard.writeText(withoutReturn(window.location.href)))
             .then(
                 () => notice(t('linkCopied')),
                 () => notice(t('error')),
@@ -51,6 +65,19 @@ export function EntityPanel({ name, close, saving = 'idle', remove, pending = fa
                     aria-hidden={true}
                     className="absolute inset-x-0 top-1.5 mx-auto h-1 w-9 rounded-full bg-text-muted/40 lg:hidden"
                 />
+                {back && (
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={back.go}
+                        title={t('backTo', { name: back.label })}
+                        aria-label={t('backTo', { name: back.label })}
+                        className="max-w-[45%] min-w-0 shrink gap-1.5 rounded-full bg-accent/12 ps-2 font-medium text-accent hover:bg-accent/20 hover:text-accent"
+                    >
+                        <ArrowLeft aria-hidden={true} className="size-3.5 shrink-0 rtl:rotate-180" />
+                        <bdi className="truncate">{back.label}</bdi>
+                    </Button>
+                )}
                 <div className="flex min-w-0 flex-1 items-center gap-2 ps-1 text-xs text-text-muted">
                     {scrolled && <bdi className="min-w-0 truncate text-sm font-medium text-text">{name}</bdi>}
                 </div>

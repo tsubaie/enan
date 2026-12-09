@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { Avatar, HUES, hueOf, initials, tintOf } from '@/components/Avatar';
+import { useReturnTo } from '@/entity/adapter/useReturnTo';
 import { Button } from '@/components/Button';
 import { Checkbox } from '@/components/Checkbox';
 import { ChoiceSelect } from '@/components/ChoiceSelect';
@@ -363,6 +364,7 @@ function MarkEditor({ person, save }: { person: PersonRecord; save: (patch: Pers
 
 // PEOPLE-B03: the open tasks this person holds, the most pressing first, each opening its own record.
 function AssignedTasks({ person, today }: { person: PersonRecord; today: string }) {
+    const returnTo = useReturnTo(person.full_name);
     const t = useTranslations('tasks');
     const due = useDueLabel(today);
 
@@ -377,7 +379,7 @@ function AssignedTasks({ person, today }: { person: PersonRecord; today: string 
                         <li key={task.id} className="rounded-lg">
                             <Link
                                 // A subtask has no record of its own: it opens the task it belongs to.
-                                href={`/tasks?view=all&panel=${task.parent?.id ?? task.id}`}
+                                href={returnTo(`/tasks?view=all&panel=${task.parent?.id ?? task.id}`)}
                                 className="group flex min-h-8 min-w-0 items-center rounded-lg pe-2 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:min-h-11"
                             >
                                 <span aria-hidden={true} className="flex w-11 shrink-0 justify-center">
@@ -433,6 +435,7 @@ function AssignedTasks({ person, today }: { person: PersonRecord; today: string 
 
 // NOTES-B15: the latest notes that mention the person, and the way to all of them.
 function MentioningNotes({ person, today }: { person: PersonRecord; today: string }) {
+    const returnTo = useReturnTo(person.full_name);
     const t = useTranslations('notes');
     const date = useNoteDate(today);
 
@@ -442,7 +445,7 @@ function MentioningNotes({ person, today }: { person: PersonRecord; today: strin
                 {person.recent_notes.map((note) => (
                     <li key={note.id} className="rounded-lg">
                         <Link
-                            href={`/notes?panel=${note.id}`}
+                            href={returnTo(`/notes?panel=${note.id}`)}
                             className="group flex min-h-8 min-w-0 items-center rounded-lg px-2 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:min-h-11"
                         >
                             <bdi className="min-w-0 flex-1 truncate py-1">{note.title}</bdi>

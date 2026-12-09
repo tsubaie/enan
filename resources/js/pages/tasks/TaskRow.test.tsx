@@ -24,6 +24,7 @@ const task: Task = {
     owner: null,
 };
 
+vi.mock('@inertiajs/react', () => import('@/testing/inertia'));
 // The record's completion toggle posts through the adapter and reports through the toast host.
 vi.mock('@/entity/adapter/useAction', () => ({ SaveError: Error, useAction: () => async () => {} }));
 
