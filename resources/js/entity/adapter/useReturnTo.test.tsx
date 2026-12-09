@@ -1,7 +1,9 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vite-plus/test';
 
-import { useReturnLabel, useReturnTo } from './useReturnTo';
+import { renderWithMessages } from '@/testing/render';
+
+import { forgetReturnNames, useReturnLabel, useReturnTo } from './useReturnTo';
 
 vi.mock('@inertiajs/react', () => import('@/testing/inertia'));
 
@@ -18,7 +20,7 @@ function Origin() {
 }
 
 function Label({ href }: { href: string }) {
-    return <output>{useReturnLabel(href) ?? 'none'}</output>;
+    return <output>{useReturnLabel({ href, page: 'committees' })}</output>;
 }
 
 it('EP-B57: the name of the record a link leaves stays in this tab, not in the address', () => {
@@ -29,12 +31,22 @@ it('EP-B57: the name of the record a link leaves stays in this tab, not in the a
         '/notes?panel=n1&return_to=%2Fcommittees%3Fpanel%3Dc1',
     );
 
-    render(<Label href="/committees?panel=c1" />);
+    renderWithMessages(<Label href="/committees?panel=c1" />);
     expect(screen.getByText('Audit Committee')).toBeTruthy();
 });
 
-it('EP-B57: a record this tab has not seen has no name to offer', () => {
-    render(<Label href="/committees?panel=c9" />);
+it('EP-B57: a record this tab has not seen is named by its module', () => {
+    renderWithMessages(<Label href="/committees?panel=c9" />);
 
-    expect(screen.getByText('none')).toBeTruthy();
+    expect(screen.getByText('Committees')).toBeTruthy();
+});
+
+it('EP-B57: signing out forgets every remembered name and nothing else', () => {
+    sessionStorage.setItem('enan:return:/committees?panel=c1', 'Audit Committee');
+    sessionStorage.setItem('other', 'kept');
+
+    forgetReturnNames();
+
+    expect(sessionStorage.getItem('enan:return:/committees?panel=c1')).toBeNull();
+    expect(sessionStorage.getItem('other')).toBe('kept');
 });

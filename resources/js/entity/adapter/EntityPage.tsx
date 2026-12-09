@@ -447,8 +447,7 @@ type RecordProps<D extends Revised, P extends object> = {
 function RecordPanel<D extends Revised, P extends object>(props: RecordProps<D, P>) {
     const t = useTranslations('common');
     const { record, guard, back } = props;
-    // A link opened in another tab, or shared, names the module rather than the record (EP-B57).
-    const backLabel = useReturnLabel(back?.href ?? null);
+    const backLabel = useReturnLabel(back);
     const api = useRecord<D, P>(record, {
         listProp: props.listProp,
         url: props.url,
@@ -484,9 +483,7 @@ function RecordPanel<D extends Revised, P extends object>(props: RecordProps<D, 
             saving={api.state}
             close={() => api.leave(props.close)}
             back={
-                back
-                    ? { label: backLabel ?? t(back.page), go: () => api.leave(() => router.visit(back.href)) }
-                    : undefined
+                back && backLabel ? { label: backLabel, go: () => api.leave(() => router.visit(back.href)) } : undefined
             }
             pending={api.acting}
             remove={record.deleted_at || record.can_delete === false ? undefined : () => void api.remove()}

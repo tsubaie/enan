@@ -1,10 +1,11 @@
 import { Link, usePage } from '@inertiajs/react';
 import { ShieldCheck } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { IntlProvider, useTranslations } from 'use-intl';
 
 import { LanguageToggle } from '@/components/LanguageToggle';
 import { Logo } from '@/components/Logo';
+import { forgetReturnNames } from '@/entity/adapter/useReturnTo';
 import { intlLocale } from '@/lib/format';
 import { useDocumentLanguage } from '@/lib/useDocumentLanguage';
 import { useLanguageChoice } from '@/lib/useLanguageChoice';
@@ -16,6 +17,8 @@ import type { SharedProps } from '@/types/shared';
 export function AuthFrame({ children }: { children: ReactNode }) {
     const { locale, dir, messages, numerals } = usePage<SharedProps>().props;
     useDocumentLanguage(locale, dir);
+    // EP-B57: whoever signs in next in this tab sees none of the record names the last one saw.
+    useEffect(forgetReturnNames, []);
 
     return (
         <IntlProvider locale={intlLocale(locale, numerals)} messages={messages} timeZone="UTC">
