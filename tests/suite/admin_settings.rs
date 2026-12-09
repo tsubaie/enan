@@ -455,6 +455,7 @@ async fn admin_b07_a_saved_setting_reaches_the_next_read_once_committed(_app: Ap
     let admin = User::factory().admin().create().await?;
     let timezone = async || settings::text("workspace.timezone").await;
 
+    settings::write(Some(&admin), "workspace.timezone", &json!("UTC")).await?;
     assert_eq!(timezone().await?, "UTC");
 
     // A row changed behind the cache's back is not seen: reads come from the cache.

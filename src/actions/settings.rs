@@ -12,7 +12,8 @@ use crate::models::{AuditEntry, Person, Setting, User};
 use crate::support::settings::{USER_KEYS, WORKSPACE_KEYS, accept, default_of};
 
 async fn load_owner(owner: &str) -> laravel::Result<HashMap<String, Value>> {
-    cache::remember(&cache_key(owner), 1.hour(), async || {
+    // Short, so a value cached by a read that raced a save, or kept by Redis through a failover, soon goes...
+    cache::remember(&cache_key(owner), 1.minute(), async || {
         let rows = Setting::query().filter(Setting::owner.eq(owner)).get().await?;
 
         Ok(rows

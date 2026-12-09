@@ -363,7 +363,9 @@ async fn admin_b33_pg_restore_passes_credentials_via_env_and_never_in_argv(_app:
     fs::write(folder.join("manifest.json"), serde_json::to_vec(&manifest)?)?;
 
     let fake = laravel::process::fake().with("pg_restore *", laravel::process::result());
+    laravel::cache::put("settings:workspace", "from before the restore", 1.hour()).await?;
     backups::restore_database(&dir, &id).await?;
+    assert!(!laravel::cache::has("settings:workspace").await?);
 
     fake.assert_ran_where(|invocation| {
         let args: Vec<_> = invocation
