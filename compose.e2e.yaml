@@ -35,6 +35,7 @@ services:
             DB_CONNECTION: postgres
             DATABASE_URL: postgres://enan@postgres/enan
             CACHE_STORE: redis_failover
+            QUEUE_CONNECTION: redis
             REDIS_URL: redis://redis:6379
             ADMIN_EMAIL: &email e2e@example.com
             ADMIN_PASSWORD: &password e2e-only-0123456789abc

@@ -1,5 +1,6 @@
-# Production: the app (server, queue worker and scheduler in one container), its database, and the
-# updater (ADMIN-B56). `compose.yaml` is the development database only.
+# Production: the app (server, queue worker and scheduler in one container), its database, Redis for
+# the cache and the queue, and the updater (ADMIN-B56). `compose.yaml` is the development database
+# only. An install without the redis service and the three Redis variables keeps both in PostgreSQL.
 services:
     app:
         # No default tag: `latest` and `edge` are still the Next.js app until the cutover.
@@ -8,6 +9,9 @@ services:
         environment:
             DATABASE_URL: postgres://enan:${POSTGRES_PASSWORD:?}@postgres/enan
             BACKUP_DIR: /app/storage/app/backups
+            REDIS_URL: &redis redis://redis:6379
+            CACHE_STORE: &cache redis_failover
+            QUEUE_CONNECTION: &queue redis
         ports:
             # Loopback only: the reverse proxy on this host is the one caller (src/app.rs trusts it).
             - '127.0.0.1:${ENAN_PORT:-3000}:8000'
@@ -17,6 +21,8 @@ services:
             - ./fonts:/app/storage/app/fonts:ro
         depends_on:
             postgres:
+                condition: service_healthy
+            redis:
                 condition: service_healthy
         restart: unless-stopped
         stop_grace_period: 35s
@@ -32,6 +38,9 @@ services:
         environment:
             DATABASE_URL: postgres://enan:${POSTGRES_PASSWORD:?}@postgres/enan
             ENAN_UPDATER_STATE_DIR: /var/lib/enan-updater
+            REDIS_URL: *redis
+            CACHE_STORE: *cache
+            QUEUE_CONNECTION: *queue
         volumes:
             - storage:/app/storage
             - updater_state:/var/lib/enan-updater
@@ -53,7 +62,23 @@ services:
             retries: 30
         restart: unless-stopped
 
+    # Reached only on this network. Queued jobs live here, so nothing is evicted and every write is
+    # on disk within a second.
+    redis:
+        image: redis:8-alpine
+        command:
+            ['redis-server', '--appendonly', 'yes', '--appendfsync', 'everysec', '--maxmemory-policy', 'noeviction']
+        volumes:
+            - redis:/data
+        healthcheck:
+            test: ['CMD', 'redis-cli', 'ping']
+            interval: 5s
+            timeout: 5s
+            retries: 30
+        restart: unless-stopped
+
 volumes:
     storage:
     updater_state:
     postgres:
+    redis:
