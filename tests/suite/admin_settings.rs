@@ -3,6 +3,7 @@ use app::http::handlers::{
     account, account_preferences, home, note_settings, objectives, sessions, settings as handler, task_settings, tasks,
 };
 use app::models::{AuditEntry, Person, Setting, User};
+use laravel::db;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use serde_json::json;
@@ -450,26 +451,38 @@ async fn admin_b07_numerals_setting_is_shared_and_overridable_per_member(app: Ap
 }
 
 #[laravel::test]
-async fn settings_cache_invalidates_on_write_and_expires_after_ttl(app: Application) -> laravel::Result<()> {
+async fn admin_b07_a_saved_setting_reaches_the_next_read_once_committed(_app: Application) -> laravel::Result<()> {
     let admin = User::factory().admin().create().await?;
+    let timezone = async || settings::text("workspace.timezone").await;
 
-    // Warm the cache with the initial default.
-    assert_eq!(settings::text("workspace.timezone").await?, "UTC");
+    settings::write(Some(&admin), "workspace.timezone", &json!("UTC")).await?;
+    assert_eq!(timezone().await?, "UTC");
 
-    // Writing through `settings::write` invalidates the cache immediately.
-    settings::write(Some(&admin), "workspace.timezone", &json!("Asia/Riyadh")).await?;
-    assert_eq!(settings::text("workspace.timezone").await?, "Asia/Riyadh");
-
-    // A direct DB change (simulating another process) is picked up once the 30 s TTL expires.
+    // A row changed behind the cache's back is not seen: reads come from the cache.
     Setting::query()
         .filter(Setting::owner.eq(Setting::WORKSPACE) & Setting::key.eq("workspace.timezone"))
         .update()
         .value(json!("Europe/London"))
         .await?;
-    assert_eq!(settings::text("workspace.timezone").await?, "Asia/Riyadh");
+    assert_eq!(timezone().await?, "UTC");
 
-    app.travel(31.seconds());
-    assert_eq!(settings::text("workspace.timezone").await?, "Europe/London");
+    db::transaction(async |_| {
+        settings::write(Some(&admin), "workspace.timezone", &json!("Asia/Riyadh")).await?;
+        assert_eq!(timezone().await?, "UTC");
+
+        Ok(())
+    })
+    .await?;
+    assert_eq!(timezone().await?, "Asia/Riyadh");
+
+    let rolled_back: laravel::Result<()> = db::transaction(async |_| {
+        settings::write(Some(&admin), "workspace.timezone", &json!("Africa/Cairo")).await?;
+
+        Err(laravel::Error::msg("rolled back"))
+    })
+    .await;
+    assert!(rolled_back.is_err());
+    assert_eq!(timezone().await?, "Asia/Riyadh");
 
     Ok(())
 }

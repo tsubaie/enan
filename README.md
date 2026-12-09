@@ -44,6 +44,7 @@ You need Rust 1.99 or newer, Node 22.18 or newer, and Docker for the PostgreSQL 
 cp .env.example .env
 npm install
 npm run db:up          # PostgreSQL in Docker, on 127.0.0.1:5432
+                       # optional: docker compose up -d --wait redis, and CACHE_STORE=redis_failover
 cargo run -- migrate
 cargo run -- db:seed   # creates admin@example.local for local use only
 cargo run -- db:seed kpis   # optional: a sample scorecard of eight KPIs
@@ -78,6 +79,7 @@ Every variable is documented in [`.env.example`](.env.example). The ones you are
 | `SMTP_HOST` … | empty | Optional mail server. One saved in **Administration → Mail** takes precedence. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | empty | Sign in with Google. |
 | `RECOVERY_TOKEN` | empty | A one-time administrator recovery token. Set it, restart, use it at `/recovery`, then remove it. |
+| `CACHE_STORE` | `database` | Where sign-in codes, rate limits and settings are cached. `redis_failover` uses Redis at `REDIS_URL` and falls back to the database while Redis is down. |
 | `BACKUP_DIR` | `storage/app/backups` | Where backups are written. |
 | `LOG_LEVEL` | `info` | How much the app logs. |
 
@@ -110,7 +112,7 @@ The office lives in the PostgreSQL database. Take backups from **Administration 
 cargo run -- backup:restore BACKUP_ID      # in the container: ./enan-rust backup:restore BACKUP_ID
 ```
 
-A restore replaces the database. Keep a copy of `APP_KEY` with your backups.
+A restore replaces the database and clears the cache. Keep a copy of `APP_KEY` with your backups.
 
 Deleted items wait in the trash, where they can be restored, for 30 days by default (**Administration → Settings**). A nightly job then deletes them for good; set the setting to 0 to keep the trash forever.
 

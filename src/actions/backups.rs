@@ -235,7 +235,8 @@ pub async fn restore_database(dir: &Path, id: &str) -> laravel::Result<()> {
         )));
     }
 
-    Ok(())
+    // A Redis cache outlives the restore, and a database one comes back as it was at the backup...
+    laravel::cache::flush().await
 }
 
 struct PgConnection {

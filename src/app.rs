@@ -1,7 +1,6 @@
 use laravel::foundation::ApplicationBuilder;
 use laravel::{Application, inertia, model};
 
-use crate::actions::settings::SettingsCache;
 use crate::config::mail::WORKSPACE_MAILER;
 use crate::http::middleware::{HandleInertiaRequests, apply_workspace_settings};
 use crate::mail::SmtpTransport;
@@ -21,7 +20,6 @@ pub fn configure() -> ApplicationBuilder {
             routing.web(routes::web::routes).health("/up");
         })
         .with_services(|app| {
-            app.singleton(async |_| Ok(SettingsCache::new()));
             app.mail().extend(WORKSPACE_MAILER, async |_, _| Ok(SmtpTransport));
         })
         .with_middleware(|middleware, _| {
