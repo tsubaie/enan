@@ -193,6 +193,10 @@ jobs:
             CARGO_INCREMENTAL: 0
             CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
             E2E_DATABASE_URL: postgres://enan@127.0.0.1/enan_e2e
+            # The journeys run on Redis, as compose.production.yaml does.
+            CACHE_STORE: redis_failover
+            QUEUE_CONNECTION: redis
+            REDIS_URL: redis://127.0.0.1:6379
         steps:
             - uses: actions/checkout@v7
             - uses: dtolnay/rust-toolchain@stable
@@ -232,6 +236,15 @@ jobs:
                     - 5432:5432
                 options: >-
                     --health-cmd "pg_isready -U enan -d enan_e2e"
+                    --health-interval 2s
+                    --health-timeout 5s
+                    --health-retries 30
+            redis:
+                image: redis:8-alpine
+                ports:
+                    - 6379:6379
+                options: >-
+                    --health-cmd "redis-cli ping"
                     --health-interval 2s
                     --health-timeout 5s
                     --health-retries 30

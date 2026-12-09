@@ -80,6 +80,7 @@ Every variable is documented in [`.env.example`](.env.example). The ones you are
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | empty | Sign in with Google. |
 | `RECOVERY_TOKEN` | empty | A one-time administrator recovery token. Set it, restart, use it at `/recovery`, then remove it. |
 | `CACHE_STORE` | `database` | Where sign-in codes, rate limits and settings are cached. `redis_failover` uses Redis at `REDIS_URL` and falls back to the database while Redis is down. |
+| `QUEUE_CONNECTION` | `database` | Where queued jobs wait. `redis` keeps them in Redis at `REDIS_URL`; a worker takes each one the moment it is pushed. Failed jobs stay in the database. |
 | `BACKUP_DIR` | `storage/app/backups` | Where backups are written. |
 | `LOG_LEVEL` | `info` | How much the app logs. |
 
@@ -140,6 +141,14 @@ Every commit of `main` that passes the Gate is published as `ghcr.io/tsubaie/ena
 ### Updates
 
 The `updater` service in `compose.production.yaml` runs the same image with `./enan-rust updater:run` and the Docker socket. It checks the tag the app runs (`ENAN_TAG`) once a day, and **Administration → Updates** shows when a new image is out. **Install now** takes a backup, swaps the container, waits for `/health`, and puts the previous container back if the new one does not come up; the page follows each step and offers to reload when it is done. Leave the service out to update by hand with `docker compose pull && docker compose up -d`.
+
+### Redis
+
+`compose.production.yaml` runs Redis for the cache and the queue, reached only inside the compose network, with every write on disk within a second and nothing evicted. An install whose compose file predates it keeps both in PostgreSQL. To move one over:
+
+1. In **Administration → Jobs**, wait until nothing is queued, delayed or running. Jobs left in the database queue are not moved.
+2. Add the `redis` service, its volume, and the three variables (`REDIS_URL`, `CACHE_STORE`, `QUEUE_CONNECTION`) on `app` and `updater`, as in `compose.production.yaml`.
+3. `docker compose up -d`. `/health` then reports `"redis": true`.
 
 `AGENTS.md` describes the project layout and conventions, and `.agents/skills/` holds the framework guides for agents.
 

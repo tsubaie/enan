@@ -4,6 +4,7 @@
 # scheduler and the server, in production mode. E2E_DATABASE_URL is emptied first, so its database
 # must be named *_e2e. CI runs this in its own job, beside the image build.
 #   E2E_DATABASE_URL=postgres://enan@127.0.0.1/enan_e2e [E2E_PORT=8100] scripts/build/e2e.sh [playwright arguments...]
+# CACHE_STORE and QUEUE_CONNECTION default to database; CI runs them on Redis (with REDIS_URL).
 set -eu
 case "${E2E_DATABASE_URL:-}" in
   */*_e2e) ;;
@@ -12,8 +13,9 @@ esac
 port=${E2E_PORT:-8000}
 export E2E_BASE_URL=http://localhost:$port E2E_EMAIL=e2e@example.com E2E_PASSWORD=e2e-only-0123456789abc
 export APP_ENV=production APP_DEBUG=false APP_KEY="base64:$(openssl rand -base64 32)" APP_URL=$E2E_BASE_URL \
-  DB_CONNECTION=postgres DATABASE_URL=$E2E_DATABASE_URL SESSION_DRIVER=database CACHE_STORE=database \
-  QUEUE_CONNECTION=database ADMIN_EMAIL=$E2E_EMAIL ADMIN_PASSWORD=$E2E_PASSWORD \
+  DB_CONNECTION=postgres DATABASE_URL=$E2E_DATABASE_URL SESSION_DRIVER=database \
+  CACHE_STORE=${CACHE_STORE:-database} QUEUE_CONNECTION=${QUEUE_CONNECTION:-database} \
+  ADMIN_EMAIL=$E2E_EMAIL ADMIN_PASSWORD=$E2E_PASSWORD \
   SERVER_HOST=127.0.0.1 SERVER_PORT=$port
 
 npm run build >/dev/null
