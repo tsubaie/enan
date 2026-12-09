@@ -24,9 +24,30 @@ type Props = {
     /** The module's own entries in the menu, between the link and the trash. */
     menu?: ReactNode;
     /** EP-B57: the record this one was opened from, to go back to. */
-    back?: { label: string; go: () => void } | undefined;
+    back?: Back | undefined;
     children: ReactNode;
 };
+
+export type Back = { label: string; go: () => void };
+
+/** EP-B57: the way back to the record a panel or a list was opened from. */
+export function BackPill({ label, go }: Back) {
+    const t = useTranslations('common');
+
+    return (
+        <Button
+            variant="ghost"
+            size="sm"
+            onClick={go}
+            title={t('backTo', { name: label })}
+            aria-label={t('backTo', { name: label })}
+            className="max-w-[45%] min-w-0 shrink gap-1.5 rounded-full bg-accent/12 ps-2 font-medium text-accent hover:bg-accent/20 hover:text-accent"
+        >
+            <ArrowLeft aria-hidden={true} className="size-3.5 shrink-0 rtl:rotate-180" />
+            <bdi className="truncate">{label}</bdi>
+        </Button>
+    );
+}
 
 // Ported from Enan's EntityPanel: the bar with the save state and the one way out (EP-B38), then
 // the record. EP-B50: beside it sits one menu for what is done to the record as a whole: copy its link, move it
@@ -65,19 +86,7 @@ export function EntityPanel({
                     aria-hidden={true}
                     className="absolute inset-x-0 top-1.5 mx-auto h-1 w-9 rounded-full bg-text-muted/40 lg:hidden"
                 />
-                {back && (
-                    <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={back.go}
-                        title={t('backTo', { name: back.label })}
-                        aria-label={t('backTo', { name: back.label })}
-                        className="max-w-[45%] min-w-0 shrink gap-1.5 rounded-full bg-accent/12 ps-2 font-medium text-accent hover:bg-accent/20 hover:text-accent"
-                    >
-                        <ArrowLeft aria-hidden={true} className="size-3.5 shrink-0 rtl:rotate-180" />
-                        <bdi className="truncate">{back.label}</bdi>
-                    </Button>
-                )}
+                {back && <BackPill {...back} />}
                 <div className="flex min-w-0 flex-1 items-center gap-2 ps-1 text-xs text-text-muted">
                     {scrolled && <bdi className="min-w-0 truncate text-sm font-medium text-text">{name}</bdi>}
                 </div>

@@ -66,6 +66,15 @@ const mount = (record: CommitteeRecord = committee) =>
     );
 
 describe('CommitteeDetail', () => {
+    it('COMM-B03: a committee whose tasks are all completed links to them', () => {
+        mount({ ...committee, tasks: [], stats: { ...committee.stats, open: 0, completed: 1 } });
+
+        expect(screen.queryByRole('link', { name: /open tasks/ })).toBeNull();
+        expect(screen.getByRole('link', { name: 'View completed tasks (1)' }).getAttribute('href')).toBe(
+            `/tasks?view=completed&committee=${committee.id}&return_to=%2F`,
+        );
+    });
+
     it('COMM-B03 EP-B57: lists the committee’s tasks in the shared sheet and adds a task inline', async () => {
         mount();
 

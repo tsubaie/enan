@@ -9,7 +9,7 @@ use laravel::validation::Sometimes;
 use serde::Serialize;
 
 use crate::actions::{audit, comments};
-use crate::models::{Note, Person, PersonKind, PersonPolicy, Role, Task, User, UserPolicy, ViewerScope};
+use crate::models::{Note, Person, PersonKind, PersonPolicy, Role, Task, TaskStatus, User, UserPolicy, ViewerScope};
 use crate::support::people::{PersonView, search_text};
 use crate::support::search::normalize;
 use crate::support::tasks::{Band, band_of, overdue_before, past_cutoff, today};
@@ -134,6 +134,8 @@ pub struct PersonDetail {
     /// NOTES-B15: the latest notes that mention this person.
     pub recent_notes: Vec<MentioningNote>,
     pub tasks: Vec<AssignedTask>,
+    /// PEOPLE-B03: the completed tasks of theirs the Tasks list's Completed view shows.
+    pub completed_tasks: u64,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
     pub deleted_at: Option<Timestamp>,
@@ -283,6 +285,13 @@ pub async fn detail(person: Person, viewer: &User, can_comment: bool) -> laravel
     };
 
     let open = owned().count().await?;
+    let completed_tasks = Task::query()
+        .filter(
+            Task::owner_id.eq(person.id) & Task::live() & Task::top_level() & Task::status.eq(TaskStatus::Completed),
+        )
+        .filter(Task::directly_visible_to(scope))
+        .count()
+        .await?;
     let past_cutoff = past_cutoff()?;
     let late = owned()
         .filter(Task::due_date.lt(overdue_before(today, past_cutoff)))
@@ -348,6 +357,7 @@ pub async fn detail(person: Person, viewer: &User, can_comment: bool) -> laravel
 
     Ok(PersonDetail {
         tasks,
+        completed_tasks,
         recent_notes,
         activity: audit::history(person.id, person.created_at, "", Vec::new()).await?,
         comments: comments::list("person", person.id, viewer).await?,

@@ -122,6 +122,7 @@ export function EntityPage<T extends Entity, D extends Revised, P extends object
     const desktop = useBreakpoint();
     const moves = usePanelState('detail');
     const page = usePage();
+    const back = readReturn(page.url);
     const facets = props.facets ?? [];
     const lists = useListState(props.listProp, props.filters, [
         ...facets.map((facet) => facet.key),
@@ -171,6 +172,9 @@ export function EntityPage<T extends Entity, D extends Revised, P extends object
 
     const [filtersOpen, setFiltersOpen] = useState(false);
     const { state } = panel;
+    // EP-B57: with no record open, the way back belongs to the list.
+    const listBackLabel = useReturnLabel(panelKey(state) === null ? back : null);
+    const listBack = back && listBackLabel ? { label: listBackLabel, go: () => router.visit(back.href) } : undefined;
     const detail = props.detail && props.detail.id === state.panel ? props.detail : null;
     const total = props.counts[list.state.view];
     // EP-B15: a module that holds nothing under any view is new, whichever view it opens on.
@@ -232,6 +236,7 @@ export function EntityPage<T extends Entity, D extends Revised, P extends object
                             create={panel.create}
                             openFilters={() => setFiltersOpen(true)}
                             facets={facets.length > 0}
+                            back={panelKey(state) === null ? listBack : undefined}
                             layout={props.columns ? { value: layouts.layout, set: layouts.setLayout } : undefined}
                             selection={
                                 selectable
@@ -352,7 +357,7 @@ export function EntityPage<T extends Entity, D extends Revised, P extends object
                         url={`${props.storeUrl}/${detail.id}`}
                         deletedMessage={props.deletedMessage}
                         close={moves.close}
-                        back={readReturn(page.url)}
+                        back={back}
                         guard={guard}
                         readOnly={props.readOnly}
                         render={props.record}

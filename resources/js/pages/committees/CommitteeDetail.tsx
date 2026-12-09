@@ -149,15 +149,27 @@ export function CommitteeDetail({ committee, today, api }: Props) {
                                 {committee.stats.open}
                             </span>
                         )}
-                        {committee.stats.open > 0 && (
-                            <Link
-                                href={`/tasks?view=all&committee=${committee.id}`}
-                                className={cn(quietLink, 'ms-auto')}
-                            >
-                                {t('viewTasks', { count: committee.stats.open })}
-                                <ChevronRight aria-hidden={true} className="size-3.5 rtl:rotate-180" />
-                            </Link>
-                        )}
+                        <span className="ms-auto flex flex-wrap justify-end gap-1">
+                            {committee.stats.open > 0 && (
+                                <Link
+                                    href={returnTo(`/tasks?view=all&committee=${committee.id}`)}
+                                    className={quietLink}
+                                >
+                                    {t('viewTasks', { count: committee.stats.open })}
+                                    <ChevronRight aria-hidden={true} className="size-3.5 rtl:rotate-180" />
+                                </Link>
+                            )}
+                            {/* COMM-B03: completed work is a click away, in the Tasks list's Completed view. */}
+                            {committee.stats.completed > 0 && (
+                                <Link
+                                    href={returnTo(`/tasks?view=completed&committee=${committee.id}`)}
+                                    className={quietLink}
+                                >
+                                    {tasks('viewCompleted', { count: committee.stats.completed })}
+                                    <ChevronRight aria-hidden={true} className="size-3.5 rtl:rotate-180" />
+                                </Link>
+                            )}
+                        </span>
                     </>
                 }
             >
@@ -189,7 +201,7 @@ export function CommitteeDetail({ committee, today, api }: Props) {
                                 </Link>
                             )}
                             {committee.note_count > 0 && (
-                                <Link href={`/notes?committee=${committee.id}`} className={quietLink}>
+                                <Link href={returnTo(`/notes?committee=${committee.id}`)} className={quietLink}>
                                     {t('viewNotes', { count: committee.note_count })}
                                     <ChevronRight aria-hidden={true} className="size-3.5 rtl:rotate-180" />
                                 </Link>

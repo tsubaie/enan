@@ -7,6 +7,7 @@ import { ChoiceSelect } from '@/components/ChoiceSelect';
 import { useGlide } from '@/components/use-glide';
 import { cn } from '@/lib/cn';
 
+import { BackPill, type Back } from './EntityPanel';
 import { EntitySearch } from './EntitySearch';
 import { useCount } from '@/lib/format';
 
@@ -29,6 +30,8 @@ type Props = {
     layout?: { value: Layout; set: (layout: Layout) => void } | undefined;
     /** Offered where the module has a bulk action for selected rows to take. */
     selection?: { selecting: boolean; toggle: () => void } | undefined;
+    /** EP-B57: a list opened from a record's "View all" link offers the way back to it. */
+    back?: Back | undefined;
     /** The bulk bar, on a line of its own under the controls. */
     children?: ReactNode;
 };
@@ -55,6 +58,7 @@ export function EntityToolbar(props: Props) {
     return (
         // EP-B39: the bar wraps, so no control ever sits past the end of the screen.
         <div className="entity-toolbar sticky top-0 z-10 flex min-w-0 flex-wrap items-center gap-2 border-b bg-surface px-3 py-2 lg:py-4 lg:ps-0 lg:pe-6">
+            {props.back && <BackPill {...props.back} />}
             <div className="flex min-w-40 flex-1">
                 <EntitySearch query={state.q} label={searchLabel} search={(q) => change({ q })} />
             </div>

@@ -82,6 +82,7 @@ async fn people_b02_a_card_counts_the_open_and_late_tasks_the_person_owns(app: A
         .equals("people.data.1.open_tasks", 0)
         .equals("detail.open_tasks", 4)
         .equals("detail.late_tasks", 1)
+        .equals("detail.completed_tasks", 1)
         .has_count("detail.tasks", 4)
         .equals("detail.tasks.0.band", "overdue")
         .equals("detail.tasks.1.band", "today")

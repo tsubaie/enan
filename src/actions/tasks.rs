@@ -248,7 +248,9 @@ pub async fn list_page(query: &TaskQuery, per_page: u64) -> laravel::Result<Pagi
     let today = today()?;
     let past_cutoff = past_cutoff()?;
 
-    let rows = narrowed(query, query.view).filter(in_view(query.view, today, past_cutoff));
+    let rows = narrowed(query, query.view)
+        .filter(in_view(query.view, today, past_cutoff))
+        .filter((query.view == TaskView::Completed).then(|| Task::completed_at.ge(completed_since(query))));
 
     let page = ordered(rows, query.view, query.sort)
         .with((Task::owner, Task::committee, Task::source_note))
@@ -301,7 +303,7 @@ pub async fn counts(query: &TaskQuery) -> laravel::Result<TaskCounts> {
     let past_cutoff = past_cutoff()?;
     let late_before = overdue_before(today, past_cutoff);
     let week_end = today.saturating_add(7.days());
-    let completed_since = laravel::now().minus(COMPLETED_DAYS.days());
+    let completed_since = completed_since(query);
     let count = |sum: Option<i64>| u64::try_from(sum.unwrap_or(0)).unwrap_or(0);
 
     // Unfiltered `All` for a scoped viewer includes `subtask_only` parents (`Task::visible_to`),
@@ -918,11 +920,7 @@ fn in_view(view: TaskView, today: Date, past_cutoff: bool) -> Condition {
         TaskView::Overdue => open & Task::due_date.lt(overdue_before(today, past_cutoff)),
         TaskView::Upcoming => open & Task::due_date.gt(today) & Task::due_date.le(today.saturating_add(7.days())),
         TaskView::Snoozed => Task::snoozed(today),
-        TaskView::Completed => {
-            Task::live()
-                & Task::status.eq(TaskStatus::Completed)
-                & Task::completed_at.ge(laravel::now().minus(COMPLETED_DAYS.days()))
-        }
+        TaskView::Completed => Task::live() & Task::status.eq(TaskStatus::Completed),
         TaskView::Closed => Task::live() & Task::status.eq(TaskStatus::Closed),
         TaskView::Trash => Task::trashed(),
     };
@@ -964,6 +962,16 @@ fn ordered(query: Builder<Task>, view: TaskView, sort: Option<TaskSort>) -> Buil
     };
 
     query.order_by(Task::id.desc())
+}
+
+/// TASKS-B04: the whole list keeps the last 90 days; one committee's or one person's keeps them all, so
+/// the completed count their records show is what their link opens.
+fn completed_since(query: &TaskQuery) -> Timestamp {
+    if query.committee.is_some() || query.owner.is_some() {
+        Timestamp::UNIX_EPOCH
+    } else {
+        laravel::now().minus(COMPLETED_DAYS.days()).into()
+    }
 }
 
 fn is_unfiltered(query: &TaskQuery) -> bool {
