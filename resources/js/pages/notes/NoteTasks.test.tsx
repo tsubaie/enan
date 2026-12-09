@@ -44,7 +44,7 @@ describe('NoteTasks', () => {
         mount();
 
         expect(screen.getByRole('link', { name: 'Call the bank' }).getAttribute('href')).toBe(
-            '/tasks?view=all&panel=a&return_to=%2Fnotes%3Fpanel%3Dn&return_label=Board+meeting',
+            '/tasks?view=all&panel=a&return_to=%2Fnotes%3Fpanel%3Dn',
         );
         expect(screen.getByText('1 open, 1 done')).toBeTruthy();
         expect(screen.getByRole('checkbox', { name: 'Reopen Send the pack' })).toBeTruthy();

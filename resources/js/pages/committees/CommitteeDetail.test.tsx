@@ -70,7 +70,7 @@ describe('CommitteeDetail', () => {
         mount();
 
         expect(screen.getByRole('link', { name: 'Review the charter' }).getAttribute('href')).toBe(
-            `/tasks?view=all&panel=${committee.tasks[0]?.id}&return_to=%2F&return_label=Audit+Committee`,
+            `/tasks?view=all&panel=${committee.tasks[0]?.id}&return_to=%2F`,
         );
 
         const input = screen.getByRole('textbox', { name: 'Task title' });

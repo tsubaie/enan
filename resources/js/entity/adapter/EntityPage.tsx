@@ -40,13 +40,14 @@ import type {
     SortOption,
     View,
 } from '../core/types';
-import { panelKey, readReturn, type ReturnLink } from '../core/url-state';
+import { panelKey, readReturn } from '../core/url-state';
 import { useSelection } from '../core/use-selection';
 import { useStaleList } from './stale-list';
 import { useBreakpoint } from './useBreakpoint';
 import { useBulkRemove } from './useBulkRemove';
 import { useLayout } from './useLayout';
 import { useListState, type AppliedFilters } from './useListState';
+import { useReturnLabel } from './useReturnTo';
 import { useNeighbours } from './useNeighbours';
 import { usePanelState } from './usePanelState';
 import { useRecord, type Leave } from './useRecord';
@@ -433,7 +434,7 @@ type RecordProps<D extends Revised, P extends object> = {
     deletedMessage: string;
     close: () => void;
     /** EP-B57: the record this one was opened from. */
-    back: ReturnLink | null;
+    back: ReturnType<typeof readReturn>;
     /** Hands the page the way to leave this record without losing a save (EP-B11). */
     guard: { current: Leave };
     readOnly?: ((record: D) => boolean) | undefined;
@@ -446,6 +447,8 @@ type RecordProps<D extends Revised, P extends object> = {
 function RecordPanel<D extends Revised, P extends object>(props: RecordProps<D, P>) {
     const t = useTranslations('common');
     const { record, guard, back } = props;
+    // A link opened in another tab, or shared, names the module rather than the record (EP-B57).
+    const backLabel = useReturnLabel(back?.href ?? null);
     const api = useRecord<D, P>(record, {
         listProp: props.listProp,
         url: props.url,
@@ -480,7 +483,11 @@ function RecordPanel<D extends Revised, P extends object>(props: RecordProps<D, 
             name={props.name}
             saving={api.state}
             close={() => api.leave(props.close)}
-            back={back ? { label: back.label, go: () => api.leave(() => router.visit(back.href)) } : undefined}
+            back={
+                back
+                    ? { label: backLabel ?? t(back.page), go: () => api.leave(() => router.visit(back.href)) }
+                    : undefined
+            }
             pending={api.acting}
             remove={record.deleted_at || record.can_delete === false ? undefined : () => void api.remove()}
             actions={record.deleted_at ? undefined : props.actions?.(record, recordApi)}

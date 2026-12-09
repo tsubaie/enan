@@ -75,45 +75,46 @@ export function showAllUrl(url: string, facets: string[] = []): string {
     return `${target.pathname}${target.search}`;
 }
 
-/** EP-B57: the record a panel was opened from, to go back to. */
-export type ReturnLink = { href: string; label: string };
-
 const RETURN_TO = 'return_to';
-const RETURN_LABEL = 'return_label';
-const RECORD_PAGES = ['/committees', '/kpis', '/notes', '/people', '/tasks'];
+/** EP-B57: the pages a way back may lead to, each named by its key in `common`. */
+export const RECORD_PAGES = ['committees', 'kpis', 'notes', 'people', 'tasks'] as const;
+export type RecordPage = (typeof RECORD_PAGES)[number];
 
 function dropReturn(target: URL) {
     target.searchParams.delete(RETURN_TO);
-    target.searchParams.delete(RETURN_LABEL);
 }
 
-/** EP-B57: a link to `href` that remembers the record at `from`, named `label`, as the way back. */
-export function withReturn(href: string, from: string, label: string): string {
-    const target = new URL(href, base);
-    const origin = new URL(from, base);
+/** EP-B57: the address of the record at `url`, without the way back it was itself opened with. */
+export function returnOrigin(url: string): string {
+    const target = new URL(url, base);
 
-    // One step back, never a chain of them.
-    dropReturn(origin);
-    target.searchParams.set(RETURN_TO, `${origin.pathname}${origin.search}`);
-    target.searchParams.set(RETURN_LABEL, label);
+    dropReturn(target);
+
+    return `${target.pathname}${target.search}`;
+}
+
+/** EP-B57: a link to `href` that remembers the record at `from` as the way back, one step only. */
+export function withReturn(href: string, from: string): string {
+    const target = new URL(href, base);
+
+    target.searchParams.set(RETURN_TO, returnOrigin(from));
 
     return `${target.pathname}${target.search}`;
 }
 
 /** EP-B57: the way back the address names, when it is one of this app's record pages. */
-export function readReturn(url: string): ReturnLink | null {
-    const query = new URL(url, base).searchParams;
-    const href = query.get(RETURN_TO) ?? '';
-    const label = (query.get(RETURN_LABEL) ?? '').trim().slice(0, 120);
+export function readReturn(url: string): { href: string; page: RecordPage } | null {
+    const href = new URL(url, base).searchParams.get(RETURN_TO) ?? '';
     // A path of this app, never another site: no scheme, no `//` host, no backslash browsers read as `/`.
     const internal = /^\/[a-z]/.test(href) && !/[\\\s]/.test(href) && href.length <= 512;
     const target = internal ? new URL(href, base) : null;
+    const page = RECORD_PAGES.find((name) => target?.pathname === `/${name}`);
 
-    if (!target || target.origin !== base || !RECORD_PAGES.includes(target.pathname) || !label) {
+    if (!target || target.origin !== base || !page) {
         return null;
     }
 
-    return { href: `${target.pathname}${target.search}`, label };
+    return { href: `${target.pathname}${target.search}`, page };
 }
 
 /** EP-B57: the address to share, without the way back that belongs to this reader's path. */

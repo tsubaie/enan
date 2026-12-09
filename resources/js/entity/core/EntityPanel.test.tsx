@@ -60,7 +60,7 @@ it('EP-B57: a record opened from another offers the way back, and its copied lin
     const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue();
 
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
-    window.history.replaceState(null, '', '/notes?panel=n1&return_to=%2Fcommittees%3Fpanel%3Dc1&return_label=Audit');
+    window.history.replaceState(null, '', '/notes?panel=n1&return_to=%2Fcommittees%3Fpanel%3Dc1');
 
     renderWithMessages(
         <ToastHost label="Notifications" closeLabel="Close">
