@@ -1,0 +1,77 @@
+# The browser journeys (e2e/) entirely in Docker: the image built from this checkout on an empty
+# database, and Playwright in its own image. Run with `scripts/build/e2e-docker.sh`; nothing is
+# installed on the machine.
+name: enan-e2e
+services:
+    postgres:
+        image: postgres:19
+        environment:
+            POSTGRES_USER: enan
+            POSTGRES_DB: enan
+            POSTGRES_HOST_AUTH_METHOD: trust
+        tmpfs: [/var/lib/postgresql]
+        healthcheck:
+            test: ['CMD-SHELL', 'pg_isready -U enan -d enan']
+            interval: 2s
+            timeout: 5s
+            retries: 30
+
+    redis:
+        image: redis:8-alpine
+        healthcheck:
+            test: ['CMD', 'redis-cli', 'ping']
+            interval: 2s
+            timeout: 5s
+            retries: 30
+
+    app:
+        build: .
+        environment:
+            APP_ENV: production
+            APP_DEBUG: 'false'
+            APP_KEY: ${E2E_APP_KEY:?run scripts/build/e2e-docker.sh}
+            # localhost: production cookies are sent over plain HTTP to localhost alone.
+            APP_URL: http://localhost:8000
+            DB_CONNECTION: postgres
+            DATABASE_URL: postgres://enan@postgres/enan
+            CACHE_STORE: redis_failover
+            REDIS_URL: redis://redis:6379
+            ADMIN_EMAIL: &email e2e@example.com
+            ADMIN_PASSWORD: &password e2e-only-0123456789abc
+        depends_on:
+            postgres:
+                condition: service_healthy
+            redis:
+                condition: service_healthy
+        healthcheck:
+            test: ['CMD-SHELL', 'curl -sf http://localhost:8000/health | grep -q "\"db\":true"']
+            interval: 2s
+            timeout: 5s
+            retries: 90
+
+    playwright:
+        image: mcr.microsoft.com/playwright:v${PLAYWRIGHT_VERSION:?run scripts/build/e2e-docker.sh}-noble
+        # The app's own network, so the journeys reach it at localhost like a browser on the host.
+        network_mode: service:app
+        ipc: host
+        user: ${E2E_USER:-1000:1000}
+        environment:
+            HOME: /tmp
+            E2E_BASE_URL: http://localhost:8000
+            E2E_EMAIL: *email
+            E2E_PASSWORD: *password
+        volumes:
+            - ./e2e:/src/e2e:ro
+            - ./playwright.config.ts:/src/playwright.config.ts:ro
+            - ./test-results:/results
+        entrypoint:
+            - sh
+            - -c
+            - >-
+                cp -r /src /tmp/run && cd /tmp/run && npm init -y >/dev/null
+                && npm install --no-save --no-audit --no-fund @playwright/test@$PLAYWRIGHT_VERSION >/dev/null
+                && npx playwright test --output /results/e2e "$$@"
+            - e2e
+        depends_on:
+            app:
+                condition: service_healthy
