@@ -132,6 +132,7 @@ npm run types:check
 npm run check
 npm run test
 npm run build
+npm run test:e2e:docker   # the browser journeys, entirely in Docker
 ```
 
 Every commit of `main` that passes the Gate is published as `ghcr.io/tsubaie/enan:edge`. A release is a calendar version, `YYYY.M.N`: run the **Prepare release** workflow by hand and it sets the version, tags it, and the **Release** workflow publishes `:YYYY.M.N`, `:YYYY.M`, `:YYYY` and `:latest` for linux/amd64 and linux/arm64.
