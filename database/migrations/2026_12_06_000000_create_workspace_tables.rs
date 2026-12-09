@@ -1,6 +1,6 @@
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     // Search is "contains" over each module's `search_text`, which only a trigram index can serve...
     tx.query("CREATE EXTENSION IF NOT EXISTS pg_trgm").statement().await?;
 

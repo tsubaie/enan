@@ -1,6 +1,6 @@
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     for sql in [
         "ALTER TABLE committee_members ADD COLUMN name VARCHAR(500) NOT NULL DEFAULT ''",
         "UPDATE committee_members cm SET name = p.full_name FROM people p WHERE cm.person_id = p.id",
