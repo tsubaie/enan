@@ -1,5 +1,5 @@
 import type { InfiniteScrollRef } from '@inertiajs/core';
-import { Head, InfiniteScroll } from '@inertiajs/react';
+import { Head, InfiniteScroll, router, usePage } from '@inertiajs/react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
 
@@ -40,7 +40,7 @@ import type {
     SortOption,
     View,
 } from '../core/types';
-import { panelKey } from '../core/url-state';
+import { panelKey, readReturn, type ReturnLink } from '../core/url-state';
 import { useSelection } from '../core/use-selection';
 import { useStaleList } from './stale-list';
 import { useBreakpoint } from './useBreakpoint';
@@ -120,6 +120,7 @@ export function EntityPage<T extends Entity, D extends Revised, P extends object
     const t = useTranslations('common');
     const desktop = useBreakpoint();
     const moves = usePanelState('detail');
+    const page = usePage();
     const facets = props.facets ?? [];
     const lists = useListState(props.listProp, props.filters, [
         ...facets.map((facet) => facet.key),
@@ -350,6 +351,7 @@ export function EntityPage<T extends Entity, D extends Revised, P extends object
                         url={`${props.storeUrl}/${detail.id}`}
                         deletedMessage={props.deletedMessage}
                         close={moves.close}
+                        back={readReturn(page.url)}
                         guard={guard}
                         readOnly={props.readOnly}
                         render={props.record}
@@ -430,6 +432,8 @@ type RecordProps<D extends Revised, P extends object> = {
     url: string;
     deletedMessage: string;
     close: () => void;
+    /** EP-B57: the record this one was opened from. */
+    back: ReturnLink | null;
     /** Hands the page the way to leave this record without losing a save (EP-B11). */
     guard: { current: Leave };
     readOnly?: ((record: D) => boolean) | undefined;
@@ -441,7 +445,7 @@ type RecordProps<D extends Revised, P extends object> = {
 // The open record: its saves, its delete and restore, and what the reader is told about each.
 function RecordPanel<D extends Revised, P extends object>(props: RecordProps<D, P>) {
     const t = useTranslations('common');
-    const { record, guard } = props;
+    const { record, guard, back } = props;
     const api = useRecord<D, P>(record, {
         listProp: props.listProp,
         url: props.url,
@@ -476,6 +480,7 @@ function RecordPanel<D extends Revised, P extends object>(props: RecordProps<D, 
             name={props.name}
             saving={api.state}
             close={() => api.leave(props.close)}
+            back={back ? { label: back.label, go: () => api.leave(() => router.visit(back.href)) } : undefined}
             pending={api.acting}
             remove={record.deleted_at || record.can_delete === false ? undefined : () => void api.remove()}
             actions={record.deleted_at ? undefined : props.actions?.(record, recordApi)}

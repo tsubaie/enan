@@ -11,6 +11,7 @@ import { RecordTitleField, recordTitle } from '@/components/RecordTitleField';
 import { TextValue } from '@/components/TextValue';
 import { useNotice } from '@/components/Toast';
 import { useAction } from '@/entity/adapter/useAction';
+import { useReturnTo } from '@/entity/adapter/useReturnTo';
 import type { RecordApi } from '@/entity/core/types';
 import { cn } from '@/lib/cn';
 import { usePlainDate } from '@/lib/format';
@@ -34,6 +35,7 @@ const quietLink =
 export function CommitteeDetail({ committee, today, api }: Props) {
     const t = useTranslations('committees');
     const common = useTranslations('common');
+    const returnTo = useReturnTo(committee.name);
     const errors = useTranslations('errors');
     const tasks = useTranslations('tasks');
     const notes = useTranslations('notes');
@@ -161,6 +163,7 @@ export function CommitteeDetail({ committee, today, api }: Props) {
             >
                 <LinkedTasks
                     tasks={committee.tasks}
+                    from={committee.name}
                     today={today}
                     add={open ? addTask : undefined}
                     addLabel={tasks('title')}
@@ -202,7 +205,7 @@ export function CommitteeDetail({ committee, today, api }: Props) {
                         {committee.notes.map((note) => (
                             <li key={note.id} className="min-w-0">
                                 <Link
-                                    href={`/notes?panel=${note.id}`}
+                                    href={returnTo(`/notes?panel=${note.id}`)}
                                     className="flex min-h-10 min-w-0 items-center gap-2.5 px-3 py-1.5 text-sm outline-none transition-colors hover:bg-text/[0.04] focus-visible:ring-3 focus-visible:ring-ring/50"
                                 >
                                     <NotebookPen aria-hidden={true} className="size-3.5 shrink-0 text-text-muted/70" />

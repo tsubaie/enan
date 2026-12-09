@@ -66,11 +66,11 @@ const mount = (record: CommitteeRecord = committee) =>
     );
 
 describe('CommitteeDetail', () => {
-    it('COMM-B03: lists the committee’s tasks in the shared sheet and adds a task inline', async () => {
+    it('COMM-B03 EP-B57: lists the committee’s tasks in the shared sheet and adds a task inline', async () => {
         mount();
 
         expect(screen.getByRole('link', { name: 'Review the charter' }).getAttribute('href')).toBe(
-            `/tasks?view=all&panel=${committee.tasks[0]?.id}`,
+            `/tasks?view=all&panel=${committee.tasks[0]?.id}&return_to=%2F&return_label=Audit+Committee`,
         );
 
         const input = screen.getByRole('textbox', { name: 'Task title' });

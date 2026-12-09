@@ -16,10 +16,12 @@ vi.mock('@/entity/adapter/useAction', async () => ({
 vi.mock('@inertiajs/react', () => ({
     Link: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a>,
     router: { reload: vi.fn<() => void>() },
+    usePage: () => ({ url: '/notes?panel=n', props: {} }),
 }));
 
 const note = {
     id: 'n',
+    title: 'Board meeting',
     deleted_at: null,
     tasks: [
         { id: 'a', revision: 1, title: 'Call the bank', status: 'inbox' },
@@ -38,11 +40,11 @@ beforeEach(() => act_.mockReset().mockResolvedValue());
 afterEach(cleanup);
 
 describe('NoteTasks', () => {
-    it('NOTES-B09: the note lists its tasks, each a way to its record, with how many are done', () => {
+    it('NOTES-B09 EP-B57: the note lists its tasks, each a way to its record and back, with how many are done', () => {
         mount();
 
         expect(screen.getByRole('link', { name: 'Call the bank' }).getAttribute('href')).toBe(
-            '/tasks?view=all&panel=a',
+            '/tasks?view=all&panel=a&return_to=%2Fnotes%3Fpanel%3Dn&return_label=Board+meeting',
         );
         expect(screen.getByText('1 open, 1 done')).toBeTruthy();
         expect(screen.getByRole('checkbox', { name: 'Reopen Send the pack' })).toBeTruthy();

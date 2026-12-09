@@ -71,3 +71,8 @@ export function Form({
 export function Link(props: AnchorHTMLAttributes<HTMLAnchorElement>) {
     return <a {...props} />;
 }
+
+/** The page as a component sees it: the test's own address, and no shared props. */
+export function usePage() {
+    return { url: `${window.location.pathname}${window.location.search}`, props: {} };
+}

@@ -62,6 +62,7 @@ export function NoteTasks({ note, attachable }: Props) {
         >
             <LinkedTasks
                 tasks={note.tasks}
+                from={note.title}
                 add={locked ? undefined : (title) => run('post', url, { title })}
                 addLabel={t('taskTitle')}
                 addPlaceholder={t('addTask')}

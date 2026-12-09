@@ -13,6 +13,7 @@
         "save": "Save changes",
         "saving": "Saving…",
         "saved": "Saved",
+        "backTo": "Back to {name}",
         "close": "Close",
         "cancel": "Cancel",
         "delete": "Move to trash",

@@ -54,3 +54,27 @@ it('EP-B37: a record in the trash is not offered the trash again', async () => {
 
     expect(screen.queryByRole('menuitem', { name: 'Move to trash' })).toBeNull();
 });
+
+it('EP-B57: a record opened from another offers the way back, and its copied link leaves it out', async () => {
+    const go = vi.fn<() => void>();
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue();
+
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    window.history.replaceState(null, '', '/notes?panel=n1&return_to=%2Fcommittees%3Fpanel%3Dc1&return_label=Audit');
+
+    renderWithMessages(
+        <ToastHost label="Notifications" closeLabel="Close">
+            <EntityPanel name="Minutes" close={() => {}} back={{ label: 'Audit Committee', go }}>
+                <h2>Minutes</h2>
+            </EntityPanel>
+        </ToastHost>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Audit Committee' }));
+    expect(go).toHaveBeenCalledOnce();
+
+    await choose('Copy link');
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(`${window.location.origin}/notes?panel=n1`);
+
+    window.history.replaceState(null, '', '/');
+});
