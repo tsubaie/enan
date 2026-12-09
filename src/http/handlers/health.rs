@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use laravel::config::queue::ConnectionConfig;
 use laravel::prelude::*;
 use laravel::{db, redis};
@@ -30,11 +32,12 @@ pub async fn show() -> Response {
     }
 }
 
+// The updater gives /health five seconds, so a stalled Redis must not hold the answer that long.
 async fn answers(connection: &str) -> bool {
     let Ok(redis) = redis::connection(connection) else {
         return false;
     };
-    let pong: laravel::Result<String> = redis.command("PING").await;
+    let pong = tokio::time::timeout(Duration::from_secs(1), redis.command::<String>("PING")).await;
 
-    pong.is_ok()
+    matches!(pong, Ok(Ok(_)))
 }
