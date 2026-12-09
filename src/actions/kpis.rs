@@ -1,5 +1,5 @@
 use std::cmp::Ordering;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use laravel::auth::Authorizable;
 use laravel::db::{self, Builder};
@@ -824,7 +824,7 @@ async fn measured(query: &KpiQuery) -> laravel::Result<Vec<Ranked>> {
         .collect();
 
     let mut readings: HashMap<Uuid, Vec<Point>> = HashMap::new();
-    for reading in status_readings(&kpi_ids, &hidden, at.today).get().await? {
+    for reading in status_readings(&kpi_ids, &hidden, at.today).await? {
         readings.entry(reading.kpi_id).or_default().push(point(&reading));
     }
 
@@ -876,7 +876,7 @@ async fn measured(query: &KpiQuery) -> laravel::Result<Vec<Ranked>> {
 /// year, which holds this period and the one before at every cadence, and each KPI's latest
 /// reading when it is older than that. Reading only these keeps a list's cost flat as years of
 /// readings pile up.
-fn status_readings(kpi_ids: &[Uuid], hidden: &[Uuid], today: Date) -> Builder<KpiReading> {
+async fn status_readings(kpi_ids: &[Uuid], hidden: &[Uuid], today: Date) -> laravel::Result<Vec<KpiReading>> {
     let since = Date::new(today.year() - 1, 1, 1).expect("1 January is a date");
     let visible = |table: &str| {
         let live = db::col(format!("{table}.deleted_at")).is_null();
@@ -885,23 +885,29 @@ fn status_readings(kpi_ids: &[Uuid], hidden: &[Uuid], today: Date) -> Builder<Kp
             false => live | db::col(format!("{table}.deleted_op_id")).is_in(hidden),
         }
     };
-    let candidates = || {
+    let of = |kpi_ids: &[Uuid]| {
         KpiReading::query()
             .filter(KpiReading::kpi_id.is_in(kpi_ids) & KpiReading::reading_date.le(today))
             .filter(visible("kpi_readings"))
     };
-    let newer = db::table("kpi_readings as newer")
-        .filter(db::col("newer.kpi_id").eq(db::col("kpi_readings.kpi_id")))
-        .filter(db::col("newer.reading_date").gt(db::col("kpi_readings.reading_date")))
-        .filter(db::col("newer.reading_date").le(today))
-        .filter(visible("newer"));
 
-    db::union_all([
-        candidates().filter(KpiReading::reading_date.ge(since)),
-        candidates()
-            .filter(KpiReading::reading_date.lt(since))
-            .filter(!db::exists(newer)),
-    ])
+    let mut readings = of(kpi_ids).filter(KpiReading::reading_date.ge(since)).get().await?;
+
+    // Only a KPI unread since then needs its latest older reading, and the search for it is
+    // costly, so the others are left out of it.
+    let read: HashSet<Uuid> = readings.iter().map(|reading| reading.kpi_id).collect();
+    let unread: Vec<Uuid> = kpi_ids.iter().copied().filter(|id| !read.contains(id)).collect();
+    if !unread.is_empty() {
+        let newer = db::table("kpi_readings as newer")
+            .filter(db::col("newer.kpi_id").eq(db::col("kpi_readings.kpi_id")))
+            .filter(db::col("newer.reading_date").gt(db::col("kpi_readings.reading_date")))
+            .filter(db::col("newer.reading_date").le(today))
+            .filter(visible("newer"));
+
+        readings.extend(of(&unread).filter(!db::exists(newer)).get().await?);
+    }
+
+    Ok(readings)
 }
 
 fn in_view(row: &KpiRow, view: KpiView) -> bool {
