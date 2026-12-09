@@ -92,6 +92,43 @@ async fn admin_b12_create_backup_queues_the_job(app: Application) -> laravel::Re
 }
 
 #[laravel::test]
+async fn admin_b12_a_backup_in_progress_is_not_started_twice(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let queue = queue::fake();
+    let create = async || {
+        app.post(route!(handler::store)?)
+            .from("/")
+            .acting_as(&admin)
+            .await
+            .assert_redirect_back_without_errors();
+
+        Ok::<_, laravel::Error>(())
+    };
+    let in_progress = async |expected: bool| {
+        app.get(route!(handler::index)?)
+            .acting_as(&admin)
+            .await
+            .assert_inertia()
+            .equals("in_progress", expected);
+
+        Ok::<_, laravel::Error>(())
+    };
+
+    in_progress(false).await?;
+    create().await?;
+    create().await?;
+    queue.assert_pushed_times::<CreateBackup>(1);
+    in_progress(true).await?;
+
+    // A run clears the flag even when it fails: here `pg_dump` is missing and so is docker.
+    let _processes = process::fake().with("*", process::result().failed_to_start(std::io::ErrorKind::NotFound));
+    app.job(CreateBackup { requested_by: None }).await.assert_failed();
+    in_progress(false).await?;
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn admin_b12_only_a_folder_whose_manifest_and_sizes_agree_is_a_backup(_app: Application) -> laravel::Result<()> {
     let dir = scratch("list");
     let good = fake_backup(&dir, "one");

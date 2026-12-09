@@ -6,12 +6,13 @@ use std::time::Duration;
 
 use laravel::process::Process;
 use laravel::str::{self, Uuid};
+use laravel::time::ToSpan;
 use serde::Serialize;
 use serde_json::json;
 
 use crate::actions::{audit, settings};
 use crate::config::services::Operations;
-use crate::models::{AuditEntry, Backup, BackupFile, QueuedJob, User};
+use crate::models::{AuditEntry, Backup, BackupFile, User};
 use crate::support::digest::sha256_file;
 
 const MANIFEST: &str = "manifest.json";
@@ -462,12 +463,21 @@ pub async fn delete(actor: &User, dir: &Path, id: &str) -> laravel::Result<bool>
     Ok(true)
 }
 
-/// ADMIN-B12: whether a backup job is currently queued or running.
+const IN_PROGRESS: &str = "backups:in_progress";
+
+/// ADMIN-B12: marks a backup as queued or running; `false` when one already is. The lifetime only
+/// matters when a worker dies mid-backup...
+pub async fn claim() -> laravel::Result<bool> {
+    laravel::cache::add(IN_PROGRESS, true, 1.hour()).await
+}
+
+/// ADMIN-B12: whether a backup is queued or running.
 pub async fn in_progress() -> laravel::Result<bool> {
-    QueuedJob::query()
-        .filter(QueuedJob::payload.like("%CreateBackup%"))
-        .exists()
-        .await
+    laravel::cache::has(IN_PROGRESS).await
+}
+
+pub async fn finished() -> laravel::Result<()> {
+    laravel::cache::forget(IN_PROGRESS).await.map(drop)
 }
 
 /// ADMIN-B44: the backup's folder as one archive, only when it verifies as a restore would require.

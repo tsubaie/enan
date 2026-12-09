@@ -26,10 +26,16 @@ pub async fn index(user: Authenticated<User>, request: Request) -> laravel::Resu
 pub async fn store(user: Authenticated<User>) -> laravel::Result<Redirect> {
     user.authorize(BackupPolicy::create, ()).await?;
 
-    laravel::queue::dispatch(CreateBackup {
-        requested_by: Some(user.id),
-    })
-    .await?;
+    if backups::claim().await? {
+        let queued = laravel::queue::dispatch(CreateBackup {
+            requested_by: Some(user.id),
+        })
+        .await;
+        if queued.is_err() {
+            backups::finished().await?;
+        }
+        queued?;
+    }
 
     inertia::flash("status", "backup-started")?;
 

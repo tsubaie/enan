@@ -551,6 +551,7 @@
         "auditEntity_tag": "وسم",
         "jobState_queued": "في الانتظار",
         "jobState_running": "قيد التشغيل",
+        "jobState_delayed": "مؤجلة",
         "jobState_succeeded": "تمّت",
         "jobState_failed": "فشلت",
         "jobState_completed": "مكتملة",
