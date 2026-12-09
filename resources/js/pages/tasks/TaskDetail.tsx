@@ -3,6 +3,7 @@ import { NotebookPen, RotateCcw, XCircle } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 
 import { MenuItem } from '@/components/Menu';
+import { useReturnTo } from '@/entity/adapter/useReturnTo';
 import { Property, PropertySheet } from '@/components/Property';
 import { RecordTextField } from '@/components/RecordTextField';
 import { RecordTitleField, recordTitle } from '@/components/RecordTitleField';
@@ -37,6 +38,7 @@ type Props = {
 // The record reads as a record (EP-B25): the title is its heading and the place it is edited, the
 // properties are facts that become controls on contact, and each change saves on its own.
 export function TaskDetail({ task, today, people, committees, api, me, mentionable }: Props) {
+    const returnTo = useReturnTo(task.title);
     const t = useTranslations('tasks');
     const common = useTranslations('common');
     const comments = useComments('task', task.id, 'tasks');
@@ -96,7 +98,9 @@ export function TaskDetail({ task, today, people, committees, api, me, mentionab
             {/* TASKS-B22: where the task came from, and the way back to it. */}
             {task.source_note && (
                 <Link
-                    href={`/notes?${task.source_note.deleted ? 'view=trash&' : ''}panel=${task.source_note.id}`}
+                    href={returnTo(
+                        `/notes?${task.source_note.deleted ? 'view=trash&' : ''}panel=${task.source_note.id}`,
+                    )}
                     className="-mt-4 inline-flex max-w-full items-center gap-1.5 justify-self-start rounded-full px-2 py-1 text-xs text-text-muted outline-none hover:bg-text/8 hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50"
                 >
                     <NotebookPen aria-hidden={true} className="size-3.5 shrink-0" />

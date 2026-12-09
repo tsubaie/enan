@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { Button } from '@/components/Button';
+import { useReturnTo } from '@/entity/adapter/useReturnTo';
 import { ChoiceSelect } from '@/components/ChoiceSelect';
 import { DatePicker } from '@/components/DatePicker';
 import { Dialog, DialogContent, DialogTitle } from '@/components/Dialog';
@@ -140,6 +141,7 @@ export function CommitteeDecisions({ committee, today, readOnly, canAddTask }: P
                         <DecisionRow
                             key={decision.id}
                             decision={decision}
+                            from={committee.name}
                             readOnly={readOnly}
                             canAddTask={canAddTask}
                             onUpdate={(patch) => updateDecision(decision, patch)}
@@ -316,6 +318,7 @@ function LogDecisionForm({
 
 function DecisionRow({
     decision,
+    from,
     readOnly,
     canAddTask,
     onUpdate,
@@ -323,6 +326,8 @@ function DecisionRow({
     onAddTask,
 }: {
     decision: CommitteeDecision;
+    /** EP-B57: the committee's name, which its source note's panel offers to go back to. */
+    from: string;
     readOnly: boolean;
     canAddTask: boolean;
     onUpdate: (patch: Record<string, unknown>) => Promise<boolean>;
@@ -332,6 +337,7 @@ function DecisionRow({
     const t = useTranslations('committees');
     const common = useTranslations('common');
     const date = usePlainDate();
+    const returnTo = useReturnTo(from);
     const [addingTask, setAddingTask] = useState(false);
     const [taskTitle, setTaskTitle] = useState('');
     const [savingTask, setSavingTask] = useState(false);
@@ -422,7 +428,7 @@ function DecisionRow({
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
                 {decision.source_note && (
                     <Link
-                        href={`/notes?panel=${decision.source_note.id}`}
+                        href={returnTo(`/notes?panel=${decision.source_note.id}`)}
                         className="inline-flex min-w-0 items-center gap-1 rounded-full outline-none transition-colors hover:text-accent focus-visible:ring-3 focus-visible:ring-ring/50"
                     >
                         <NotebookPen className="size-3 shrink-0" aria-hidden={true} />

@@ -4,6 +4,7 @@ import { useRef } from 'react';
 import { useTranslations, useLocale } from 'use-intl';
 
 import { Avatar } from '@/components/Avatar';
+import { useReturnTo } from '@/entity/adapter/useReturnTo';
 import { Button } from '@/components/Button';
 import { DatePicker } from '@/components/DatePicker';
 import { MarkdownField } from '@/components/markdown/MarkdownField';
@@ -75,6 +76,7 @@ function useNoteAction() {
 // facts; the tags; then the content in its window (NoteWindow), which is where a note is read and
 // written, in the record or maximized (NOTES-B28).
 export function NoteDetail({ note, today, tags, people, committees, attachable, api }: Props) {
+    const returnTo = useReturnTo(note.title);
     const t = useTranslations('notes');
     const common = useTranslations('common');
     const locale = useLocale();
@@ -218,7 +220,7 @@ export function NoteDetail({ note, today, tags, people, committees, attachable, 
                         {note.participants.map((person) => (
                             <li key={person.id} className="min-w-0">
                                 <Link
-                                    href={`/people?panel=${person.id}`}
+                                    href={returnTo(`/people?panel=${person.id}`)}
                                     className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border/60 py-0.5 ps-0.5 pe-2.5 text-xs outline-none hover:bg-text/8 focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:min-h-9"
                                 >
                                     <Avatar
