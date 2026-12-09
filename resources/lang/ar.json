@@ -789,6 +789,7 @@
         "convert": "تحويل إلى مهمة مستقلة",
         "completedHint": "أعد فتح المهمة باستخدام مربع الاختيار لتعديلها.",
         "assignedTasks": "المهام المسندة",
+        "viewCompleted": "عرض المهام المكتملة ({count, number, integer})",
         "viewAssigned": "عرض جميع المهام المسندة ({count, number, integer})",
         "tomorrow": "غدًا",
         "yesterday": "أمس",

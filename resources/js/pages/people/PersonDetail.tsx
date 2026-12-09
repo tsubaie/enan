@@ -158,7 +158,7 @@ export function PersonDetail({ person, today, tags, api, me, mentionable }: Prop
                 </RecordSection>
             </fieldset>
             {(person.account !== null || person.can_grant_access) && <WorkspaceAccess person={person} />}
-            {person.tasks.length > 0 && <AssignedTasks person={person} today={today} />}
+            {(person.tasks.length > 0 || person.completed_tasks > 0) && <AssignedTasks person={person} today={today} />}
             {person.recent_notes.length > 0 && <MentioningNotes person={person} today={today} />}
             <EntityComments
                 comments={person.comments}
@@ -362,6 +362,9 @@ function MarkEditor({ person, save }: { person: PersonRecord; save: (patch: Pers
     );
 }
 
+const moreLink =
+    'inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs text-text-muted outline-none hover:bg-text/8 hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50';
+
 // PEOPLE-B03: the open tasks this person holds, the most pressing first, each opening its own record.
 function AssignedTasks({ person, today }: { person: PersonRecord; today: string }) {
     const returnTo = useReturnTo(person.full_name);
@@ -422,13 +425,21 @@ function AssignedTasks({ person, today }: { person: PersonRecord; today: string 
                     );
                 })}
             </ul>
-            <Link
-                href={`/tasks?view=all&owner=${person.id}`}
-                className="ms-11 inline-flex items-center gap-1 justify-self-start rounded-full px-2 py-1 text-xs text-text-muted outline-none hover:bg-text/8 hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50"
-            >
-                {t('viewAssigned', { count: person.open_tasks })}
-                <ChevronRight aria-hidden={true} className="size-3.5 rtl:rotate-180" />
-            </Link>
+            <span className="ms-11 flex flex-wrap gap-1">
+                {person.open_tasks > 0 && (
+                    <Link href={returnTo(`/tasks?view=all&owner=${person.id}`)} className={moreLink}>
+                        {t('viewAssigned', { count: person.open_tasks })}
+                        <ChevronRight aria-hidden={true} className="size-3.5 rtl:rotate-180" />
+                    </Link>
+                )}
+                {/* PEOPLE-B03: their completed work, in the Tasks list's Completed view. */}
+                {person.completed_tasks > 0 && (
+                    <Link href={returnTo(`/tasks?view=completed&owner=${person.id}`)} className={moreLink}>
+                        {t('viewCompleted', { count: person.completed_tasks })}
+                        <ChevronRight aria-hidden={true} className="size-3.5 rtl:rotate-180" />
+                    </Link>
+                )}
+            </span>
         </RecordSection>
     );
 }
@@ -464,7 +475,7 @@ function MentioningNotes({ person, today }: { person: PersonRecord; today: strin
                 ))}
             </ul>
             <Link
-                href={`/notes?person=${person.id}`}
+                href={returnTo(`/notes?person=${person.id}`)}
                 className="inline-flex items-center gap-1 justify-self-start rounded-full px-2 py-1 text-xs text-text-muted outline-none hover:bg-text/8 hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50"
             >
                 {t('viewNotes', { count: person.note_count })}

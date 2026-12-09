@@ -38,6 +38,29 @@ describe('the list bar', () => {
         expect(openFilters).toHaveBeenCalledOnce();
     });
 
+    it('EP-B57: a list opened from a record offers the way back to it', () => {
+        const go = vi.fn<() => void>();
+        const noop = () => {};
+
+        renderWithMessages(
+            <EntityToolbar
+                state={{ view: 'completed', q: '', sort: '', facets: {} }}
+                searchLabel="Search tasks"
+                sorts={[]}
+                covered={false}
+                change={noop}
+                clear={noop}
+                create={noop}
+                openFilters={noop}
+                back={{ label: 'Audit Committee', go }}
+            />,
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'Back to Audit Committee' }));
+
+        expect(go).toHaveBeenCalledOnce();
+    });
+
     it("EP-B41: the search field carries the module's name and searches after a pause", () => {
         vi.useFakeTimers();
         const search = vi.fn<(query: string) => void>();

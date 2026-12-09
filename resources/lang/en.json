@@ -789,6 +789,7 @@
         "convert": "Make a task",
         "completedHint": "Reopen using the checkbox to edit this completed task.",
         "assignedTasks": "Assigned tasks",
+        "viewCompleted": "View completed tasks ({count, number, integer})",
         "viewAssigned": "View all assigned tasks ({count, number, integer})",
         "tomorrow": "Tomorrow",
         "yesterday": "Yesterday",

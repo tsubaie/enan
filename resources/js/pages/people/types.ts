@@ -34,6 +34,7 @@ export type PersonRecord = Person & {
     notes: string | null;
     /** The first few open tasks and subtasks they own, the most pressing first. */
     /** `parent` is set on a subtask: the task whose checklist it is on, where it is opened. */
+    completed_tasks: number;
     tasks: {
         id: string;
         title: string;

@@ -1,5 +1,5 @@
 use app::http::handlers::{sessions, task_closures, task_completions, task_snoozes, tasks};
-use app::models::{Task, TaskStatus, User};
+use app::models::{Committee, Person, Task, TaskStatus, User};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use laravel::time::ToSpan;
@@ -515,6 +515,40 @@ async fn tasks_b24_closing_a_task_moves_it_to_closed_keeps_it_read_only_and_reop
         .assert_inertia()
         .has_count("tasks.data", 1)
         .equals("counts.closed", 0);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn tasks_b04_one_committees_or_one_persons_completed_view_keeps_every_completion(
+    app: Application,
+) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let committee = Committee::factory().create().await?;
+    let owner = Person::factory().assignable().create().await?;
+    Task::factory()
+        .of_committee(&committee)
+        .owned_by(&owner)
+        .completed()
+        .create()
+        .await?;
+    app.travel_to(laravel::now().plus(100.days()).timestamp());
+    let completed = format!("{}?view=completed", route!(tasks::index)?);
+
+    app.get(&completed)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .has_count("tasks.data", 0)
+        .equals("counts.completed", 0);
+    for filter in [format!("committee={}", committee.id), format!("owner={}", owner.id)] {
+        app.get(format!("{completed}&{filter}"))
+            .acting_as(&user)
+            .await
+            .assert_inertia()
+            .has_count("tasks.data", 1)
+            .equals("counts.completed", 1);
+    }
 
     Ok(())
 }
