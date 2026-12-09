@@ -1,5 +1,5 @@
 use app::http::handlers::{kpi_orders, kpi_restorations, kpis, sessions};
-use app::models::{AuditEntry, Direction, Kpi, KpiReading, KpiTarget, Objective, Person, User};
+use app::models::{AuditEntry, Direction, Frequency, Kpi, KpiReading, KpiTarget, Objective, Person, User};
 use laravel::model::create;
 use laravel::numeric::Decimal;
 use laravel::testing::prelude::*;
@@ -485,6 +485,75 @@ async fn kpis_b27_moved_kpis_take_the_places_they_held(app: Application) -> lara
     assert_eq!(reloaded(&third).await?.sort_order, 0);
     assert_eq!(reloaded(&second).await?.sort_order, 1);
     assert_eq!(reloaded(&first).await?.sort_order, 2);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn kpis_b01_a_status_reads_the_latest_reading_and_the_period_before_however_old(
+    app: Application,
+) -> laravel::Result<()> {
+    in_august(&app)?;
+    let user = User::factory().create().await?;
+    let removed = async |kpi: &Kpi, day: Date| {
+        let reading = read(kpi, day, "999").await?;
+        KpiReading::query()
+            .filter(KpiReading::id.eq(reading.id))
+            .update()
+            .deleted_at(Some(laravel::now()))
+            .await?;
+        Ok::<_, laravel::Error>(())
+    };
+
+    // Unread since 2023: still stale at its last reading, not at an older one or a removed newer one.
+    let long = Kpi::factory().named("A long").create().await?;
+    read(&long, date(2022, 5, 1), "40").await?;
+    read(&long, date(2023, 3, 1), "70").await?;
+    removed(&long, date(2024, 2, 1)).await?;
+
+    let steady = Kpi::factory().named("B steady").create().await?;
+    read(&steady, date(2024, 11, 1), "1").await?;
+    read(&steady, date(2026, 5, 1), "100").await?;
+    read(&steady, date(2026, 8, 1), "110").await?;
+    aim(&steady, 2026, 3, "100").await?;
+
+    // An annual KPI's period before is all of last year.
+    let annual = Kpi::factory()
+        .named("C annual")
+        .frequency(Frequency::Annual)
+        .create()
+        .await?;
+    read(&annual, date(2025, 1, 1), "50").await?;
+    read(&annual, date(2026, 3, 1), "60").await?;
+
+    // KPIS-I03: in the trash, what its deletion hid is read; a reading removed before it is not.
+    let gone = Kpi::factory().named("D gone").create().await?;
+    read(&gone, date(2023, 3, 1), "30").await?;
+    removed(&gone, date(2024, 2, 1)).await?;
+    app.delete(route!(kpis::destroy, &gone)?)
+        .acting_as(&user)
+        .json(json!({"revision": 1, "op": OP}))
+        .await
+        .assert_redirect();
+
+    app.get(list("sort=name")?)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .has_count("kpis.data", 3)
+        .equals("kpis.data.0.meta.status", "stale")
+        .equals("kpis.data.0.meta.current", 70.0)
+        .equals("kpis.data.0.meta.current_date", "2023-03-01")
+        .equals("kpis.data.1.meta.status", "on_target")
+        .equals("kpis.data.1.meta.percent_change", 0.1)
+        .equals("kpis.data.2.meta.percent_change", 0.2);
+
+    app.get(list("view=trash")?)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("kpis.data.0.meta.status", "stale")
+        .equals("kpis.data.0.meta.current", 30.0);
 
     Ok(())
 }

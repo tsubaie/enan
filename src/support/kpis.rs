@@ -347,6 +347,8 @@ impl Facts {
         )
     }
 
+    /// The lists load only the readings since 1 January last year, plus each KPI's latest
+    /// (`actions::kpis::status_readings`): widen that window before this reads further back.
     pub fn meta(&self, at: &MeasuredAt) -> Meta {
         let current = self.current(at.today);
         let now = Period::of(at.today, self.frequency);

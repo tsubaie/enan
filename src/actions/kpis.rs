@@ -823,17 +823,8 @@ async fn measured(query: &KpiQuery) -> laravel::Result<Vec<Ranked>> {
         .filter_map(|kpi| kpi.deleted_at.and(kpi.deleted_op_id))
         .collect();
 
-    // shortcut: reads every live reading and target up to today for the candidate KPIs, which suits a scorecard of tens of KPIs; window it in SQL (the last eight a KPI, and everything since last year) when one holds thousands of readings.
     let mut readings: HashMap<Uuid, Vec<Point>> = HashMap::new();
-    for reading in KpiReading::query()
-        .filter(KpiReading::kpi_id.is_in(&kpi_ids) & KpiReading::reading_date.le(at.today))
-        .filter(match hidden.is_empty() {
-            true => KpiReading::live(),
-            false => KpiReading::live() | KpiReading::deleted_op_id.is_in(&hidden),
-        })
-        .get()
-        .await?
-    {
+    for reading in status_readings(&kpi_ids, &hidden, at.today).get().await? {
         readings.entry(reading.kpi_id).or_default().push(point(&reading));
     }
 
@@ -879,6 +870,38 @@ async fn measured(query: &KpiQuery) -> laravel::Result<Vec<Ranked>> {
             }
         })
         .collect())
+}
+
+/// The readings a status is worked out from (`Facts::meta`): everything since the start of last
+/// year, which holds this period and the one before at every cadence, and each KPI's latest
+/// reading when it is older than that. Reading only these keeps a list's cost flat as years of
+/// readings pile up.
+fn status_readings(kpi_ids: &[Uuid], hidden: &[Uuid], today: Date) -> Builder<KpiReading> {
+    let since = Date::new(today.year() - 1, 1, 1).expect("1 January is a date");
+    let visible = |table: &str| {
+        let live = db::col(format!("{table}.deleted_at")).is_null();
+        match hidden.is_empty() {
+            true => live,
+            false => live | db::col(format!("{table}.deleted_op_id")).is_in(hidden),
+        }
+    };
+    let candidates = || {
+        KpiReading::query()
+            .filter(KpiReading::kpi_id.is_in(kpi_ids) & KpiReading::reading_date.le(today))
+            .filter(visible("kpi_readings"))
+    };
+    let newer = db::table("kpi_readings as newer")
+        .filter(db::col("newer.kpi_id").eq(db::col("kpi_readings.kpi_id")))
+        .filter(db::col("newer.reading_date").gt(db::col("kpi_readings.reading_date")))
+        .filter(db::col("newer.reading_date").le(today))
+        .filter(visible("newer"));
+
+    db::union_all([
+        candidates().filter(KpiReading::reading_date.ge(since)),
+        candidates()
+            .filter(KpiReading::reading_date.lt(since))
+            .filter(!db::exists(newer)),
+    ])
 }
 
 fn in_view(row: &KpiRow, view: KpiView) -> bool {
