@@ -16,6 +16,13 @@ pub struct CreateBackup {
 #[job]
 impl CreateBackup {
     pub async fn handle(self) -> laravel::Result<()> {
+        backups::claim().await?;
+        let written = self.write().await;
+
+        written.and(backups::finished().await)
+    }
+
+    async fn write(&self) -> laravel::Result<()> {
         let started = Instant::now();
         let backup = backups::create(&backups::dir()).await?;
         let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);

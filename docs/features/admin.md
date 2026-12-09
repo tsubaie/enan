@@ -88,7 +88,7 @@ Status: **done**, **partly** (what is missing), **left out** (why).
 
 ### Backups and export
 
-- ADMIN-B12 **done.** Runs `pg_dump --format=custom --no-owner --no-privileges` (with automatic fallback to `docker compose exec -T postgres pg_dump` in development) inside the queued `CreateBackup` job, seals `database.dump` with a SHA-256 manifest, prunes to `retention.backup_count`, and runs nightly at 03:00 UTC. The page shows a live progress bar while a backup runs, turns green and highlights the newly created row on completion, and downloads verified archives.
+- ADMIN-B12 **done.** Runs `pg_dump --format=custom --no-owner --no-privileges` (with automatic fallback to `docker compose exec -T postgres pg_dump` in development) inside the queued `CreateBackup` job, seals `database.dump` with a SHA-256 manifest, prunes to `retention.backup_count`, and runs nightly at 03:00 UTC. A backup is marked in the cache (`backups:in_progress`) from the moment it is asked for until its run ends, failed or not, so a second Create backup while one is queued or running queues nothing; the mark lapses after an hour if a worker dies mid-backup. The page shows a live progress bar while a backup runs, turns green and highlights the newly created row on completion, and downloads verified archives.
 - ADMIN-B44 **done.** A download is checked against its manifest first and is audited. It is a zip of the database and the manifest.
 - ADMIN-B13 **off.** Being rebuilt on `pg_dump` and `pg_restore` since the move to PostgreSQL; see the note under Data model.
 - ADMIN-B31 **left out.** There are no files to restore.
@@ -116,7 +116,7 @@ Status: **done**, **partly** (what is missing), **left out** (why).
 
 ### Jobs and audit
 
-- ADMIN-B15 **done.** The page lists what waits, what runs, what failed in the last seven days, and completed background job runs (`CreateBackup`, `PurgeTrash`) from the last thirty days, with execution duration, queue, attempts, actor, and an expandable debug metadata drawer. Retry hands a failed job to the queue's own retry; Cancel removes a waiting job.
+- ADMIN-B15 **done, differs from the original.** The page counts the jobs the queue holds (queued, delayed, running), then lists what failed in the last seven days and completed background job runs (`CreateBackup`, `PurgeTrash`) from the last thirty days, with execution duration, queue, attempts, actor, and an expandable debug metadata drawer. Retry hands a failed job to the queue's own retry. The original listed each waiting job and could cancel one; that needs the `jobs` table, which a Redis queue does not have, so the counts come from the queue itself whichever driver runs it (#126).
 - ADMIN-B16 **partly.** The audit log is narrowed by kind, by what was done and by date, a hundred entries at a time: Show more asks for the next hundred. Missing: narrowing by actor.
 
 ### Deployment

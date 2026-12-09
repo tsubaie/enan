@@ -35,7 +35,7 @@ pub use update::UpdatePolicy;
 pub use user::{AccessScope, Role, User, UserFactory, UserPolicy, ViewerScope};
 
 pub use backup::{Backup, BackupFile, BackupPolicy};
-pub use job::{FailedJob, JobPolicy, QueuedJob};
+pub use job::{FailedJob, JobPolicy};
 pub use mail_settings::{MailSettings, MailSettingsPolicy};
 pub use session::{LoginSession, LoginSessionFactory};
 pub use setting::{Setting, SettingPolicy};

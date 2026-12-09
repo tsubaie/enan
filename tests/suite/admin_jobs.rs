@@ -1,22 +1,12 @@
 use app::http::handlers::{admin_overview, audit_entries, job_retries, jobs, sessions};
-use app::models::{AuditEntry, FailedJob, QueuedJob, User};
+use app::jobs::CreateBackup;
+use app::models::{AuditEntry, FailedJob, User};
 use laravel::model::create;
 use laravel::process;
 use laravel::testing::prelude::*;
 use serde_json::json;
 
 const PAYLOAD: &str = r#"{"version":1,"id":"j","job":"app::jobs::SendLoginCode","data":{}}"#;
-
-async fn waiting(reserved: bool) -> laravel::Result<QueuedJob> {
-    create!(QueuedJob {
-        queue: "default",
-        payload: PAYLOAD,
-        attempts: 0,
-        reserved_at: reserved.then(laravel::now),
-        available_at: laravel::now(),
-    })
-    .await
-}
 
 async fn failed(job_id: &str) -> laravel::Result<FailedJob> {
     create!(FailedJob {
@@ -33,7 +23,6 @@ async fn failed(job_id: &str) -> laravel::Result<FailedJob> {
 #[laravel::test]
 async fn admin_b15_jobs_and_the_audit_log_are_an_administrators(app: Application) -> laravel::Result<()> {
     let member = User::factory().create().await?;
-    let job = waiting(false).await?;
 
     for page in [
         route!(jobs::index)?,
@@ -43,28 +32,30 @@ async fn admin_b15_jobs_and_the_audit_log_are_an_administrators(app: Application
         app.get(&page).await.assert_redirect_to(route!(sessions::create)?);
         app.get(&page).acting_as(&member).await.assert_status(403);
     }
-    app.delete(route!(jobs::destroy, job.id)?)
-        .from("/")
-        .acting_as(&member)
-        .await
-        .assert_status(403);
     app.post(route!(job_retries::store, "any")?)
         .from("/")
         .acting_as(&member)
         .await
         .assert_status(403);
 
-    assert_eq!(QueuedJob::query().count().await?, 1);
-
     Ok(())
 }
 
-#[laravel::test]
-async fn admin_b15_the_page_lists_what_waits_runs_and_failed(app: Application) -> laravel::Result<()> {
+fn app_on_the_database_queue() -> Application {
+    app::testing::configure()
+        .with_env("QUEUE_CONNECTION", "database")
+        .create()
+}
+
+#[laravel::test(app = app_on_the_database_queue)]
+async fn admin_b15_the_page_counts_the_queue_and_lists_what_failed(app: Application) -> laravel::Result<()> {
     let admin = User::factory().admin().create().await?;
 
-    waiting(false).await?;
-    waiting(true).await?;
+    CreateBackup { requested_by: None }.dispatch().await?;
+    CreateBackup { requested_by: None }
+        .dispatch()
+        .delay(10.minutes())
+        .await?;
     failed("job-1").await?;
 
     app.get(route!(jobs::index)?)
@@ -73,45 +64,19 @@ async fn admin_b15_the_page_lists_what_waits_runs_and_failed(app: Application) -
         .assert_ok()
         .assert_inertia()
         .component("admin/Jobs")
-        .has_count("jobs", 3)
-        .equals("jobs.0.state", "running")
-        .equals("jobs.1.state", "queued")
-        .equals("jobs.1.kind", "SendLoginCode")
-        .equals("jobs.2.state", "failed")
-        .equals("jobs.2.id", "job-1")
+        .equals("queue.pending", 1)
+        .equals("queue.delayed", 1)
+        .equals("queue.running", 0)
+        .has_count("jobs", 1)
+        .equals("jobs.0.state", "failed")
+        .equals("jobs.0.id", "job-1")
         // Only the first line of an error is shown, never the trace.
-        .equals("jobs.2.error", "mail was not sent: network");
-
-    Ok(())
-}
-
-#[laravel::test]
-async fn admin_b15_cancel_takes_a_waiting_job_off_the_queue_but_not_a_running_one(
-    app: Application,
-) -> laravel::Result<()> {
-    let admin = User::factory().admin().create().await?;
-    let queued = waiting(false).await?;
-    let running = waiting(true).await?;
-
-    app.delete(route!(jobs::destroy, queued.id)?)
-        .from("/")
+        .equals("jobs.0.error", "mail was not sent: network");
+    app.get(route!(admin_overview::show)?)
         .acting_as(&admin)
         .await
-        .assert_redirect_back_without_errors();
-    app.delete(route!(jobs::destroy, running.id)?)
-        .from("/")
-        .acting_as(&admin)
-        .await
-        .assert_not_found();
-
-    assert_eq!(QueuedJob::query().count().await?, 1);
-    assert_eq!(
-        AuditEntry::query()
-            .filter(AuditEntry::action.eq("job.cancelled"))
-            .count()
-            .await?,
-        1
-    );
+        .assert_inertia()
+        .equals("active_jobs", 2);
 
     Ok(())
 }

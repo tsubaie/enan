@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test';
 
 import { renderWithMessages } from '@/testing/render';
 
-import { JobRow, kindInWords } from './Jobs';
+import { JobRow, kindInWords, QueueCounts } from './Jobs';
 
 const visit = vi.hoisted(() => vi.fn());
 
@@ -38,22 +38,11 @@ test('ADMIN-B15: a failed job shows its error and can be retried', () => {
     expect(visit).toHaveBeenCalledWith('/admin/jobs/7/retry', expect.objectContaining({ method: 'post' }));
 });
 
-test('ADMIN-B15: a waiting job can be cancelled, and a running one cannot', () => {
-    const { rerender } = renderWithMessages(
-        <ul>
-            <JobRow job={{ ...job, state: 'queued' }} />
-        </ul>,
-    );
+test('ADMIN-B15: the queue shows how many jobs wait, wait out a delay and run', () => {
+    renderWithMessages(<QueueCounts counts={{ pending: 3, delayed: 1, running: 2 }} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(visit).toHaveBeenCalledWith('/admin/jobs/7', expect.objectContaining({ method: 'delete' }));
-
-    rerender(<span />);
-    cleanup();
-    renderWithMessages(
-        <ul>
-            <JobRow job={{ ...job, state: 'running' }} />
-        </ul>,
-    );
-    expect(screen.queryByRole('button')).toBeNull();
+    const figure = (label: string) => screen.getByText(label).nextElementSibling?.textContent;
+    expect(figure('Queued')).toBe('3');
+    expect(figure('Delayed')).toBe('1');
+    expect(figure('Running')).toBe('2');
 });

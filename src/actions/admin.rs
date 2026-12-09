@@ -3,7 +3,7 @@ use laravel::time::Timestamp;
 use serde::Serialize;
 
 use crate::actions::{self, audit, backups};
-use crate::models::{Committee, CommitteeStatus, Kpi, Note, Objective, Person, QueuedJob, Role, Task};
+use crate::models::{Committee, CommitteeStatus, Kpi, Note, Objective, Person, Role, Task};
 
 #[derive(Serialize)]
 pub struct MemberCounts {
@@ -63,12 +63,13 @@ pub async fn overview() -> laravel::Result<Overview> {
         Objective::query().filter(Objective::live()).count(),
     )?;
 
-    let (people, failed_jobs, active_jobs, last_change) = task::try_join!(
+    let (people, failed_jobs, queue, last_change) = task::try_join!(
         Person::query().filter(Person::live()).count(),
         actions::jobs::failed_count(),
-        QueuedJob::query().count(),
+        actions::jobs::counts(),
         audit::last_change(),
     )?;
+    let active_jobs = queue.map_or(0, |queue| queue.pending + queue.delayed + queue.running);
 
     Ok(Overview {
         members: MemberCounts {

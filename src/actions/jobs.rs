@@ -4,15 +4,15 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::actions::audit;
-use crate::models::{AuditEntry, FailedJob, QueuedJob, User};
+use crate::models::{AuditEntry, FailedJob, User};
 
 /// ADMIN-B15: a background job as the page lists it.
 #[derive(Debug, Serialize)]
 pub struct JobRow {
-    /// The queue's own id: a number for a waiting job, the job's id for a failed one.
+    /// The job's id for a failed one, the audit entry's for a completed run.
     pub id: String,
     pub kind: String,
-    /// `queued`, `running`, `failed`, or `completed`.
+    /// `failed` or `completed`.
     pub state: &'static str,
     pub at: Timestamp,
     pub queue: Option<String>,
@@ -34,14 +34,35 @@ fn kind(payload: &str) -> String {
     name.rsplit("::").next().unwrap_or(name).to_owned()
 }
 
-/// ADMIN-B15: what is waiting or running now, what failed in the last seven days, and completed
-/// background job runs from the audit log (newest first, paginated with "Show more").
+/// ADMIN-B15: how many jobs the default connection's queue holds, by state.
+#[derive(Debug, Serialize)]
+pub struct QueueCounts {
+    pub pending: u64,
+    pub delayed: u64,
+    pub running: u64,
+}
+
+/// ADMIN-B15: `None` when the queue's driver cannot count its jobs.
+pub async fn counts() -> laravel::Result<Option<QueueCounts>> {
+    let config = laravel::config();
+    let connection = &config.queue.default;
+    let Some(queue) = config.queue.connections.get(connection).map(|config| config.queue()) else {
+        return Ok(None);
+    };
+
+    Ok(laravel::queue::manager()
+        .sizes(connection, queue)
+        .await?
+        .map(|sizes| QueueCounts {
+            pending: sizes.pending,
+            delayed: sizes.delayed,
+            running: sizes.reserved,
+        }))
+}
+
+/// ADMIN-B15: what failed in the last seven days, and completed background job runs from the audit
+/// log (newest first, paginated with "Show more").
 pub async fn list() -> laravel::Result<Vec<JobRow>> {
-    let waiting = QueuedJob::query()
-        .order_by(QueuedJob::id.desc())
-        .limit(200)
-        .get()
-        .await?;
     let failed = FailedJob::query()
         .filter(FailedJob::failed_at.gt(laravel::now() - 7.days()))
         .order_by(FailedJob::id.desc())
@@ -117,32 +138,7 @@ pub async fn list() -> laravel::Result<Vec<JobRow>> {
 
     history.sort_by_key(|row| std::cmp::Reverse(row.at));
 
-    Ok(waiting
-        .into_iter()
-        .map(|job| {
-            let meta = json!({
-                "id": job.id,
-                "queue": job.queue,
-                "attempts": job.attempts,
-                "available_at": job.available_at,
-                "reserved_at": job.reserved_at,
-            });
-
-            JobRow {
-                id: job.id.to_string(),
-                kind: kind(&job.payload),
-                state: if job.reserved_at.is_some() { "running" } else { "queued" },
-                at: job.created_at,
-                queue: Some(job.queue),
-                attempts: Some(job.attempts),
-                duration_ms: None,
-                actor: None,
-                error: None,
-                meta: Some(meta),
-            }
-        })
-        .chain(history)
-        .collect())
+    Ok(history)
 }
 
 pub async fn failed_count() -> laravel::Result<u64> {
@@ -173,18 +169,4 @@ pub async fn retry(actor: &User, job_id: &str) -> laravel::Result<bool> {
     .await?;
 
     Ok(true)
-}
-
-/// ADMIN-B15: takes a waiting job off the queue. One a worker already runs is not interrupted.
-pub async fn cancel(actor: &User, id: i64) -> laravel::Result<bool> {
-    let cancelled = QueuedJob::query()
-        .filter(QueuedJob::id.eq(id) & QueuedJob::reserved_at.is_null())
-        .delete()
-        .await?;
-
-    if cancelled == 1 {
-        audit::record_change(Some(actor), "job.cancelled", AuditEntry::WORKSPACE, json!({ "id": id })).await?;
-    }
-
-    Ok(cancelled == 1)
 }

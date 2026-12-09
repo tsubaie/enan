@@ -12,7 +12,7 @@ import { useDateTime, useRelativeTime } from '@/lib/format';
 import { panel } from './types';
 import { useWrite } from './write';
 
-type State = 'queued' | 'running' | 'failed' | 'completed';
+type State = 'failed' | 'completed';
 type Job = {
     id: string;
     kind: string;
@@ -25,14 +25,13 @@ type Job = {
     error: string | null;
     meta?: Record<string, unknown> | null;
 };
-type Props = { jobs: Job[] };
+type Counts = { pending: number; delayed: number; running: number };
+type Props = { jobs: Job[]; queue: Counts | null };
 
 // ADMIN-B70: twenty-five, then Show more.
 const PAGE = 25;
 
 const stateTone: Record<State, string> = {
-    queued: 'bg-surface-raised text-text-muted',
-    running: 'bg-accent-soft text-accent',
     failed: 'bg-danger-soft text-danger',
     completed: 'bg-success/12 text-success',
 };
@@ -69,16 +68,17 @@ function formatDuration(ms: number, format: ReturnType<typeof useFormatter>): st
     });
 }
 
-// ADMIN-B15, ported from Enan's jobs list: what waits, what runs and what failed in the last seven
-// days, each with its state as a chip in words; Cancel for a waiting job and Retry for a failed one.
-export default function Jobs({ jobs }: Props) {
+// ADMIN-B15: how many jobs the queue holds, then what failed in the last seven days and what
+// completed, each with its state as a chip in words; Retry for a failed one.
+export default function Jobs({ jobs, queue }: Props) {
     const t = useTranslations('admin');
     const [shown, setShown] = useState(PAGE);
 
     return (
         <>
             <Head title={t('jobs')} />
-            <div className="max-w-3xl">
+            <div className="grid max-w-3xl gap-4">
+                {queue && <QueueCounts counts={queue} />}
                 {jobs.length === 0 ? (
                     <p className="entity-glass glass-static rounded-2xl border border-border/60 bg-bg/50 p-6 text-center text-sm font-light text-text-muted">
                         {t('noJobs')}
@@ -99,6 +99,26 @@ export default function Jobs({ jobs }: Props) {
 }
 
 Jobs.layout = adminLayout;
+
+export function QueueCounts({ counts }: { counts: Counts }) {
+    const t = useTranslations('admin');
+    const figures = [
+        [t('jobState_queued'), counts.pending],
+        [t('jobState_delayed'), counts.delayed],
+        [t('jobState_running'), counts.running],
+    ] as const;
+
+    return (
+        <dl className={cn(panel, 'grid grid-cols-3 divide-x divide-y-0 divide-text/[0.06] rtl:divide-x-reverse')}>
+            {figures.map(([label, count]) => (
+                <div key={label} className="grid gap-0.5 px-4 py-3">
+                    <dt className="text-xs text-text-muted">{label}</dt>
+                    <dd className="font-display text-xl font-semibold text-text tabular-nums">{count}</dd>
+                </div>
+            ))}
+        </dl>
+    );
+}
 
 export function JobRow({ job }: { job: Job }) {
     const t = useTranslations('admin');
@@ -154,17 +174,6 @@ export function JobRow({ job }: { job: Job }) {
                         )}
                     </span>
                 </span>
-                {job.state === 'queued' && (
-                    <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-7 shrink-0 rounded-full px-3 text-xs"
-                        disabled={pending}
-                        onClick={() => send({ url: `/admin/jobs/${job.id}`, method: 'delete' })}
-                    >
-                        {c('cancel')}
-                    </Button>
-                )}
                 {job.state === 'failed' && (
                     <Button
                         size="sm"

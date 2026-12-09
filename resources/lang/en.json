@@ -551,6 +551,7 @@
         "auditEntity_tag": "tag",
         "jobState_queued": "Queued",
         "jobState_running": "Running",
+        "jobState_delayed": "Delayed",
         "jobState_succeeded": "Done",
         "jobState_failed": "Failed",
         "jobState_completed": "Completed",

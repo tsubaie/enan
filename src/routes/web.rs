@@ -182,7 +182,6 @@ pub fn routes(route: &mut Router) {
             route.get("/backups/{backup}/download", backup_downloads::show);
             route.get("/export", exports::show);
             route.get("/jobs", jobs::index);
-            route.delete("/jobs/{job}", jobs::destroy);
             route.post("/jobs/{job}/retry", job_retries::store);
             route.get("/audit", audit_entries::index);
             route.get("/updates", updates::index);
