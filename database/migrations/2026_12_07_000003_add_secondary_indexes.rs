@@ -1,6 +1,6 @@
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     for sql in [
         "create index people_deleted_op_id_index on people (deleted_op_id) where deleted_op_id is not null",
         "create index committees_deleted_op_id_index on committees (deleted_op_id) where deleted_op_id is not null",
