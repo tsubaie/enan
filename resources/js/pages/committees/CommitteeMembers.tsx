@@ -162,7 +162,7 @@ function AddMemberPopover({ committeeId }: { committeeId: string }) {
                 render={
                     <button
                         type="button"
-                        className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-normal text-text-muted outline-none transition-colors hover:bg-text/8 hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50"
+                        className="press inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-normal text-text-muted outline-none transition-colors hover:bg-text/8 hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50"
                     />
                 }
             >
@@ -256,7 +256,7 @@ function MemberRow({
                         aria-label={t('removeMember', { name: member.name })}
                         title={t('removeMember', { name: member.name })}
                         onClick={onRemove}
-                        className="inline-flex size-7 items-center justify-center rounded-full text-text-muted outline-none transition-colors hover:bg-danger/10 hover:text-danger focus-visible:ring-3 focus-visible:ring-ring/50"
+                        className="press inline-flex size-7 items-center justify-center rounded-full text-text-muted outline-none transition-colors hover:bg-danger/10 hover:text-danger focus-visible:ring-3 focus-visible:ring-ring/50"
                     >
                         <Trash2 className="size-3.5" aria-hidden={true} />
                     </button>

@@ -27,13 +27,13 @@ export function DialogContent({
         <DialogPrimitive.Portal data-slot="dialog-portal">
             <DialogPrimitive.Backdrop
                 data-slot="dialog-overlay"
-                className="fixed inset-0 isolate z-50 bg-scrim duration-100 data-closed:animate-out data-closed:fade-out-0 data-open:animate-in data-open:fade-in-0 supports-backdrop-filter:backdrop-blur-xs"
+                className="fixed inset-0 isolate z-50 bg-scrim duration-100 supports-backdrop-filter:backdrop-blur-xs"
             />
             <DialogPrimitive.Popup
                 data-slot="dialog-content"
                 data-sheet={sheet || undefined}
                 className={cn(
-                    'fixed z-50 grid w-full max-w-[calc(100%-2rem)] gap-4 rounded-2xl bg-popover p-5 text-sm text-popover-foreground ring-1 ring-foreground/10 duration-100 outline-none data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 sm:max-w-sm',
+                    'fixed z-50 grid w-full max-w-[calc(100%-2rem)] gap-4 rounded-2xl bg-popover p-5 text-sm text-popover-foreground ring-1 ring-foreground/10 duration-100 outline-none sm:max-w-sm',
                     sheet
                         ? 'start-0 end-0 bottom-0 max-w-none rounded-ee-none rounded-es-none pb-[max(16px,env(safe-area-inset-bottom))] lg:start-1/2 lg:end-auto lg:top-1/2 lg:bottom-auto lg:max-w-md lg:-translate-x-1/2 lg:-translate-y-1/2 lg:rounded-2xl lg:rtl:translate-x-1/2'
                         : 'start-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rtl:translate-x-1/2',

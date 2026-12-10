@@ -1,6 +1,9 @@
-import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { Inbox } from 'lucide-react';
+import { IntlProvider } from 'use-intl';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
+
+import en from '../../../lang/en.json';
 
 import { renderWithMessages } from '@/testing/render';
 
@@ -148,5 +151,25 @@ describe('EntityList', () => {
         expect(screen.getByRole('button', { name: 'Third' }).closest('li')?.getAttribute('data-group-tail')).toBe(
             'alone',
         );
+    });
+
+    it('EP-B12: the first rows cascade once, and a later render does not bring it back', () => {
+        vi.useFakeTimers();
+        const list = (rows: typeof items) => (
+            <IntlProvider locale="en" messages={en} timeZone="UTC">
+                <EntityList items={rows} current={null} row={(item) => item.title} open={() => {}} create={() => {}} />
+            </IntlProvider>
+        );
+        const { container, rerender } = render(list(items));
+        const ul = container.querySelector('ul');
+
+        expect(ul?.hasAttribute('data-cascade')).toBe(true);
+
+        vi.runAllTimers();
+        expect(ul?.hasAttribute('data-cascade')).toBe(false);
+
+        rerender(list([...items, { id: 'c', title: 'Third' }]));
+        expect(ul?.hasAttribute('data-cascade')).toBe(false);
+        vi.useRealTimers();
     });
 });

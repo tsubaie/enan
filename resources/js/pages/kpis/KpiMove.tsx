@@ -8,7 +8,7 @@ import { useAction } from '@/entity/adapter/useAction';
 import type { Kpi } from './types';
 
 const button =
-    'flex size-7 items-center justify-center rounded-full text-text-muted hover:bg-surface-raised hover:text-text disabled:pointer-events-none disabled:opacity-30';
+    'press flex size-7 items-center justify-center rounded-full text-text-muted hover:bg-surface-raised hover:text-text disabled:pointer-events-none disabled:opacity-30';
 
 /** KPIS-B27: the two KPIs that change places, in their new order. A tile only moves within its objective. */
 export function swapWith(kpi: Kpi, items: Kpi[], by: -1 | 1): string[] | null {

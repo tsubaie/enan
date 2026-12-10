@@ -169,7 +169,10 @@ export default function Backups({ backups, in_progress = false }: Props) {
                                 {phase === 'done' ? (
                                     <CircleCheck className="size-4 shrink-0" aria-hidden={true} />
                                 ) : (
-                                    <LoaderCircle className="size-4 shrink-0 animate-spin" aria-hidden={true} />
+                                    <LoaderCircle
+                                        className="size-4 shrink-0 animate-spin motion-reduce:animate-none"
+                                        aria-hidden={true}
+                                    />
                                 )}
                                 {phase === 'done' ? t('backupComplete') : t('backupInProgress')}
                             </span>
@@ -248,14 +251,14 @@ export function BackupRow({ backup, highlighted = false }: { backup: Backup; hig
     return (
         <li
             className={cn(
-                'flex flex-col gap-3 px-4 py-3.5 transition-colors duration-700 sm:flex-row sm:items-center',
+                'flex flex-col gap-3 px-4 py-3.5 transition-colors duration-300 sm:flex-row sm:items-center',
                 highlighted ? 'bg-success/[0.10] ring-1 ring-success/25 ring-inset' : 'hover:bg-text/[0.02]',
             )}
         >
             <div className="flex min-w-0 flex-1 items-center gap-3">
                 <span
                     className={cn(
-                        'flex size-9 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset transition-colors duration-700',
+                        'flex size-9 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset transition-colors duration-300',
                         highlighted
                             ? 'bg-success/15 text-success ring-success/30'
                             : 'bg-accent/10 text-accent ring-accent/15',

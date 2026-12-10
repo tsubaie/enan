@@ -1,5 +1,7 @@
 import { useEffect, type RefObject } from 'react';
 
+import { still } from './use-slide';
+
 // Ported from Enan's useSheetDismiss (EP-B08): below 1024 px a record is a sheet risen from the
 // bottom, and it goes back down the way iOS sheets do, pulled with a finger once its content is
 // scrolled to the top. A pull past a fifth of the screen, or a flick, dismisses it; less springs
@@ -8,13 +10,15 @@ const DISMISS_SHARE = 0.2;
 const FLICK = 0.6; // px per ms
 const EXIT_MS = 220;
 
+// Under reduced motion the sheet jumps to its place, and still closes or settles.
 function settle(sheet: HTMLElement, to: string, done?: () => void) {
-    sheet.style.transition = `translate ${EXIT_MS}ms var(--ease-rise)`;
+    const ms = still() ? 0 : EXIT_MS;
+    sheet.style.transition = ms ? `translate ${ms}ms var(--ease-rise)` : 'none';
     sheet.style.translate = to;
     window.setTimeout(() => {
         sheet.style.transition = '';
         done?.();
-    }, EXIT_MS);
+    }, ms);
 }
 
 // Sends the sheet down, then closes. A guard that keeps the record open (unsaved changes) leaves

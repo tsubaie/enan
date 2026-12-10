@@ -22,7 +22,9 @@ export function SaveStatus({ state, className }: Props) {
                 className,
             )}
         >
-            {state === 'saving' && <LoaderCircle className="size-3.5 animate-spin" aria-hidden={true} />}
+            {state === 'saving' && (
+                <LoaderCircle className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden={true} />
+            )}
             {state === 'saved' && <Check className="save-tick size-3.5" aria-hidden={true} />}
             {failed && <TriangleAlert className="size-3.5" aria-hidden={true} />}
             {state === 'saving' && t('saving')}

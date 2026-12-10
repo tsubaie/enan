@@ -146,7 +146,10 @@ function Light({ tone, label, press, hidden = false }: LightProps) {
             aria-hidden={hidden || undefined}
             tabIndex={hidden ? -1 : undefined}
             title={label}
-            className={cn(lightBox, 'group rounded-full outline-none focus-visible:ring-3 focus-visible:ring-ring/50')}
+            className={cn(
+                lightBox,
+                'press group rounded-full outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
+            )}
             onClick={press}
         >
             <i className={cn('size-3 rounded-full transition-transform group-hover:scale-125', tone)} />

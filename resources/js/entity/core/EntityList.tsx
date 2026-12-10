@@ -10,9 +10,28 @@ import { useCount } from '@/lib/format';
 
 import type { Entity, Group, Selection } from './types';
 import { rowMotionClass, useRowMotion } from './use-row-motion';
-import { useSlide } from './use-slide';
+import { still, useSlide } from './use-slide';
 
 const TILE_SLIDE = 260;
+// The cascade's last delay (7 × 40 ms) and its 300 ms rise, with a frame to spare.
+const CASCADE_MS = 7 * 40 + 300 + 50;
+
+// EP-B12: the first rows cascade in once. The attribute is in the first markup, so a server render
+// cascades too, and is dropped from the DOM when the entrance is over: React only writes an
+// attribute whose value changes, so later renders leave it gone and later rows arrive on their own.
+function cascadeOnce(list: HTMLUListElement) {
+    const done = () => list.removeAttribute('data-cascade');
+
+    if (still()) {
+        done();
+
+        return;
+    }
+
+    const timer = window.setTimeout(done, CASCADE_MS);
+
+    return () => window.clearTimeout(timer);
+}
 
 /** EP-B15: what a module's list says before its first record. */
 export type EmptyCopy = {
@@ -88,10 +107,12 @@ export function EntityList<T extends Entity>(props: Props<T>) {
 
     return (
         <ul
+            ref={cascadeOnce}
+            data-cascade=""
             className={
                 tiles
                     ? 'entity-grid grid min-w-0 items-stretch gap-3 p-3 @lg:ps-0 @lg:pe-6 @2xl:grid-cols-2 @5xl:grid-cols-3'
-                    : 'min-w-0 pt-1'
+                    : 'entity-list min-w-0 pt-1'
             }
         >
             {rows.map(({ item, leaving, entering }) => {
