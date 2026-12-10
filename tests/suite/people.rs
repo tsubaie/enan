@@ -54,6 +54,14 @@ async fn people_b02_the_directory_lists_live_people_by_name(app: Application) ->
 
 #[laravel::test]
 async fn people_b02_a_card_counts_the_open_and_late_tasks_the_person_owns(app: Application) -> laravel::Result<()> {
+    // Pinned to 10:00 UTC, before the 18:00 cutoff after which a task due today is overdue, so the
+    // test reads the same "today" whatever the hour it runs at.
+    app.travel_to(
+        laravel::time::civil::date(2026, 12, 8)
+            .at(10, 0, 0, 0)
+            .in_tz("UTC")?
+            .timestamp(),
+    );
     let user = User::factory().create().await?;
     let today = laravel::time::today();
     let owner = Person::factory().named("Amal").assignable().create().await?;
