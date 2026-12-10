@@ -299,18 +299,33 @@
 .press-tile:has(> .entity-card-open:is(:disabled, [aria-disabled='true']):active) {
     scale: none;
 }
-/* The wash is the text colour laid thinly over the element's base, so it reads in both themes. A list
-   card is pressed through its opener, as a tile is, and deepens its hover glass rather than
-   clearing it. */
-.press-wash {
-    transition: background-color var(--duration-micro) var(--ease-rise);
-}
-.press-wash:not(:disabled, [aria-disabled='true']):active,
-.entity-row:not(.press-tile):has(> .entity-card-open:active) {
-    background-color: color-mix(in oklab, var(--color-text) 8%, var(--wash-base, transparent));
-}
+/* The wash is the text colour laid thinly over whatever fill the element already has (its hover,
+   its selected state, its glass), so it reads in both themes and never replaces that fill: it is
+   painted as an overlay under the content, behind which the element's own background stays. It is
+   the host's `::before`: an absolutely positioned child with `z-index: -1` paints above the host's
+   background and below its in-flow content, and `isolation` keeps it inside the host. A list card
+   is washed through its opener only (a corner control presses on its own), and a disabled opener
+   does not wash it. */
+.press-wash,
 .entity-row:not(.press-tile) {
-    --wash-base: color-mix(in oklab, var(--color-surface-raised) 65%, transparent);
+    position: relative;
+    isolation: isolate;
+}
+.press-wash::before,
+.entity-row:not(.press-tile)::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: var(--color-text);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--duration-micro) var(--ease-rise);
+}
+.press-wash:not(:disabled, [aria-disabled='true']):active::before,
+.entity-row:not(.press-tile):has(> .entity-card-open:not(:disabled, [aria-disabled='true']):active)::before {
+    opacity: 0.08;
 }
 /* A card answers the pointer: it rises a pixel, its edge brightens and a soft shadow settles under
    it. Under 2 px and the micro duration, so it reads as feedback rather than motion; only translate,
@@ -341,7 +356,8 @@
     .press-tile {
         transition-property: color, background-color, border-color, opacity;
     }
-    .press-wash,
+    .press-wash::before,
+    .entity-row:not(.press-tile)::before,
     .entity-card {
         transition: none;
     }
