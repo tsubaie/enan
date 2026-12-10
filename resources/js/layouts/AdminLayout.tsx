@@ -57,7 +57,7 @@ function MobileAdminNav({ current }: { current: AdminPage | null }) {
                 type="button"
                 aria-expanded={open}
                 onClick={() => setOpen(true)}
-                className="press entity-glass glass-static flex h-11 w-full items-center justify-between gap-2.5 rounded-2xl border border-border/60 bg-bg/50 px-3.5 text-sm font-medium text-text transition-colors hover:bg-text/[0.04]"
+                className="press-wash entity-glass glass-static flex h-11 w-full items-center justify-between gap-2.5 rounded-2xl border border-border/60 bg-bg/50 px-3.5 text-sm font-medium text-text transition-colors hover:bg-text/[0.04]"
             >
                 <span className="flex min-w-0 items-center gap-2.5">
                     <CurrentIcon className="size-4 shrink-0 text-accent" strokeWidth={1.75} aria-hidden={true} />

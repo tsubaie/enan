@@ -4,7 +4,7 @@ import { still } from './use-slide';
 
 // Ported from Enan's useSheetDismiss (EP-B08): below 1024 px a record is a sheet risen from the
 // bottom, and it goes back down the way iOS sheets do, pulled with a finger once its content is
-// scrolled to the top. A pull past a fifth of the screen, or a flick, dismisses it; less springs
+// scrolled to the top. A pull past a fifth of the screen, or a flick, dismisses it; less settles
 // back.
 const DISMISS_SHARE = 0.2;
 const FLICK = 0.6; // px per ms
@@ -21,17 +21,41 @@ function settle(sheet: HTMLElement, to: string, done?: () => void) {
     }, ms);
 }
 
-// Sends the sheet down, then closes. A guard that keeps the record open (unsaved changes) leaves
-// the sheet mounted, so it comes back up.
+// Under reduced motion a dismissal fades the sheet where it is instead of sending it down. It takes
+// the exit's time, not `--duration-micro`, which reduced motion sets to 0.
+function fade(sheet: HTMLElement, to: string, done?: () => void) {
+    sheet.style.transition = `opacity ${EXIT_MS}ms var(--ease-rise)`;
+    sheet.style.opacity = to;
+    window.setTimeout(() => {
+        sheet.style.transition = '';
+        done?.();
+    }, EXIT_MS);
+}
+
+// Sends the sheet down (or fades it), then closes. A guard that keeps the record open (unsaved
+// changes) leaves the sheet mounted, so it comes back the way it left, never from off-screen.
 function send(sheet: HTMLElement, close: () => void) {
-    settle(sheet, '0 100%', () => {
+    const quiet = still();
+    const closed = () => {
         close();
         window.setTimeout(() => {
             if (sheet.isConnected) {
-                settle(sheet, '');
+                if (quiet) {
+                    // Back from where the finger left it, while it cannot be seen.
+                    sheet.style.translate = '';
+                    fade(sheet, '');
+                } else {
+                    settle(sheet, '');
+                }
             }
         }, 0);
-    });
+    };
+
+    if (quiet) {
+        fade(sheet, '0', closed);
+    } else {
+        settle(sheet, '0 100%', closed);
+    }
 }
 
 /** Whether a pull that ended `pulled` px down after `elapsed` ms dismisses the sheet. */

@@ -200,7 +200,10 @@ export function JobRow({ job }: { job: Job }) {
                         onClick={() => setExpanded((open) => !open)}
                     >
                         <ChevronDown
-                            className={cn('size-3.5 transition-transform duration-200', expanded && 'rotate-180')}
+                            className={cn(
+                                'size-3.5 transition-transform duration-200 motion-reduce:transition-none',
+                                expanded && 'rotate-180',
+                            )}
                             aria-hidden={true}
                         />
                     </Button>

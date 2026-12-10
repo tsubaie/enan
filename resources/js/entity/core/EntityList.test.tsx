@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { Inbox } from 'lucide-react';
+import { StrictMode } from 'react';
 import { IntlProvider } from 'use-intl';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
@@ -153,23 +154,89 @@ describe('EntityList', () => {
         );
     });
 
-    it('EP-B12: the first rows cascade once, and a later render does not bring it back', () => {
-        vi.useFakeTimers();
+    describe('EP-B12: the first rows cascade once', () => {
+        const many = Array.from({ length: 10 }, (_, index) => ({ id: `r${index}`, title: `Row ${index}` }));
         const list = (rows: typeof items) => (
             <IntlProvider locale="en" messages={en} timeZone="UTC">
                 <EntityList items={rows} current={null} row={(item) => item.title} open={() => {}} create={() => {}} />
             </IntlProvider>
         );
-        const { container, rerender } = render(list(items));
-        const ul = container.querySelector('ul');
+        const cascading = (ul: Element | null) => ul?.hasAttribute('data-cascade');
+        // jsdom has no AnimationEvent, so the name rides on a plain event.
+        const ended = (row: Element | undefined, animationName: string) =>
+            fireEvent(row as Element, Object.assign(new Event('animationend', { bubbles: true }), { animationName }));
 
-        expect(ul?.hasAttribute('data-cascade')).toBe(true);
+        afterEach(() => {
+            vi.useRealTimers();
+            vi.unstubAllGlobals();
+        });
 
-        vi.runAllTimers();
-        expect(ul?.hasAttribute('data-cascade')).toBe(false);
+        it("ends when the eighth row's rise ends, not an earlier row's or another animation", () => {
+            const { container, rerender } = render(list(many));
+            const ul = container.querySelector('ul');
+            const rows = ul?.children ?? [];
 
-        rerender(list([...items, { id: 'c', title: 'Third' }]));
-        expect(ul?.hasAttribute('data-cascade')).toBe(false);
-        vi.useRealTimers();
+            ended(rows[6], 'rise');
+            ended(rows[7], 'fade');
+            expect(cascading(ul)).toBe(true);
+
+            ended(rows[7], 'rise');
+            expect(cascading(ul)).toBe(false);
+
+            // Rows that Show more appends arrive on their own.
+            rerender(list([...many, { id: 'more', title: 'More' }]));
+            expect(cascading(ul)).toBe(false);
+        });
+
+        it('ends on the last row in a list shorter than eight', () => {
+            const { container } = render(list(items));
+            const ul = container.querySelector('ul');
+
+            ended(ul?.children[1], 'rise');
+            expect(cascading(ul)).toBe(false);
+        });
+
+        it('ends on a fallback when no end is reported, and a later render does not bring it back', () => {
+            vi.useFakeTimers();
+            const { container, rerender } = render(list(items));
+            const ul = container.querySelector('ul');
+
+            expect(cascading(ul)).toBe(true);
+
+            vi.runAllTimers();
+            expect(cascading(ul)).toBe(false);
+
+            rerender(list([...items, { id: 'c', title: 'Third' }]));
+            expect(cascading(ul)).toBe(false);
+        });
+
+        it('is dropped at once under reduced motion', () => {
+            vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: true }));
+            const { container } = render(list(items));
+
+            expect(cascading(container.querySelector('ul'))).toBe(false);
+        });
+
+        it('unmounts without throwing, under reduced motion or not', () => {
+            for (const reduce of [true, false]) {
+                vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: reduce }));
+                const { unmount } = render(list(items));
+
+                expect(() => unmount()).not.toThrow();
+            }
+        });
+
+        it('survives a list that empties and one that mounts under StrictMode, under reduced motion', () => {
+            vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: true }));
+            const strict = (rows: typeof items) => <StrictMode>{list(rows)}</StrictMode>;
+            const { container, rerender, unmount } = render(strict(items));
+
+            expect(cascading(container.querySelector('ul'))).toBe(false);
+
+            // The last row goes: the list unmounts for the empty state, then a row returns.
+            expect(() => rerender(strict([]))).not.toThrow();
+            expect(() => rerender(strict(items))).not.toThrow();
+            expect(() => unmount()).not.toThrow();
+        });
     });
 });

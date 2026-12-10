@@ -113,16 +113,18 @@
      mirrored for RTL to keep falling on the list (EP-B09). A tight layer reads as contact, a
      wide one as height. */
     --shadow-slideover: 0 0 2px #1b1e1c26, 0 0 44px -6px #1b1e1c66;
-    /* Motion (docs/05 § Motion). One deceleration curve for anything that arrives or answers, three
-     durations (a hover or press, a control that moves, an entrance; nothing passes 300 ms) and
-     the step between rows of a cascade. All theme-independent, so the dark block leaves them. */
+    /* Motion (docs/05 § Motion). One deceleration curve for anything that arrives or answers, two
+     durations (a hover or colour change, an entrance; nothing passes 300 ms; a press goes down in
+     100 ms, set once beside `.press`) and two cascade steps. All theme-independent, so the dark
+     block leaves them. */
     --ease-rise: cubic-bezier(0.22, 1, 0.36, 1);
     --duration-micro: 150ms;
-    --duration-ui: 240ms;
     --duration-enter: 300ms;
+    /* Two rhythms: a list or grid steps its rows quickly, since many arrive and the eye only needs
+     the direction; the home page steps a few large blocks slowly, so each is read as it lands. */
     --step-stagger: 40ms;
     --step-rise: 70ms;
-    /* A move that settles: it passes its mark a little and comes back, like a light spring. */
+    /* A spring-like release: a cubic-bezier that passes its mark a little and settles back. */
     --ease-spring: cubic-bezier(0.34, 1.26, 0.64, 1);
     /* Latin first in LTR; the Arabic face leads in RTL (below), the way the text stack does. */
     /* ADMIN-B51: an install's own Arabic faces, when it supplies them, stand in front of Noto. */
@@ -205,7 +207,7 @@
     color-scheme: dark;
 }
 /* The capsule under the chosen one of a few side-by-side choices (useGlide): it sits behind the
-   choices, is sized and placed by script, and slides to the next choice with a light spring. */
+   choices, is sized and placed by script, and slides to the next choice with a spring-like settle. */
 .glide {
     position: absolute;
     z-index: -1;
@@ -259,11 +261,15 @@
         height: 14px;
     }
 }
-/* Every button, list row and `.press` control presses in to 97%, as Apple's buttons do, and springs
-   back: it goes down quickly on the app's curve and comes back up on the spring, while its colours
-   keep the short curve so they never overshoot. The `:active` timing is the press, the resting one
-   the release. A row scales as one card, so the button that opens it stays still inside it. */
-.press {
+/* A press answers by size. A compact control (`.press`: a button, an icon, a pill or chip) presses
+   in to 97%, as Apple's buttons do, with a spring-like release: it goes down quickly on the app's
+   curve and settles back on `--ease-spring`, while its colours keep the short curve so they never
+   overshoot. A tile (`.press-tile`) presses in only to 98%, since the same 3% of a 320 px card is a
+   lurch. A row, a menu item or a wide bar (`.press-wash`) does not move: scaling something that wide
+   shifts its far edge by several pixels, so it darkens instead. The `:active` timing is the press,
+   the resting one the release. */
+.press,
+.press-tile {
     transition-property: color, background-color, border-color, opacity, scale;
     transition-duration:
         var(--duration-micro), var(--duration-micro), var(--duration-micro), var(--duration-micro),
@@ -271,31 +277,51 @@
     transition-timing-function:
         var(--ease-rise), var(--ease-rise), var(--ease-rise), var(--ease-rise), var(--ease-spring);
 }
+/* 100 ms is the press-down: quicker than any token, so the control is already in when the finger
+   lands. A tile is pressed through its opener only, so its corner controls do not press it (an
+   element is `:active` while any descendant is). */
 .press:active,
-.entity-row:has(> .entity-card-open:active) {
-    scale: 0.97;
+.press-tile:has(> .entity-card-open:active) {
     transition-duration: 100ms;
     transition-timing-function: var(--ease-rise);
 }
-.press.entity-card-open:active {
+.press:active {
+    scale: 0.97;
+}
+.press-tile:has(> .entity-card-open:active) {
+    scale: 0.98;
+}
+/* The tile moves as one glass surface, border, backdrop and corner controls together, so the
+   button that opens it stays still inside it rather than shrinking within a frame that does not. A
+   disabled control does not answer. */
+.press.entity-card-open:active,
+.press:is(:disabled, [aria-disabled='true']):active,
+.press-tile:has(> .entity-card-open:is(:disabled, [aria-disabled='true']):active) {
     scale: none;
 }
-@media (prefers-reduced-motion: reduce) {
-    button[data-slot='button']:active,
-    .press:active,
-    .entity-row:has(> .entity-card-open:active) {
-        scale: none;
-    }
+/* The wash is the text colour laid thinly over the element's base, so it reads in both themes. A list
+   card is pressed through its opener, as a tile is, and deepens its hover glass rather than
+   clearing it. */
+.press-wash {
+    transition: background-color var(--duration-micro) var(--ease-rise);
+}
+.press-wash:not(:disabled, [aria-disabled='true']):active,
+.entity-row:not(.press-tile):has(> .entity-card-open:active) {
+    background-color: color-mix(in oklab, var(--color-text) 8%, var(--wash-base, transparent));
+}
+.entity-row:not(.press-tile) {
+    --wash-base: color-mix(in oklab, var(--color-surface-raised) 65%, transparent);
 }
 /* A card answers the pointer: it rises a pixel, its edge brightens and a soft shadow settles under
-   it. Under 2 px and 160 ms, so it reads as feedback rather than motion; only translate, colour and
-   shadow move, never layout, and leaving reverses it the same way. Off under reduced motion. */
+   it. Under 2 px and the micro duration, so it reads as feedback rather than motion; only translate,
+   colour and shadow move, never layout, and leaving reverses it the same way. The scale is the
+   tile's release. Off under reduced motion. */
 .entity-card {
     transition:
-        translate 160ms var(--ease-rise),
-        border-color 160ms ease-out,
-        background-color 160ms ease-out,
-        box-shadow 160ms ease-out,
+        translate var(--duration-micro) var(--ease-rise),
+        border-color var(--duration-micro) ease-out,
+        background-color var(--duration-micro) var(--ease-rise),
+        box-shadow var(--duration-micro) ease-out,
         scale var(--duration-enter) var(--ease-spring);
 }
 @media (hover: hover) {
@@ -304,7 +330,18 @@
         box-shadow: 0 8px 22px -14px rgb(0 0 0 / 0.55);
     }
 }
+/* Reduced motion: nothing scales, and the wash still shows but arrives at once. Same selectors as
+   above and later in the file, so these win. (`--duration-micro` is already 0 here, above.) */
 @media (prefers-reduced-motion: reduce) {
+    .press:active,
+    .press-tile:has(> .entity-card-open:active) {
+        scale: none;
+    }
+    .press,
+    .press-tile {
+        transition-property: color, background-color, border-color, opacity;
+    }
+    .press-wash,
     .entity-card {
         transition: none;
     }
@@ -781,8 +818,8 @@ mark.mention-typed button {
     cursor: pointer;
     pointer-events: auto;
     transition:
-        background-color 120ms var(--ease-rise),
-        color 120ms var(--ease-rise),
+        background-color var(--duration-micro) var(--ease-rise),
+        color var(--duration-micro) var(--ease-rise),
         scale var(--duration-enter) var(--ease-spring);
 }
 mark.mention-typed button::before {
@@ -1184,8 +1221,8 @@ mark.mention-typed button:hover {
     border: 1.5px solid var(--color-text-muted);
     border-radius: inherit;
     transition:
-        background-color 120ms var(--ease-rise),
-        border-color 120ms var(--ease-rise);
+        background-color var(--duration-micro) var(--ease-rise),
+        border-color var(--duration-micro) var(--ease-rise);
 }
 .entity-check[data-checked]::before {
     background: var(--color-accent);
@@ -1280,8 +1317,8 @@ mark.mention-typed button:hover {
 [data-slot='menu-content'] {
     transform-origin: var(--transform-origin);
     transition:
-        opacity 120ms var(--ease-rise),
-        transform 120ms var(--ease-rise);
+        opacity var(--duration-micro) var(--ease-rise),
+        transform var(--duration-micro) var(--ease-rise);
 }
 [data-slot='select-content'][data-starting-style],
 [data-slot='select-content'][data-ending-style],
@@ -1325,8 +1362,8 @@ mark.mention-typed button:hover {
         grid-template-rows: 0fr;
         opacity: 0;
         transition:
-            grid-template-rows 120ms var(--ease-rise),
-            opacity 120ms var(--ease-rise);
+            grid-template-rows var(--duration-micro) var(--ease-rise),
+            opacity var(--duration-micro) var(--ease-rise);
     }
     .hover-reveal-target > * {
         min-height: 0;
@@ -1553,7 +1590,7 @@ mark.mention-typed button:hover {
     opacity: 0;
 }
 .property-quiet [data-slot='select-trigger'] > svg:last-child {
-    transition: opacity 120ms var(--ease-rise);
+    transition: opacity var(--duration-micro) var(--ease-rise);
 }
 /* Pointed at or focused, the chrome comes back, on every screen. The leading `:is()` lifts these to
    the specificity of the record panel's rule above, which they follow, so they win there too. */
@@ -1602,7 +1639,7 @@ mark.mention-typed button:hover {
    keyboard, and where nothing hovers a faint chevron says the value opens a list. */
 .entity-detail .property-sheet .property-quiet:not(:has(:disabled)) {
     cursor: pointer;
-    transition: background-color 120ms var(--ease-rise);
+    transition: background-color var(--duration-micro) var(--ease-rise);
 }
 .entity-detail .property-sheet .property-quiet:not(:has(:disabled)):is(:hover, :focus-within) {
     background: var(--nav-hover);
@@ -1713,7 +1750,7 @@ mark.mention-typed button:hover {
     min-height: 2.5rem;
     padding: 0.25rem 0.875rem;
     border-radius: 0;
-    transition: background-color 120ms var(--ease-rise);
+    transition: background-color var(--duration-micro) var(--ease-rise);
 }
 .property-rows .property:is(:hover, :focus-within) {
     background: color-mix(in oklab, var(--color-text) 4%, transparent);
@@ -1769,7 +1806,7 @@ mark.mention-typed button:hover {
    touch. The line under the pointer or holding the caret takes a fill. */
 .record-lines > li,
 .record-line-new {
-    transition: background-color 120ms var(--ease-rise);
+    transition: background-color var(--duration-micro) var(--ease-rise);
 }
 @media (hover: hover) {
     .record-lines > li:hover,

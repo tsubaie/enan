@@ -13,24 +13,45 @@ import { rowMotionClass, useRowMotion } from './use-row-motion';
 import { still, useSlide } from './use-slide';
 
 const TILE_SLIDE = 260;
-// The cascade's last delay (7 × 40 ms) and its 300 ms rise, with a frame to spare.
-const CASCADE_MS = 7 * 40 + 300 + 50;
+// The cascade's delay stops growing at the eighth row (tokens.css), so that row's rise, or the last
+// row's in a shorter list, ends the entrance.
+const CASCADE_CAP = 8;
+// Only for an entrance that never reports its end: about twice the full cascade (7 steps of
+// --step-stagger and a --duration-enter rise).
+const CASCADE_FALLBACK_MS = 1300;
 
 // EP-B12: the first rows cascade in once. The attribute is in the first markup, so a server render
 // cascades too, and is dropped from the DOM when the entrance is over: React only writes an
 // attribute whose value changes, so later renders leave it gone and later rows arrive on their own.
-function cascadeOnce(list: HTMLUListElement) {
-    const done = () => list.removeAttribute('data-cascade');
+function cascadeOnce(list: HTMLUListElement | null) {
+    // React calls a ref with null when the list unmounts, if it was given no cleanup to run instead.
+    if (!list) {
+        return;
+    }
 
-    if (still()) {
+    const done = () => list.removeAttribute('data-cascade');
+    const last = list.children[Math.min(list.children.length, CASCADE_CAP) - 1];
+
+    if (still() || !last) {
         done();
 
         return;
     }
 
-    const timer = window.setTimeout(done, CASCADE_MS);
+    // A row's own animations bubble here too, so only the last row's rise counts.
+    const end = (event: AnimationEvent) => {
+        if (event.target === last && event.animationName === 'rise') {
+            done();
+        }
+    };
+    const timer = window.setTimeout(done, CASCADE_FALLBACK_MS);
 
-    return () => window.clearTimeout(timer);
+    list.addEventListener('animationend', end);
+
+    return () => {
+        list.removeEventListener('animationend', end);
+        window.clearTimeout(timer);
+    };
 }
 
 /** EP-B15: what a module's list says before its first record. */
@@ -74,17 +95,18 @@ type Props<T extends Entity> = {
 };
 
 // EP-B20: a card row is an inset sheet with a 56 px minimum target, and it is one button. The
-// button paints nothing of its own on hover or press (the ghost variant's dark wash included), so
-// the whole card changes as one surface.
+// button paints nothing of its own on hover (the ghost variant's dark wash included), so the whole
+// card changes as one surface; a press washes the card (tokens.css `.press-wash`), and a tile
+// presses in (`.press-tile`).
 const card =
     'entity-card entity-glass mx-3 mb-2 min-h-14 overflow-hidden rounded-2xl border border-border/60 bg-bg/55 hover:border-accent/35 hover:bg-surface-raised/65 @lg:mx-0 @lg:me-6';
 // EP-B27: a tile is the same glass as a card, taller, with its body filling it.
 const tile =
-    'entity-card entity-glass entity-tile h-full items-stretch overflow-hidden rounded-[20px] border border-border/60 bg-surface-raised/30 hover:border-accent/40';
+    'entity-card entity-glass entity-tile press-tile h-full items-stretch overflow-hidden rounded-[20px] border border-border/60 bg-surface-raised/30 hover:border-accent/40';
 const tileOpener =
-    'entity-card-open h-auto min-h-11 min-w-0 flex-1 items-stretch justify-start rounded-xl p-4 text-start whitespace-normal hover:bg-transparent active:bg-transparent aria-expanded:bg-transparent dark:hover:bg-transparent';
+    'entity-card-open h-auto min-h-11 min-w-0 flex-1 items-stretch justify-start rounded-xl p-4 text-start whitespace-normal hover:bg-transparent aria-expanded:bg-transparent dark:hover:bg-transparent';
 const opener =
-    'entity-card-open h-auto min-h-14 min-w-0 flex-1 items-center justify-start rounded-none px-4 py-2.5 text-start whitespace-normal hover:bg-transparent active:bg-transparent aria-expanded:bg-transparent dark:hover:bg-transparent';
+    'entity-card-open h-auto min-h-14 min-w-0 flex-1 items-center justify-start rounded-none px-4 py-2.5 text-start whitespace-normal hover:bg-transparent aria-expanded:bg-transparent dark:hover:bg-transparent';
 
 export function EntityList<T extends Entity>(props: Props<T>) {
     const { items, current, row, lead, open, selection, tiles, corner } = props;

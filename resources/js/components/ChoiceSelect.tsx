@@ -186,7 +186,7 @@ function SearchableChoiceSelect<V extends string>({
                                         role="option"
                                         aria-selected={isSelected}
                                         className={cn(
-                                            'press relative flex w-full cursor-default items-center gap-2 rounded-lg py-1.5 ps-2.5 pe-8 text-start text-sm outline-none select-none',
+                                            'press-wash relative flex w-full cursor-default items-center gap-2 rounded-lg py-1.5 ps-2.5 pe-8 text-start text-sm outline-none select-none',
                                             isActive ? 'bg-muted text-foreground' : 'hover:bg-muted/70',
                                         )}
                                         onMouseEnter={() => setActiveIndex(index)}

@@ -288,7 +288,7 @@ function MobileNav() {
                     type="button"
                     aria-expanded={moreOpen}
                     aria-current={moreOpen || inOverflow ? 'page' : undefined}
-                    className={cn('press', tabClass)}
+                    className={cn('press-wash', tabClass)}
                     onClick={() => setMoreOpen(true)}
                 >
                     <span className="relative">
