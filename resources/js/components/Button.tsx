@@ -2,13 +2,13 @@ import type { ButtonHTMLAttributes } from 'react';
 
 import { cn } from '@/lib/cn';
 
-// Ported from Enan's Button primitive. The slot name is what the entity toolbar's styles target.
+// Ported from Enan's Button primitive. The slot name is what the entity toolbar's styles target;
+// `press` (tokens.css) is how every button answers a press.
 const base =
-    'inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full border border-transparent text-sm whitespace-nowrap transition-colors outline-none select-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*=size-])]:size-4';
+    'inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full border border-transparent text-sm whitespace-nowrap press outline-none select-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*=size-])]:size-4';
 
 const variants = {
-    primary:
-        'bg-primary text-primary-foreground hover:bg-[var(--primary-hover)] active:scale-[0.98] active:bg-[var(--primary-active)]',
+    primary: 'bg-primary text-primary-foreground hover:bg-[var(--primary-hover)] active:bg-[var(--primary-active)]',
     outline:
         'border-border bg-background hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50',
     secondary:

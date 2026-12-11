@@ -41,7 +41,7 @@ export function KpiReadings({ kpi, today, editable }: Props) {
                     <button
                         type="button"
                         aria-expanded={open}
-                        className="flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-sm font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                        className="press flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-sm font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
                         onClick={() => setOpen(!open)}
                     >
                         <ChevronRight

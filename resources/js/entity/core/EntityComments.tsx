@@ -39,7 +39,7 @@ type Mark = (comment: Comment, on: boolean) => Promise<void>;
 // Quiet icon control on a comment (Pin, Delete), with an expanded hit area for comfortable
 // pointer and touch targeting without adding visual height.
 const iconAction =
-    'relative inline-flex size-5.5 items-center justify-center rounded-full outline-none transition-[opacity,color,background-color] after:absolute after:-inset-1.5 enabled:cursor-pointer enabled:hover:bg-text/8 enabled:hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:after:-inset-2.5';
+    'press relative inline-flex size-5.5 items-center justify-center rounded-full outline-none transition-[opacity,color,background-color] after:absolute after:-inset-1.5 enabled:cursor-pointer enabled:hover:bg-text/8 enabled:hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:after:-inset-2.5';
 const waits =
     'opacity-0 group-focus-within/comment:opacity-100 group-hover/comment:opacity-100 pointer-coarse:opacity-100';
 
@@ -248,7 +248,7 @@ function Line({ comment, like, pin, remove, replaces = 0, brief = false, names }
                                 title={t('comments.like')}
                                 disabled={!like || busy}
                                 className={cn(
-                                    'group/like relative inline-flex h-5.5 items-center gap-1 rounded-full text-[0.6875rem] font-medium outline-none transition-colors after:absolute after:-inset-1 enabled:cursor-pointer focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:after:-inset-2',
+                                    'press group/like relative inline-flex h-5.5 items-center gap-1 rounded-full text-[0.6875rem] font-medium outline-none transition-colors after:absolute after:-inset-1 enabled:cursor-pointer focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:after:-inset-2',
                                     comment.likes > 0
                                         ? comment.liked
                                             ? 'bg-accent/16 px-2 text-accent ring-1 ring-accent/25'
@@ -473,7 +473,7 @@ function Composer({ submit, people }: Pick<Props, 'submit' | 'people'>) {
                     <button
                         type="button"
                         aria-label="@"
-                        className="mb-0.5 flex size-7 shrink-0 items-center justify-center rounded-full text-text-muted/75 transition-colors hover:bg-text/8 hover:text-text focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                        className="press mb-0.5 flex size-7 shrink-0 items-center justify-center rounded-full text-text-muted/75 transition-colors hover:bg-text/8 hover:text-text focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
                         onMouseDown={(event) => event.preventDefault()}
                         onClick={insertMention}
                     >

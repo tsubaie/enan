@@ -114,7 +114,7 @@ export function TaskSnoozeButton({ task, today, api }: Props) {
                         <button
                             key={key}
                             type="button"
-                            className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-start text-sm text-text transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+                            className="press-wash flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-start text-sm text-text transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
                             onClick={() => snooze(target)}
                         >
                             <span>{t(key)}</span>

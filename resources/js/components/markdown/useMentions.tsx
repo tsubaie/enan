@@ -228,6 +228,7 @@ export function useMentions({ mentions, names, draft, setDraft, editing, box, pa
                                     {ROOM}
                                     <button
                                         type="button"
+                                        className="press"
                                         tabIndex={-1}
                                         aria-label={t('mentionRemove', { name: draft.slice(pill.start + 1, pill.end) })}
                                         // Pressed without leaving the text: leaving would save and close it.

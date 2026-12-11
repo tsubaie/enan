@@ -20,7 +20,7 @@ export function FoldMore({ open, toggle, peek }: Props) {
         <button
             type="button"
             aria-expanded={open}
-            className="group/more grid min-w-0 rounded-lg text-start outline-none hover:bg-text/5 focus-visible:ring-3 focus-visible:ring-ring/50"
+            className="press-wash group/more grid min-w-0 rounded-lg text-start outline-none hover:bg-text/5 focus-visible:ring-3 focus-visible:ring-ring/50"
             onClick={toggle}
         >
             {!open && (

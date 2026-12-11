@@ -288,7 +288,7 @@ function MobileNav() {
                     type="button"
                     aria-expanded={moreOpen}
                     aria-current={moreOpen || inOverflow ? 'page' : undefined}
-                    className={tabClass}
+                    className={cn('press-wash', tabClass)}
                     onClick={() => setMoreOpen(true)}
                 >
                     <span className="relative">
@@ -470,7 +470,7 @@ function SearchLauncher() {
             type="button"
             aria-label={t('search')}
             aria-keyshortcuts="Meta+K Control+K"
-            className="inline-flex size-9 items-center justify-center gap-2 rounded-full text-sm font-light text-text-muted transition-colors outline-none hover:bg-muted hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50 lg:h-9 lg:w-auto lg:border lg:border-border/50 lg:bg-surface-raised/40 lg:ps-3 lg:pe-2 lg:hover:border-border/80 lg:hover:bg-surface-raised/75"
+            className="press inline-flex size-9 items-center justify-center gap-2 rounded-full text-sm font-light text-text-muted transition-colors outline-none hover:bg-muted hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50 lg:h-9 lg:w-auto lg:border lg:border-border/50 lg:bg-surface-raised/40 lg:ps-3 lg:pe-2 lg:hover:border-border/80 lg:hover:bg-surface-raised/75"
             onClick={() => search?.open()}
         >
             <Search aria-hidden={true} className="size-[16px] shrink-0 lg:size-[15px]" strokeWidth={1.9} />

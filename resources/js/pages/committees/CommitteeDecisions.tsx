@@ -123,7 +123,7 @@ export function CommitteeDecisions({ committee, today, readOnly, canAddTask }: P
                             <button
                                 type="button"
                                 onClick={() => setDialogOpen(true)}
-                                className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-normal text-text-muted outline-none transition-colors hover:bg-text/8 hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50"
+                                className="press inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-normal text-text-muted outline-none transition-colors hover:bg-text/8 hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50"
                             >
                                 <Plus aria-hidden={true} className="size-3.5" />
                                 {t('logDecision')}
@@ -404,7 +404,7 @@ function DecisionRow({
                             aria-label={t('removeDecision', { code: decision.reference_code })}
                             title={t('removeDecision', { code: decision.reference_code })}
                             onClick={onRemove}
-                            className="inline-flex size-7 items-center justify-center rounded-full text-text-muted outline-none transition-colors hover:bg-danger/10 hover:text-danger focus-visible:ring-3 focus-visible:ring-ring/50"
+                            className="press inline-flex size-7 items-center justify-center rounded-full text-text-muted outline-none transition-colors hover:bg-danger/10 hover:text-danger focus-visible:ring-3 focus-visible:ring-ring/50"
                         >
                             <Trash2 className="size-3.5" aria-hidden={true} />
                         </button>
@@ -447,7 +447,7 @@ function DecisionRow({
                     <button
                         type="button"
                         onClick={() => onUpdate({ status: 'implemented' })}
-                        className="inline-flex items-center gap-1 rounded-full bg-success/12 px-2 py-0.5 text-[0.6875rem] font-medium text-success transition-colors hover:bg-success/20"
+                        className="press inline-flex items-center gap-1 rounded-full bg-success/12 px-2 py-0.5 text-[0.6875rem] font-medium text-success transition-colors hover:bg-success/20"
                     >
                         <Check className="size-3" aria-hidden={true} />
                         {t('markImplemented')}
@@ -457,7 +457,7 @@ function DecisionRow({
                     <button
                         type="button"
                         onClick={() => setAddingTask(true)}
-                        className="inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-text-muted transition-colors hover:bg-text/8 hover:text-text"
+                        className="press inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-text-muted transition-colors hover:bg-text/8 hover:text-text"
                     >
                         <Plus className="size-3" aria-hidden={true} />
                         {t('addFollowUpTask')}

@@ -202,7 +202,10 @@ export default function Updates({ update }: Props) {
                     >
                         <div className="flex items-center justify-between gap-3 text-xs font-medium">
                             <span className="flex items-center gap-2 text-accent">
-                                <LoaderCircle className="size-4 shrink-0 animate-spin" aria-hidden={true} />
+                                <LoaderCircle
+                                    className="size-4 shrink-0 animate-spin motion-reduce:animate-none"
+                                    aria-hidden={true}
+                                />
                                 {status.step ? t(`updateProgress_${status.step}`) : t('updateInstallStarting')}
                             </span>
                             <span className="text-text-muted tabular-nums">{Math.round(progress)}%</span>
@@ -341,7 +344,10 @@ export default function Updates({ update }: Props) {
                             onClick={() => ask('check')}
                         >
                             <RefreshCw
-                                className={cn('size-3.5', asked?.what === 'check' && 'animate-spin')}
+                                className={cn(
+                                    'size-3.5',
+                                    asked?.what === 'check' && 'animate-spin motion-reduce:animate-none',
+                                )}
                                 aria-hidden={true}
                             />
                             {t('updateCheckNow')}

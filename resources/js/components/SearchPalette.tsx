@@ -182,7 +182,7 @@ export function SearchPalette({
                     {pending ? (
                         <Loader2
                             aria-hidden={true}
-                            className="size-5 shrink-0 animate-spin text-accent"
+                            className="size-5 shrink-0 animate-spin text-accent motion-reduce:animate-none"
                             strokeWidth={2}
                         />
                     ) : (
@@ -209,7 +209,7 @@ export function SearchPalette({
                         <button
                             type="button"
                             aria-label={t('clear')}
-                            className="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-text-muted transition-colors hover:bg-muted hover:text-text focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+                            className="press inline-flex size-7 shrink-0 items-center justify-center rounded-full text-text-muted transition-colors hover:bg-muted hover:text-text focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
                             onClick={clearQuery}
                         >
                             <X aria-hidden={true} className="size-4" />
@@ -289,7 +289,7 @@ export function SearchPalette({
                                 {onClearRecent && (
                                     <button
                                         type="button"
-                                        className="rounded-md px-1.5 py-0.5 text-[11px] text-text-muted transition-colors hover:bg-muted hover:text-text"
+                                        className="press rounded-md px-1.5 py-0.5 text-[11px] text-text-muted transition-colors hover:bg-muted hover:text-text"
                                         onClick={onClearRecent}
                                     >
                                         {t('globalSearch.clearRecent')}

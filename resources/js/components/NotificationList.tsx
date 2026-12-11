@@ -83,7 +83,7 @@ function NotificationRow({ notice, onOpen }: { notice: Notice; onOpen: (notice: 
         <button
             type="button"
             className={cn(
-                'flex w-full items-start gap-3 rounded-xl px-3 py-2.5 text-start transition-colors outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50',
+                'press-wash flex w-full items-start gap-3 rounded-xl px-3 py-2.5 text-start transition-colors outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50',
                 !notice.read && 'bg-accent-soft/40',
             )}
             onClick={() => onOpen(notice)}
