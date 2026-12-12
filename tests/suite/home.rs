@@ -110,6 +110,14 @@ async fn a_missing_page_speaks_the_readers_language(app: Application) -> laravel
 
 #[laravel::test]
 async fn home_b01_overdue_and_due_today_are_two_bands(app: Application) -> laravel::Result<()> {
+    // Pinned to 10:00 UTC, before the 18:00 cutoff after which a task due today is overdue, so the
+    // test reads the same "today" whatever the hour it runs at.
+    app.travel_to(
+        laravel::time::civil::date(2026, 12, 8)
+            .at(10, 0, 0, 0)
+            .in_tz("UTC")?
+            .timestamp(),
+    );
     let user = User::factory().create().await?;
     let today = laravel::time::today();
 

@@ -247,6 +247,14 @@ async fn comm_b02_search_reads_the_name_the_description_and_the_ownership(app: A
 async fn comm_b05_a_card_counts_the_live_top_level_tasks_and_dates_the_last_note(
     app: Application,
 ) -> laravel::Result<()> {
+    // Pinned to 10:00 UTC, before the 18:00 cutoff after which a task due today is overdue, so the
+    // test reads the same "today" whatever the hour it runs at.
+    app.travel_to(
+        laravel::time::civil::date(2026, 12, 8)
+            .at(10, 0, 0, 0)
+            .in_tz("UTC")?
+            .timestamp(),
+    );
     let user = User::factory().create().await?;
     let today = laravel::time::today();
     let committee = Committee::factory().named("Audit").create().await?;
