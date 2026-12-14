@@ -97,7 +97,7 @@ Index `(note_date, created_at, id)`.
 
 ## UI
 
-- **Row:** the title, then the first two tags (hidden on a phone), the type, an Archived mark when it applies, and the date in words (today, tomorrow, yesterday, a weekday within the past week, else the date).
+- **Row:** the title, then the first two tags (hidden on a phone), the type, an Archived mark when it applies, and the date in words (today, tomorrow, yesterday, "n days ago" up to five days back, else the date).
 - **Record:** the title; a strip with type and date; tags; the content in its window; then the participants and the tasks. Archive in the menu; trash, restore and History from the framework.
 - **Content before its save answers:** the words as typed, unformatted, because the formatted text is made by the server.
 

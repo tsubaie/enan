@@ -16,15 +16,16 @@ import {
     cardFactIcon,
 } from '@/entity/core/Card';
 import { cn } from '@/lib/cn';
-import { useCount, usePlainDate } from '@/lib/format';
+import { useCount } from '@/lib/format';
+import { useNoteDate } from '@/pages/notes/date-label';
 
 import type { Committee } from './types';
 
 // Ported from Enan's CommitteeRow (COMM-B02): uniform single-row card with name + ownership/roster at the
 // start and workload, progress, archived flag, and last note date at the trailing end.
-export function CommitteeRow({ committee }: { committee: Committee }) {
+export function CommitteeRow({ committee, today }: { committee: Committee; today: string }) {
     const t = useTranslations('committees');
-    const date = usePlainDate();
+    const date = useNoteDate(today);
     const count = useCount();
     const { stats } = committee;
     const total = stats.open + stats.completed;

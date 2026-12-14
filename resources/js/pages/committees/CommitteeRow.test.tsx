@@ -22,7 +22,7 @@ const committee: Committee = {
 
 describe('CommitteeRow', () => {
     it('COMM-B02: a card says whose the committee is, what is open, late and due today, and when it last met', () => {
-        renderWithMessages(<CommitteeRow committee={committee} />);
+        renderWithMessages(<CommitteeRow committee={committee} today="2026-12-14" />);
 
         expect(screen.getByText('Audit Committee')).toBeTruthy();
         expect(screen.getByText('Board of directors')).toBeTruthy();
@@ -39,6 +39,7 @@ describe('CommitteeRow', () => {
     it('COMM-B02: a committee with no work says so, and an archived one is marked', () => {
         renderWithMessages(
             <CommitteeRow
+                today="2026-12-14"
                 committee={{
                     ...committee,
                     status: 'archived',
@@ -59,6 +60,7 @@ describe('CommitteeRow', () => {
     it('COMM-B08: displays the Chair name and additional member count when a roster is defined', () => {
         renderWithMessages(
             <CommitteeRow
+                today="2026-12-14"
                 committee={{
                     ...committee,
                     chair: 'Noura Al-Mansoor',
@@ -70,5 +72,12 @@ describe('CommitteeRow', () => {
         expect(screen.getByText('Noura Al-Mansoor')).toBeTruthy();
         expect(screen.getByText('+5')).toBeTruthy();
         expect(screen.queryByText('Board of directors')).toBeNull();
+    });
+
+    it('COMM-B02: a recent last note reads as days ago, an older one as its date', () => {
+        renderWithMessages(
+            <CommitteeRow committee={{ ...committee, last_note_date: '2026-12-12' }} today="2026-12-14" />,
+        );
+        expect(screen.getByText('Last note: 2 days ago')).toBeTruthy();
     });
 });

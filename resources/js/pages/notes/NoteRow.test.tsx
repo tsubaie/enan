@@ -51,9 +51,21 @@ describe('NoteRow', () => {
         expect(screen.queryByText('c')).toBeNull();
     });
 
-    it('the rest of the past week is a weekday, and the days either side of today are words', () => {
+    it('up to five days back reads as days ago, older is the date, and the days either side of today are words', () => {
         row({ note_date: '2026-12-01' });
-        expect(screen.getByText('Tuesday')).toBeTruthy();
+        expect(screen.getByText('4 days ago')).toBeTruthy();
+        cleanup();
+
+        row({ note_date: '2026-11-30' });
+        expect(screen.getByText('5 days ago')).toBeTruthy();
+        cleanup();
+
+        row({ note_date: '2026-11-29' });
+        expect(screen.getByText('Nov 29, 2026')).toBeTruthy();
+        cleanup();
+
+        row({ note_date: '2026-12-04' });
+        expect(screen.getByText('Yesterday')).toBeTruthy();
         cleanup();
 
         row({ note_date: '2026-12-06' });

@@ -54,7 +54,7 @@ export default function Index({ committees, counts, filters, detail, today }: Pr
             storeUrl="/committees"
             deletedMessage={t('deletedToast')}
             name={(committee) => committee.name}
-            row={(committee) => <CommitteeRow committee={committee} />}
+            row={(committee) => <CommitteeRow committee={committee} today={today} />}
             pageSize={committees.per_page}
             readOnly={(committee) => committee.deleted_at !== null}
             record={(committee, api) => <CommitteeDetail committee={committee} today={today} api={api} />}
