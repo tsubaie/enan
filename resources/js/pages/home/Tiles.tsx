@@ -272,7 +272,6 @@ export function Stream({
     );
 }
 
-/** HOME-B10: a chase list, one row per person holding the work. */
 // HOME-B10: the "No one assigned" row always comes last, so a short list keeps it in place of a named holder.
 export function shownHolders(holders: Holder[], limit: number): Holder[] {
     const unassigned = holders.at(-1);
@@ -284,6 +283,7 @@ export function shownHolders(holders: Holder[], limit: number): Holder[] {
     return [...holders.slice(0, limit - 1), unassigned];
 }
 
+/** HOME-B10: a chase list, one row per person holding the work. */
 function HolderRow({ holder, today }: { holder: Holder; today: string }) {
     const t = useTranslations('home');
     const date = usePlainDate();
