@@ -447,8 +447,8 @@ main:has(.home-page)::-webkit-scrollbar {
 .note-window:dir(ltr) :is([data-slot='textarea'], [dir='auto']) {
     text-align: left;
 }
-/* Maximized, the window is the same black sheet it is in the record: that shade over the record's
-   glass, made solid because here it lies over the page and not over the record. Its edge is a real
+/* Maximized, the window is the same sheet it is in the record, solid because here it lies over
+   the page and not over the record. Its edge is a real
    border rather than an inset shadow so the sticky toolbar cannot paint over the left and right
    sides. */
 [data-slot='dialog-content'].note-window-sheet {
@@ -457,7 +457,7 @@ main:has(.home-page)::-webkit-scrollbar {
 }
 .dark [data-slot='dialog-content'].note-window-sheet {
     border-color: rgb(255 255 255 / 0.08);
-    background: rgb(27 27 30);
+    background: #24252b;
     transition: background-color 150ms;
     box-shadow:
         inset 0 1px 0 rgb(255 255 255 / 0.06),
