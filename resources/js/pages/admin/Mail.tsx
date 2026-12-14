@@ -33,7 +33,7 @@ export default function Mail({ mail }: { mail: Status }) {
     return (
         <>
             <Head title={t('mail')} />
-            <div className="max-w-3xl">
+            <div className="w-full">
                 <MailState status={mail} />
                 <MailServerForm key={JSON.stringify(mail)} status={mail} />
             </div>
@@ -79,13 +79,13 @@ function MailState({ status }: { status: Status }) {
                 </Property>
             </PropertySheet>
             {typeof flash.mail_test_sent === 'string' && !failed.mail && (
-                <p role="status" className="px-1 text-sm font-light text-success">
+                <p role="status" className="px-1 text-nav font-normal text-success">
                     {t('mailTestSent', { to: flash.mail_test_sent })}
                 </p>
             )}
             {failed.mail &&
                 (reason ? (
-                    <p role="alert" className="px-1 text-sm font-light text-danger">
+                    <p role="alert" className="px-1 text-nav font-normal text-danger">
                         {t(`mailError_${reason}`)}
                     </p>
                 ) : (
@@ -99,11 +99,11 @@ function MailServerForm({ status }: { status: Status }) {
     const t = useTranslations('admin');
     const c = useTranslations('common');
     const remove = useWrite();
-    const hint = (text: string) => <span className="text-xs font-light text-text-muted">{text}</span>;
+    const hint = (text: string) => <span className="text-sm font-normal text-text-muted">{text}</span>;
 
     return (
         <RecordSection title={t('mailServer')}>
-            <p className="px-1 text-xs leading-relaxed text-text-muted">
+            <p className="px-1 text-sm leading-relaxed text-text-muted">
                 {status.source === 'environment' ? t('mailServerFromEnv') : t('mailServerHelp')}
             </p>
             <Form

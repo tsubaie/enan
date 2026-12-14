@@ -1,3 +1,4 @@
+import type { CountTone } from '@/components/CountCircle';
 import type { AuditChanges } from '@/components/AuditDiff';
 import type { ComponentType, ReactNode } from 'react';
 
@@ -30,7 +31,7 @@ export type View = {
     /** Optional section heading rendered once before the first view in the group. */
     section?: string;
     /** Subtle status tint (e.g. Overdue when count > 0). */
-    tone?: 'danger';
+    tone?: CountTone;
     /** Set apart from the views before it by a rule. */
     separated?: boolean;
 };

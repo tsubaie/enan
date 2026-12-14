@@ -52,7 +52,7 @@ export function SettingRowFrame({
                     className="shrink-0 text-text-faint hover:text-text"
                     onClick={() => save({ key: setting.key, value: setting.default })}
                 >
-                    <RotateCcw className="size-3.5" aria-hidden={true} />
+                    <RotateCcw className="size-4" aria-hidden={true} />
                 </Button>
             )}
         </span>
@@ -63,7 +63,7 @@ export function SettingRowFrame({
             {hint ? (
                 <span className="flex min-w-0 flex-col gap-1 py-1.5">
                     {control}
-                    <span id={hintId} className="text-xs font-light text-text-muted">
+                    <span id={hintId} className="text-sm font-normal text-text-muted">
                         {hint}
                     </span>
                 </span>
@@ -150,7 +150,7 @@ export function NumberSetting({
                         }
                     }}
                 />
-                <span className="text-sm font-light text-text-muted">
+                <span className="text-nav font-normal text-text-muted">
                     {zero !== undefined && draft.trim() !== '' && Number(draft) === 0 ? zero : unit}
                 </span>
             </span>
@@ -206,7 +206,7 @@ export function PercentInput({
                     }
                 }}
             />
-            <span className="text-sm font-light text-text-muted">%</span>
+            <span className="text-nav font-normal text-text-muted">%</span>
         </span>
     );
 }

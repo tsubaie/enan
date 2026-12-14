@@ -47,8 +47,8 @@ export default function Objectives({ objectives, settings }: Props) {
     return (
         <>
             <Head title={t('objectives')} />
-            <section className="mb-8 grid max-w-3xl content-start gap-4">
-                <p className="text-sm font-light text-text-muted">{t('objectivesIntro')}</p>
+            <section className="mb-8 grid w-full content-start gap-4">
+                <p className="text-nav font-normal text-text-muted">{t('objectivesIntro')}</p>
                 {failed && <ErrorPanel>{common('error')}</ErrorPanel>}
                 <Form
                     action="/admin/objectives"
@@ -104,7 +104,7 @@ export default function Objectives({ objectives, settings }: Props) {
                                         }
                                     }}
                                 />
-                                <span className="inline-flex h-6 shrink-0 items-center rounded-full bg-text/[0.06] px-2.5 text-xs text-text-muted tabular-nums">
+                                <span className="inline-flex h-6 shrink-0 items-center rounded-full bg-text/[0.06] px-2.5 text-sm text-text-muted tabular-nums">
                                     {t('kpiCount', { count: row.kpi_count })}
                                 </span>
                                 <Move

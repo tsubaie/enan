@@ -23,10 +23,10 @@ export function AdminLayout({ children }: { children: ReactNode }) {
             <section
                 tabIndex={0}
                 aria-label={current ? t(current) : c('admin')}
-                className="min-w-0 rounded-2xl outline-none focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring/50 lg:flex-1 lg:overflow-y-auto lg:py-6 lg:ps-1 lg:pe-8"
+                className="min-w-0 rounded-2xl outline-none focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring/50 lg:flex-1 lg:overflow-y-auto lg:py-6 lg:ps-1 lg:pe-6"
             >
                 <MobileAdminNav current={current} />
-                <h1 className="mb-6 font-display text-title leading-snug font-semibold">
+                <h1 className="mb-6 font-display text-2xl leading-relaxed font-semibold">
                     {current ? t(current) : c('admin')}
                 </h1>
                 {children}
@@ -60,10 +60,10 @@ function MobileAdminNav({ current }: { current: AdminPage | null }) {
                 className="press-wash entity-surface flex h-11 w-full items-center justify-between gap-2.5 rounded-2xl border border-border/60 bg-bg/50 px-3.5 text-sm font-medium text-text transition-colors hover:bg-text/[0.04]"
             >
                 <span className="flex min-w-0 items-center gap-2.5">
-                    <CurrentIcon className="size-4 shrink-0 text-accent" strokeWidth={1.75} aria-hidden={true} />
+                    <CurrentIcon className="size-5 shrink-0 text-accent" strokeWidth={1.75} aria-hidden={true} />
                     <span className="truncate">{current ? t(current) : t('overview')}</span>
                 </span>
-                <ChevronDown className="size-4 shrink-0 text-text-muted" aria-hidden={true} />
+                <ChevronDown className="size-5 shrink-0 text-text-muted" aria-hidden={true} />
             </button>
             <Dialog open={open} onOpenChange={setOpen}>
                 <DialogContent sheet={true} closeLabel={c('close')} className="max-h-[82dvh] overflow-y-auto">
@@ -81,7 +81,7 @@ function AdminNav({ current }: { current: AdminPage | null }) {
     return (
         <nav
             aria-label={c('admin')}
-            className="entity-rail my-4 hidden w-[216px] shrink-0 overflow-y-auto rounded-2xl border border-border/60 bg-bg/50 p-2 lg:block"
+            className="entity-rail my-4 hidden w-56 shrink-0 overflow-y-auto rounded-[20px] border border-border/60 bg-bg/50 p-3 lg:block"
         >
             <AdminNavList current={current} />
         </nav>
@@ -101,7 +101,10 @@ function AdminNavList({ current, onNavigate }: { current: AdminPage | null; onNa
             <div>
                 {adminSections.map((section) => (
                     <div key={section.group} className="mt-2.5 border-t border-border/50 pt-3">
-                        <h2 id={`admin-nav-${section.group}`} className="mb-1 px-3 text-xs font-medium text-text-faint">
+                        <h2
+                            id={`admin-nav-${section.group}`}
+                            className="mb-1 px-3 text-meta font-medium text-text-faint"
+                        >
                             {t(section.group)}
                         </h2>
                         <ul aria-labelledby={`admin-nav-${section.group}`} className="grid gap-0.5">
@@ -144,11 +147,11 @@ function NavLink({
             aria-current={active ? 'page' : undefined}
             onClick={onClick}
             className={cn(
-                'flex min-h-10 w-full pointer-coarse:min-h-11 items-center justify-start gap-2.5 rounded-lg border border-transparent px-3 text-meta font-normal text-text-muted transition-colors outline-none hover:bg-[var(--nav-hover)] hover:text-text focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 rtl:text-sm',
-                active && 'bg-[var(--nav-selected)] text-text hover:bg-[var(--nav-selected)]',
+                'flex min-h-11 w-full items-center justify-start gap-3 rounded-xl border border-transparent px-3 text-nav font-medium text-text-muted transition-colors outline-none hover:bg-[var(--nav-hover)] hover:text-text focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50',
+                active && 'bg-[var(--nav-selected)] text-accent hover:bg-[var(--nav-selected)]',
             )}
         >
-            <Icon className={cn('size-4 shrink-0', active && 'text-accent')} strokeWidth={1.75} aria-hidden={true} />
+            <Icon className={cn('size-5 shrink-0', active && 'text-accent')} strokeWidth={1.75} aria-hidden={true} />
             <span className="min-w-0 flex-1 text-start">{children}</span>
         </Link>
     );

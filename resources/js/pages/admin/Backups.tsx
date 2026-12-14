@@ -129,9 +129,9 @@ export default function Backups({ backups, in_progress = false }: Props) {
     return (
         <>
             <Head title={t('backups')} />
-            <div className="max-w-3xl">
+            <div className="w-full">
                 <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-                    <p className="text-sm font-light text-text-muted">{t('backupDescription')}</p>
+                    <p className="text-nav font-normal text-text-muted">{t('backupDescription')}</p>
                     <Button
                         size="sm"
                         className="h-8 rounded-full px-3.5 text-xs"
@@ -144,7 +144,7 @@ export default function Backups({ backups, in_progress = false }: Props) {
                 {status === 'backup-unavailable' && (
                     <p
                         role="status"
-                        className="mb-4 rounded-2xl border border-border/60 bg-text/[0.03] px-4 py-3 text-xs text-text-muted"
+                        className="mb-4 rounded-2xl border border-border/60 bg-text/[0.03] px-4 py-3 text-sm text-text-muted"
                     >
                         {t('backupUnavailable')}
                     </p>
@@ -193,28 +193,28 @@ export default function Backups({ backups, in_progress = false }: Props) {
                 )}
                 <div className="mb-6 grid gap-4 sm:grid-cols-2">
                     <section className="entity-surface rounded-2xl border border-border/60 bg-bg/50 p-5">
-                        <h2 className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                        <h2 className="flex flex-wrap items-center gap-2 text-base font-medium">
                             {t('restoreTitle')}
                             <span className="rounded-full bg-text/[0.07] px-2.5 py-0.5 text-xs font-normal text-text-muted">
                                 {t('restoreSoon')}
                             </span>
                         </h2>
-                        <p className="mt-1.5 text-xs leading-relaxed text-text-muted">{t('restoreComingSoon')}</p>
+                        <p className="mt-1.5 text-sm leading-relaxed text-text-muted">{t('restoreComingSoon')}</p>
                     </section>
                     <section className="entity-surface rounded-2xl border border-border/60 bg-bg/50 p-5">
-                        <h2 className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                        <h2 className="flex flex-wrap items-center gap-2 text-base font-medium">
                             {t('scheduledBackupsTitle')}
                             <span className="rounded-full bg-text/[0.07] px-2.5 py-0.5 text-xs font-normal text-text-muted">
                                 {t('restoreSoon')}
                             </span>
                         </h2>
-                        <p className="mt-1.5 text-xs leading-relaxed text-text-muted">
+                        <p className="mt-1.5 text-sm leading-relaxed text-text-muted">
                             {t('scheduledBackupsComingSoon')}
                         </p>
                     </section>
                 </div>
                 {backups.length === 0 ? (
-                    <p className="entity-surface rounded-2xl border border-border/60 bg-bg/50 p-6 text-center text-sm font-light text-text-muted">
+                    <p className="entity-surface rounded-2xl border border-border/60 bg-bg/50 p-6 text-center text-nav font-normal text-text-muted">
                         {t('noBackups')}
                     </p>
                 ) : (
@@ -273,7 +273,7 @@ export function BackupRow({ backup, highlighted = false }: { backup: Backup; hig
                     <time
                         dateTime={backup.created_at}
                         title={dateTime(backup.created_at)}
-                        className="text-xs font-light text-text-muted"
+                        className="text-sm font-normal text-text-muted"
                     >
                         {relative(backup.created_at)}
                     </time>
@@ -281,7 +281,7 @@ export function BackupRow({ backup, highlighted = false }: { backup: Backup; hig
             </div>
             <div className="flex items-center justify-end gap-2 sm:shrink-0">
                 <a href={`/admin/backups/${backup.id}/download`} download className={chipLink}>
-                    <Download className="size-3.5" aria-hidden={true} />
+                    <Download className="size-4" aria-hidden={true} />
                     {t('backupDownload')}
                     {backup.bytes > 0 && (
                         <span className="text-text-muted tabular-nums">

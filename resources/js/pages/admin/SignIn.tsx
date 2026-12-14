@@ -34,9 +34,9 @@ export default function SignIn({ methods, google, google_redirect }: Props) {
     return (
         <>
             <Head title={t('signin')} />
-            <div className="max-w-3xl">
+            <div className="w-full">
                 <RecordSection title={t('signInMethods')}>
-                    <p className="px-1 text-xs leading-relaxed text-text-muted">{t('signInMethodsHelp')}</p>
+                    <p className="px-1 text-sm leading-relaxed text-text-muted">{t('signInMethodsHelp')}</p>
                     <PropertySheet>
                         {offered.map((method) => (
                             <MethodRow
@@ -57,7 +57,7 @@ export default function SignIn({ methods, google, google_redirect }: Props) {
                 </RecordSection>
                 {/* ADMIN-B65: the Google client is the server's own; this page says whether one is set and where Google must send people back. */}
                 <RecordSection title={t('googleClient')}>
-                    <p className="px-1 text-xs leading-relaxed text-text-muted">
+                    <p className="px-1 text-sm leading-relaxed text-text-muted">
                         {google ? t('googleFromEnv') : t('googleHelp')}
                     </p>
                     <PropertySheet>
@@ -114,7 +114,7 @@ export function MethodRow({
                 />
                 <span className="font-medium text-text">{t(`signInMethod_${method}`)}</span>
             </label>
-            <p className="ps-7 text-xs font-light text-text-muted">
+            <p className="ps-7 text-sm font-normal text-text-muted">
                 {!available && method === 'google' ? (
                     t('signInNeedsGoogle')
                 ) : !available && method === 'code' ? (

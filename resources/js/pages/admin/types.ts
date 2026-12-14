@@ -16,4 +16,4 @@ export const panel =
     'entity-surface divide-y divide-text/[0.06] overflow-hidden rounded-2xl border border-border/60 bg-bg/50';
 /** The small rounded action beside a row. */
 export const chipLink =
-    'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-text/[0.07] px-3 text-xs font-medium text-text-muted ring-1 ring-text/[0.08] ring-inset transition-colors hover:bg-text/[0.12] hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none';
+    'inline-flex min-h-10 shrink-0 items-center gap-2 rounded-[10px] bg-text/[0.07] px-4 text-nav font-medium text-text-muted ring-1 ring-text/[0.08] ring-inset transition-colors hover:bg-text/[0.12] hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none';

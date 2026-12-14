@@ -28,8 +28,8 @@ export function useKpiViews(): View[] {
     return [
         { id: 'attention', label: t('attention'), icon: TriangleAlert, section: overview, tone: 'danger' },
         { id: 'all', label: t('all'), icon: Target, section: overview },
-        { id: 'on_target', label: t('on_target'), icon: CircleCheck, section: performance },
-        { id: 'near_target', label: t('near_target'), icon: CircleDot, section: performance },
+        { id: 'on_target', label: t('on_target'), icon: CircleCheck, section: performance, tone: 'positive' },
+        { id: 'near_target', label: t('near_target'), icon: CircleDot, section: performance, tone: 'caution' },
         { id: 'off_target', label: t('off_target'), icon: CircleX, section: performance, tone: 'danger' },
         { id: 'stale', label: t('stale'), icon: Clock, section: dataHealth },
         { id: 'no_data', label: t('no_data'), icon: CircleHelp, section: dataHealth },

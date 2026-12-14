@@ -29,8 +29,8 @@ export default function Settings({ settings, people }: Props) {
     return (
         <>
             <Head title={t('settings')} />
-            <div className="grid max-w-3xl gap-2">
-                <p className="text-sm font-light text-text-muted">{t('settingsDescription')}</p>
+            <div className="grid w-full gap-2">
+                <p className="text-nav font-normal text-text-muted">{t('settingsDescription')}</p>
                 {refusal}
                 <WorkspaceSection settings={settings} people={people} save={save} />
                 <div className="mt-8">
@@ -41,12 +41,12 @@ export default function Settings({ settings, people }: Props) {
                     />
                 </div>
                 <RetentionSection settings={settings} save={save} />
-                <p className="mt-8 flex flex-wrap items-center gap-x-2.5 gap-y-2 text-xs text-text-muted">
+                <p className="mt-8 flex flex-wrap items-center gap-x-2.5 gap-y-2 text-sm text-text-muted">
                     {t('settingsElsewhere')}
                     {(['tasks', 'objectives', 'notes'] as const).map((page) => (
                         <Link key={page} href={`/admin/${page}`} className={chipLink}>
                             {t(page)}
-                            <ArrowUpRight aria-hidden={true} className="size-3 rtl:-scale-x-100" />
+                            <ArrowUpRight aria-hidden={true} className="size-4 rtl:-scale-x-100" />
                         </Link>
                     ))}
                 </p>
@@ -97,7 +97,7 @@ function WorkspaceSection({ settings, people, save }: Section & { people: Person
                 label: (
                     <span className="flex w-full min-w-0 items-center justify-between gap-3" dir="ltr">
                         <span className="truncate">{display}</span>
-                        <span className="shrink-0 font-mono text-xs text-text-muted tabular-nums">{offset}</span>
+                        <span className="shrink-0 font-mono text-sm text-text-muted tabular-nums">{offset}</span>
                     </span>
                 ),
             };
@@ -196,13 +196,13 @@ function WallpaperPicker({ value, busy, save }: { value: string; busy: boolean; 
     return (
         <section className="grid gap-3">
             <div className="grid gap-0.5 px-1">
-                <h3 className="text-sm font-medium">{t('wallpaper')}</h3>
-                <p className="text-xs font-light text-text-muted">{t('wallpaperDescription')}</p>
+                <h3 className="text-base font-medium">{t('wallpaper')}</h3>
+                <p className="text-sm font-normal text-text-muted">{t('wallpaperDescription')}</p>
             </div>
             <div
                 role="radiogroup"
                 aria-label={t('wallpaper')}
-                className="entity-surface grid grid-cols-2 gap-3.5 rounded-2xl border border-border/60 bg-bg/50 p-4 sm:grid-cols-4"
+                className="entity-surface grid grid-cols-2 gap-3.5 rounded-2xl border border-border/60 bg-bg/50 p-4 sm:grid-cols-4 2xl:grid-cols-8"
             >
                 {wallpapers.map((wallpaper) => {
                     const chosen = value === wallpaper;
@@ -224,7 +224,7 @@ function WallpaperPicker({ value, busy, save }: { value: string; busy: boolean; 
                             <span
                                 data-swatch={wallpaper}
                                 className={cn(
-                                    'wallpaper-swatch relative flex aspect-video items-end justify-end overflow-hidden rounded-xl border p-1.5 transition-shadow',
+                                    'wallpaper-swatch relative flex h-20 items-end justify-end overflow-hidden rounded-xl border p-1.5 transition-shadow',
                                     !chosen && 'group-hover:border-text-faint',
                                 )}
                             >
@@ -237,11 +237,11 @@ function WallpaperPicker({ value, busy, save }: { value: string; busy: boolean; 
                                 />
                                 {chosen && (
                                     <span className="relative flex size-5 items-center justify-center rounded-full bg-primary text-primary-foreground">
-                                        <Check className="size-3.5" aria-hidden={true} />
+                                        <Check className="size-4" aria-hidden={true} />
                                     </span>
                                 )}
                             </span>
-                            <span className="truncate px-0.5 text-xs font-light text-text-muted">
+                            <span className="truncate px-0.5 text-sm font-normal text-text-muted">
                                 {t(`wallpaper_${wallpaper}`)}
                             </span>
                         </button>

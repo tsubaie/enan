@@ -28,6 +28,7 @@
                 --success: #65c59b;
                 --danger: #f28b82;
                 --warning: #e8b866;
+                --status-warn: #f5e653;
                 --border: rgb(185 202 218 / 14%);
                 --accent-soft: rgb(226 183 92 / 12%);
                 --success-soft: rgb(101 197 155 / 13%);
@@ -986,6 +987,9 @@
                 height: 8px;
                 accent-color: var(--success);
             }
+            #comparison tr[data-near] progress {
+                accent-color: var(--status-warn);
+            }
             #comparison tr[data-late] progress {
                 accent-color: var(--danger);
             }
@@ -1459,6 +1463,12 @@
                         استخدم الجدول لمقارنة القيم المتكررة. تُعرض السجلات في بطاقات. أبقِ المؤشر والقراءة والمستهدف معًا
                         على الشاشات الصغيرة. اضغط عنوان الإنجاز لترتيب الصفوف.
                     </p>
+                    <p
+                        data-en="Use green for on target, yellow for near target and red for off target. Pair each with its status label. The workspace thresholds and direction determine the status. Reserve gold for selection."
+                    >
+                        الأخضر لتحقيق المستهدف، والأصفر للاقتراب منه، والأحمر للابتعاد عنه. أرفق اللون بنص الحالة وفق حدود
+                        الأداء واتجاه المؤشر. خصّص الذهبي للتحديد.
+                    </p>
                     <div class="panel">
                         <table id="comparison">
                             <caption data-en="Sample quarterly results">
@@ -1613,6 +1623,7 @@
                 ['success', 'الإنجاز', 'Success'],
                 ['danger', 'التأخير والخطر', 'Danger'],
                 ['warning', 'التنبيه', 'Warning'],
+                ['status-warn', 'قريب من المستهدف', 'Near target'],
             ];
             for (const [name, ar, english] of colors) {
                 const hex = getComputedStyle(document.documentElement)
@@ -2041,7 +2052,8 @@
                     heading.textContent = label;
                     row.append(heading);
                     const ratio = Math.round((actual / target) * 100);
-                    row.toggleAttribute('data-late', actual < target);
+                    row.toggleAttribute('data-late', ratio < 85);
+                    row.toggleAttribute('data-near', ratio >= 85 && ratio < 99);
                     row.insertCell().innerHTML = '<bdi dir="ltr">' + actual + ' / ' + target + '</bdi>';
                     row.insertCell().innerHTML =
                         '<bdi dir="ltr">' +
@@ -2244,7 +2256,16 @@
                 getComputedStyle(document.documentElement)
                     .getPropertyValue('--' + name)
                     .trim();
-            for (const name of ['text', 'muted-text', 'faint-text', 'accent', 'success', 'danger', 'warning']) {
+            for (const name of [
+                'text',
+                'muted-text',
+                'faint-text',
+                'accent',
+                'success',
+                'danger',
+                'warning',
+                'status-warn',
+            ]) {
                 const item = document.createElement('div');
                 item.className = 'rule';
                 item.style.background = 'var(--surface)';

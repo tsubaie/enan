@@ -107,7 +107,7 @@ Status: **done**, **partly** (what is missing), **left out** (why).
 
 - ADMIN-B19 **done.** On desktop, the avatar in the header opens the account menu (Account, Administration for an administrator, Sign out) beside the language toggle. On mobile (`< lg`), those live inside the floating bottom bar's **More** sheet alongside overflow destinations.
 - ADMIN-B39 **done.** The overview is a Mission Control dashboard showing what needs attention (failed jobs in seven days, no backup or stale backup), live workspace pulse stat tiles, and system health cards.
-- ADMIN-B40 **done.** The pages are grouped as Workspace, Work and strategy, and Maintenance, in a rail from `lg` and in a compact section picker opening a bottom sheet below `lg`.
+- ADMIN-B40 **done.** Administration uses the full available content width with 20 px navigation icons and 44 px navigation rows. The pages are grouped as Workspace, Work and strategy, and Maintenance, in a rail from `lg` and in a compact section picker opening a bottom sheet below `lg`.
 - ADMIN-B43 **done.** Jobs and audit entries are said in words, grouped by day, with a run of reorders as one line.
 - ADMIN-B70 **done.** Backups show five and the rest behind Show more; jobs and audit entries twenty-five.
 - ADMIN-B71 **done.** An entry shows what it was done to, its reason, and before/after field diffs with human-readable labels and translated values.
