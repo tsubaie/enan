@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
 
 import { Gauge, MeterArc } from './Meter';
@@ -68,25 +68,26 @@ describe('TrendChart', () => {
         expect(figure('1%')?.getAttribute('class')).toContain('font-semibold');
     });
 
-    it('KPIS-B05: a bar takes the colour of its own period, and a long target stands over its tick', () => {
+    it('KPIS-B05: bars keep one fill on hover, and a long target stands over its tick', () => {
         const { container } = render(
             <TrendChart
                 series={[
-                    { key: '1', label: 'Q1 2026', value: 4_000_000, target: 5_000_000, tone: 'negative' },
-                    { key: '2', label: 'Q2 2026', value: 5_500_000, target: 6_000_000, tone: 'positive' },
+                    { key: '1', label: 'Q1 2026', value: 4_000_000, target: 5_000_000 },
+                    { key: '2', label: 'Q2 2026', value: 5_500_000, target: 6_000_000 },
                 ]}
                 labels={labels}
                 format={(value) => `${value} SAR a quarter`}
             />,
         );
-        const bars = [...container.querySelectorAll('svg[viewBox] path[data-bar]')].map((bar) =>
-            bar.getAttribute('data-tone'),
-        );
+        const bars = [...container.querySelectorAll('svg[viewBox] path[data-bar]')];
+        fireEvent.mouseEnter(bars[0]!);
+        expect(screen.getByText('4000000 SAR a quarter', { selector: 'strong' })).toBeTruthy();
         const targets = [...container.querySelectorAll('svg[viewBox] text')].filter(
             (node) => node.textContent === '5000000 SAR a quarter' || node.textContent === '6000000 SAR a quarter',
         );
 
-        expect(bars).toEqual(['negative', 'positive']);
+        expect(bars.map((bar) => bar.getAttribute('class'))).toEqual(['fill-text-muted/35', 'fill-text-muted/35']);
+        expect(container.querySelector('g.opacity-40')).toBeNull();
         expect(targets.map((node) => node.getAttribute('text-anchor'))).toEqual(['middle', 'middle']);
     });
 
@@ -94,8 +95,8 @@ describe('TrendChart', () => {
         const { container } = render(
             <TrendChart
                 series={[
-                    { key: '1', label: 'Q1 2026', value: 4_200_000, target: 5_000_000, tone: 'negative' },
-                    { key: '2', label: 'Q2 2026', value: 5_350_000, target: 5_000_000, tone: 'positive' },
+                    { key: '1', label: 'Q1 2026', value: 4_200_000, target: 5_000_000 },
+                    { key: '2', label: 'Q2 2026', value: 5_350_000, target: 5_000_000 },
                 ]}
                 labels={labels}
                 format={(value) => `${value.toLocaleString('en')} SAR`}

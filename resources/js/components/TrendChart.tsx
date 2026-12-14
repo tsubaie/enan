@@ -2,15 +2,11 @@ import { useState, type ReactNode } from 'react';
 
 import { cn } from '@/lib/cn';
 
-import type { Tone } from './Meter';
-
 export type TrendPoint = {
     key: string;
     label: string;
     value: number | null;
     target: number | null;
-    /** What this period's own reading says against its own target; the chart's tone when left out. */
-    tone?: Tone | 'series' | undefined;
 };
 
 type Props = {
@@ -19,17 +15,8 @@ type Props = {
     format: (value: number) => string;
     /** Shorter form for labels drawn inside/beside bars; hover summary and table always use `format`. */
     formatCompact?: (value: number) => string;
-    tone?: Tone | 'series';
     /** The periods run from the right, the way the page is read. */
     rtl?: boolean;
-};
-
-const toneColors: Record<Tone | 'series', string> = {
-    positive: 'var(--color-status-good)',
-    caution: 'var(--color-status-warn)',
-    negative: 'var(--color-status-bad)',
-    neutral: 'var(--color-text-muted)',
-    series: 'var(--color-accent)',
 };
 
 const VIEW = { width: 560, height: 188, top: 22, bottom: 26, side: 14 };
@@ -40,11 +27,8 @@ const readingAbove = 'fill-text text-[12.5px] font-semibold tabular-nums';
 // About what one character of a figure takes at this size: enough to tell whether it fits its bar.
 const CHARACTER = 6.8;
 
-// Ported from Enan's TrendChart (KPIS-B05): a bar per period for the reading, in
-// the colour of that period's status, and each period's target as a discrete fine dashed tick
-// across its column. Subtle horizontal hairlines anchor the vertical scale; hovering a period
-// softly focuses its column and surfaces its exact figures in the header.
-export function TrendChart({ series, labels, format, formatCompact, tone = 'series', rtl = false }: Props) {
+// KPIS-B05: compare readings on one scale. Each period has its own target tick.
+export function TrendChart({ series, labels, format, formatCompact, rtl = false }: Props) {
     const [active, setActive] = useState<string | null>(null);
     const compact = formatCompact ?? format;
     const hasTarget = series.some((point) => point.target !== null);
@@ -64,11 +48,9 @@ export function TrendChart({ series, labels, format, formatCompact, tone = 'seri
         const tall = point.value === null ? 0 : height(point.value);
         const reading = point.value === null ? null : format(point.value);
         const readingShort = point.value === null ? null : compact(point.value);
-        const resolvedTone = point.tone ?? tone;
 
         return {
             point,
-            resolvedTone,
             x: centre(index),
             tall,
             reading,
@@ -150,24 +132,19 @@ export function TrendChart({ series, labels, format, formatCompact, tone = 'seri
                             y1={y}
                             y2={y}
                             strokeDasharray="3 4"
-                            className="stroke-text/[0.07]"
+                            className="stroke-text/[0.035]"
                         />
                     );
                 })}
                 <line x1={plotStart} x2={plotEnd} y1={floor} y2={floor} className="stroke-border/60" />
-                {marks.map(({ point, resolvedTone, x, tall, readingShort, set, aim }) => {
-                    const dimmed = active !== null && active !== point.key;
+                {marks.map(({ point, x, tall, readingShort, set, aim }) => {
                     const barX = x - bar / 2;
                     const barY = floor - tall;
                     const radius = Math.min(BAR.cap, bar / 2, tall);
                     const avoidY = aim?.y ?? null;
 
                     return (
-                        <g
-                            key={point.key}
-                            className={cn('transition-opacity duration-150', dimmed ? 'opacity-40' : 'opacity-100')}
-                            onMouseEnter={() => setActive(point.key)}
-                        >
+                        <g key={point.key} onMouseEnter={() => setActive(point.key)}>
                             {/* Transparent column hit zone so hovering anywhere in the period focuses it smoothly. */}
                             <rect
                                 x={x - slot / 2}
@@ -177,23 +154,11 @@ export function TrendChart({ series, labels, format, formatCompact, tone = 'seri
                                 className="fill-transparent"
                             />
                             {point.value !== null && tall > 0 && (
-                                <>
-                                    <path
-                                        d={roundedTopBar(barX, barY, bar, tall, radius)}
-                                        fill={toneColors[resolvedTone]}
-                                        fillOpacity={0.32}
-                                        data-bar={true}
-                                        data-tone={resolvedTone}
-                                    />
-                                    <path
-                                        d={roundedTopCap(barX, barY, bar, radius)}
-                                        fill="none"
-                                        stroke={toneColors[resolvedTone]}
-                                        strokeOpacity="0.85"
-                                        strokeWidth={1.25}
-                                        strokeLinecap="round"
-                                    />
-                                </>
+                                <path
+                                    d={roundedTopBar(barX, barY, bar, tall, radius)}
+                                    className="fill-text-muted/35"
+                                    data-bar={true}
+                                />
                             )}
                             {readingShort !== null && (
                                 <Reading
@@ -294,16 +259,6 @@ function roundedTopBar(x: number, y: number, width: number, height: number, r: n
         `A ${r} ${r} 0 0 1 ${x + width} ${y + r}`,
         `V ${y + height}`,
         'Z',
-    ].join(' ');
-}
-
-/** A crisp luminous highlight tracing just the rounded top edge of a bar. */
-function roundedTopCap(x: number, y: number, width: number, r: number): string {
-    return [
-        `M ${x + 0.5} ${y + r}`,
-        `A ${r} ${r} 0 0 1 ${x + r} ${y + 0.5}`,
-        `H ${x + width - r}`,
-        `A ${r} ${r} 0 0 1 ${x + width - 0.5} ${y + r}`,
     ].join(' ');
 }
 
