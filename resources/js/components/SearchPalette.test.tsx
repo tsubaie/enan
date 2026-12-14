@@ -26,6 +26,29 @@ const noteHit: SearchHit = {
 afterEach(cleanup);
 
 describe('SearchPalette', () => {
+    it('SEARCH-B08: an empty search opens with a single prompt and a close action', () => {
+        const close = vi.fn();
+        renderWithMessages(
+            <SearchPalette
+                open
+                query=""
+                pending={false}
+                hits={[]}
+                unavailable={[]}
+                scope={null}
+                onOpenChange={close}
+                onQueryChange={() => {}}
+                onOpenHit={() => {}}
+                onScope={() => {}}
+            />,
+        );
+        expect(screen.getByRole('searchbox').getAttribute('placeholder')).toBe('Search everywhere');
+        expect(screen.queryByRole('listbox')).toBeNull();
+        expect(screen.queryByText('Navigate')).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+        expect(close).toHaveBeenCalledWith(false);
+    });
+
     it('SEARCH-B02: shows the minimum-length hint for queries under two characters', () => {
         renderWithMessages(
             <SearchPalette
