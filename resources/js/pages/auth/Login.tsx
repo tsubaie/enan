@@ -35,7 +35,7 @@ export default function Login({ methods, recovery }: Props) {
         <>
             <Head title={t('loginTitle')} />
             <div className="mb-6">
-                <h1 className="text-2xl font-semibold tracking-tight">{t('loginTitle')}</h1>
+                <h1 className="text-2xl leading-relaxed font-semibold ltr:tracking-tight">{t('loginTitle')}</h1>
                 <p className="mt-2 text-sm text-text-muted">{t('loginDescription')}</p>
             </div>
             {status === 'recovered' && (

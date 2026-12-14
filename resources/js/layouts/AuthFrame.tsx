@@ -12,7 +12,7 @@ import { useLanguageChoice } from '@/lib/useLanguageChoice';
 import type { SharedProps } from '@/types/shared';
 
 // Ported from Enan's AuthFrame: the sign-in pages sit on the wallpaper, with the form in a pane of
-// frosted glass and the product's mark above it. The language toggle keeps the top corner, so the
+// solid surface and the product's mark above it. The language toggle keeps the top corner, so the
 // language is chosen the same way before and after signing in.
 export function AuthFrame({ children }: { children: ReactNode }) {
     const { locale, dir, messages, numerals } = usePage<SharedProps>().props;
@@ -45,7 +45,7 @@ function Frame({ children }: { children: ReactNode }) {
                 />
             </div>
             <main id="content" className="w-full max-w-[400px]">
-                <div className="auth-glass rounded-[20px] border p-6 sm:p-8">
+                <div className="auth-panel rounded-[20px] border p-6 sm:p-8">
                     <Link
                         href="/login"
                         className="mb-7 flex w-fit items-center gap-3 rounded-lg font-display text-brand outline-none focus-visible:ring-3 focus-visible:ring-ring/50"

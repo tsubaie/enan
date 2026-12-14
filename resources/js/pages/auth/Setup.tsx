@@ -30,7 +30,7 @@ export default function Setup() {
         <>
             <Head title={t('setupTitle')} />
             <div className="mb-6">
-                <h1 className="text-2xl font-semibold tracking-tight">{t('setupTitle')}</h1>
+                <h1 className="text-2xl leading-relaxed font-semibold ltr:tracking-tight">{t('setupTitle')}</h1>
                 <p className="mt-2 text-sm text-text-muted">{t('setupDescription')}</p>
             </div>
             <Form action="/setup" method="post" className="grid gap-5" options={{ preserveScroll: true }}>

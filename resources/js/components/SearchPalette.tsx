@@ -217,7 +217,7 @@ export function SearchPalette({
                     )}
                     <kbd
                         translate="no"
-                        className="hidden shrink-0 rounded-md border border-border/70 bg-surface-raised/60 px-1.5 py-0.5 font-sans text-[11px] leading-none text-text-muted lg:inline-flex"
+                        className="hidden shrink-0 rounded-md border border-border/70 bg-surface-raised/60 px-1.5 py-0.5 font-sans text-xs leading-none text-text-muted lg:inline-flex"
                     >
                         Esc
                     </kbd>
@@ -282,14 +282,14 @@ export function SearchPalette({
                     {showingRecent ? (
                         <section className="mb-1">
                             <div className="mx-2 mt-1 mb-1.5 flex items-center justify-between gap-2">
-                                <h2 className="flex items-center gap-1.5 text-[11px] font-medium tracking-wider text-text-muted/80 uppercase">
+                                <h2 className="flex items-center gap-1.5 text-xs font-medium ltr:tracking-wider text-text-muted uppercase">
                                     <Clock aria-hidden={true} className="size-3.5" />
                                     {t('globalSearch.recent')}
                                 </h2>
                                 {onClearRecent && (
                                     <button
                                         type="button"
-                                        className="press rounded-md px-1.5 py-0.5 text-[11px] text-text-muted transition-colors hover:bg-muted hover:text-text"
+                                        className="press min-h-8 rounded-md px-1.5 py-0.5 text-xs text-text-muted transition-colors hover:bg-muted hover:text-text"
                                         onClick={onClearRecent}
                                     >
                                         {t('globalSearch.clearRecent')}
@@ -348,10 +348,10 @@ export function SearchPalette({
                         groups.map(([module, items]) => (
                             <section key={module} className="mb-2 last:mb-0">
                                 <div className="mx-2 mt-2 mb-1 flex items-center justify-between gap-2 first:mt-0.5">
-                                    <h2 className="text-[11px] font-medium tracking-wider text-text-muted/80 uppercase">
+                                    <h2 className="text-xs font-medium ltr:tracking-wider text-text-muted uppercase">
                                         {moduleLabel(t, module)}
                                     </h2>
-                                    <span className="text-[11px] font-light text-text-muted/70 tabular-nums">
+                                    <span className="text-xs font-light text-text-muted tabular-nums">
                                         {count(items.length)}
                                     </span>
                                 </div>
@@ -466,7 +466,7 @@ function HitRow({
                 )}
             </span>
             {selected && (
-                <CornerDownLeft aria-hidden={true} className="size-3.5 shrink-0 text-text-muted/80 rtl:-scale-x-100" />
+                <CornerDownLeft aria-hidden={true} className="size-3.5 shrink-0 text-text-muted rtl:-scale-x-100" />
             )}
         </Button>
     );

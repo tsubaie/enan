@@ -65,7 +65,7 @@ export default function Index({ account, person, preferences, sessions }: Props)
                     {user?.can_administer && (
                         <Link
                             href="/admin/settings"
-                            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-text/[0.06] px-3.5 text-xs font-medium text-text-muted ring-1 ring-text/[0.08] transition-colors hover:bg-text/[0.1] hover:text-text"
+                            className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full bg-text/[0.06] px-3.5 text-xs font-medium text-text-muted ring-1 ring-text/[0.08] transition-colors hover:bg-text/[0.1] hover:text-text"
                         >
                             {c('admin')}
                             <ArrowUpRight className="size-3.5" aria-hidden={true} />
@@ -120,8 +120,8 @@ function Section({
             <div className="mb-3 flex items-center gap-2 px-1">
                 <Icon className="size-4 text-text-muted" aria-hidden={true} />
                 <div className="min-w-0">
-                    <h2 className="text-sm font-semibold text-text">{title}</h2>
-                    {description && <p className="text-xs text-text-muted">{description}</p>}
+                    <h2 className="text-base font-semibold text-text">{title}</h2>
+                    {description && <p className="text-sm leading-relaxed text-text-muted">{description}</p>}
                 </div>
             </div>
             {children}

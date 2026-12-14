@@ -29,7 +29,7 @@ export default function Recovery() {
         <>
             <Head title={t('recoveryTitle')} />
             <div className="mb-6">
-                <h1 className="text-2xl font-semibold tracking-tight">{t('recoveryTitle')}</h1>
+                <h1 className="text-2xl leading-relaxed font-semibold ltr:tracking-tight">{t('recoveryTitle')}</h1>
                 <p className="mt-2 text-sm text-text-muted">{t('recoveryDescription')}</p>
             </div>
             <Form

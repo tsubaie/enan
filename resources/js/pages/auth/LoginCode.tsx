@@ -18,7 +18,7 @@ export default function LoginCode() {
         <>
             <Head title={t('codeTitle')} />
             <div className="mb-6">
-                <h1 className="text-2xl font-semibold tracking-tight">{t('codeTitle')}</h1>
+                <h1 className="text-2xl leading-relaxed font-semibold ltr:tracking-tight">{t('codeTitle')}</h1>
                 <p className="mt-2 text-sm text-text-muted">{t('codeDescription')}</p>
             </div>
             {sentTo === null ? (

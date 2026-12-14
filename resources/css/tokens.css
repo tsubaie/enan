@@ -2133,7 +2133,7 @@ progress::-moz-progress-bar {
     font-weight: 500;
     color: var(--color-text);
 }
-.dark :is(.entity-glass, .entity-table-frame, .entity-rail, .auth-glass) {
+.dark :is(.entity-glass, .entity-table-frame, .entity-rail, .auth-panel) {
     background: var(--surface);
     border-color: var(--border);
 }
@@ -2145,11 +2145,13 @@ progress::-moz-progress-bar {
     border-color: color-mix(in oklch, var(--color-accent) 45%, transparent);
     background-color: color-mix(in oklch, var(--color-accent) 6%, var(--color-bg));
 }
-.auth-glass {
-    background:
-        radial-gradient(130% 28% at 50% 0%, color-mix(in oklch, var(--color-accent) 9%, transparent), transparent 75%),
-        var(--color-bg);
+.auth-panel {
+    background: var(--bg);
     box-shadow: var(--shadow-panel);
+}
+.auth-panel :is([data-slot='input'], button[type='submit']) {
+    min-height: 2.75rem;
+    border-radius: 0.625rem;
 }
 /* An uploaded wallpaper is served only to a signed-in reader, so a signed-out visitor's request for
    it is refused. Behind the sign-in pages the drawn wallpaper is laid under the image, so a refused
@@ -2157,12 +2159,6 @@ progress::-moz-progress-bar {
 html.dark[data-wallpaper='custom']:has(.auth-page) {
     background-color: var(--wallpaper-base);
     background-image: var(--wallpaper-image, none), var(--wallpaper);
-}
-@media (prefers-reduced-transparency: reduce) {
-    .dark .auth-glass {
-        background: var(--elevated);
-        backdrop-filter: none;
-    }
 }
 /* Popups render in portals outside the page. Share the briefing surface there too. */
 .search-palette {
