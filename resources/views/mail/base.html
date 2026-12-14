@@ -1,0 +1,7 @@
+{#- Every email of the app: the mark (public/mail/logo.png, unless MAIL_LOGO_URL names another) and the workspace's name as its header, a link to the app as its footer, in the reader's language. -#}
+{% extends "laravel::mail.message" %}
+{% import "laravel::mail.components" as mail %}
+
+{% block header %}{{ mail.header(workspace | default(app_name), app_url, logo=mail_logo or ((app_url | trim("/")) ~ "/mail/logo.png")) }}{% endblock %}
+
+{% block footer %}{% call mail.footer() %}<a href="{{ app_url }}">{{ open_app | default(workspace | default(app_name)) }}</a>{% endcall %}{% endblock %}

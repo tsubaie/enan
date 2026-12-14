@@ -143,7 +143,7 @@ function MailServerForm({ status }: { status: Status }) {
                             </div>
                             {hint(t('mailPortHint'))}
                         </div>
-                        <div className="grid gap-4 sm:grid-cols-2">
+                        <div className="grid items-start gap-4 sm:grid-cols-2">
                             <Field label={t('mailUsername')}>
                                 {(control) => (
                                     <Input

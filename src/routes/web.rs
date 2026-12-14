@@ -18,7 +18,7 @@ use crate::http::handlers::{
 };
 use crate::http::handlers::{
     kpi_orders, kpi_readings, kpi_restorations, kpi_targets, kpis, notification_read_all, notification_reads,
-    notifications, objective_orders, objectives,
+    notification_settings, notifications, objective_orders, objectives,
 };
 use crate::http::middleware::ensure_active;
 
@@ -170,6 +170,7 @@ pub fn routes(route: &mut Router) {
             route.get("/notes", note_settings::show);
             route.get("/signin", sign_in_methods::show);
             route.put("/signin", sign_in_methods::update);
+            route.get("/notifications", notification_settings::show);
             route.get("/mail", mail_settings::show);
             route.put("/mail", mail_settings::update);
             route.delete("/mail", mail_settings::destroy);

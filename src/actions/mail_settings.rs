@@ -30,6 +30,12 @@ pub struct Server {
     pub from_address: String,
 }
 
+/// Whether mail can go out: through the workspace's own server, or a mailer the server was given (MAIL_MAILER).
+/// A saved server that can no longer be read has no host, so it does not count.
+pub async fn can_send() -> laravel::Result<bool> {
+    Ok(status().await?.host.is_some() || laravel::config().mail.default != WORKSPACE_MAILER)
+}
+
 /// The saved server. `Some(None)` when it is there and can no longer be read: its password was
 /// sealed with an application key the server no longer has.
 async fn saved() -> laravel::Result<Option<Option<MailSettings>>> {

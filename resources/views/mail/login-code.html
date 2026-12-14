@@ -1,14 +1,12 @@
-{% extends "laravel::mail.message" %}
+{% extends "mail.base" %}
 {% import "laravel::mail.components" as mail %}
 
 {% block content %}
-    <div lang="{{ lang }}" dir="{{ dir }}" style="text-align: start;">
-        <h1>{{ heading }}</h1>
+    <h1>{{ heading }}</h1>
 
-        {% call mail.panel() %}
-            <strong dir="ltr" style="font-size: 24px; letter-spacing: 4px;">{{ code }}</strong>
-        {% endcall %}
+    {% call mail.panel() %}
+        <strong dir="ltr" style="font-size: 30px; letter-spacing: 8px; font-variant-numeric: tabular-nums;">{{ code }}</strong>
+    {% endcall %}
 
-        <p>{{ expiry }}</p>
-    </div>
+    <p class="muted" style="color: #5b6470;">{{ expiry }}</p>
 {% endblock %}

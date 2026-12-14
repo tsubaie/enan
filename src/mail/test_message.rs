@@ -13,11 +13,15 @@ impl Mailable for TestMessage {
     fn build(&self) -> laravel::Result<Message> {
         let filled = |key: &str| self.locale.message("mail", key).replace("{workspace}", &self.workspace);
 
-        Ok(Message::new().subject(filled("testSubject")).view(view(
+        let subject = filled("testSubject");
+
+        Ok(Message::new().subject(subject.clone()).view(view(
             "mail.test-message",
             data! {
                 lang => self.locale.code(),
                 dir => self.locale.dir(),
+                workspace => self.workspace,
+                heading => subject,
                 body => filled("testBody"),
             },
         )))

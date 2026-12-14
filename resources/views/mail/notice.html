@@ -1,0 +1,20 @@
+{% extends "mail.base" %}
+{% import "laravel::mail.components" as mail %}
+
+{% block content %}
+    {{ mail.eyebrow(badge, tone, dir) }}
+
+    <h1>{{ title }}</h1>
+
+    <p class="lead" style="margin: 0 0 6px; color: #161a1f; font-weight: 600;">{{ heading }}</p>
+    <p class="muted" style="margin: 0; color: #5b6470;">{{ intro }}</p>
+
+    {{ mail.button(action, url) }}
+{% endblock %}
+
+{% block subcopy %}
+    {% if not mail_text %}
+        {% call mail.subcopy() %}{{ fallback }}<br><a href="{{ url }}" dir="ltr" style="word-break: break-all;">{{ url }}</a>{% endcall %}
+    {% endif %}
+    {% call mail.subcopy() %}{{ reason }}{% endcall %}
+{% endblock %}

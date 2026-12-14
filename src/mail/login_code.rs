@@ -27,6 +27,7 @@ impl Mailable for LoginCode {
             data! {
                 lang => self.locale.code(),
                 dir => self.locale.dir(),
+                workspace => self.workspace,
                 heading => subject,
                 code => self.code,
                 expiry,
