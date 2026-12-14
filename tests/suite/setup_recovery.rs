@@ -41,7 +41,8 @@ async fn admin_b01_an_empty_workspace_is_sent_to_setup_and_a_token_is_made_once(
         .await
         .assert_ok()
         .assert_inertia()
-        .component("auth/Setup");
+        .component("auth/Setup")
+        .equals("messages.auth.languageArabic", "العربية");
     app.get(route!(workspace_setup::create)?).await.assert_ok();
 
     let rows = WorkspaceSetup::query().get().await?;

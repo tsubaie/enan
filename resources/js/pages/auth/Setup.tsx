@@ -14,7 +14,6 @@ import { AuthFrame } from '@/layouts/AuthFrame';
 // administrator and the workspace they are setting up.
 export default function Setup() {
     const t = useTranslations('auth');
-    const admin = useTranslations('admin');
     const errors = useTranslations('errors');
     const [locale, setLocale] = useState<'en' | 'ar'>('en');
     const refusal = (failed: Record<string, string>) =>
@@ -72,8 +71,8 @@ export default function Setup() {
                                     label={t('language')}
                                     value={locale}
                                     items={[
-                                        { value: 'en', text: 'English', label: admin('languageEnglish') },
-                                        { value: 'ar', text: 'العربية', label: admin('languageArabic') },
+                                        { value: 'en', text: 'English', label: t('languageEnglish') },
+                                        { value: 'ar', text: 'العربية', label: t('languageArabic') },
                                     ]}
                                     onChange={setLocale}
                                 />

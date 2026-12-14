@@ -331,7 +331,9 @@
         "codeWrong": "That code is wrong or has expired. Check it, or send a new code.",
         "emailInvalid": "Enter a valid email address.",
         "useAnotherEmail": "Use a different email",
-        "credentialsWrong": "That email and password don’t match an account here."
+        "credentialsWrong": "That email and password don’t match an account here.",
+        "languageEnglish": "English",
+        "languageArabic": "العربية"
     },
     "home": {
         "welcome": "Welcome, {name}",

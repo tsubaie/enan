@@ -331,7 +331,9 @@
         "codeWrong": "الرمز غير صحيح أو انتهت صلاحيته. تحقّق منه أو أرسل رمزًا جديدًا.",
         "emailInvalid": "أدخل بريدًا إلكترونيًا صحيحًا.",
         "useAnotherEmail": "استخدم بريدًا آخر",
-        "credentialsWrong": "البريد الإلكتروني وكلمة المرور لا يطابقان أي حساب هنا."
+        "credentialsWrong": "البريد الإلكتروني وكلمة المرور لا يطابقان أي حساب هنا.",
+        "languageEnglish": "English",
+        "languageArabic": "العربية"
     },
     "home": {
         "welcome": "مرحبًا، {name}",

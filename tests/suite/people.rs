@@ -13,6 +13,19 @@ async fn named(name: &str) -> laravel::Result<Vec<Person>> {
 }
 
 #[laravel::test]
+async fn people_b03_the_record_carries_the_note_wording_its_mentions_use(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+
+    app.get(list("")?)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .has("messages.notes");
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn a_guest_is_sent_to_sign_in(app: Application) -> laravel::Result<()> {
     app.get(route!(people::index)?)
         .await
