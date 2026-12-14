@@ -110,7 +110,7 @@ async fn week(today: Date, past_cutoff: bool, viewer: Option<ViewerScope>) -> la
         .collect())
 }
 
-/// HOME-B10: the heaviest holders first, then the work no one living holds as one last entry.
+/// HOME-B10: the most overdue commitments first, then the work no one living holds as one last entry.
 async fn waiting(today: Date, past_cutoff: bool, viewer: Option<ViewerScope>) -> laravel::Result<Waiting> {
     let living = || Person::query().filter(Person::live()).select_column(Person::id);
     let waiting = in_view(TaskView::Waiting, today, past_cutoff);
@@ -123,6 +123,7 @@ async fn waiting(today: Date, past_cutoff: bool, viewer: Option<ViewerScope>) ->
         .filter(visible.clone())
         .select((Task::owner_id, db::col("*").count(), Task::due_date.min(), late.clone()))
         .group_by([Task::owner_id])
+        .order_by(db::raw!("-count(*) filter (where due_date < {late_before})"))
         .order_by(db::col("*").count().desc())
         .order_by(Task::owner_id)
         .limit(SHOWN as u64)

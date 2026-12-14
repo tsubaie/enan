@@ -9,7 +9,6 @@ import { AppShell } from '@/layouts/AppShell';
 import type { CommitteeChoice } from '@/pages/committees/types';
 
 import { useNoteBulkActions } from './bulk';
-import { useNoteColumns } from './columns';
 import { CreateNote } from './CreateNote';
 import { NoteArchiveItem, NoteDetail } from './NoteDetail';
 import { NoteRow } from './NoteRow';
@@ -52,7 +51,6 @@ export default function Index({
     const sorts = useNoteSorts();
     const facets = useNoteFacets(names, people, committees);
     const group = useNoteGroup(filters.view);
-    const columns = useNoteColumns(today);
     const bulkActions = useNoteBulkActions();
     const trash = filters.view === 'trash';
 
@@ -64,7 +62,7 @@ export default function Index({
                 around: [AtSign, ListTodo, Landmark, FileDown],
                 title: t('notes.emptyTitle'),
                 description: t('notes.emptyDescription'),
-                action: t('notes.newNote'),
+                action: t('notes.createLabel'),
             }}
             title={t('common.notes')}
             listProp="notes"
@@ -81,7 +79,6 @@ export default function Index({
             deletedMessage={t('notes.deletedToast')}
             name={(note) => note.title}
             row={(note) => <NoteRow note={note} today={today} />}
-            columns={columns}
             pageSize={notes.per_page}
             // What is already in the trash has nowhere further to go.
             bulkRemove={trash ? undefined : { url: '/notes/deletions', message: t('notes.deletedManyToast') }}

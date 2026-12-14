@@ -26,7 +26,7 @@ export function EntityViews({ views, counts, current, choose }: Props) {
                 const active = current === view.id;
                 const Icon = view.icon;
                 const total = counts[view.id] ?? 0;
-                const danger = view.tone === 'danger' && total > 0;
+                const tone = total > 0 ? view.tone : undefined;
                 const prev = views[index - 1];
                 const heading = view.section && view.section !== prev?.section ? view.section : null;
 
@@ -55,13 +55,19 @@ export function EntityViews({ views, counts, current, choose }: Props) {
                         >
                             {Icon && (
                                 <Icon
-                                    className={cn('size-4 shrink-0', danger ? 'text-danger' : active && 'text-accent')}
+                                    className={cn(
+                                        'size-4 shrink-0',
+                                        active && 'text-accent',
+                                        tone === 'danger' && 'text-danger',
+                                        tone === 'positive' && 'text-status-good-ink',
+                                        tone === 'caution' && 'text-status-warn-ink',
+                                    )}
                                     strokeWidth={1.75}
                                     aria-hidden={true}
                                 />
                             )}
                             <span className="min-w-0 flex-1 truncate text-start">{view.label}</span>
-                            <CountCircle key={total} current={active} tone={danger ? 'danger' : undefined}>
+                            <CountCircle key={total} current={active} tone={tone}>
                                 {count(total)}
                             </CountCircle>
                         </Button>

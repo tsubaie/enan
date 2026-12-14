@@ -6,6 +6,7 @@ import { useEntityKeyboard, type KeyboardOptions } from './use-entity-keyboard';
 import { useSheetDismiss } from './use-sheet-dismiss';
 
 type Props = {
+    module?: string;
     /** What the panel shows: a record's id, `new`, or nothing. */
     panel: string | null;
     /** From 1024 px the record is a slide-over beside the list; below it, a sheet over it. */
@@ -29,7 +30,7 @@ type Props = {
 // Ported from Enan's EntitySurface. EP-B26: from 1024 px the record is a slide-over, fixed against
 // the window, so the list keeps the width it had and no row moves when one is opened. At every
 // width the page behind it takes no press: the backdrop does, and closes the record (EP-B43).
-export function EntitySurface({ panel, desktop, close, rows, rail, toolbar, list, children, ...keys }: Props) {
+export function EntitySurface({ module, panel, desktop, close, rows, rail, toolbar, list, children, ...keys }: Props) {
     const root = useRef<HTMLElement>(null);
 
     const sheet = useRef<HTMLElement>(null);
@@ -39,7 +40,7 @@ export function EntitySurface({ panel, desktop, close, rows, rail, toolbar, list
     useSheetDismiss(sheet, { key: panel, phone: !desktop, close });
 
     return (
-        <section ref={root} className={cn('entity-page min-w-0', panel && 'entity-page-open')}>
+        <section data-module={module} ref={root} className={cn('entity-page min-w-0', panel && 'entity-page-open')}>
             <div className="entity-workspace flex min-h-0 flex-1 overflow-hidden min-[32rem]:ps-6 lg:gap-6">
                 {rail && (
                     <aside className="entity-rail my-4 hidden w-[208px] shrink-0 overflow-y-auto rounded-2xl border bg-bg/50 p-2 lg:block">

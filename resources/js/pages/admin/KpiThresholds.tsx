@@ -15,7 +15,7 @@ type Edge = keyof Band;
 const EXAMPLE_TARGET = 100;
 const chip: Record<Status, string> = {
     on_target: 'bg-success-soft text-status-good-ink',
-    near_target: 'bg-warning-soft text-status-warn-ink',
+    near_target: 'bg-status-warn/15 text-status-warn-ink',
     off_target: 'bg-danger-soft text-status-bad-ink',
 };
 const dot: Record<Status, string> = {
@@ -72,7 +72,7 @@ export function KpiThresholds({ settings }: { settings: Setting[] }) {
     );
 
     return (
-        <div className="grid max-w-3xl gap-2">
+        <div className="grid w-full gap-2">
             {refusal}
             <RecordSection
                 title={t('settingsKpis')}
@@ -85,13 +85,13 @@ export function KpiThresholds({ settings }: { settings: Setting[] }) {
                             className="text-text-muted hover:text-text"
                             onClick={() => save({ key: setting.key, value: setting.default })}
                         >
-                            <RotateCcw className="size-3.5" aria-hidden={true} />
+                            <RotateCcw className="size-4" aria-hidden={true} />
                             {t('reset')}
                         </Button>
                     )
                 }
             >
-                <p className="px-1 text-sm font-light text-text-muted">{t('settingsKpisHelp')}</p>
+                <p className="px-1 text-nav font-normal text-text-muted">{t('settingsKpisHelp')}</p>
                 <div className="grid gap-3">
                     {card('higher')}
                     {card('lower')}
@@ -125,7 +125,7 @@ function DirectionCard({
             <span dir="ltr" className="flex h-8 w-24 items-center px-2.5 text-start tabular-nums">
                 {String(Math.round(band.near * 1000) / 10)}
             </span>
-            <span className="text-sm font-light text-text-muted">%</span>
+            <span className="text-nav font-normal text-text-muted">%</span>
         </span>
     );
     const higher = direction === 'higher';
@@ -158,23 +158,23 @@ function DirectionCard({
     };
 
     return (
-        <div className="entity-glass glass-static grid content-start gap-3 rounded-2xl border border-border/60 bg-bg/50 p-4">
-            <h4 className="text-sm font-medium">{t(higher ? 'thresholdHigher' : 'thresholdLower')}</h4>
+        <div className="entity-surface grid content-start gap-3 rounded-2xl border border-border/60 bg-bg/50 p-4">
+            <h4 className="text-base font-medium">{t(higher ? 'thresholdHigher' : 'thresholdLower')}</h4>
             <ul className="grid grid-cols-[minmax(3rem,auto)_auto_minmax(0,1fr)] gap-x-2 gap-y-3 sm:grid-cols-[10rem_minmax(3.5rem,auto)_auto_minmax(0,1fr)] sm:gap-x-3 sm:gap-y-2">
                 {rules.map(({ status, rule }) => (
                     <li key={status} className="col-span-full grid grid-cols-subgrid items-center gap-y-1.5 sm:min-h-9">
                         <span
-                            className={`col-span-full inline-flex h-6 w-40 items-center gap-1.5 justify-self-start rounded-full px-2.5 text-xs sm:col-span-1 sm:w-full ${chip[status]}`}
+                            className={`col-span-full inline-flex min-h-7 w-40 items-center gap-1.5 justify-self-start rounded-full px-2.5 text-sm sm:col-span-1 sm:w-full ${chip[status]}`}
                         >
                             <span aria-hidden={true} className={`size-2 shrink-0 rounded-full ${dot[status]}`} />
                             <span className="truncate">{kpis(status)}</span>
                         </span>
-                        <span className="contents text-sm font-light">{rule}</span>
+                        <span className="contents text-nav font-normal">{rule}</span>
                     </li>
                 ))}
             </ul>
             {inOrder(direction, band) ? (
-                <p className="border-t border-text/[0.06] pt-2.5 text-xs/5 font-light text-text-muted" role="status">
+                <p className="border-t border-text/[0.06] pt-2.5 text-sm/6 font-light text-text-muted" role="status">
                     {t(higher ? 'thresholdExampleHigher' : 'thresholdExampleLower', {
                         target: format.number(EXAMPLE_TARGET),
                         on: reading(band.on),
@@ -183,7 +183,7 @@ function DirectionCard({
                     })}
                 </p>
             ) : (
-                <p className="border-t border-text/[0.06] pt-2.5 text-xs/5 text-status-bad-ink" role="alert">
+                <p className="border-t border-text/[0.06] pt-2.5 text-sm/6 text-status-bad-ink" role="alert">
                     {t(higher ? 'thresholdOrderHigher' : 'thresholdOrderLower', names)}
                 </p>
             )}

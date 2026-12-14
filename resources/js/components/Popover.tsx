@@ -11,19 +11,20 @@ export function PopoverTrigger(props: PopoverPrimitive.Trigger.Props) {
     return <PopoverPrimitive.Trigger data-slot="popover-trigger" {...props} />;
 }
 
-// The popup's ground: the theme's glass (the default), or the opaque elevated surface for a popup
+// The popup's ground: the standard surface (the default), or the opaque elevated surface for a popup
 // over dense text. tokens.css draws both from `data-surface`.
-type PopoverSurface = 'glass' | 'elevated';
+type PopoverSurface = 'surface' | 'elevated';
 
 export function PopoverContent({
     className,
-    surface = 'glass',
+    surface = 'surface',
     side = 'bottom',
     align = 'start',
     sideOffset = 6,
+    collisionAvoidance,
     ...props
 }: PopoverPrimitive.Popup.Props &
-    Pick<PopoverPrimitive.Positioner.Props, 'side' | 'align' | 'sideOffset'> & {
+    Pick<PopoverPrimitive.Positioner.Props, 'side' | 'align' | 'sideOffset' | 'collisionAvoidance'> & {
         surface?: PopoverSurface;
     }) {
     return (
@@ -33,6 +34,7 @@ export function PopoverContent({
                 side={side}
                 align={align}
                 sideOffset={sideOffset}
+                collisionAvoidance={collisionAvoidance}
                 className="isolate z-50"
             >
                 <PopoverPrimitive.Popup

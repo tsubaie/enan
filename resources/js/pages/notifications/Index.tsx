@@ -65,7 +65,6 @@ export default function Index({ feed, filters }: Props) {
         <>
             <Head title={shared('title')} />
             <ShellTitle>{shared('title')}</ShellTitle>
-            {/* The account page's canvas: the same glass tint behind a page of cards (tokens.css). */}
             <div className="account-page px-5 py-8 lg:px-8">
                 <div className="mb-4 flex max-w-3xl flex-wrap items-center gap-2">
                     <Segmented
@@ -77,7 +76,7 @@ export default function Index({ feed, filters }: Props) {
                         ]}
                         onChange={(value) => show({ ...filters, unread: value === 'unread' })}
                     />
-                    <div className="w-40 max-w-full">
+                    <div className="min-w-40 flex-1 max-w-xs">
                         <ChoiceSelect
                             label={t('kindFilter')}
                             value={filters.kind}
@@ -108,7 +107,7 @@ export default function Index({ feed, filters }: Props) {
                     // NOTIF-B20: a changed filter shows the feed's shape until the lines arrive.
                     <Skeleton
                         label={common('loading')}
-                        className="entity-glass glass-static max-w-3xl rounded-2xl border border-border/60 bg-bg/50 p-1.5"
+                        className="entity-surface max-w-3xl rounded-2xl border border-border/60 bg-bg/50 p-1.5"
                     >
                         <SkeletonRows count={6} mark={true} />
                     </Skeleton>
@@ -129,7 +128,7 @@ export default function Index({ feed, filters }: Props) {
                 ) : (
                     <NotificationList
                         notices={visible}
-                        className="entity-glass glass-static max-w-3xl rounded-2xl border border-border/60 bg-bg/50 p-1.5"
+                        className="entity-surface max-w-3xl rounded-2xl border border-border/60 bg-bg/50 p-1.5"
                         onOpen={openNotice}
                     />
                 )}

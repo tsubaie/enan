@@ -44,7 +44,7 @@ const priorityTone: Record<TaskPriority, string> = {
     low: 'text-text-muted',
 };
 
-// Shared frosted task-list sheet for entities that hold related tasks (Committees, Notes, etc.):
+// Shared task-list sheet for entities that hold related tasks (Committees, Notes, etc.):
 // compact single-line rows matching Subtasks, with a unified inline `+ Add task` row at the foot.
 export function LinkedTasks({
     tasks,

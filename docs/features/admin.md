@@ -73,7 +73,7 @@ Status: **done**, **partly** (what is missing), **left out** (why).
 - ADMIN-B09 **partly.** The thresholds editor sits under the objectives on `/admin/objectives`, stores `kpis.status_thresholds`, validates the order of each direction on the page and on the server, and shows a worked example. The scorecard reads the saved thresholds. Missing: the count of KPIs that would change status.
 - ADMIN-B48 **done** for the trash and the backups: 0 means never. The daily purge deletes tasks, notes, people, committees, KPIs (with their readings and targets) and objectives that outstayed `retention.trash_days`, skips an item something still links to (a person a task, a note or a KPI names), and deletes the comments of what it deleted. Its audit entry counts every kind it deleted. `retention.meeting_files_days` is left out: there are no meeting files.
 - ADMIN-B49 **left out.** The framework has no server-timing header.
-- ADMIN-B42 **done.** The eight built-in wallpapers; the choice shows at once and on every page.
+- ADMIN-B42 **done.** The canvas stays solid during startup and navigation. The legacy wallpaper setting is retained for compatibility and audit history. It has no control in Settings and does not affect the theme.
 - ADMIN-B47 **left out.** Uploaded wallpapers need image decoding and a file store that is not here.
 
 ### AI
@@ -106,8 +106,8 @@ Status: **done**, **partly** (what is missing), **left out** (why).
 ### Shell
 
 - ADMIN-B19 **done.** On desktop, the avatar in the header opens the account menu (Account, Administration for an administrator, Sign out) beside the language toggle. On mobile (`< lg`), those live inside the floating bottom bar's **More** sheet alongside overflow destinations.
-- ADMIN-B39 **done.** The overview is a Mission Control dashboard showing what needs attention (failed jobs in seven days, no backup or stale backup), live workspace pulse stat tiles, and system health cards.
-- ADMIN-B40 **done.** The pages are grouped as Workspace, Work and strategy, and Maintenance, in a rail from `lg` and in a compact section picker opening a bottom sheet below `lg`.
+- ADMIN-B39 **done.** A missing or stale backup offers the same Create backup button as Backups. It queues the job and takes the administrator to Backups after the server accepts the request. The overview places alerts for failed jobs in seven days and missing or stale backups above links to members, jobs, backups and email. Workspace activity totals stay off this page.
+- ADMIN-B40 **done.** Administration uses the full available content width with 20 px navigation icons and 44 px navigation rows. The pages are grouped as Workspace, Work and strategy, and Maintenance, in a rail from `lg` and in a compact section picker opening a bottom sheet below `lg`.
 - ADMIN-B43 **done.** Jobs and audit entries are said in words, grouped by day, with a run of reorders as one line.
 - ADMIN-B70 **done.** Backups show five and the rest behind Show more; jobs and audit entries twenty-five.
 - ADMIN-B71 **done.** An entry shows what it was done to, its reason, and before/after field diffs with human-readable labels and translated values.
@@ -129,6 +129,7 @@ Status: **done**, **partly** (what is missing), **left out** (why).
 - ADMIN-B57 **Check now and Install now.** Administration → Updates leaves the request in `ENAN_UPDATER_DIR/commands` (default `storage/app/updater`, the volume both services share), which the updater reads every five seconds; each request is audited. Install now names the image the administrator saw, and the updater installs nothing else: when the tag moved again, it announces the newer one instead.
 - ADMIN-B58 **A new version is announced.** While one waits, an administrator sees a dot on the account mark (and on More on a phone) and beside Administration, which then opens Updates.
 - ADMIN-B59 **Progress and the end of an update.** During an install the page asks `GET /admin/updates/status` every 1.5 seconds and shows the step (backup, switch, verify, "Step n of 3") on the same bar as a backup; while the app restarts it says it is reconnecting. When the update this page followed ends, it says so, names the version now running, and offers Reload page, which loads the new version's page. A failed update shows what is described in ADMIN-B56. Without a status the page says the updater is not running and how to start it; with no check for three intervals, that it has stopped.
+- ADMIN-B77 **Update history.** Below the current status, administrators can read a dated table of install requests and reported outcomes, newest first, ten at a time. The table stays available without a connected updater. The audit log supplies each request, image ID and administrator. A request alone does not prove that an installation ran. The updater saves each installation, rollback, failed rollback or backup failure in a separate file under `ENAN_UPDATER_DIR/history/` with the time and target image. The last recoverable result in `status.json` is included once. Older outcomes cannot be reconstructed from requests. Checks, container output, errors and restore commands are excluded from the history.
 - ADMIN-B67 to ADMIN-B69, ADMIN-B74, ADMIN-B75 **left out.** Automatic installing, the install window, pausing and Try again, history, the updater's own protocol and alerts: an update is installed only by Install now.
 
 ## Routes

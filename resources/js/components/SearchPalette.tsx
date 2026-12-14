@@ -12,7 +12,7 @@ import {
     X,
     type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { Button } from '@/components/Button';
@@ -48,7 +48,10 @@ const moduleIcons: Record<string, LucideIcon> = {
 };
 
 type PaletteProps = {
+    compact?: boolean;
     open: boolean;
+    /** Where focus goes when the palette closes; it has no trigger of its own. */
+    returnFocus?: RefObject<HTMLElement | null>;
     query: string;
     pending: boolean;
     hits: SearchHit[];
@@ -65,7 +68,9 @@ type PaletteProps = {
 // SEARCH-B08, B10, B12: Spotlight-style palette in the upper third of the screen on desktop and a
 // bottom sheet on mobile. Pure component (ADR 0085): navigation and fetching live in layouts/search-palette.
 export function SearchPalette({
+    compact = false,
     open,
+    returnFocus,
     query,
     pending,
     hits,
@@ -172,6 +177,7 @@ export function SearchPalette({
             <DialogContent
                 sheet={true}
                 closeLabel={null}
+                finalFocus={returnFocus ?? true}
                 className="search-palette gap-0 overflow-hidden rounded-t-[24px] p-0 lg:top-[16dvh] lg:max-w-[660px] lg:translate-y-0 lg:rounded-[24px]"
             >
                 <DialogTitle className="sr-only">{t('search')}</DialogTitle>
@@ -182,7 +188,7 @@ export function SearchPalette({
                     {pending ? (
                         <Loader2
                             aria-hidden={true}
-                            className="size-5 shrink-0 animate-spin text-accent motion-reduce:animate-none"
+                            className="size-5 shrink-0 animate-spin text-text-muted motion-reduce:animate-none"
                             strokeWidth={2}
                         />
                     ) : (
@@ -199,8 +205,8 @@ export function SearchPalette({
                         autoComplete="off"
                         spellCheck={false}
                         aria-label={t('search')}
-                        placeholder={t('globalSearch.placeholder')}
-                        className="h-12 border-0 bg-transparent px-0 text-base font-normal shadow-none placeholder:font-light placeholder:text-text-muted/75 focus-visible:ring-0 dark:bg-transparent lg:h-14 lg:text-[19px]"
+                        placeholder={compact ? t('globalSearch.everywhere') : t('globalSearch.placeholder')}
+                        className="h-12 border-0 bg-transparent px-0 text-base font-normal shadow-none placeholder:text-text-muted focus-visible:ring-0 dark:bg-transparent lg:h-14 lg:text-lg"
                         value={query}
                         onChange={(event) => handleQuery(event.target.value)}
                         onKeyDown={handleKeyDown}
@@ -209,21 +215,32 @@ export function SearchPalette({
                         <button
                             type="button"
                             aria-label={t('clear')}
-                            className="press inline-flex size-7 shrink-0 items-center justify-center rounded-full text-text-muted transition-colors hover:bg-muted hover:text-text focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+                            className="press inline-flex size-8 shrink-0 items-center justify-center rounded-full text-text-muted transition-colors hover:bg-muted hover:text-text focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
                             onClick={clearQuery}
                         >
                             <X aria-hidden={true} className="size-4" />
                         </button>
                     )}
-                    <kbd
-                        translate="no"
-                        className="hidden shrink-0 rounded-md border border-border/70 bg-surface-raised/60 px-1.5 py-0.5 font-sans text-[11px] leading-none text-text-muted lg:inline-flex"
+                    <button
+                        type="button"
+                        aria-label={t('close')}
+                        onClick={() => handleOpenChange(false)}
+                        className={cn(
+                            'inline-flex size-10 shrink-0 items-center justify-center rounded-lg text-text-muted hover:bg-surface-raised hover:text-text',
+                            query.length > 0 && 'hidden lg:inline-flex',
+                        )}
                     >
-                        Esc
-                    </kbd>
+                        <kbd
+                            translate="no"
+                            className="hidden rounded-md border border-border/70 px-1.5 py-1 font-sans text-xs leading-none lg:inline-flex"
+                        >
+                            Esc
+                        </kbd>
+                        <X aria-hidden className="size-4 lg:hidden" />
+                    </button>
                 </div>
 
-                <div aria-hidden={true} className="mx-5 h-px bg-border/50" />
+                <div aria-hidden={true} className="mx-5 h-px bg-border" />
 
                 {/* Results body */}
                 <div
@@ -282,14 +299,14 @@ export function SearchPalette({
                     {showingRecent ? (
                         <section className="mb-1">
                             <div className="mx-2 mt-1 mb-1.5 flex items-center justify-between gap-2">
-                                <h2 className="flex items-center gap-1.5 text-[11px] font-medium tracking-wider text-text-muted/80 uppercase">
+                                <h2 className="flex items-center gap-1.5 text-xs font-medium ltr:tracking-wider text-text-muted uppercase">
                                     <Clock aria-hidden={true} className="size-3.5" />
                                     {t('globalSearch.recent')}
                                 </h2>
                                 {onClearRecent && (
                                     <button
                                         type="button"
-                                        className="press rounded-md px-1.5 py-0.5 text-[11px] text-text-muted transition-colors hover:bg-muted hover:text-text"
+                                        className="press min-h-8 rounded-md px-1.5 py-0.5 text-xs text-text-muted transition-colors hover:bg-muted hover:text-text"
                                         onClick={onClearRecent}
                                     >
                                         {t('globalSearch.clearRecent')}
@@ -314,8 +331,10 @@ export function SearchPalette({
                             })}
                         </section>
                     ) : short ? (
-                        <div className="grid justify-items-center gap-3 px-4 py-7 text-center">
-                            <p className="text-sm text-text-muted">{t('globalSearch.hint')}</p>
+                        <div className="grid justify-items-center gap-2.5 px-3 py-5 text-center">
+                            <p className="text-[0.8125rem] text-text-muted rtl:text-sm dark:text-text-muted/75">
+                                {t('globalSearch.hint')}
+                            </p>
                             {emptyQuery && (
                                 <div className="flex flex-wrap items-center justify-center gap-1.5">
                                     {searchableModules.map((module) => {
@@ -323,9 +342,11 @@ export function SearchPalette({
                                         return (
                                             <span
                                                 key={module}
-                                                className="inline-flex items-center gap-1.5 rounded-full border border-border/50 bg-surface-raised/50 px-2.5 py-1 text-xs font-light text-text-muted"
+                                                className="inline-flex items-center gap-1.5 rounded-lg border border-border/25 px-2 py-1 text-xs text-text-muted/85 rtl:text-[0.8125rem] dark:text-text-muted/60"
                                             >
-                                                {Icon && <Icon aria-hidden={true} className="size-3.5" />}
+                                                {Icon && (
+                                                    <Icon aria-hidden={true} className="size-3 text-text-faint/70" />
+                                                )}
                                                 {moduleLabel(t, module)}
                                             </span>
                                         );
@@ -348,10 +369,10 @@ export function SearchPalette({
                         groups.map(([module, items]) => (
                             <section key={module} className="mb-2 last:mb-0">
                                 <div className="mx-2 mt-2 mb-1 flex items-center justify-between gap-2 first:mt-0.5">
-                                    <h2 className="text-[11px] font-medium tracking-wider text-text-muted/80 uppercase">
+                                    <h2 className="text-xs font-medium ltr:tracking-wider text-text-muted uppercase">
                                         {moduleLabel(t, module)}
                                     </h2>
-                                    <span className="text-[11px] font-light text-text-muted/70 tabular-nums">
+                                    <span className="text-xs font-light text-text-muted tabular-nums">
                                         {count(items.length)}
                                     </span>
                                 </div>
@@ -377,7 +398,7 @@ export function SearchPalette({
                 </div>
 
                 {/* Quiet keyboard legend footer on desktop */}
-                <div className="hidden items-center justify-between gap-3 border-t border-border/40 bg-surface-raised/25 px-4 py-2 text-[11px] text-text-muted lg:flex">
+                <div className="hidden items-center justify-between gap-3 border-t border-border/70 bg-text/[0.025] px-5 py-3 text-xs text-text-faint lg:flex">
                     <div className="flex items-center gap-3.5">
                         <span className="inline-flex items-center gap-1.5">
                             <kbd
@@ -466,7 +487,7 @@ function HitRow({
                 )}
             </span>
             {selected && (
-                <CornerDownLeft aria-hidden={true} className="size-3.5 shrink-0 text-text-muted/80 rtl:-scale-x-100" />
+                <CornerDownLeft aria-hidden={true} className="size-3.5 shrink-0 text-text-muted rtl:-scale-x-100" />
             )}
         </Button>
     );

@@ -9,6 +9,7 @@ import {
     CardRow,
     CardTitle,
     CardTrail,
+    CardTrailLine,
     Chip,
     cardFact,
     cardFactIcon,
@@ -30,6 +31,8 @@ export function TaskRow({ task, today }: { task: Task; today: string }) {
     const committee = useCommitteeLabel();
     const plainDate = usePlainDate();
     const status = task.status !== 'next_action' && task.status !== 'completed' && task.status !== 'closed';
+    // What the task belongs to sits on its own line, under what needs attention.
+    const hasContext = Boolean(task.committee || task.source_note);
 
     if (task.subtask_only) {
         return (
@@ -47,70 +50,78 @@ export function TaskRow({ task, today }: { task: Task; today: string }) {
                 <CardTitle done={task.status === 'completed'}>{task.title}</CardTitle>
                 {excerpt && <CardExcerpt>{excerpt}</CardExcerpt>}
             </CardBody>
-            <CardTrail>
-                {task.committee && (
-                    <span
-                        className={cn(cardFact, 'max-w-36 text-accent max-lg:hidden')}
-                        title={committee(task.committee)}
-                    >
-                        <Landmark className={cardFactIcon} aria-hidden={true} />
-                        <bdi className="truncate">{committee(task.committee)}</bdi>
-                    </span>
-                )}
-                {task.source_note && (
-                    <span className={cn(cardFact, 'max-w-32 max-lg:hidden')}>
-                        <NotebookPen className={cardFactIcon} aria-hidden={true} />
-                        <bdi className="truncate">
-                            {task.source_note.deleted ? t('noteTrashed') : task.source_note.title}
-                        </bdi>
-                    </span>
-                )}
-                {progress && (
-                    <CardProgress done={progress.done} total={progress.total} label={t('progress', progress)} />
-                )}
-                {status && (
-                    <Chip className="max-sm:h-auto max-sm:bg-transparent max-sm:px-0 max-sm:text-text-muted/80 max-sm:ring-0">
-                        {t(task.status)}
-                    </Chip>
-                )}
-                <TaskPriorityMark priority={task.priority} />
-                {task.snoozed_until && (
-                    <time
-                        dateTime={task.snoozed_until}
-                        className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-accent/12 px-2.5 text-xs font-medium text-accent tabular-nums max-sm:h-auto max-sm:bg-transparent max-sm:px-0"
-                    >
-                        <AlarmClock className={cardFactIcon} aria-hidden={true} />
-                        {t('snoozedUntil', { date: plainDate(task.snoozed_until) })}
-                    </time>
-                )}
-                {due && task.due_date && (
-                    <time
-                        dateTime={task.due_date}
-                        title={due.absolute}
-                        className={cn(
-                            'inline-flex h-6 shrink-0 items-center gap-1 rounded-full px-2.5 text-xs tabular-nums max-sm:h-auto max-sm:bg-transparent max-sm:px-0 max-sm:ring-0',
-                            due.tone === 'danger' && 'bg-danger/12 font-medium text-danger max-sm:bg-transparent',
-                            due.tone === 'accent' && 'bg-accent/12 font-medium text-accent max-sm:bg-transparent',
-                            !due.tone && 'bg-text/[0.06] text-text-muted ring-1 ring-text/[0.06] ring-inset',
+            <CardTrail stacked={hasContext}>
+                <CardTrailLine>
+                    {progress && (
+                        <CardProgress done={progress.done} total={progress.total} label={t('progress', progress)} />
+                    )}
+                    {status && (
+                        <Chip className="max-sm:h-auto max-sm:bg-transparent max-sm:px-0 max-sm:text-text-muted/80 max-sm:ring-0">
+                            {t(task.status)}
+                        </Chip>
+                    )}
+                    <TaskPriorityMark priority={task.priority} />
+                    {task.snoozed_until && (
+                        <time
+                            dateTime={task.snoozed_until}
+                            className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-accent/12 px-2.5 text-xs font-medium text-accent tabular-nums max-sm:h-auto max-sm:bg-transparent max-sm:px-0"
+                        >
+                            <AlarmClock className={cardFactIcon} aria-hidden={true} />
+                            {t('snoozedUntil', { date: plainDate(task.snoozed_until) })}
+                        </time>
+                    )}
+                    {due && task.due_date && (
+                        <time
+                            dateTime={task.due_date}
+                            title={due.absolute}
+                            className={cn(
+                                'inline-flex h-6 shrink-0 items-center gap-1 rounded-full px-2.5 text-xs tabular-nums max-sm:h-auto max-sm:bg-transparent max-sm:px-0 max-sm:ring-0',
+                                due.tone === 'danger' && 'bg-danger/12 font-medium text-danger max-sm:bg-transparent',
+                                due.tone === 'accent' && 'bg-accent/12 font-medium text-accent max-sm:bg-transparent',
+                                !due.tone && 'bg-text/[0.06] text-text-muted ring-1 ring-text/[0.06] ring-inset',
+                            )}
+                        >
+                            <CalendarDays className={cardFactIcon} aria-hidden={true} />
+                            {due.label}
+                        </time>
+                    )}
+                    {task.owner && (
+                        <span
+                            className="inline-flex shrink-0 items-center max-sm:ms-auto @max-3xl:order-last"
+                            title={
+                                task.owner.deleted ? t('ownerInTrash', { name: task.owner.name }) : task.owner.full_name
+                            }
+                        >
+                            {/* PEOPLE-B15: the owner's own mark, so whose task it is reads by colour down the list. */}
+                            <Avatar
+                                name={task.owner.full_name}
+                                hue={task.owner.color_hue}
+                                letters={task.owner.initials}
+                                size="xs"
+                            />
+                        </span>
+                    )}
+                </CardTrailLine>
+                {hasContext && (
+                    <CardTrailLine>
+                        {task.committee && (
+                            <span
+                                className={cn(cardFact, 'max-w-36 text-accent max-lg:hidden')}
+                                title={committee(task.committee)}
+                            >
+                                <Landmark className={cardFactIcon} aria-hidden={true} />
+                                <bdi className="truncate">{committee(task.committee)}</bdi>
+                            </span>
                         )}
-                    >
-                        <CalendarDays className={cardFactIcon} aria-hidden={true} />
-                        {due.label}
-                    </time>
-                )}
-                {task.owner && (
-                    <span
-                        className="inline-flex shrink-0 items-center max-sm:ms-auto"
-                        title={task.owner.deleted ? t('ownerInTrash', { name: task.owner.name }) : task.owner.full_name}
-                    >
-                        {/* PEOPLE-B15: the owner's own mark, so whose task it is reads by colour down the list. */}
-                        <Avatar
-                            name={task.owner.full_name}
-                            hue={task.owner.color_hue}
-                            letters={task.owner.initials}
-                            size="xs"
-                        />
-                    </span>
+                        {task.source_note && (
+                            <span className={cn(cardFact, 'max-w-32 max-lg:hidden')}>
+                                <NotebookPen className={cardFactIcon} aria-hidden={true} />
+                                <bdi className="truncate">
+                                    {task.source_note.deleted ? t('noteTrashed') : task.source_note.title}
+                                </bdi>
+                            </span>
+                        )}
+                    </CardTrailLine>
                 )}
             </CardTrail>
         </CardRow>

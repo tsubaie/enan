@@ -140,7 +140,11 @@ function SearchableChoiceSelect<V extends string>({
                     </span>
                     <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden={true} />
                 </PopoverTrigger>
-                <PopoverContent surface="elevated" sideOffset={4} className="w-(--anchor-width) min-w-72 p-1.5">
+                <PopoverContent
+                    surface="elevated"
+                    sideOffset={4}
+                    className="field-popup w-(--anchor-width) min-w-[min(18rem,calc(100vw-1rem))] rounded-2xl p-1.5"
+                >
                     <div className="relative mb-1.5">
                         <Search
                             className="pointer-events-none absolute start-2.5 top-1/2 size-3.5 -translate-y-1/2 text-text-muted"
@@ -185,8 +189,9 @@ function SearchableChoiceSelect<V extends string>({
                                         type="button"
                                         role="option"
                                         aria-selected={isSelected}
+                                        data-highlighted={isActive || undefined}
                                         className={cn(
-                                            'press-wash relative flex w-full cursor-default items-center gap-2 rounded-lg py-1.5 ps-2.5 pe-8 text-start text-sm outline-none select-none',
+                                            'press-wash relative flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-xl py-1.5 ps-2.5 pe-8 text-start text-sm outline-none select-none',
                                             isActive ? 'bg-muted text-foreground' : 'hover:bg-muted/70',
                                         )}
                                         onMouseEnter={() => setActiveIndex(index)}

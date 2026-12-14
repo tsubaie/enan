@@ -59,13 +59,13 @@ describe('TaskToggle', () => {
     it('TASKS-B02a: completing posts the revision and an operation id, then offers Undo for that operation', async () => {
         const onCompleted = vi.fn<() => void>();
 
-        mount({ onCompleted });
-        await click('Complete Send the board pack', 'checkbox');
+        mount({ panel: { close: onCompleted, settled: (action) => action(), revision: () => 5 } });
+        await click('Mark complete');
 
         const [method, url, data] = act_.mock.calls[0] ?? [];
 
         expect([method, url]).toEqual(['post', '/tasks/a/completion']);
-        expect(data).toMatchObject({ revision: 4, force: false });
+        expect(data).toMatchObject({ revision: 5, force: false });
         expect(onCompleted).toHaveBeenCalledOnce();
         expect(screen.getByText('Task completed')).toBeTruthy();
 

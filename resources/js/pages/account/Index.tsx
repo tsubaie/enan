@@ -32,8 +32,7 @@ type Props = {
     sessions: Session[];
 };
 
-const sheet =
-    'entity-glass glass-static overflow-hidden rounded-2xl border border-border/60 bg-bg/50 divide-y divide-text/[0.06]';
+const sheet = 'entity-surface overflow-hidden rounded-2xl border border-border/60 bg-bg/50 divide-y divide-text/[0.06]';
 const rowClass = 'grid items-center gap-2 px-5 py-3.5 sm:grid-cols-[11rem_minmax(0,1fr)] sm:gap-4';
 const labelClass = 'text-xs font-medium text-text-muted';
 const inlineInput =
@@ -51,7 +50,7 @@ export default function Index({ account, person, preferences, sessions }: Props)
             <Head title={c('account')} />
             <div className="account-page max-w-3xl px-5 py-8 lg:px-8">
                 {/* Profile hero card */}
-                <div className="entity-glass glass-static mb-8 flex flex-wrap items-center gap-4 rounded-2xl border border-border/60 bg-bg/50 p-5">
+                <div className="entity-surface mb-8 flex flex-wrap items-center gap-4 rounded-2xl border border-border/60 bg-bg/50 p-5">
                     <Avatar name={account.name} size="lg" />
                     <div className="min-w-0 flex-1">
                         <p className="text-xs font-medium text-accent">{c('account')}</p>
@@ -65,7 +64,7 @@ export default function Index({ account, person, preferences, sessions }: Props)
                     {user?.can_administer && (
                         <Link
                             href="/admin/settings"
-                            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-text/[0.06] px-3.5 text-xs font-medium text-text-muted ring-1 ring-text/[0.08] transition-colors hover:bg-text/[0.1] hover:text-text"
+                            className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full bg-text/[0.06] px-3.5 text-xs font-medium text-text-muted ring-1 ring-text/[0.08] transition-colors hover:bg-text/[0.1] hover:text-text"
                         >
                             {c('admin')}
                             <ArrowUpRight className="size-3.5" aria-hidden={true} />
@@ -120,8 +119,8 @@ function Section({
             <div className="mb-3 flex items-center gap-2 px-1">
                 <Icon className="size-4 text-text-muted" aria-hidden={true} />
                 <div className="min-w-0">
-                    <h2 className="text-sm font-semibold text-text">{title}</h2>
-                    {description && <p className="text-xs text-text-muted">{description}</p>}
+                    <h2 className="text-base font-semibold text-text">{title}</h2>
+                    {description && <p className="text-sm leading-relaxed text-text-muted">{description}</p>}
                 </div>
             </div>
             {children}

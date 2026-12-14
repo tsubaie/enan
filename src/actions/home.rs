@@ -1,15 +1,13 @@
 use laravel::pagination::Paginator;
+use laravel::str::Uuid;
 use laravel::task;
+use laravel::time::civil::Date;
 use serde::Serialize;
 
-use crate::actions::committees::{CommitteeQuery, CommitteeRow};
 use crate::actions::kpis::{KpiQuery, KpiRow};
-use crate::actions::notes::{NoteQuery, NoteRow};
-use crate::actions::{committees, kpis, notes, tasks};
-use crate::models::ViewerScope;
-use crate::support::committees::{CommitteeSort, CommitteeView};
-use crate::support::kpis::KpiView;
-use crate::support::notes::NoteView;
+use crate::actions::{kpis, tasks};
+use crate::models::{Committee, CommitteeDecision, DecisionStatus, ViewerScope};
+use crate::support::kpis::{KpiSort, KpiView};
 use crate::support::tasks::today;
 
 const SHOWN: usize = 5;
@@ -20,8 +18,16 @@ pub struct Home {
     #[serde(flatten)]
     pub tasks: tasks::TaskHome,
     pub kpis: Section<KpiRow>,
-    pub committees: Section<CommitteeRow>,
-    pub notes: Section<NoteRow>,
+    pub decisions: Section<PendingDecision>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PendingDecision {
+    pub id: Uuid,
+    pub title: String,
+    pub decision_date: Date,
+    pub committee_id: Uuid,
+    pub committee_name: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -34,43 +40,59 @@ pub async fn summary(viewer: Option<ViewerScope>) -> laravel::Result<Home> {
     let kpi_query = KpiQuery {
         view: KpiView::Attention,
         search: None,
-        sort: None,
+        sort: Some(KpiSort::Status),
         objective: None,
         category: None,
         owner: None,
         period: None,
         viewer,
     };
-    let committee_query = CommitteeQuery {
-        view: CommitteeView::Open,
-        search: None,
-        scope: None,
-        sort: Some(CommitteeSort::OpenTasks),
-        viewer,
-    };
-    let note_query = NoteQuery {
-        view: NoteView::ThisWeek,
-        sort: None,
-        search: None,
-        note_type: None,
-        tag: None,
-        person: None,
-        committee: None,
-        viewer,
-    };
     let today = today()?;
-    let (tasks, kpis, committees, notes) = task::try_join!(
+    let (tasks, kpis, decisions) = task::try_join!(
         tasks::home(today, viewer),
         kpis::list(&kpi_query),
-        committees::list_page(&committee_query, SHOWN as u64),
-        notes::list_page(&note_query, SHOWN as u64),
+        pending_decisions(viewer),
     )?;
 
     Ok(Home {
         tasks,
         kpis: section(kpis),
-        committees: section(committees),
-        notes: section(notes),
+        decisions,
+    })
+}
+
+/// HOME-B17: scope the parent before counting and limiting decisions.
+async fn pending_decisions(viewer: Option<ViewerScope>) -> laravel::Result<Section<PendingDecision>> {
+    let visible = Committee::query()
+        .filter(Committee::active())
+        .filter(Committee::visible_to(viewer))
+        .select_column(Committee::id);
+    let page = CommitteeDecision::query()
+        .filter(CommitteeDecision::live())
+        .filter(CommitteeDecision::status.eq(DecisionStatus::PendingImplementation))
+        .filter(CommitteeDecision::committee_id.is_in(visible))
+        .with(CommitteeDecision::committee)
+        .order_by(CommitteeDecision::decision_date)
+        .order_by(CommitteeDecision::id)
+        .paginate(SHOWN as u64)
+        .await?;
+
+    Ok(Section {
+        count: page.total(),
+        items: page
+            .into_items()
+            .into_iter()
+            .filter_map(|decision| {
+                let committee = decision.committee.try_loaded()?;
+                Some(PendingDecision {
+                    id: decision.id,
+                    title: decision.title,
+                    decision_date: decision.decision_date,
+                    committee_id: decision.committee_id,
+                    committee_name: committee.name.clone(),
+                })
+            })
+            .collect(),
     })
 }
 

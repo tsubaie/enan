@@ -92,8 +92,14 @@ export function EntityActivity({ entries, createdAt }: Props) {
                 <History aria-hidden={true} />
                 {t('activity.title')}
             </PopoverTrigger>
-            <PopoverContent side="top" align="end" className="max-h-[min(30rem,70dvh)] w-80 overflow-y-auto p-4">
-                <h3 className="pb-3 text-xs font-semibold text-text-muted">{t('activity.title')}</h3>
+            <PopoverContent
+                side="top"
+                align="end"
+                className="activity-popover max-h-[min(30rem,70dvh)] w-80 overflow-y-auto p-4"
+            >
+                <h3 className="mb-3 border-b border-border pb-3 text-sm font-semibold text-text">
+                    {t('activity.title')}
+                </h3>
                 <ol className="grid">
                     {rows.map((entry, index) => {
                         const verb = entry.action.split('.').at(-1) ?? '';
@@ -114,7 +120,7 @@ export function EntityActivity({ entries, createdAt }: Props) {
                                 )}
                                 <span
                                     aria-hidden={true}
-                                    className="flex size-7 shrink-0 items-center justify-center rounded-full border bg-surface-raised text-text-muted"
+                                    className="flex size-7 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent"
                                 >
                                     <Icon className="size-3.5" />
                                 </span>
@@ -124,7 +130,7 @@ export function EntityActivity({ entries, createdAt }: Props) {
                                         {entry.about && <bdi className="min-w-0 text-text-muted">{entry.about}</bdi>}
                                     </span>
                                     <AuditDiff changes={entry.changes} />
-                                    <span className="flex flex-wrap gap-x-1.5 text-xs text-text-muted/70">
+                                    <span className="flex flex-wrap gap-x-1.5 text-xs text-text-muted">
                                         {entry.actor && (
                                             <>
                                                 <bdi>{entry.actor}</bdi>

@@ -1,5 +1,5 @@
 import { Head, Link } from '@inertiajs/react';
-import { ArrowUpRight, Check } from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
 import { useMemo } from 'react';
 import { useTranslations } from 'use-intl';
 
@@ -8,7 +8,6 @@ import { PropertySheet } from '@/components/Property';
 import { RecordSection } from '@/components/RecordSection';
 import { Segmented } from '@/components/Segmented';
 import { adminLayout } from '@/layouts/AdminLayout';
-import { cn } from '@/lib/cn';
 
 import { NumberSetting, SettingRowFrame, TextSetting, useSaveSetting, type Save } from './setting-controls';
 import { chipLink, settingOf, type Setting } from './types';
@@ -17,36 +16,25 @@ type Person = { id: string; full_name: string };
 type Props = { settings: Setting[]; people: Person[] };
 
 const NONE = 'none';
-// ADMIN-B42: the built-in wallpapers. Uploading one's own (ADMIN-B47) is not ported.
-const wallpapers = ['ribbon', 'copper', 'jade', 'neon', 'folds', 'stone', 'arc', 'sky'] as const;
 
-// ADMIN-B07, ported from Enan's SettingsPage: the workspace itself, the wallpaper and data
-// retention. Each control saves on its own; the settings of one feature sit on that feature's page.
 export default function Settings({ settings, people }: Props) {
     const t = useTranslations('admin');
-    const { save, pending, refusal } = useSaveSetting();
+    const { save, refusal } = useSaveSetting();
 
     return (
         <>
             <Head title={t('settings')} />
-            <div className="grid max-w-3xl gap-2">
-                <p className="text-sm font-light text-text-muted">{t('settingsDescription')}</p>
+            <div className="grid w-full gap-2">
+                <p className="text-nav font-normal text-text-muted">{t('settingsDescription')}</p>
                 {refusal}
                 <WorkspaceSection settings={settings} people={people} save={save} />
-                <div className="mt-8">
-                    <WallpaperPicker
-                        value={String(settingOf(settings, 'workspace.wallpaper').value)}
-                        busy={pending}
-                        save={save}
-                    />
-                </div>
                 <RetentionSection settings={settings} save={save} />
-                <p className="mt-8 flex flex-wrap items-center gap-x-2.5 gap-y-2 text-xs text-text-muted">
+                <p className="mt-8 flex flex-wrap items-center gap-x-2.5 gap-y-2 text-sm text-text-muted">
                     {t('settingsElsewhere')}
                     {(['tasks', 'objectives', 'notes'] as const).map((page) => (
                         <Link key={page} href={`/admin/${page}`} className={chipLink}>
                             {t(page)}
-                            <ArrowUpRight aria-hidden={true} className="size-3 rtl:-scale-x-100" />
+                            <ArrowUpRight aria-hidden={true} className="size-4 rtl:-scale-x-100" />
                         </Link>
                     ))}
                 </p>
@@ -97,7 +85,7 @@ function WorkspaceSection({ settings, people, save }: Section & { people: Person
                 label: (
                     <span className="flex w-full min-w-0 items-center justify-between gap-3" dir="ltr">
                         <span className="truncate">{display}</span>
-                        <span className="shrink-0 font-mono text-xs text-text-muted tabular-nums">{offset}</span>
+                        <span className="shrink-0 font-mono text-sm text-text-muted tabular-nums">{offset}</span>
                     </span>
                 ),
             };
@@ -163,7 +151,7 @@ function RetentionSection({ settings, save }: Section) {
 
     return (
         <RecordSection title={t('settingsRetention')}>
-            <PropertySheet>
+            <PropertySheet className="@container divide-y divide-border">
                 <NumberSetting
                     setting={settingOf(settings, 'retention.trash_days')}
                     save={save}
@@ -186,68 +174,5 @@ function RetentionSection({ settings, save }: Section) {
                 />
             </PropertySheet>
         </RecordSection>
-    );
-}
-
-// ADMIN-B42, ported from Enan's WallpaperPicker: one tile a wallpaper; choosing one shows at once.
-function WallpaperPicker({ value, busy, save }: { value: string; busy: boolean; save: Save }) {
-    const t = useTranslations('admin');
-
-    return (
-        <section className="grid gap-3">
-            <div className="grid gap-0.5 px-1">
-                <h3 className="text-sm font-medium">{t('wallpaper')}</h3>
-                <p className="text-xs font-light text-text-muted">{t('wallpaperDescription')}</p>
-            </div>
-            <div
-                role="radiogroup"
-                aria-label={t('wallpaper')}
-                className="entity-glass glass-static grid grid-cols-2 gap-3.5 rounded-2xl border border-border/60 bg-bg/50 p-4 sm:grid-cols-4"
-            >
-                {wallpapers.map((wallpaper) => {
-                    const chosen = value === wallpaper;
-
-                    return (
-                        <button
-                            key={wallpaper}
-                            type="button"
-                            role="radio"
-                            aria-checked={chosen}
-                            disabled={busy}
-                            className="group grid min-w-0 gap-1.5 rounded-xl text-start outline-none"
-                            onClick={() => {
-                                // The page's own tag carries the wallpaper, and only a full load redraws it.
-                                document.documentElement.dataset.wallpaper = wallpaper;
-                                save({ key: 'workspace.wallpaper', value: wallpaper });
-                            }}
-                        >
-                            <span
-                                data-swatch={wallpaper}
-                                className={cn(
-                                    'wallpaper-swatch relative flex aspect-video items-end justify-end overflow-hidden rounded-xl border p-1.5 transition-shadow',
-                                    !chosen && 'group-hover:border-text-faint',
-                                )}
-                            >
-                                <span
-                                    aria-hidden={true}
-                                    className={cn(
-                                        'pointer-events-none absolute inset-0 rounded-xl ring-inset group-focus-visible:ring-3 group-focus-visible:ring-ring/60',
-                                        chosen && 'shadow-[inset_0_0_0_4px_var(--color-bg)] ring-2 ring-primary',
-                                    )}
-                                />
-                                {chosen && (
-                                    <span className="relative flex size-5 items-center justify-center rounded-full bg-primary text-primary-foreground">
-                                        <Check className="size-3.5" aria-hidden={true} />
-                                    </span>
-                                )}
-                            </span>
-                            <span className="truncate px-0.5 text-xs font-light text-text-muted">
-                                {t(`wallpaper_${wallpaper}`)}
-                            </span>
-                        </button>
-                    );
-                })}
-            </div>
-        </section>
     );
 }

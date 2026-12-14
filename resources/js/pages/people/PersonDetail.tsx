@@ -1,5 +1,17 @@
 import { Form, Link, usePage } from '@inertiajs/react';
-import { ChevronRight, CornerDownRight, UserPlus } from 'lucide-react';
+import {
+    ChevronRight,
+    CornerDownRight,
+    UserPlus,
+    Contact,
+    ListChecks,
+    Building2,
+    BriefcaseBusiness,
+    UserRound,
+    Mail,
+    Phone,
+    Badge,
+} from 'lucide-react';
 import { useState } from 'react';
 import { useTranslations } from 'use-intl';
 
@@ -44,6 +56,15 @@ type Props = {
 // Two strips of four: who they are to the workspace, then how they are addressed and reached.
 const standing = ['organization', 'role_title'] as const;
 const contact = ['display_name', 'honorific', 'email', 'phone'] as const;
+
+const icons = {
+    organization: Building2,
+    role_title: BriefcaseBusiness,
+    display_name: UserRound,
+    honorific: Badge,
+    email: Mail,
+    phone: Phone,
+};
 
 const labels = {
     display_name: 'displayName',
@@ -94,7 +115,13 @@ export function PersonDetail({ person, today, tags, api, me, mentionable }: Prop
                 {/* The same strip of facts a task's record leads with, so the two records read as one family. */}
                 <PropertySheet layout="strip">
                     {standing.map((field) => (
-                        <Property key={field} label={t(labels[field])} quiet={true} empty={!person[field]}>
+                        <Property
+                            icon={icons[field]}
+                            key={field}
+                            label={t(labels[field])}
+                            quiet={true}
+                            empty={!person[field]}
+                        >
                             <TextValue
                                 value={person[field] ?? ''}
                                 label={t(labels[field])}
@@ -105,7 +132,7 @@ export function PersonDetail({ person, today, tags, api, me, mentionable }: Prop
                             />
                         </Property>
                     ))}
-                    <Property label={t('kind')}>
+                    <Property icon={Contact} label={t('kind')}>
                         {/* PEOPLE-B11: both values in view, and the other one saves on the press. */}
                         <Segmented
                             label={t('kind')}
@@ -117,7 +144,7 @@ export function PersonDetail({ person, today, tags, api, me, mentionable }: Prop
                             }
                         />
                     </Property>
-                    <Property label={t('assignment')}>
+                    <Property icon={ListChecks} label={t('assignment')}>
                         <span className="flex min-h-9 items-center gap-2 px-2.5 text-sm">
                             <Checkbox
                                 aria-label={t('isAssignable')}
@@ -130,7 +157,13 @@ export function PersonDetail({ person, today, tags, api, me, mentionable }: Prop
                 </PropertySheet>
                 <PropertySheet layout="strip">
                     {contact.map((field) => (
-                        <Property key={field} label={t(labels[field])} quiet={true} empty={!person[field]}>
+                        <Property
+                            icon={icons[field]}
+                            key={field}
+                            label={t(labels[field])}
+                            quiet={true}
+                            empty={!person[field]}
+                        >
                             <TextValue
                                 value={person[field] ?? ''}
                                 label={t(labels[field])}

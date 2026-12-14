@@ -98,7 +98,7 @@ pub async fn index(
             committees => inertia::lazy(async move || actions::committees::choices(narrowed, viewer).await),
             attachable_tasks => inertia::optional(async move || actions::notes::tasks::attachable(viewer).await),
             today => today()?,
-            messages => Locale::of(&request).messages(&["common", "notes", "committees", "errors"]),
+            messages => Locale::of(&request).messages(&["common", "notes", "committees", "tasks", "errors"]),
         },
     ))
 }

@@ -9,24 +9,28 @@ import {
     CardRow,
     CardTitle,
     CardTrail,
+    CardTrailLine,
     CardWorkload,
     Chip,
     cardFact,
     cardFactIcon,
 } from '@/entity/core/Card';
 import { cn } from '@/lib/cn';
-import { useCount, usePlainDate } from '@/lib/format';
+import { useCount } from '@/lib/format';
+import { useNoteDate } from '@/pages/notes/date-label';
 
 import type { Committee } from './types';
 
 // Ported from Enan's CommitteeRow (COMM-B02): uniform single-row card with name + ownership/roster at the
 // start and workload, progress, archived flag, and last note date at the trailing end.
-export function CommitteeRow({ committee }: { committee: Committee }) {
+export function CommitteeRow({ committee, today }: { committee: Committee; today: string }) {
     const t = useTranslations('committees');
-    const date = usePlainDate();
+    const date = useNoteDate(today);
     const count = useCount();
     const { stats } = committee;
     const total = stats.open + stats.completed;
+    // The last note sits on its own line, under the committee's work.
+    const hasContext = Boolean(committee.last_note_date);
     const memberCount = committee.member_count ?? 0;
     const chair = committee.chair ?? null;
 
@@ -53,19 +57,25 @@ export function CommitteeRow({ committee }: { committee: Committee }) {
                     committee.ownership && <CardExcerpt>{committee.ownership}</CardExcerpt>
                 )}
             </CardBody>
-            <CardTrail>
-                <CardWorkload open={stats.open} late={stats.overdue} today={stats.today} showOpen={total === 0} />
-                {committee.status === 'archived' && <Chip>{t('archived')}</Chip>}
-                <CardProgress
-                    done={stats.completed}
-                    total={total}
-                    label={t('taskProgress', { done: stats.completed, total })}
-                />
-                {committee.last_note_date && (
-                    <span className={cn(cardFact, 'ps-1 tabular-nums max-lg:hidden')}>
-                        <NotebookPen className={cardFactIcon} aria-hidden={true} />
-                        <bdi>{t('lastNote', { date: date(committee.last_note_date) })}</bdi>
-                    </span>
+            <CardTrail stacked={hasContext}>
+                <CardTrailLine>
+                    <CardWorkload open={stats.open} late={stats.overdue} today={stats.today} showOpen={total === 0} />
+                    {committee.status === 'archived' && <Chip>{t('archived')}</Chip>}
+                    <CardProgress
+                        done={stats.completed}
+                        total={total}
+                        label={t('taskProgress', { done: stats.completed, total })}
+                    />
+                </CardTrailLine>
+                {hasContext && (
+                    <CardTrailLine>
+                        {committee.last_note_date && (
+                            <span className={cn(cardFact, 'ps-1 tabular-nums max-lg:hidden')}>
+                                <NotebookPen className={cardFactIcon} aria-hidden={true} />
+                                <bdi>{t('lastNote', { date: date(committee.last_note_date) })}</bdi>
+                            </span>
+                        )}
+                    </CardTrailLine>
                 )}
             </CardTrail>
         </CardRow>

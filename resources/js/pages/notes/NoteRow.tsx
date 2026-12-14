@@ -7,6 +7,7 @@ import {
     CardRow,
     CardTitle,
     CardTrail,
+    CardTrailLine,
     Chip,
     cardFact,
     cardFactIcon,
@@ -25,34 +26,45 @@ export function NoteRow({ note, today }: { note: Note; today: string }) {
     const committee = useCommitteeLabel();
     const counts = { open: note.open_tasks, done: note.done_tasks };
     const tasks = note.open_tasks + note.done_tasks;
+    // What the note belongs to sits on its own line, under what it is, its tasks and when.
+    const hasContext = Boolean(note.committee || note.tags.length > 0);
 
     return (
         <CardRow>
             <CardBody>
                 <CardTitle>{note.title}</CardTitle>
             </CardBody>
-            <CardTrail>
-                {note.committee && (
-                    <span
-                        className={cn(cardFact, 'max-w-36 text-accent max-md:hidden')}
-                        title={committee(note.committee)}
+            <CardTrail stacked={hasContext}>
+                <CardTrailLine>
+                    {note.note_type && <Chip>{t(note.note_type)}</Chip>}
+                    {note.archived_at && <Chip>{t('archivedChip')}</Chip>}
+                    {/* NOTES-B09: what came out of the note, and how much of it is done. */}
+                    <CardProgress done={note.done_tasks} total={tasks} label={t('taskCounts', counts)} />
+                    <time
+                        dateTime={note.note_date}
+                        className="ps-1 text-xs text-text-muted tabular-nums @max-3xl:order-last"
                     >
-                        <Landmark className={cardFactIcon} aria-hidden={true} />
-                        <bdi className="truncate">{committee(note.committee)}</bdi>
-                    </span>
+                        {date(note.note_date)}
+                    </time>
+                </CardTrailLine>
+                {hasContext && (
+                    <CardTrailLine>
+                        {note.committee && (
+                            <span
+                                className={cn(cardFact, 'max-w-36 text-accent max-md:hidden')}
+                                title={committee(note.committee)}
+                            >
+                                <Landmark className={cardFactIcon} aria-hidden={true} />
+                                <bdi className="truncate">{committee(note.committee)}</bdi>
+                            </span>
+                        )}
+                        {note.tags.slice(0, 2).map((tag) => (
+                            <span key={tag} className="contents max-sm:hidden">
+                                <Chip>{tag}</Chip>
+                            </span>
+                        ))}
+                    </CardTrailLine>
                 )}
-                {note.tags.slice(0, 2).map((tag) => (
-                    <span key={tag} className="contents max-sm:hidden">
-                        <Chip>{tag}</Chip>
-                    </span>
-                ))}
-                {note.note_type && <Chip>{t(note.note_type)}</Chip>}
-                {note.archived_at && <Chip>{t('archivedChip')}</Chip>}
-                {/* NOTES-B09: what came out of the note, and how much of it is done. */}
-                <CardProgress done={note.done_tasks} total={tasks} label={t('taskCounts', counts)} />
-                <time dateTime={note.note_date} className="ps-1 text-xs text-text-muted tabular-nums">
-                    {date(note.note_date)}
-                </time>
             </CardTrail>
         </CardRow>
     );

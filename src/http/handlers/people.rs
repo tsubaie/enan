@@ -76,7 +76,7 @@ pub async fn index(
             mentionable => inertia::defer(actions::people::directory),
             organizations => inertia::lazy(actions::people::organizations),
             today => today()?,
-            messages => Locale::of(&request).messages(&["common", "people", "tasks", "errors"]),
+            messages => Locale::of(&request).messages(&["common", "people", "tasks", "notes", "errors"]),
         },
     ))
 }

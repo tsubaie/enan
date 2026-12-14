@@ -47,16 +47,12 @@ export default function Users({ members, people }: Props) {
     return (
         <>
             <Head title={t('users')} />
-            <div className="max-w-3xl">
+            <div className="w-full">
                 <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-                    <p className="text-sm font-light text-text-muted">{t('usersDescription')}</p>
-                    <Button
-                        size="sm"
-                        className="h-8 gap-1.5 rounded-full px-3.5 text-xs"
-                        onClick={() => setAdding(true)}
-                    >
-                        <Plus className="size-3.5" aria-hidden={true} />
-                        {t('addUser')}
+                    <p className="text-nav font-normal text-text-muted">{t('usersDescription')}</p>
+                    <Button size="sm" className="create-action h-10 text-sm" onClick={() => setAdding(true)}>
+                        <Plus className="size-4" aria-hidden={true} />
+                        <span>{t('addUser')}</span>
                     </Button>
                 </div>
                 <ul className={panel}>
@@ -68,10 +64,10 @@ export default function Users({ members, people }: Props) {
                             <div className="flex min-w-0 items-center gap-3">
                                 <Avatar name={one.name} size="sm" />
                                 <div className="min-w-0">
-                                    <p dir="auto" className="truncate text-sm font-medium text-text">
+                                    <p dir="auto" className="truncate text-base font-medium text-text">
                                         {one.name}
                                     </p>
-                                    <p className="truncate text-start text-xs text-text-muted">
+                                    <p className="truncate text-start text-sm text-text-muted">
                                         <bdi dir="ltr">{one.email}</bdi>
                                     </p>
                                 </div>

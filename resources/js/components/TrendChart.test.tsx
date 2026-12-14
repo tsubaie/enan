@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
 
 import { Gauge, MeterArc } from './Meter';
@@ -63,30 +63,32 @@ describe('TrendChart', () => {
 
         // The floor is at 162: the first sits just above it, the second above its own short bar.
         expect(figure('40%')?.getAttribute('y')).toBe('153');
-        expect(figure('40%')?.getAttribute('class')).toContain('fill-text');
+        expect(figure('40%')?.getAttribute('class')).toContain('fill-current');
         expect(Number(figure('1%')?.getAttribute('y'))).toBeLessThan(153);
         expect(figure('1%')?.getAttribute('class')).toContain('font-semibold');
     });
 
-    it('KPIS-B05: a bar takes the colour of its own period, and a long target stands over its tick', () => {
+    it('KPIS-B05: bars keep their solid performance colors on hover, and a long target stands over its tick', () => {
         const { container } = render(
             <TrendChart
                 series={[
                     { key: '1', label: 'Q1 2026', value: 4_000_000, target: 5_000_000, tone: 'negative' },
-                    { key: '2', label: 'Q2 2026', value: 5_500_000, target: 6_000_000, tone: 'positive' },
+                    { key: '2', label: 'Q2 2026', value: 5_500_000, target: 6_000_000, tone: 'caution' },
                 ]}
                 labels={labels}
                 format={(value) => `${value} SAR a quarter`}
             />,
         );
-        const bars = [...container.querySelectorAll('svg[viewBox] path[data-bar]')].map((bar) =>
-            bar.getAttribute('data-tone'),
-        );
+        const bars = [...container.querySelectorAll('svg[viewBox] path[data-bar]')];
+        fireEvent.mouseEnter(bars[0]!);
+        expect(screen.getByText('4000000 SAR a quarter', { selector: 'strong' })).toBeTruthy();
         const targets = [...container.querySelectorAll('svg[viewBox] text')].filter(
             (node) => node.textContent === '5000000 SAR a quarter' || node.textContent === '6000000 SAR a quarter',
         );
 
-        expect(bars).toEqual(['negative', 'positive']);
+        expect(bars.map((bar) => bar.getAttribute('class'))).toEqual(['fill-chart-bad', 'fill-chart-warn']);
+        expect(bars.map((bar) => bar.parentElement?.getAttribute('class'))).toEqual(['text-white', 'text-black']);
+        expect(container.querySelector('g.opacity-40')).toBeNull();
         expect(targets.map((node) => node.getAttribute('text-anchor'))).toEqual(['middle', 'middle']);
     });
 
@@ -94,8 +96,8 @@ describe('TrendChart', () => {
         const { container } = render(
             <TrendChart
                 series={[
-                    { key: '1', label: 'Q1 2026', value: 4_200_000, target: 5_000_000, tone: 'negative' },
-                    { key: '2', label: 'Q2 2026', value: 5_350_000, target: 5_000_000, tone: 'positive' },
+                    { key: '1', label: 'Q1 2026', value: 4_200_000, target: 5_000_000 },
+                    { key: '2', label: 'Q2 2026', value: 5_350_000, target: 5_000_000 },
                 ]}
                 labels={labels}
                 format={(value) => `${value.toLocaleString('en')} SAR`}
@@ -136,6 +138,23 @@ describe('Meter', () => {
         const track = container.querySelector('path.stroke-border')?.getAttribute('d');
 
         expect(container.querySelector('.meter-arc')?.getAttribute('d')).toBe(track);
+    });
+
+    it.each([
+        ['positive', 'stroke-chart-good'],
+        ['caution', 'stroke-chart-warn'],
+        ['negative', 'stroke-chart-bad'],
+    ] as const)('KPIS-B03 KPIS-B07: %s uses the chart palette on both arcs and the tip', (tone, stroke) => {
+        const { container } = render(
+            <>
+                <MeterArc ratio={1.07} tone={tone} />
+                <Gauge achievement={1.07} tone={tone} label="Achievement">
+                    107%
+                </Gauge>
+            </>,
+        );
+        expect(container.querySelectorAll('.meter-arc.' + stroke)).toHaveLength(2);
+        expect(container.querySelector('circle.' + stroke)).toBeTruthy();
     });
 
     it('KPIS-B03: the gauge says in words what it draws', () => {

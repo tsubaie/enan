@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use crate::actions::audit;
 use crate::config::services::Operations;
 use crate::models::{AuditEntry, User};
-use crate::support::updater::{Command, Status, Store};
+use crate::support::updater::{Command, Image, Status, Store, UpdateEvent};
 
 /// Where the app and the updater meet: `storage/app/updater` by default.
 pub fn dir() -> PathBuf {
@@ -36,4 +36,40 @@ pub async fn ask(actor: &User, command: Command) -> laravel::Result<()> {
 
     Store { dir: dir() }.ask(&command)?;
     audit::record_change(Some(actor), action, AuditEntry::WORKSPACE, about).await
+}
+
+/// Install requests and verified outcomes are separate events. A request can be superseded
+/// before the updater starts, so matching on a version alone would be misleading.
+pub async fn history() -> laravel::Result<Vec<UpdateEvent>> {
+    let mut events = Store { dir: dir() }.history();
+    let requests = AuditEntry::query()
+        .filter(AuditEntry::action.eq("updater.update_install"))
+        .with(AuditEntry::actor)
+        .order_by(AuditEntry::id.desc())
+        .get()
+        .await?;
+
+    for entry in requests {
+        let image = entry
+            .details
+            .as_ref()
+            .and_then(|details| details["id"].as_str())
+            .map(|id| Image {
+                id: id.to_owned(),
+                ..Image::default()
+            });
+        events.push(UpdateEvent {
+            at: entry.created_at,
+            event: "requested".to_owned(),
+            image,
+            actor: entry
+                .actor
+                .try_loaded()
+                .and_then(Option::as_ref)
+                .map(|user| user.name.clone()),
+        });
+    }
+    events.sort_by_key(|event| std::cmp::Reverse(event.at));
+
+    Ok(events)
 }

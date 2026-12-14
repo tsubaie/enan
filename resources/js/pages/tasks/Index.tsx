@@ -8,7 +8,6 @@ import type { AppliedFilters } from '@/entity/adapter/useListState';
 import { AppShell } from '@/layouts/AppShell';
 import type { SharedProps } from '@/types/shared';
 
-import { useTaskColumns } from './columns';
 import { CreateTask } from './CreateTask';
 import { useGroupAction } from './GroupTasks';
 import { TaskCloseItem, TaskDetail } from './TaskDetail';
@@ -52,7 +51,6 @@ export default function Index({
     const views = useTaskViews();
     const sorts = useTaskSorts();
     const group = useTaskGroup(filters.view);
-    const columns = useTaskColumns(today);
     const facets = useTaskFacets(today, assignees, committees);
     const groupTasks = useGroupAction();
 
@@ -64,7 +62,7 @@ export default function Index({
                 around: [CalendarDays, UserRound, Flag, CircleCheck],
                 title: t('tasks.emptyTitle'),
                 description: t('tasks.emptyDescription'),
-                action: t('tasks.newTask'),
+                action: t('tasks.createLabel'),
             }}
             title={t('common.tasks')}
             listProp="tasks"
@@ -81,7 +79,6 @@ export default function Index({
             deletedMessage={t('tasks.deletedToast')}
             name={(task) => task.title}
             row={(task) => <TaskRow task={task} today={today} />}
-            columns={columns}
             pageSize={tasks.per_page}
             // A task in the trash or closed is restored/reopened, not completed.
             rowAction={

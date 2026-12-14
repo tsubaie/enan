@@ -1,5 +1,5 @@
 import { Link } from '@inertiajs/react';
-import { ChevronRight, NotebookPen, Plus } from 'lucide-react';
+import { ChevronRight, NotebookPen, Plus, Globe, CircleDot, UserRound, Building2, FileText } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 
 import { Avatar } from '@/components/Avatar';
@@ -31,7 +31,7 @@ const quietLink =
     'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-normal text-text-muted outline-none transition-colors hover:bg-text/8 hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50';
 
 // COMM-B03: the committee's name and shared property sheet lead; tasks, notes and activity flow
-// naturally underneath—no tabs—using the shared frosted sheet pattern across every module.
+// naturally underneath—no tabs—using the shared sheet pattern across every module.
 export function CommitteeDetail({ committee, today, api }: Props) {
     const t = useTranslations('committees');
     const common = useTranslations('common');
@@ -83,7 +83,7 @@ export function CommitteeDetail({ committee, today, api }: Props) {
             </div>
             <fieldset disabled={readOnly} data-autosave={true} className="grid min-w-0">
                 <PropertySheet>
-                    <Property label={t('scope')} quiet={true}>
+                    <Property icon={Globe} label={t('scope')} quiet={true}>
                         <ChoiceSelect
                             label={t('scope')}
                             value={committee.scope}
@@ -91,7 +91,7 @@ export function CommitteeDetail({ committee, today, api }: Props) {
                             onChange={(scope) => api.save({ scope })}
                         />
                     </Property>
-                    <Property label={t('status')} quiet={true}>
+                    <Property icon={CircleDot} label={t('status')} quiet={true}>
                         <ChoiceSelect
                             label={t('status')}
                             value={committee.status}
@@ -100,7 +100,7 @@ export function CommitteeDetail({ committee, today, api }: Props) {
                         />
                     </Property>
                     {(chair || secretary) && (
-                        <Property label={t('leadership')} quiet={true}>
+                        <Property icon={UserRound} label={t('leadership')} quiet={true}>
                             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 py-1 text-sm">
                                 {chair && (
                                     <span className="inline-flex items-center gap-1.5">
@@ -119,7 +119,7 @@ export function CommitteeDetail({ committee, today, api }: Props) {
                             </div>
                         </Property>
                     )}
-                    <Property label={t('ownership')} quiet={true} empty={!committee.ownership}>
+                    <Property icon={Building2} label={t('ownership')} quiet={true} empty={!committee.ownership}>
                         <TextValue
                             value={committee.ownership ?? ''}
                             label={t('ownership')}
@@ -127,7 +127,7 @@ export function CommitteeDetail({ committee, today, api }: Props) {
                             save={(ownership) => api.save({ ownership })}
                         />
                     </Property>
-                    <Property label={t('description')} quiet={true} empty={!committee.description}>
+                    <Property icon={FileText} label={t('description')} quiet={true} empty={!committee.description}>
                         <RecordTextField
                             value={committee.description ?? ''}
                             label={t('description')}

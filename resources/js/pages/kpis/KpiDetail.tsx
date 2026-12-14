@@ -1,4 +1,4 @@
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, UserRound, Bell, Target } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useLocale, useTranslations } from 'use-intl';
 
@@ -79,12 +79,12 @@ export function KpiDetail({ kpi, today, people, objectives, api, me, mentionable
                 )}
                 <KpiSummary kpi={kpi} today={today} />
             </div>
-            <div className="grid gap-6">
+            <div className="grid min-w-0 gap-6">
                 <KpiHeadline kpi={kpi} />
                 <LatestNote kpi={kpi} />
                 <fieldset disabled={readOnly} data-autosave={true} className="grid min-w-0">
                     <PropertySheet layout="strip">
-                        <Property label={t('owner')} quiet={true} empty={!kpi.owner}>
+                        <Property icon={UserRound} label={t('owner')} quiet={true} empty={!kpi.owner}>
                             <OwnerSelect
                                 value={kpi.owner?.id ?? ''}
                                 owner={kpi.owner}
@@ -92,10 +92,10 @@ export function KpiDetail({ kpi, today, people, objectives, api, me, mentionable
                                 onChange={(owner) => api.save({ owner_id: owner || null })}
                             />
                         </Property>
-                        <Property label={t('reminders')}>
+                        <Property icon={Bell} label={t('reminders')}>
                             <Reminder kpi={kpi} save={api.save} />
                         </Property>
-                        <Property label={t('objective')} quiet={true} empty={!kpi.objective_id}>
+                        <Property icon={Target} label={t('objective')} quiet={true} empty={!kpi.objective_id}>
                             <ObjectiveSelect kpi={kpi} objectives={objectives} save={api.save} />
                         </Property>
                     </PropertySheet>
@@ -180,7 +180,7 @@ function KpiHeadline({ kpi }: { kpi: KpiRecord }) {
     }
 
     return (
-        <div className="grid justify-items-center gap-4">
+        <div className="grid min-w-0 justify-items-center gap-4">
             <Segmented
                 label={t('measuredAgainst')}
                 value={chosen}
@@ -189,7 +189,7 @@ function KpiHeadline({ kpi }: { kpi: KpiRecord }) {
                     label: labels.period(period, kpi.frequency),
                 }))}
                 onChange={setChosen}
-                className="justify-self-center"
+                className="max-w-full justify-self-center [&>label]:h-auto [&>label]:min-h-8 [&>label]:whitespace-normal [&>label]:text-center"
             />
             <PeriodReading kpi={kpi} view={view} />
         </div>
@@ -331,15 +331,7 @@ function KpiTrend({ kpi, today }: { kpi: KpiRecord; today: string }) {
     const locale = useLocale();
     const key = (period: { year: number; period: number }) => `${period.year}-${period.period}`;
     const targets = new Map(kpi.targets.map((row) => [key(row), row.target_value]));
-    // KPIS-B05: each bar takes the colour of its own period's status, worked out by the server.
-    const tones = new Map(
-        kpi.history.map((row) => {
-            const tone = labels.tone(row.status);
-
-            // A period with nothing to be judged against is the plain series colour, not grey.
-            return [key(row), tone === 'neutral' ? ('series' as const) : tone];
-        }),
-    );
+    const tones = new Map(kpi.history.map((period) => [key(period), labels.tone(period.status)]));
     const readings = new Map<string, number>();
 
     // Newest first, so the first reading met in a period is the one it closed on.

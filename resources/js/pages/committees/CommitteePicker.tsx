@@ -26,10 +26,11 @@ type Props = {
     /** The committee the record names now, kept in the list when it can no longer be chosen. */
     current?: CommitteeChoice | null | undefined;
     name?: string | undefined;
+    id?: string | undefined;
 };
 
 // Ported from Enan's CommitteePicker: no committee, then the active ones by name.
-export function CommitteeSelect({ value, onChange, committees, current = null, name }: Props) {
+export function CommitteeSelect({ value, onChange, committees, current = null, name, id }: Props) {
     const t = useTranslations('committees');
     const label = useCommitteeLabel();
     const offered = committees.filter(takesWork);
@@ -43,7 +44,7 @@ export function CommitteeSelect({ value, onChange, committees, current = null, n
         })),
     ];
 
-    return <ChoiceSelect items={items} value={value} label={t('committee')} name={name} onChange={onChange} />;
+    return <ChoiceSelect id={id} items={items} value={value} label={t('committee')} name={name} onChange={onChange} />;
 }
 
 // Ported from Enan's CommitteeChip: the committee's name, which opens it.

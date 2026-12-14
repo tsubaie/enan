@@ -1,8 +1,9 @@
-import { Head } from '@inertiajs/react';
+import { Head, router } from '@inertiajs/react';
 import { CircleCheck, Download, LoaderCircle, RefreshCw, TriangleAlert } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'use-intl';
 
+import { ShowMore } from '@/components/ShowMore';
 import { Button } from '@/components/Button';
 import { adminLayout } from '@/layouts/AdminLayout';
 import { cn } from '@/lib/cn';
@@ -26,7 +27,13 @@ type Status = {
     last_check_at: string | null;
     interval_seconds: number;
 };
-type Props = { update: Status | null };
+type UpdateEvent = {
+    at: string;
+    image: Image | null;
+    event: 'requested' | 'updated' | 'rolled_back' | 'rollback_failed' | 'backup_failed';
+    actor: string | null;
+};
+type Props = { update: Status | null; history: UpdateEvent[] };
 
 const steps: Step[] = ['backup', 'switch', 'verify'];
 // Where the bar starts and stops for each step, so it moves on while the updater works.
@@ -34,7 +41,7 @@ const bands: Record<Step, [number, number]> = { backup: [8, 40], switch: [40, 70
 // The updater reads requests every five seconds; a minute without an answer means it is not there.
 const NO_ANSWER_MS = 60_000;
 
-const box = 'entity-glass glass-static rounded-2xl border border-border/60 bg-bg/50 p-5';
+const box = 'entity-surface rounded-2xl border border-border/60 bg-bg/50 p-5';
 
 /** What a version is called: its release, else the start of its image id. */
 function named(image: Image | null | undefined, unknown: string) {
@@ -43,7 +50,7 @@ function named(image: Image | null | undefined, unknown: string) {
 
 // ADMIN-B56 to ADMIN-B59: the running version, a new one with Install now, and while it installs the
 // same progress bar as a backup; when it finishes, a note to reload the page onto the new version.
-export default function Updates({ update }: Props) {
+export default function Updates({ update, history }: Props) {
     const t = useTranslations('admin');
     const dateTime = useDateTime();
     const relative = useRelativeTime();
@@ -60,6 +67,8 @@ export default function Updates({ update }: Props) {
     const [progress, setProgress] = useState(0);
     // Set once this page saw an update under way, so its end is announced here and not on a later visit.
     const watched = useRef(update?.state === 'updating');
+    // The finish the history already shows, so each new outcome reloads it once.
+    const shownFinish = useRef(update?.finished_at);
     const askedRef = useRef(asked);
     askedRef.current = asked;
 
@@ -94,6 +103,10 @@ export default function Updates({ update }: Props) {
                 }
                 setReconnecting(false);
                 setStatus(next);
+                if (next?.finished_at && next.finished_at !== shownFinish.current) {
+                    shownFinish.current = next.finished_at;
+                    router.reload({ only: ['history'] });
+                }
                 if (next?.state === 'updating') {
                     watched.current = true;
                 }
@@ -173,6 +186,7 @@ export default function Updates({ update }: Props) {
                     body={t('updaterNotRunningHelp')}
                     command="docker compose up -d updater"
                 />
+                <UpdateHistory history={history} />
             </>
         );
     }
@@ -186,7 +200,7 @@ export default function Updates({ update }: Props) {
     return (
         <>
             <Head title={t('updates')} />
-            <div className="grid max-w-3xl gap-5">
+            <div className="grid w-full gap-5">
                 {stalled && (
                     <Notice
                         title={t('updaterStalled')}
@@ -217,12 +231,12 @@ export default function Updates({ update }: Props) {
                             />
                         </div>
                         {status.step && (
-                            <p className="text-xs text-text-muted">
+                            <p className="text-sm text-text-muted">
                                 {t('updateStepProgress', { current: stepIndex + 1, total: steps.length })} ·{' '}
                                 {t(`updateProgressDetail_${status.step}`)}
                             </p>
                         )}
-                        {reconnecting && <p className="text-xs text-text-muted">{t('updateReconnectingNotice')}</p>}
+                        {reconnecting && <p className="text-sm text-text-muted">{t('updateReconnectingNotice')}</p>}
                     </div>
                 )}
 
@@ -232,11 +246,11 @@ export default function Updates({ update }: Props) {
                         className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-success/30 bg-success/[0.08] p-4"
                     >
                         <span className="grid gap-0.5">
-                            <span className="flex items-center gap-2 text-sm font-medium text-success">
+                            <span className="flex items-center gap-2 text-base font-medium text-success">
                                 <CircleCheck className="size-4 shrink-0" aria-hidden={true} />
                                 {t('updateCompletedTitle')}
                             </span>
-                            <span className="text-xs text-text-muted">
+                            <span className="text-sm text-text-muted">
                                 {t('updateCompletedRunning')} <bdi dir="ltr">{named(status.running, unknown)}</bdi>
                             </span>
                         </span>
@@ -252,14 +266,14 @@ export default function Updates({ update }: Props) {
 
                 {!updating && status.state === 'available' && status.candidate && (
                     <section className={cn(box, 'border-accent/30')}>
-                        <h2 className="flex items-center gap-2 text-sm font-medium">
+                        <h2 className="flex items-center gap-2 text-base font-medium">
                             <Download className="size-4 text-accent" aria-hidden={true} />
                             {t('updateAvailableTitle')}
                         </h2>
-                        <p className="mt-1 text-xs text-text-muted">
+                        <p className="mt-1 text-sm text-text-muted">
                             {t('updateCandidate')} <bdi dir="ltr">{named(status.candidate, unknown)}</bdi>
                         </p>
-                        <p className="mt-2 text-xs leading-relaxed text-text-muted">{t('updateAvailableHelp')}</p>
+                        <p className="mt-2 text-sm leading-relaxed text-text-muted">{t('updateAvailableHelp')}</p>
                         <Button
                             size="sm"
                             className="mt-4 h-8 rounded-full px-3.5 text-xs"
@@ -273,14 +287,14 @@ export default function Updates({ update }: Props) {
 
                 {!updating && (status.state === 'rolled_back' || status.state === 'rollback_failed') && (
                     <section className={cn(box, 'border-danger/30')}>
-                        <h2 className="flex items-center gap-2 text-sm font-medium text-danger">
+                        <h2 className="flex items-center gap-2 text-base font-medium text-danger">
                             <TriangleAlert className="size-4" aria-hidden={true} />
                             {status.state === 'rolled_back'
                                 ? t('updateOutcomeRolledBack')
                                 : t('updateOutcomeRollbackFailed')}
                         </h2>
                         {status.step && (
-                            <p className="mt-1 text-xs text-text-muted">
+                            <p className="mt-1 text-sm text-text-muted">
                                 {t('updateFailedAt', { step: t(`updateStep_${status.step}`) })}
                             </p>
                         )}
@@ -288,11 +302,11 @@ export default function Updates({ update }: Props) {
                             <pre className="mt-2 text-xs whitespace-pre-wrap text-text-muted">{status.error}</pre>
                         )}
                         {status.state === 'rolled_back' && status.step !== 'backup' && (
-                            <p className="mt-2 text-xs leading-relaxed text-text-muted">{t('updateRolledBackHelp')}</p>
+                            <p className="mt-2 text-sm leading-relaxed text-text-muted">{t('updateRolledBackHelp')}</p>
                         )}
                         {status.restore_command && status.step !== 'backup' && (
                             <>
-                                <p className="mt-2 text-xs text-text-muted">{t('updateRestoreHelp')}</p>
+                                <p className="mt-2 text-sm text-text-muted">{t('updateRestoreHelp')}</p>
                                 <Command>{status.restore_command}</Command>
                             </>
                         )}
@@ -308,13 +322,13 @@ export default function Updates({ update }: Props) {
                 <section className={box}>
                     <dl className="grid gap-3 text-sm sm:grid-cols-3">
                         <div>
-                            <dt className="text-xs text-text-muted">{t('updateRunning')}</dt>
+                            <dt className="text-sm text-text-muted">{t('updateRunning')}</dt>
                             <dd className="mt-0.5 font-medium">
                                 <bdi dir="ltr">{named(status.running, unknown)}</bdi>
                             </dd>
                         </div>
                         <div>
-                            <dt className="text-xs text-text-muted">{t('updateLastCheck')}</dt>
+                            <dt className="text-sm text-text-muted">{t('updateLastCheck')}</dt>
                             <dd className="mt-0.5">
                                 {status.last_check_at ? (
                                     <time dateTime={status.last_check_at} title={dateTime(status.last_check_at)}>
@@ -326,7 +340,7 @@ export default function Updates({ update }: Props) {
                             </dd>
                         </div>
                         <div>
-                            <dt className="text-xs text-text-muted">{t('updateLastResult')}</dt>
+                            <dt className="text-sm text-text-muted">{t('updateLastResult')}</dt>
                             <dd className="mt-0.5">
                                 {status.state ? t(`updateState_${status.state}`) : t('updateNever')}
                             </dd>
@@ -345,7 +359,7 @@ export default function Updates({ update }: Props) {
                         >
                             <RefreshCw
                                 className={cn(
-                                    'size-3.5',
+                                    'size-4',
                                     asked?.what === 'check' && 'animate-spin motion-reduce:animate-none',
                                 )}
                                 aria-hidden={true}
@@ -353,14 +367,15 @@ export default function Updates({ update }: Props) {
                             {t('updateCheckNow')}
                         </Button>
                         {asked?.what === 'check' && (
-                            <span role="status" className="text-xs text-text-muted">
+                            <span role="status" className="text-sm text-text-muted">
                                 {t('updateWaiting_check')}
                             </span>
                         )}
                     </div>
-                    {noAnswer && <p className="mt-3 text-xs text-text-muted">{t('updateNoAnswer')}</p>}
+                    {noAnswer && <p className="mt-3 text-sm text-text-muted">{t('updateNoAnswer')}</p>}
                 </section>
             </div>
+            <UpdateHistory history={history} />
         </>
     );
 }
@@ -369,12 +384,12 @@ Updates.layout = adminLayout;
 
 function Notice({ title, body, command }: { title: string; body: string; command: string }) {
     return (
-        <section className={cn(box, 'max-w-3xl')}>
-            <h2 className="flex items-center gap-2 text-sm font-medium">
+        <section className={cn(box, 'w-full')}>
+            <h2 className="flex items-center gap-2 text-base font-medium">
                 <TriangleAlert className="size-4 text-warning" aria-hidden={true} />
                 {title}
             </h2>
-            <p className="mt-1.5 text-xs leading-relaxed text-text-muted">{body}</p>
+            <p className="mt-1.5 text-sm leading-relaxed text-text-muted">{body}</p>
             <Command>{command}</Command>
         </section>
     );
@@ -388,5 +403,96 @@ function Command({ children }: { children: string }) {
         >
             {children}
         </pre>
+    );
+}
+
+const eventStyles: Record<UpdateEvent['event'], string> = {
+    requested: 'bg-surface-raised text-text-muted',
+    updated: 'bg-success-soft text-success',
+    rolled_back: 'bg-warning-soft text-warning',
+    rollback_failed: 'bg-danger-soft text-danger',
+    backup_failed: 'bg-danger-soft text-danger',
+};
+
+export function UpdateHistory({ history }: Pick<Props, 'history'>) {
+    const t = useTranslations('admin');
+    const dateTime = useDateTime();
+    const [shown, setShown] = useState(10);
+    return (
+        <section className="mt-8 grid gap-3" aria-labelledby="update-history">
+            <h2 className="text-heading font-medium" id="update-history">
+                {t('updateHistory')}
+            </h2>
+            {history.length > 0 && <p className="text-sm text-text-muted">{t('updateHistoryHint')}</p>}
+            <div className="entity-surface overflow-hidden rounded-2xl border">
+                <table className="w-full table-fixed text-start text-sm" aria-labelledby="update-history">
+                    <thead className="bg-surface-raised text-text-muted max-sm:sr-only">
+                        <tr>
+                            {[
+                                t('updateHistoryDate'),
+                                t('updateHistoryVersion'),
+                                t('updateHistoryEvent'),
+                                t('updateHistoryBy'),
+                            ].map((label) => (
+                                <th key={label} scope="col" className="px-4 py-3 text-start font-medium">
+                                    {label}
+                                </th>
+                            ))}
+                        </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                        {history.slice(0, shown).map(({ at, event, image, actor }, index) => (
+                            <tr
+                                key={at + event + index}
+                                className="hover:bg-surface-raised max-sm:grid max-sm:grid-cols-2 max-sm:items-center max-sm:gap-y-3 max-sm:py-4 [&>td]:px-4 sm:[&>td]:py-4"
+                            >
+                                <td>
+                                    <time dateTime={at} className="text-text-muted tabular-nums">
+                                        {dateTime(at)}
+                                    </time>
+                                </td>
+                                <td>
+                                    <bdi dir="ltr" className="font-mono wrap-anywhere" title={image?.id}>
+                                        {named(image, t('updateVersionUnknown'))}
+                                    </bdi>
+                                </td>
+                                <td>
+                                    <span
+                                        className={cn(
+                                            'inline-flex rounded-full px-2.5 py-1 text-meta font-medium',
+                                            eventStyles[event],
+                                        )}
+                                    >
+                                        {t(`updateEvent_${event}`)}
+                                    </span>
+                                </td>
+                                <td>
+                                    <bdi>
+                                        {event === 'requested'
+                                            ? (actor ?? t('updateHistoryUnknown'))
+                                            : t('updateHistoryService')}
+                                    </bdi>
+                                </td>
+                            </tr>
+                        ))}
+                        {!history.length && (
+                            <tr>
+                                <td colSpan={4} className="p-6 text-center text-text-muted">
+                                    {t('updateHistoryEmpty')}
+                                </td>
+                            </tr>
+                        )}
+                    </tbody>
+                </table>
+                {history.length > shown && (
+                    <ShowMore
+                        pending={false}
+                        shown={shown}
+                        total={history.length}
+                        onMore={() => setShown(shown + 10)}
+                    />
+                )}
+            </div>
+        </section>
     );
 }

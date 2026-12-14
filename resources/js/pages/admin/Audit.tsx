@@ -95,9 +95,9 @@ export default function Audit({ entries, more, kinds, changes, filter, today, ti
     return (
         <>
             <Head title={t('audit')} />
-            <div className="max-w-4xl space-y-5">
-                <div className="entity-glass glass-static flex flex-wrap items-end gap-3 rounded-2xl border border-border/60 bg-bg/50 p-3.5">
-                    <div className="w-56 max-w-full">
+            <div className="w-full space-y-5">
+                <div className="entity-surface flex flex-wrap items-end gap-3 rounded-2xl border border-border/60 bg-bg/50 p-3.5">
+                    <div className="min-w-0 w-full sm:flex-1 sm:min-w-52">
                         <ChoiceSelect
                             label={t('auditFilter')}
                             value={filter.kind ?? 'all'}
@@ -114,7 +114,7 @@ export default function Audit({ entries, more, kinds, changes, filter, today, ti
                         />
                     </div>
                     {filter.kind !== 'sign_in' && (
-                        <div className="w-44 max-w-full">
+                        <div className="w-full sm:w-44">
                             <ChoiceSelect
                                 label={t('auditChangeFilter')}
                                 value={filter.change ?? 'all'}
@@ -125,7 +125,7 @@ export default function Audit({ entries, more, kinds, changes, filter, today, ti
                             />
                         </div>
                     )}
-                    <div className="w-44 max-w-full">
+                    <div className="w-full sm:w-44">
                         <ChoiceSelect
                             label={t('auditWhen')}
                             value={when}
@@ -153,7 +153,7 @@ export default function Audit({ entries, more, kinds, changes, filter, today, ti
                     )}
                 </div>
                 {entries.length === 0 ? (
-                    <p className="entity-glass glass-static rounded-2xl border border-border/60 bg-bg/50 p-8 text-center text-sm font-light text-text-muted">
+                    <p className="entity-surface rounded-2xl border border-border/60 bg-bg/50 p-8 text-center text-nav font-normal text-text-muted">
                         {t(narrowed ? 'auditNoneOfType' : 'noAudit')}
                     </p>
                 ) : (
@@ -212,7 +212,7 @@ export function AuditList({ entries, today, timezone }: { entries: Entry[]; toda
         <div className="grid gap-6">
             {days.map((day) => (
                 <section key={day.key} aria-label={day.label} className="grid gap-2">
-                    <h2 className="px-1 text-xs font-semibold text-text-muted">{day.label}</h2>
+                    <h2 className="px-1 text-sm font-semibold text-text-muted">{day.label}</h2>
                     <ul className={panel}>
                         {day.rows.map((row) => (
                             <AuditItem key={row.id} row={row} />
@@ -310,18 +310,18 @@ export function AuditItem({ row }: { row: Counted }) {
         <li className="flex items-start gap-3 px-4 py-3 transition-colors hover:bg-text/[0.02]">
             <span
                 className={cn(
-                    'mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-xl',
+                    'mt-0.5 flex size-10 shrink-0 items-center justify-center rounded-xl',
                     tone === 'danger' && 'bg-danger/12 text-danger',
                     tone === 'success' && 'bg-success/12 text-success',
                     tone === 'neutral' && 'bg-accent/10 text-accent',
                 )}
             >
-                <Icon className="size-4" aria-hidden={true} />
+                <Icon className="size-5" aria-hidden={true} />
             </span>
             <span className="grid min-w-0 flex-1 gap-1">
-                <span className="text-sm">{sentence}</span>
+                <span className="text-base leading-relaxed">{sentence}</span>
                 <AuditDiff changes={changesOf(row.details)} />
-                <span className="text-xs font-light text-text-muted">
+                <span className="text-sm font-normal text-text-muted">
                     <bdi>{who ?? t('auditSystem')}</bdi>
                     {' · '}
                     <time dateTime={row.at} title={dateTime(row.at)}>
@@ -329,7 +329,7 @@ export function AuditItem({ row }: { row: Counted }) {
                     </time>
                 </span>
                 {row.reason && (
-                    <span dir="auto" className="text-xs font-light text-text-muted">
+                    <span dir="auto" className="text-sm font-normal text-text-muted">
                         {row.reason}
                     </span>
                 )}

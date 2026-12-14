@@ -1,6 +1,4 @@
-import type { Committee } from '@/pages/committees/types';
 import type { Kpi } from '@/pages/kpis/types';
-import type { Note } from '@/pages/notes/types';
 import type { Assignee, Task } from '@/pages/tasks/types';
 
 /** `Home` in src/actions/home.rs: each section's count and its first rows. */
@@ -11,8 +9,15 @@ export type HomeSummary = {
     week: { date: string; count: number }[];
     waiting: { count: number; holders: Holder[] };
     kpis: Section<Kpi>;
-    committees: Section<Committee>;
-    notes: Section<Note>;
+    decisions: Section<PendingDecision>;
+};
+
+export type PendingDecision = {
+    id: string;
+    title: string;
+    committee_id: string;
+    committee_name: string;
+    decision_date: string;
 };
 
 export type Section<T> = { count: number; items: T[] };
@@ -30,10 +35,8 @@ export const links = {
     day: (date: string) => `/tasks?view=all&due=${date}`,
     task: (id: string) => `/tasks?view=all&panel=${id}`,
     waiting: (owner?: string) => (owner ? `/tasks?view=waiting&owner=${owner}` : '/tasks?view=waiting'),
-    kpis: '/kpis?view=attention',
+    kpis: '/kpis?view=attention&sort=status',
     kpi: (id: string) => `/kpis?view=all&panel=${id}`,
-    committees: '/committees?view=open',
-    committee: (id: string) => `/committees?view=all&panel=${id}`,
-    notes: '/notes?view=this_week',
-    note: (id: string) => `/notes?view=all&panel=${id}`,
+    decision: (decision: PendingDecision) =>
+        `/committees?view=all&panel=${decision.committee_id}#decision-${decision.id}`,
 };

@@ -49,7 +49,7 @@ const looks: Record<NoticeKind, { icon: LucideIcon; tone: keyof typeof tones; se
     'task.snooze_ended': { icon: AlarmClock, tone: 'info', sentence: 'taskSnoozeEnded' },
     'note.mentioned': { icon: NotebookPen, tone: 'info', sentence: 'noteMentioned' },
     'comment.mentioned': { icon: MessageSquare, tone: 'info', sentence: 'commentMentioned' },
-    'kpi.off_target': { icon: Target, tone: 'warning', sentence: 'kpiOffTarget' },
+    'kpi.off_target': { icon: Target, tone: 'danger', sentence: 'kpiOffTarget' },
     'kpi.reading_due': { icon: Target, tone: 'info', sentence: 'kpiReadingDue' },
 };
 
@@ -83,7 +83,7 @@ function NotificationRow({ notice, onOpen }: { notice: Notice; onOpen: (notice: 
         <button
             type="button"
             className={cn(
-                'press-wash flex w-full items-start gap-3 rounded-xl px-3 py-2.5 text-start transition-colors outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50',
+                'press-wash flex w-full items-start gap-3 rounded-xl px-3 py-3 text-start transition-colors outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50',
                 !notice.read && 'bg-accent-soft/40',
             )}
             onClick={() => onOpen(notice)}
@@ -97,7 +97,10 @@ function NotificationRow({ notice, onOpen }: { notice: Notice; onOpen: (notice: 
             <span className="grid min-w-0 flex-1 gap-0.5">
                 <span
                     dir="auto"
-                    className={cn('line-clamp-2 text-sm', notice.read ? 'font-light text-text-muted' : 'text-text')}
+                    className={cn(
+                        'line-clamp-2 text-sm leading-relaxed wrap-anywhere',
+                        notice.read ? 'font-light text-text-muted' : 'text-text',
+                    )}
                 >
                     {t(sentence, { actor: notice.actor ?? t('someone'), title: notice.title })}
                 </span>

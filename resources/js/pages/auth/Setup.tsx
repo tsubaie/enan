@@ -14,7 +14,6 @@ import { AuthFrame } from '@/layouts/AuthFrame';
 // administrator and the workspace they are setting up.
 export default function Setup() {
     const t = useTranslations('auth');
-    const admin = useTranslations('admin');
     const errors = useTranslations('errors');
     const [locale, setLocale] = useState<'en' | 'ar'>('en');
     const refusal = (failed: Record<string, string>) =>
@@ -30,7 +29,7 @@ export default function Setup() {
         <>
             <Head title={t('setupTitle')} />
             <div className="mb-6">
-                <h1 className="text-2xl font-semibold tracking-tight">{t('setupTitle')}</h1>
+                <h1 className="text-2xl leading-relaxed font-semibold ltr:tracking-tight">{t('setupTitle')}</h1>
                 <p className="mt-2 text-sm text-text-muted">{t('setupDescription')}</p>
             </div>
             <Form action="/setup" method="post" className="grid gap-5" options={{ preserveScroll: true }}>
@@ -72,8 +71,8 @@ export default function Setup() {
                                     label={t('language')}
                                     value={locale}
                                     items={[
-                                        { value: 'en', text: 'English', label: admin('languageEnglish') },
-                                        { value: 'ar', text: 'العربية', label: admin('languageArabic') },
+                                        { value: 'en', text: 'English', label: t('languageEnglish') },
+                                        { value: 'ar', text: 'العربية', label: t('languageArabic') },
                                     ]}
                                     onChange={setLocale}
                                 />

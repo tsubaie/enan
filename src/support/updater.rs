@@ -93,6 +93,35 @@ pub struct Status {
     pub interval_seconds: u64,
 }
 
+/// ADMIN-B77: keep the outcome independently of status.json. Container logs and restore
+/// commands belong to the live status only.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateEvent {
+    pub at: Timestamp,
+    pub event: String,
+    pub image: Option<Image>,
+    pub actor: Option<String>,
+}
+
+impl Status {
+    fn outcome(&self) -> Option<UpdateEvent> {
+        let (event, image) = match self.state.as_str() {
+            "updated" => ("updated", &self.running),
+            "rolled_back" if self.step.as_deref() == Some("backup") => ("backup_failed", &self.candidate),
+            "rolled_back" => ("rolled_back", &self.candidate),
+            "rollback_failed" => ("rollback_failed", &self.candidate),
+            _ => return None,
+        };
+
+        Some(UpdateEvent {
+            at: self.finished_at?,
+            event: event.to_owned(),
+            image: image.clone(),
+            actor: None,
+        })
+    }
+}
+
 /// What Administration asks of the updater: a file in the commands folder.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "command", rename_all = "snake_case")]
@@ -113,6 +142,46 @@ pub struct Store {
 impl Store {
     pub fn status(&self) -> Option<Status> {
         self.read("status.json")
+    }
+
+    fn history_dir(&self) -> Store {
+        Store {
+            dir: self.dir.join("history"),
+        }
+    }
+
+    pub fn remember(&self, status: &Status) {
+        if let Some(event) = status.outcome() {
+            let name = format!("{}.json", event.at.as_nanosecond());
+            let history = self.history_dir();
+            // History must never prevent the updater from completing or rolling back.
+            if !history.dir.join(&name).exists()
+                && let Err(error) = history.write(&name, &event)
+            {
+                tracing::warn!(%error, "could not save update outcome");
+            }
+        }
+    }
+
+    pub fn history(&self) -> Vec<UpdateEvent> {
+        let history = self.history_dir();
+        let mut events: Vec<UpdateEvent> = fs::read_dir(&history.dir)
+            .into_iter()
+            .flatten()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .filter(|name| name.ends_with(".json"))
+            .filter_map(|name| history.read(&name))
+            .collect();
+
+        // Include a result left by a previous version of the updater.
+        if let Some(last) = self.status().and_then(|status| status.outcome())
+            && !events.iter().any(|event| event.at == last.at)
+        {
+            events.push(last);
+        }
+        events
     }
 
     pub fn state(&self) -> State {

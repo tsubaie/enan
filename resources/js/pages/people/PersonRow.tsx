@@ -8,6 +8,7 @@ import {
     CardRow,
     CardTitle,
     CardTrail,
+    CardTrailLine,
     CardWorkload,
     Chip,
     cardFact,
@@ -23,6 +24,9 @@ export function PersonRow({ person }: { person: Person }) {
     const t = useTranslations('common');
     const people = useTranslations('people');
 
+    // Notes and tags sit on their own line, under the person's work and kind.
+    const hasContext = person.note_count > 0 || person.tags.length > 0;
+
     return (
         <CardRow>
             <span className="flex min-w-0 flex-1 items-center gap-3">
@@ -32,20 +36,26 @@ export function PersonRow({ person }: { person: Person }) {
                     {person.role_title && <CardExcerpt>{person.role_title}</CardExcerpt>}
                 </CardBody>
             </span>
-            <CardTrail>
-                <CardWorkload open={person.open_tasks} late={person.late_tasks} />
-                {person.note_count > 0 && (
-                    <span className={cn(cardFact, 'tabular-nums max-md:hidden')}>
-                        <NotebookPen className={cardFactIcon} aria-hidden={true} />
-                        {people('cardNotes', { count: person.note_count })}
-                    </span>
+            <CardTrail stacked={hasContext}>
+                <CardTrailLine>
+                    <CardWorkload open={person.open_tasks} late={person.late_tasks} />
+                    <Chip className="@max-3xl:order-last">{t(person.kind)}</Chip>
+                </CardTrailLine>
+                {hasContext && (
+                    <CardTrailLine>
+                        {person.note_count > 0 && (
+                            <span className={cn(cardFact, 'tabular-nums max-md:hidden')}>
+                                <NotebookPen className={cardFactIcon} aria-hidden={true} />
+                                {people('cardNotes', { count: person.note_count })}
+                            </span>
+                        )}
+                        {person.tags.slice(0, 2).map((tag) => (
+                            <span key={tag} className="contents max-lg:hidden">
+                                <Chip>{tag}</Chip>
+                            </span>
+                        ))}
+                    </CardTrailLine>
                 )}
-                {person.tags.slice(0, 2).map((tag) => (
-                    <span key={tag} className="contents max-lg:hidden">
-                        <Chip>{tag}</Chip>
-                    </span>
-                ))}
-                <Chip>{t(person.kind)}</Chip>
             </CardTrail>
         </CardRow>
     );

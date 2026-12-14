@@ -6,7 +6,6 @@ import { EntityPage } from '@/entity/adapter/EntityPage';
 import type { AppliedFilters } from '@/entity/adapter/useListState';
 import { AppShell } from '@/layouts/AppShell';
 
-import { useCommitteeColumns } from './columns';
 import { CommitteeDetail } from './CommitteeDetail';
 import { CommitteeRow } from './CommitteeRow';
 import { CreateCommittee } from './CreateCommittee';
@@ -30,7 +29,6 @@ export default function Index({ committees, counts, filters, detail, today }: Pr
     const sorts = useCommitteeSorts();
     const facets = useCommitteeFacets();
     const group = useCommitteeGroup();
-    const columns = useCommitteeColumns();
 
     return (
         <EntityPage<Committee, CommitteeRecord, CommitteePatch>
@@ -40,7 +38,7 @@ export default function Index({ committees, counts, filters, detail, today }: Pr
                 around: [ListTodo, NotebookPen, UsersRound, CalendarDays],
                 title: t('emptyTitle'),
                 description: t('emptyDescription'),
-                action: t('newCommittee'),
+                action: t('createLabel'),
             }}
             title={t('title')}
             listProp="committees"
@@ -56,8 +54,7 @@ export default function Index({ committees, counts, filters, detail, today }: Pr
             storeUrl="/committees"
             deletedMessage={t('deletedToast')}
             name={(committee) => committee.name}
-            row={(committee) => <CommitteeRow committee={committee} />}
-            columns={columns}
+            row={(committee) => <CommitteeRow committee={committee} today={today} />}
             pageSize={committees.per_page}
             readOnly={(committee) => committee.deleted_at !== null}
             record={(committee, api) => <CommitteeDetail committee={committee} today={today} api={api} />}

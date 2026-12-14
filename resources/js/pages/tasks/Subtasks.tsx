@@ -1,5 +1,17 @@
-import { ArrowDown, ArrowUp, Check, CornerLeftUp, Ellipsis, Eye, GripVertical, Plus, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import {
+    ArrowDown,
+    ArrowUp,
+    CalendarDays,
+    Check,
+    CornerLeftUp,
+    Ellipsis,
+    Eye,
+    GripVertical,
+    Plus,
+    Trash2,
+    UserRound,
+} from 'lucide-react';
+import { useId, useState } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { Avatar } from '@/components/Avatar';
@@ -8,7 +20,6 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { FoldMore } from '@/components/FoldMore';
 import { Input } from '@/components/Input';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/Menu';
-import { Property, PropertySheet } from '@/components/Property';
 import { RecordSection } from '@/components/RecordSection';
 import { useNotice, useUndoToast } from '@/components/Toast';
 import { SaveError, useAction } from '@/entity/adapter/useAction';
@@ -16,7 +27,7 @@ import { useDragOrder } from '@/entity/core/use-drag-order';
 import { cn } from '@/lib/cn';
 
 import { useDueLabel } from './due-label';
-import { DueDateField, OwnerSelect } from './TaskPickers';
+import { DueDateField, OwnerSelect, TaskProperty } from './TaskPickers';
 import { TaskToggle } from './TaskToggle';
 import type { Assignee, Subtask, TaskPatch, TaskRecord } from './types';
 
@@ -125,7 +136,7 @@ export function Subtasks({ task, today, people }: { task: TaskRecord; today: str
                 ref={place === null ? undefined : drag.row(subtask.id)}
                 style={place === null ? undefined : drag.style(subtask.id)}
                 className={cn(
-                    'group/subtask flex min-h-10 min-w-0 items-center gap-1 px-1.5 py-1 transition-colors hover:bg-text/[0.04]',
+                    'group/subtask flex max-sm:flex-wrap min-h-10 min-w-0 items-center gap-1 px-1.5 py-1 transition-colors hover:bg-text/[0.04]',
                     drag.dragging === subtask.id &&
                         'relative z-10 rounded-xl bg-surface-raised shadow-lg ring-1 ring-border',
                 )}
@@ -209,7 +220,7 @@ export function Subtasks({ task, today, people }: { task: TaskRecord; today: str
                     <Button
                         variant="ghost"
                         size="icon-sm"
-                        className="size-7 shrink-0 rounded-full text-text-muted/45 transition-colors group-hover/subtask:text-text-muted hover:text-text pointer-coarse:size-10"
+                        className="size-7 shrink-0 rounded-full text-text-muted opacity-0 transition-opacity group-focus-within/subtask:opacity-100 group-hover/subtask:opacity-100 hover:text-text focus-visible:opacity-100 pointer-coarse:size-10 pointer-coarse:opacity-100"
                         aria-label={`${t('subtaskDetails')}: ${subtask.title}`}
                         onClick={() => setDetailsOf(subtask.id)}
                     >
@@ -224,28 +235,35 @@ export function Subtasks({ task, today, people }: { task: TaskRecord; today: str
 
     return (
         <RecordSection
-            ruled={true}
             title={t('subtasks')}
             aside={
                 subtasks.length > 0 && (
                     <span
-                        className="flex items-center gap-2 font-normal tabular-nums"
+                        className="ms-auto flex items-center gap-2.5 font-normal tabular-nums"
                         title={t('progress', { done: completed.length, total: subtasks.length })}
                     >
                         <progress
-                            aria-hidden={true}
-                            className="h-1.5 w-16 rounded-full text-accent"
+                            aria-label={t('progress', { done: completed.length, total: subtasks.length })}
+                            className={cn(
+                                'h-1.5 w-20 rounded-full sm:w-24',
+                                completed.length === subtasks.length ? 'text-success' : 'text-accent',
+                            )}
                             value={completed.length}
                             max={subtasks.length}
                         />
-                        <span className="rounded-md bg-text/8 px-1.5 py-px text-[0.6875rem] font-medium">
+                        <span
+                            className={cn(
+                                'text-xs font-medium',
+                                completed.length === subtasks.length ? 'text-success' : 'text-text-muted',
+                            )}
+                        >
                             {t('progressShort', { done: completed.length, total: subtasks.length })}
                         </span>
                     </span>
                 )
             }
         >
-            <div className="grid min-w-0 divide-y divide-text/[0.06] overflow-hidden rounded-2xl bg-text/[0.03] ring-1 ring-text/[0.08]">
+            <div className="task-checklist grid min-w-0 divide-y divide-border overflow-hidden rounded-2xl border bg-surface">
                 {lines.length > 0 && (
                     <ul className="record-lines grid min-w-0 divide-y divide-text/[0.06]">
                         {lines.map((subtask) => line(subtask, open.indexOf(subtask)))}
@@ -275,11 +293,11 @@ export function Subtasks({ task, today, people }: { task: TaskRecord; today: str
                                 peek={
                                     <span className="flex min-h-9 min-w-0 items-center px-1.5">
                                         <span className="flex w-11 shrink-0 justify-center">
-                                            <span className="flex size-4 items-center justify-center rounded-full bg-accent text-background">
-                                                <Check className="size-[11px]" strokeWidth={3} />
+                                            <span className="flex size-4 items-center justify-center rounded-full bg-success text-background">
+                                                <Check className="size-3 translate-y-[0.25px]" strokeWidth={2.5} />
                                             </span>
                                         </span>
-                                        <bdi className="min-w-0 flex-1 truncate px-2 text-sm text-text-muted line-through">
+                                        <bdi className="min-w-0 flex-1 truncate px-2 text-sm text-success line-through">
                                             {completed[1]?.title}
                                         </bdi>
                                     </span>
@@ -347,7 +365,7 @@ function SubtaskFacts({ subtask, due }: { subtask: Subtask; due: ReturnType<Retu
     }
 
     return (
-        <span className="flex shrink-0 items-center gap-1.5 pe-1">
+        <span className="flex shrink-0 items-center gap-1.5 pe-1 max-sm:order-last max-sm:basis-full max-sm:ps-12 max-sm:pb-1">
             {due && (
                 <span
                     title={due.absolute}
@@ -383,44 +401,62 @@ type DetailsProps = {
 };
 
 function SubtaskDetails({ subtask, today, people, pending, save, convert, trash, close }: DetailsProps) {
+    const fields = useId();
     const t = useTranslations('tasks');
     const common = useTranslations('common');
 
     return (
         <Dialog open={true} onOpenChange={(open) => !open && close()}>
-            <DialogContent sheet={true} closeLabel={common('close')} className="gap-6 p-6 lg:max-w-xl">
+            <DialogContent
+                sheet={true}
+                closeLabel={common('close')}
+                className="task-dialog @container gap-4 p-5 lg:max-w-lg lg:p-6"
+            >
                 <div className="grid gap-1.5">
-                    <DialogTitle className="text-lg">
+                    <DialogTitle className="text-lg break-words">
                         <bdi>{subtask.title}</bdi>
                     </DialogTitle>
-                    <DialogDescription className="mt-0">{t('subtaskDetailsDescription')}</DialogDescription>
+                    <DialogDescription className="sr-only">{t('subtaskDetailsDescription')}</DialogDescription>
                 </div>
-                <fieldset disabled={pending} className="min-w-0">
-                    <PropertySheet layout="strip">
-                        <Property label={t('owner')} quiet={true} empty={!subtask.owner}>
-                            <OwnerSelect
-                                value={subtask.owner?.id ?? ''}
-                                owner={subtask.owner}
-                                people={people}
-                                onChange={(owner) => void save({ owner_id: owner || null })}
-                            />
-                        </Property>
-                        <Property label={t('dueDate')} quiet={true} empty={!subtask.due_date}>
-                            <DueDateField
-                                value={subtask.due_date}
-                                today={today}
-                                onChange={(due_date) => void save({ due_date })}
-                            />
-                        </Property>
-                    </PropertySheet>
+                <fieldset
+                    disabled={pending}
+                    className="task-fields grid min-w-0 gap-0.5 border-y border-border/70 py-2"
+                >
+                    <TaskProperty icon={UserRound} label={t('owner')} id={fields + '-owner'}>
+                        <OwnerSelect
+                            id={fields + '-owner'}
+                            value={subtask.owner?.id ?? ''}
+                            owner={subtask.owner}
+                            people={people}
+                            onChange={(owner) => void save({ owner_id: owner || null })}
+                        />
+                    </TaskProperty>
+                    <TaskProperty icon={CalendarDays} label={t('dueDate')} id={fields + '-dueDate'}>
+                        <DueDateField
+                            id={fields + '-dueDate'}
+                            value={subtask.due_date}
+                            today={today}
+                            onChange={(due_date) => void save({ due_date })}
+                        />
+                    </TaskProperty>
                 </fieldset>
                 {/* The × closes the dialog; the foot holds only what acts on the subtask, the trash apart at the far end. */}
-                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
-                    <Button variant="outline" disabled={pending} onClick={convert}>
+                <div className="flex flex-wrap items-center justify-between gap-2 max-sm:[&>button]:w-full">
+                    <Button
+                        variant="ghost"
+                        className="bg-accent-soft text-accent hover:bg-accent/20 hover:text-accent"
+                        disabled={pending}
+                        onClick={convert}
+                    >
                         <CornerLeftUp className="rtl:-scale-x-100" aria-hidden={true} />
                         {t('convert')}
                     </Button>
-                    <Button variant="ghost" className="text-danger" disabled={pending} onClick={trash}>
+                    <Button
+                        variant="ghost"
+                        className="text-danger hover:bg-danger/10 hover:text-danger"
+                        disabled={pending}
+                        onClick={trash}
+                    >
                         <Trash2 aria-hidden={true} />
                         {common('delete')}
                     </Button>
@@ -439,7 +475,7 @@ function SubtaskTitle({ subtask, readOnly, save }: TitleProps) {
 
     if (readOnly || completed) {
         return (
-            <bdi className={cn('min-w-0 flex-1 truncate px-2 text-sm', completed && 'text-text-muted line-through')}>
+            <bdi className={cn('min-w-0 flex-1 truncate px-2 text-sm', completed && 'text-success line-through')}>
                 {subtask.title}
             </bdi>
         );

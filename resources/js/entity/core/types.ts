@@ -1,3 +1,4 @@
+import type { CountTone } from '@/components/CountCircle';
 import type { AuditChanges } from '@/components/AuditDiff';
 import type { ComponentType, ReactNode } from 'react';
 
@@ -30,7 +31,7 @@ export type View = {
     /** Optional section heading rendered once before the first view in the group. */
     section?: string;
     /** Subtle status tint (e.g. Overdue when count > 0). */
-    tone?: 'danger';
+    tone?: CountTone;
     /** Set apart from the views before it by a rule. */
     separated?: boolean;
 };
@@ -97,19 +98,6 @@ export type RecordApi<P> = {
     settled: (action: () => void) => void;
     /** The newest revision known to the save queue (already up to date before React re-renders). */
     revision: () => number;
-};
-
-/** EP-B29: one column of a module's table layout. */
-export type Column<T> = {
-    key: string;
-    head: string;
-    /** The column that names the record: its cell is the row header and opens the record. */
-    primary?: boolean;
-    /** Set at the end edge with tabular figures. */
-    numeric?: boolean;
-    /** EP-B31: the sort this column's header orders by. */
-    sort?: string;
-    cell: (item: T) => ReactNode;
 };
 
 /** Which rows are selected, and how a row joins or leaves them. */

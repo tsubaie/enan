@@ -26,6 +26,31 @@ const noteHit: SearchHit = {
 afterEach(cleanup);
 
 describe('SearchPalette', () => {
+    it('SEARCH-B08: an empty search explains scope and keyboard actions and offers a close action', () => {
+        const close = vi.fn();
+        renderWithMessages(
+            <SearchPalette
+                open
+                query=""
+                pending={false}
+                hits={[]}
+                unavailable={[]}
+                scope={null}
+                onOpenChange={close}
+                onQueryChange={() => {}}
+                onOpenHit={() => {}}
+                onScope={() => {}}
+            />,
+        );
+        expect(screen.getByRole('searchbox').getAttribute('placeholder')).toContain('Search tasks');
+        expect(screen.getByText('Type at least two characters to search.')).toBeTruthy();
+        for (const label of ['Tasks', 'Notes', 'People', 'Committees', 'KPIs', 'Navigate']) {
+            expect(screen.getByText(label)).toBeTruthy();
+        }
+        fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+        expect(close).toHaveBeenCalledWith(false);
+    });
+
     it('SEARCH-B02: shows the minimum-length hint for queries under two characters', () => {
         renderWithMessages(
             <SearchPalette

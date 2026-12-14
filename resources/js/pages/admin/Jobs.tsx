@@ -77,10 +77,10 @@ export default function Jobs({ jobs, queue }: Props) {
     return (
         <>
             <Head title={t('jobs')} />
-            <div className="grid max-w-3xl gap-4">
+            <div className="grid w-full gap-4">
                 {queue && <QueueCounts counts={queue} />}
                 {jobs.length === 0 ? (
-                    <p className="entity-glass glass-static rounded-2xl border border-border/60 bg-bg/50 p-6 text-center text-sm font-light text-text-muted">
+                    <p className="entity-surface rounded-2xl border border-border/60 bg-bg/50 p-6 text-center text-nav font-normal text-text-muted">
                         {t('noJobs')}
                     </p>
                 ) : (
@@ -112,7 +112,7 @@ export function QueueCounts({ counts }: { counts: Counts }) {
         <dl className={cn(panel, 'grid grid-cols-3 divide-x divide-y-0 divide-text/[0.06] rtl:divide-x-reverse')}>
             {figures.map(([label, count]) => (
                 <div key={label} className="grid gap-0.5 px-4 py-3">
-                    <dt className="text-xs text-text-muted">{label}</dt>
+                    <dt className="text-sm text-text-muted">{label}</dt>
                     <dd className="font-display text-xl font-semibold text-text tabular-nums">{count}</dd>
                 </div>
             ))}
@@ -136,10 +136,10 @@ export function JobRow({ job }: { job: Job }) {
                     <Cog className="size-4" aria-hidden={true} />
                 </span>
                 <span className="grid min-w-0 flex-1 gap-0.5">
-                    <span className="truncate text-sm font-medium text-text">
+                    <span className="truncate text-base font-medium text-text">
                         <bdi dir="ltr">{kindInWords(job.kind)}</bdi>
                     </span>
-                    <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-light text-text-muted">
+                    <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm font-normal text-text-muted">
                         <time dateTime={job.at} title={dateTime(job.at)}>
                             {relative(job.at)}
                         </time>
@@ -155,7 +155,7 @@ export function JobRow({ job }: { job: Job }) {
                         {job.queue && (
                             <>
                                 <span aria-hidden={true}>·</span>
-                                <span className="font-mono text-[11px] opacity-80">
+                                <span className="font-mono text-xs opacity-80">
                                     <bdi dir="ltr">{job.queue}</bdi>
                                 </span>
                             </>
@@ -185,9 +185,7 @@ export function JobRow({ job }: { job: Job }) {
                         {c('retry')}
                     </Button>
                 )}
-                <span
-                    className={cn('shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium', stateTone[job.state])}
-                >
+                <span className={cn('shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium', stateTone[job.state])}>
                     {t(`jobState_${job.state}`)}
                 </span>
                 {job.meta && (
@@ -201,7 +199,7 @@ export function JobRow({ job }: { job: Job }) {
                     >
                         <ChevronDown
                             className={cn(
-                                'size-3.5 transition-transform duration-200 motion-reduce:transition-none',
+                                'size-4 transition-transform duration-200 motion-reduce:transition-none',
                                 expanded && 'rotate-180',
                             )}
                             aria-hidden={true}
@@ -210,14 +208,14 @@ export function JobRow({ job }: { job: Job }) {
                 )}
             </div>
             {job.error && (
-                <p className="rounded-xl bg-danger/10 px-3 py-2 text-start text-xs leading-relaxed text-danger">
+                <p className="rounded-xl bg-danger/10 px-3 py-2 text-start text-sm leading-relaxed text-danger">
                     <bdi dir="ltr">{job.error}</bdi>
                 </p>
             )}
             {expanded && job.meta && (
                 <pre
                     dir="ltr"
-                    className="overflow-x-auto rounded-xl border border-border/50 bg-text/[0.03] px-3 py-2.5 text-left font-mono text-[11px] leading-relaxed text-text-muted"
+                    className="overflow-x-auto rounded-xl border border-border/50 bg-text/[0.03] px-3 py-2.5 text-left font-mono text-sm leading-relaxed text-text-muted"
                 >
                     {JSON.stringify(job.meta, null, 2)}
                 </pre>

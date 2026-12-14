@@ -1,7 +1,10 @@
 import { Link, router, usePage, usePoll } from '@inertiajs/react';
 import {
     ArrowRight,
+    PanelLeftClose,
+    PanelLeftOpen,
     Bell,
+    ChevronDown,
     Ellipsis,
     House,
     Landmark,
@@ -37,32 +40,20 @@ import type { SharedProps } from '@/types/shared';
 import { PageSkeleton, useArriving } from './PageSkeleton';
 import { SearchPaletteProvider, useGlobalSearch } from './search-palette';
 
-// Ported from Enan's AppShell (ADR 0086): one persistent shell around every page. From 1024 px the
-// menu and the page are two panels inset from the window; below it the page fills the screen under
-// a header and over a floating bottom bar. Only the destinations that exist yet are listed.
 type Destination = {
     href: string;
     key: 'home' | 'tasks' | 'people' | 'notes' | 'committees' | 'kpis' | 'kpisShort';
     icon: LucideIcon;
 };
 
-const destinations: Destination[] = [
-    { href: '/', key: 'home', icon: House },
-    { href: '/tasks', key: 'tasks', icon: ListTodo },
-    { href: '/notes', key: 'notes', icon: NotebookPen },
-    { href: '/committees', key: 'committees', icon: Landmark },
-    { href: '/kpis', key: 'kpis', icon: Target },
-    { href: '/people', key: 'people', icon: UsersRound },
-];
-
-const mobilePrimary: Destination[] = [
+const primary: Destination[] = [
     { href: '/', key: 'home', icon: House },
     { href: '/tasks', key: 'tasks', icon: ListTodo },
     { href: '/notes', key: 'notes', icon: NotebookPen },
     { href: '/kpis', key: 'kpisShort', icon: Target },
 ];
 
-const mobileOverflow: Destination[] = [
+const secondary: Destination[] = [
     { href: '/committees', key: 'committees', icon: Landmark },
     { href: '/people', key: 'people', icon: UsersRound },
 ];
@@ -125,9 +116,9 @@ export function AppShell({ children }: { children: ReactNode }) {
     return (
         <IntlProvider locale={intlLocale(locale, numerals)} messages={messages} timeZone="UTC">
             <SearchPaletteProvider enabled={user !== null} userKey={user?.email ?? null}>
-                <div className="flex h-dvh flex-col overflow-hidden bg-bg lg:grid lg:grid-cols-[240px_minmax(0,1fr)]">
-                    <Sidebar />
-                    <div className="app-canvas flex min-h-0 min-w-0 flex-1 flex-col bg-surface lg:m-2 lg:overflow-hidden lg:rounded-2xl lg:border">
+                <div className="flex h-dvh flex-col overflow-hidden bg-bg lg:flex-row">
+                    <DesktopNavigation />
+                    <div className="app-canvas flex min-h-0 min-w-0 flex-1 flex-col bg-surface overflow-hidden">
                         <Header title={setTitle} />
                         <main
                             id="content"
@@ -192,59 +183,72 @@ function Toasts({ children }: { children: ReactNode }) {
     );
 }
 
-function Sidebar() {
-    const t = useTranslations('common');
-
-    return (
-        <aside className="app-sidebar hidden min-h-0 flex-col overflow-y-auto px-2 py-3 lg:my-2 lg:ms-2 lg:flex lg:rounded-[20px] lg:border">
-            <Link
-                href="/"
-                className="mb-8 flex min-w-0 items-center gap-3 rounded-lg px-2 py-1.5 font-display text-brand"
-            >
-                <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent ring-1 ring-accent/25 ring-inset">
-                    <Logo className="size-[22px]" />
-                </span>
-                <span className="min-w-0 truncate">{t('brand')}</span>
-            </Link>
-            <nav className="space-y-0.5">
-                <Destinations rail={true} />
-            </nav>
-        </aside>
-    );
-}
-
-function Destinations({ rail }: { rail: boolean }) {
+function DesktopNavigation() {
     const t = useTranslations('common');
     const { url, props } = usePage<SharedProps>();
     const count = useCount();
     const path = url.split('?')[0] ?? '/';
-    // TASKS-B17: how much is open, without opening the module. Zero is not worth a chip.
-    const open: Partial<Record<string, number>> = { tasks: props.nav?.tasks ?? 0 };
+    const [collapsed, setCollapsed] = useState(false);
+    const Toggle = collapsed ? PanelLeftOpen : PanelLeftClose;
+    const tasks = props.nav?.tasks ?? 0;
+    const label = t(collapsed ? 'expandNav' : 'collapseNav');
 
-    return destinations.map(({ href, key, icon: Icon }) => {
-        const waiting = open[key] ?? 0;
-
-        return (
-            <Link
-                key={href}
-                href={href}
-                aria-current={isPathActive(path, href) ? 'page' : undefined}
-                className="group/nav flex h-11 items-center gap-3.5 rounded-xl px-3 text-sm font-light text-text-muted transition-colors duration-150 hover:bg-[var(--nav-hover)] hover:text-text aria-[current=page]:bg-[var(--nav-selected)] aria-[current=page]:font-normal aria-[current=page]:text-text rtl:text-nav"
-            >
-                <Icon
-                    className="size-[19px] shrink-0 group-aria-[current=page]/nav:text-accent"
-                    strokeWidth={1.75}
-                    aria-hidden={true}
-                />
-                <span className={cn('min-w-0 truncate', rail && 'flex-1')}>{t(key)}</span>
-                {rail && waiting > 0 && (
-                    <CountCircle key={waiting} current={isPathActive(path, href)}>
-                        {count(waiting)}
-                    </CountCircle>
-                )}
-            </Link>
-        );
-    });
+    return (
+        <aside
+            className={cn(
+                'app-sidebar hidden shrink-0 flex-col gap-5 overflow-y-auto border-e bg-bg p-3 lg:flex',
+                collapsed ? 'w-20' : 'w-56',
+            )}
+        >
+            <div className={cn('flex items-center justify-between gap-2', collapsed && 'flex-col')}>
+                <Link
+                    href="/"
+                    aria-label={t('brand')}
+                    className="flex min-h-11 items-center gap-3 px-2 text-2xl font-semibold"
+                >
+                    <Logo className="size-8 text-accent" />
+                    {!collapsed && t('brand')}
+                </Link>
+                <button
+                    type="button"
+                    aria-label={label}
+                    title={label}
+                    aria-expanded={!collapsed}
+                    aria-controls="desktop-links"
+                    onClick={() => setCollapsed(!collapsed)}
+                    className="grid size-11 place-items-center rounded-xl text-text-muted hover:bg-surface-raised"
+                >
+                    <Toggle className="size-5 rtl:rotate-180" aria-hidden />
+                </button>
+            </div>
+            <nav id="desktop-links" className="grid gap-1">
+                {[...primary, ...secondary].map(({ href, key, icon: Icon }) => {
+                    const current = isPathActive(path, href);
+                    const name = t(key === 'kpisShort' ? 'kpis' : key);
+                    return (
+                        <Link
+                            key={href}
+                            href={href}
+                            title={collapsed ? name : undefined}
+                            aria-current={current ? 'page' : undefined}
+                            className={cn(
+                                'relative flex min-h-12 items-center gap-3 rounded-xl px-3 text-nav text-text-muted transition-colors hover:bg-[var(--nav-hover)] hover:text-text aria-[current=page]:bg-[var(--nav-selected)] aria-[current=page]:font-medium aria-[current=page]:text-accent rtl:text-base',
+                                collapsed && 'justify-center',
+                            )}
+                        >
+                            <Icon className="size-5 shrink-0" strokeWidth={1.75} aria-hidden />
+                            <span className={collapsed ? 'sr-only' : 'flex-1'}>{name}</span>
+                            {key === 'tasks' && tasks > 0 && (
+                                <span className={collapsed ? 'absolute end-0 top-0' : undefined}>
+                                    <CountCircle current={current}>{count(tasks)}</CountCircle>
+                                </span>
+                            )}
+                        </Link>
+                    );
+                })}
+            </nav>
+        </aside>
+    );
 }
 
 function MobileNav() {
@@ -257,7 +261,7 @@ function MobileNav() {
     const unread = props.nav?.notifications ?? 0;
     const path = url.split('?')[0] ?? '/';
     const inOverflow =
-        mobileOverflow.some(({ href }) => isPathActive(path, href)) ||
+        secondary.some(({ href }) => isPathActive(path, href)) ||
         isPathActive(path, '/notifications') ||
         isPathActive(path, '/admin') ||
         isPathActive(path, '/account');
@@ -269,7 +273,7 @@ function MobileNav() {
     return (
         <>
             <nav className="mobile-navigation fixed inset-x-3 bottom-[var(--mobile-nav-bottom)] z-30 flex gap-0.5 rounded-[28px] border p-1 lg:hidden">
-                {mobilePrimary.map(({ href, key, icon: Icon }) => (
+                {primary.map(({ href, key, icon: Icon }) => (
                     <Link
                         key={href}
                         href={href}
@@ -297,12 +301,9 @@ function MobileNav() {
                             strokeWidth={2}
                             aria-hidden={true}
                         />
-                        {/* NOTIF-B04: a phone has no bell, so the way to the notifications says some are unread. */}
-                        {(unread > 0 || user?.update_available) && (
+                        {user?.update_available && (
                             <span className="absolute -end-1 -top-0.5 size-2 rounded-full bg-accent">
-                                <span className="sr-only">
-                                    {unread > 0 ? t('notifications.unread', { count: unread }) : t('updateAvailable')}
-                                </span>
+                                <span className="sr-only">{t('updateAvailable')}</span>
                             </span>
                         )}
                     </span>
@@ -314,7 +315,7 @@ function MobileNav() {
                     <DialogTitle>{t('moreNav')}</DialogTitle>
                     <DialogDescription>{t('moreNavDescription')}</DialogDescription>
                     <nav className="grid gap-1">
-                        {mobileOverflow.map(({ href, key, icon: Icon }) => (
+                        {secondary.map(({ href, key, icon: Icon }) => (
                             <Link
                                 key={href}
                                 href={href}
@@ -418,38 +419,27 @@ function MobileNav() {
 
 function Header({ title }: { title: (slot: HTMLElement | null) => void }) {
     const t = useTranslations('common');
-    const { locale, user } = usePage<SharedProps>().props;
-    const { pending, choose } = useLanguageChoice();
-
+    const { user } = usePage<SharedProps>().props;
     return (
-        <header className="flex min-h-[calc(3.5rem+env(safe-area-inset-top))] shrink-0 items-center gap-2 border-b px-4 pt-[env(safe-area-inset-top)] lg:px-6">
+        <header className="flex min-h-[calc(3.5rem+env(safe-area-inset-top))] shrink-0 items-center gap-1 border-b bg-surface/50 px-2 pt-[env(safe-area-inset-top)] sm:gap-3 sm:px-5 lg:min-h-15 lg:px-8">
             <Link
                 href="/"
                 aria-label={t('home')}
-                className="me-1 inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent ring-1 ring-accent/25 ring-inset lg:hidden"
+                className="grid size-11 shrink-0 place-items-center text-accent lg:hidden"
             >
-                <Logo className="size-5" />
+                <Logo className="size-7" />
             </Link>
-            <div ref={title} className="flex min-w-0 items-center gap-2 empty:hidden" />
-            <div className="ms-auto flex shrink-0 items-center gap-1">
-                {user && <SearchLauncher />}
-                <div className="hidden items-center gap-1 lg:flex">
-                    {user ? (
-                        <>
-                            <NotificationBell />
-                            <AccountMenu user={user} />
-                        </>
-                    ) : (
-                        <LanguageToggle
-                            current={locale}
-                            label={t('language')}
-                            names={{ en: t('english'), ar: t('arabic') }}
-                            pending={pending}
-                            onChoose={choose}
-                        />
-                    )}
-                </div>
-            </div>
+            <div ref={title} className="flex min-w-0 items-center gap-2 empty:hidden lg:me-5" />
+            {user && (
+                <>
+                    <div className="ms-auto flex shrink-0 items-center gap-1 sm:gap-3">
+                        <SearchLauncher />
+                        <NotificationBell />
+                        <span aria-hidden className="h-6 w-px bg-border" />
+                        <AccountMenu user={user} />
+                    </div>
+                </>
+            )}
         </header>
     );
 }
@@ -458,8 +448,8 @@ function isMacPlatform() {
     return typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform);
 }
 
-// SEARCH-B11: a compact ghost button (icon + label + shortcut hint on desktop, icon alone on mobile) —
-// never a second text field above the entity list's own search bar.
+// SEARCH-B11: a compact pill beside the bell (icon + label + shortcut hint on desktop, icon alone on
+// mobile) — never a second text field above the entity list's own search bar.
 function SearchLauncher() {
     const t = useTranslations('common');
     const search = useGlobalSearch();
@@ -470,14 +460,15 @@ function SearchLauncher() {
             type="button"
             aria-label={t('search')}
             aria-keyshortcuts="Meta+K Control+K"
-            className="press inline-flex size-9 items-center justify-center gap-2 rounded-full text-sm font-light text-text-muted transition-colors outline-none hover:bg-muted hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50 lg:h-9 lg:w-auto lg:border lg:border-border/50 lg:bg-surface-raised/40 lg:ps-3 lg:pe-2 lg:hover:border-border/80 lg:hover:bg-surface-raised/75"
+            title={t('search')}
+            className="press flex size-11 shrink-0 items-center justify-center gap-2.5 rounded-full text-sm text-text-muted transition-colors outline-none hover:bg-muted hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50 lg:h-10 lg:w-52 lg:border lg:border-border lg:bg-surface-raised/40 lg:ps-3.5 lg:pe-2 lg:hover:bg-surface-raised"
             onClick={() => search?.open()}
         >
-            <Search aria-hidden={true} className="size-[16px] shrink-0 lg:size-[15px]" strokeWidth={1.9} />
-            <span className="hidden lg:inline">{t('search')}</span>
+            <Search aria-hidden={true} className="size-5 shrink-0 lg:size-[15px]" strokeWidth={1.9} />
+            <span className="hidden flex-1 text-start lg:inline">{t('search')}</span>
             <kbd
                 translate="no"
-                className="hidden rounded-md border border-border/60 bg-surface/60 px-1.5 py-0.5 font-sans text-[11px] leading-none text-text-muted lg:inline"
+                className="hidden rounded-md border border-border bg-surface/60 px-1.5 py-1 font-sans text-[11px] leading-none text-text-muted lg:inline"
             >
                 {shortcut}
             </kbd>
@@ -511,22 +502,22 @@ function NotificationBell() {
         <Popover open={open} onOpenChange={toggle}>
             <PopoverTrigger
                 aria-label={t('unread', { count: unread })}
-                className="relative inline-flex size-9 items-center justify-center rounded-full text-text-muted transition-colors outline-none hover:bg-muted hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50"
+                className="relative inline-flex size-11 shrink-0 items-center justify-center rounded-full text-text-muted transition-colors outline-none hover:bg-muted hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50"
             >
-                <Bell aria-hidden={true} className="size-[19px]" strokeWidth={1.75} />
+                <Bell aria-hidden={true} className="size-[22px]" strokeWidth={1.75} />
                 {unread > 0 && (
                     <span
                         key={unread}
                         aria-hidden={true}
-                        className="count-tick absolute -end-0.5 -top-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] leading-4 font-medium text-on-accent tabular-nums"
+                        className="count-tick absolute end-0 top-0 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1 text-xs leading-4 font-medium text-on-accent tabular-nums"
                     >
                         {unread > 99 ? `${count(99)}+` : count(unread)}
                     </span>
                 )}
             </PopoverTrigger>
-            <PopoverContent align="end" className="w-96 p-1.5">
-                <div className="flex items-center justify-between gap-2 px-2.5 pt-1 pb-1.5">
-                    <p className="font-medium">{t('title')}</p>
+            <PopoverContent align="end" surface="elevated" className="header-popover w-96 rounded-2xl border p-2">
+                <div className="flex items-center justify-between gap-2 border-b px-3 py-2.5">
+                    <p className="text-base font-semibold">{t('title')}</p>
                     {unread > 0 && (
                         <Link
                             href="/notifications/read-all"
@@ -534,7 +525,7 @@ function NotificationBell() {
                             as="button"
                             only={['notices', 'nav']}
                             preserveScroll={true}
-                            className="rounded-full px-2 py-1 text-xs text-text-muted transition-colors outline-none hover:bg-muted hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50"
+                            className="min-h-9 rounded-lg px-2 text-sm text-accent transition-colors outline-none hover:bg-accent-soft focus-visible:ring-2 focus-visible:ring-accent"
                         >
                             {t('markAllRead')}
                         </Link>
@@ -558,7 +549,7 @@ function NotificationBell() {
                 <div className="mt-1.5 border-t pt-1.5">
                     <Link
                         href="/notifications"
-                        className="flex h-9 items-center justify-center gap-1.5 rounded-lg text-sm font-medium text-accent transition-colors outline-none hover:bg-accent-soft focus-visible:ring-3 focus-visible:ring-ring/50"
+                        className="flex h-11 items-center justify-center gap-1.5 rounded-lg text-sm font-medium text-accent transition-colors outline-none hover:bg-accent-soft focus-visible:ring-3 focus-visible:ring-ring/50"
                         onClick={() => setOpen(false)}
                     >
                         {t('seeAll')}
@@ -571,7 +562,7 @@ function NotificationBell() {
 }
 
 const menuItem =
-    'flex h-9 w-full items-center justify-start gap-2.5 rounded-full px-3 text-sm text-text-muted transition-colors outline-none hover:bg-muted hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50';
+    'flex min-h-11 w-full items-center justify-start gap-3 rounded-xl px-3 text-sm rtl:text-base text-text transition-colors outline-none hover:bg-accent-soft hover:text-accent focus-visible:bg-accent-soft focus-visible:text-accent focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent';
 
 // ACCT-B08, ported from Enan's AccountMenu and AccountPanel: the reader's mark opens their name and
 // email, then Account, Administration for an administrator (ADMIN-B19), and Sign out.
@@ -584,23 +575,28 @@ function AccountMenu({ user }: { user: NonNullable<SharedProps['user']> }) {
     return (
         <Popover open={open} onOpenChange={setOpen}>
             <PopoverTrigger
-                aria-label={user.update_available ? `${t('account')}, ${t('updateAvailable')}` : t('account')}
-                className="relative inline-flex size-9 items-center justify-center rounded-full transition-colors outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
+                aria-label={`${t('account')}, ${user.name}${user.update_available ? ', ' + t('updateAvailable') : ''}`}
+                className="relative inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-full sm:px-2 transition-colors outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
             >
                 <Avatar name={user.name} size="sm" />
+                <bdi className="hidden max-w-44 truncate text-sm font-medium sm:block rtl:text-nav">{user.name}</bdi>
+                <ChevronDown aria-hidden className="hidden size-4 text-text-muted sm:block" />
                 {/* ADMIN-B58: a new release waits for Install now. */}
                 {user.update_available && (
                     <span className="absolute end-0.5 top-0.5 size-2.5 rounded-full bg-accent ring-2 ring-bg" />
                 )}
             </PopoverTrigger>
-            <PopoverContent align="end" className="w-64 p-1.5">
-                <div className="grid gap-0.5 border-b px-2.5 pt-1.5 pb-2.5 text-start">
-                    <p className="truncate font-medium">
-                        <bdi>{user.name}</bdi>
-                    </p>
-                    <p className="truncate text-xs text-text-muted" translate="no">
-                        <bdi dir="ltr">{user.email}</bdi>
-                    </p>
+            <PopoverContent align="end" surface="elevated" className="header-popover w-72 rounded-2xl border p-2">
+                <div className="flex items-center gap-3 border-b px-3 py-3 text-start">
+                    <Avatar name={user.name} size="sm" />
+                    <div className="grid min-w-0 gap-0.5">
+                        <p className="truncate text-base font-semibold">
+                            <bdi>{user.name}</bdi>
+                        </p>
+                        <p className="truncate text-xs text-text-muted" translate="no">
+                            <bdi dir="ltr">{user.email}</bdi>
+                        </p>
+                    </div>
                 </div>
                 <div className="grid gap-0.5 py-1.5">
                     <Link href="/account" className={menuItem} onClick={() => setOpen(false)}>
@@ -622,7 +618,7 @@ function AccountMenu({ user }: { user: NonNullable<SharedProps['user']> }) {
                     )}
                 </div>
                 <div className="flex items-center justify-between gap-2 border-y px-2.5 py-2">
-                    <span className="text-xs font-light text-text-muted">{t('language')}</span>
+                    <span className="text-sm text-text-muted">{t('language')}</span>
                     <LanguageToggle
                         current={locale}
                         label={t('language')}

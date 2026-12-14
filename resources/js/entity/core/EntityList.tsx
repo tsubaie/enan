@@ -99,10 +99,10 @@ type Props<T extends Entity> = {
 // card changes as one surface; a press washes the card (tokens.css `.press-wash`), and a tile
 // presses in (`.press-tile`).
 const card =
-    'entity-card entity-glass mx-3 mb-2 min-h-14 overflow-hidden rounded-2xl border border-border/60 bg-bg/55 hover:border-accent/35 hover:bg-surface-raised/65 @lg:mx-0 @lg:me-6';
-// EP-B27: a tile is the same glass as a card, taller, with its body filling it.
+    'entity-card entity-surface mx-3 mb-2 min-h-14 overflow-hidden rounded-2xl border border-border/60 bg-bg/55 hover:border-accent/35 hover:bg-surface-raised/65 @lg:mx-0 @lg:me-6';
+// EP-B27: a tile is the same surface as a card, taller, with its body filling it.
 const tile =
-    'entity-card entity-glass entity-tile press-tile h-full items-stretch overflow-hidden rounded-[20px] border border-border/60 bg-surface-raised/30 hover:border-accent/40';
+    'entity-card entity-surface entity-tile press-tile h-full items-stretch overflow-hidden rounded-[20px] border border-border/60 bg-surface-raised/30 hover:border-accent/40';
 const tileOpener =
     'entity-card-open h-auto min-h-11 min-w-0 flex-1 items-stretch justify-start rounded-xl p-4 text-start whitespace-normal hover:bg-transparent aria-expanded:bg-transparent dark:hover:bg-transparent';
 const opener =

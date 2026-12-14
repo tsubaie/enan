@@ -2,6 +2,7 @@ import { router } from '@inertiajs/react';
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { MIN_SEARCH_LENGTH, SearchPalette, type SearchHit, type SearchScope } from '@/components/SearchPalette';
+import { useBreakpoint } from '@/entity/adapter/useBreakpoint';
 
 type SearchApi = {
     open: (initialQuery?: string) => void;
@@ -99,21 +100,31 @@ export function SearchPaletteProvider({
     userKey?: string | null;
     children: ReactNode;
 }) {
+    const desktop = useBreakpoint();
     const [open, setOpen] = useState(false);
     const [query, setQuery] = useState('');
     const [scope, setScope] = useState<SearchScope | null>(null);
     const [pending, setPending] = useState(false);
     const [response, setResponse] = useState<ResponseState>(EMPTY);
     const [recent, setRecent] = useState<SearchHit[]>(() => readRecent(userKey));
+    // The palette has no trigger of its own, so focus goes back to whatever opened it.
+    const opener = useRef<HTMLElement | null>(null);
+    const show = useCallback(() => {
+        opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        setOpen(true);
+    }, []);
 
     useEffect(() => {
         setRecent(readRecent(userKey));
     }, [userKey]);
 
-    const openPalette = useCallback((initialQuery = '') => {
-        setQuery(initialQuery);
-        setOpen(true);
-    }, []);
+    const openPalette = useCallback(
+        (initialQuery = '') => {
+            setQuery(initialQuery);
+            show();
+        },
+        [show],
+    );
 
     const closePalette = useCallback(() => {
         setOpen(false);
@@ -125,12 +136,12 @@ export function SearchPaletteProvider({
     const handleOpenChange = useCallback(
         (next: boolean) => {
             if (next) {
-                setOpen(true);
+                show();
             } else {
                 closePalette();
             }
         },
-        [closePalette],
+        [show, closePalette],
     );
 
     // SEARCH-B08: ⌘K / Ctrl+K opens or closes the palette without changing the URL.
@@ -153,7 +164,7 @@ export function SearchPaletteProvider({
                 if (open) {
                     closePalette();
                 } else {
-                    setOpen(true);
+                    show();
                 }
             }
         }
@@ -161,7 +172,7 @@ export function SearchPaletteProvider({
         window.addEventListener('keydown', onKeyDown, true);
 
         return () => window.removeEventListener('keydown', onKeyDown, true);
-    }, [enabled, open, closePalette]);
+    }, [enabled, open, show, closePalette]);
 
     // SEARCH-B09: debounce 200 ms and cancel superseded requests via AbortController.
     useEffect(() => {
@@ -241,7 +252,9 @@ export function SearchPaletteProvider({
             {children}
             {enabled && (
                 <SearchPalette
+                    compact={!desktop}
                     open={open}
+                    returnFocus={opener}
                     query={query}
                     pending={pending}
                     hits={response.hits}
