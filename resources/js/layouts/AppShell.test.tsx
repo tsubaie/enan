@@ -13,6 +13,8 @@ const poll = vi.hoisted(() => ({
     options: null as null | (() => PollOptions),
 }));
 
+vi.mock('@/entity/adapter/useBreakpoint', () => ({ useBreakpoint: () => true }));
+
 vi.mock('@inertiajs/react', () => ({
     Link: ({ children, href }: { children: ReactNode; href: string }) => <a href={href}>{children}</a>,
     router: {

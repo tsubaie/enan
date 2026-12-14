@@ -2,6 +2,7 @@ import { router } from '@inertiajs/react';
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { MIN_SEARCH_LENGTH, SearchPalette, type SearchHit, type SearchScope } from '@/components/SearchPalette';
+import { useBreakpoint } from '@/entity/adapter/useBreakpoint';
 
 type SearchApi = {
     open: (initialQuery?: string) => void;
@@ -99,6 +100,7 @@ export function SearchPaletteProvider({
     userKey?: string | null;
     children: ReactNode;
 }) {
+    const desktop = useBreakpoint();
     const [open, setOpen] = useState(false);
     const [query, setQuery] = useState('');
     const [scope, setScope] = useState<SearchScope | null>(null);
@@ -241,6 +243,7 @@ export function SearchPaletteProvider({
             {children}
             {enabled && (
                 <SearchPalette
+                    compact={!desktop}
                     open={open}
                     query={query}
                     pending={pending}

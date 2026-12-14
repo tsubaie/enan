@@ -37,6 +37,8 @@ export type SearchScope = {
     search: (query: string) => void;
 };
 
+const searchableModules = ['tasks', 'notes', 'people', 'committees', 'kpis'] as const;
+
 const moduleIcons: Record<string, LucideIcon> = {
     tasks: ListTodo,
     notes: NotebookPen,
@@ -46,6 +48,7 @@ const moduleIcons: Record<string, LucideIcon> = {
 };
 
 type PaletteProps = {
+    compact?: boolean;
     open: boolean;
     query: string;
     pending: boolean;
@@ -63,6 +66,7 @@ type PaletteProps = {
 // SEARCH-B08, B10, B12: Spotlight-style palette in the upper third of the screen on desktop and a
 // bottom sheet on mobile. Pure component (ADR 0085): navigation and fetching live in layouts/search-palette.
 export function SearchPalette({
+    compact = false,
     open,
     query,
     pending,
@@ -180,13 +184,13 @@ export function SearchPalette({
                     {pending ? (
                         <Loader2
                             aria-hidden={true}
-                            className="size-5 shrink-0 animate-spin text-accent motion-reduce:animate-none"
+                            className="size-5 shrink-0 animate-spin text-text-muted motion-reduce:animate-none"
                             strokeWidth={2}
                         />
                     ) : (
                         <Search
                             aria-hidden={true}
-                            className="size-5 shrink-0 text-accent transition-colors"
+                            className="size-5 shrink-0 text-text-muted transition-colors"
                             strokeWidth={1.9}
                         />
                     )}
@@ -197,198 +201,231 @@ export function SearchPalette({
                         autoComplete="off"
                         spellCheck={false}
                         aria-label={t('search')}
-                        placeholder={t('globalSearch.everywhere')}
+                        placeholder={compact ? t('globalSearch.everywhere') : t('globalSearch.placeholder')}
                         className="h-12 border-0 bg-transparent px-0 text-base font-normal shadow-none placeholder:text-text-muted focus-visible:ring-0 dark:bg-transparent lg:h-14 lg:text-lg"
                         value={query}
                         onChange={(event) => handleQuery(event.target.value)}
                         onKeyDown={handleKeyDown}
                     />
-                    <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label={emptyQuery ? t('close') : t('clear')}
-                        onClick={emptyQuery ? () => handleOpenChange(false) : clearQuery}
+                    {query.length > 0 && (
+                        <button
+                            type="button"
+                            aria-label={t('clear')}
+                            className="press inline-flex size-8 shrink-0 items-center justify-center rounded-full text-text-muted transition-colors hover:bg-muted hover:text-text focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+                            onClick={clearQuery}
+                        >
+                            <X aria-hidden={true} className="size-4" />
+                        </button>
+                    )}
+                    <button
+                        type="button"
+                        aria-label={t('close')}
+                        onClick={() => handleOpenChange(false)}
+                        className={cn(
+                            'inline-flex size-10 shrink-0 items-center justify-center rounded-lg text-text-muted hover:bg-surface-raised hover:text-text',
+                            query.length > 0 && 'hidden lg:inline-flex',
+                        )}
                     >
-                        <X aria-hidden className="size-5 text-text-muted" />
-                    </Button>
+                        <kbd
+                            translate="no"
+                            className="hidden rounded-md border border-border/70 px-1.5 py-1 font-sans text-xs leading-none lg:inline-flex"
+                        >
+                            Esc
+                        </kbd>
+                        <X aria-hidden className="size-4 lg:hidden" />
+                    </button>
                 </div>
 
-                {(!emptyQuery || showingRecent) && (
-                    <>
-                        <div aria-hidden={true} className="mx-5 h-px bg-border" />
+                <div aria-hidden={true} className="mx-5 h-px bg-border" />
 
-                        {/* Results body */}
-                        <div
-                            ref={listRef}
-                            className="max-h-[54dvh] overflow-y-auto px-2.5 py-2"
-                            role="listbox"
-                            aria-label={t('search')}
+                {/* Results body */}
+                <div
+                    ref={listRef}
+                    className="max-h-[54dvh] min-h-28 overflow-y-auto px-2.5 py-2"
+                    role="listbox"
+                    aria-label={t('search')}
+                >
+                    {hasScopeRow && (
+                        <Button
+                            variant="ghost"
+                            role="option"
+                            data-row-index={0}
+                            aria-selected={clampedActive === 0}
+                            data-active={clampedActive === 0 ? '' : undefined}
+                            className={cn(
+                                'spotlight-hit mb-1.5 h-auto w-full justify-start gap-3 rounded-xl border-0 px-2.5 py-2 text-start font-normal transition-colors focus-visible:ring-0',
+                                clampedActive === 0 && 'bg-muted/80 text-text',
+                            )}
+                            onMouseEnter={() => setActive(0)}
+                            onClick={onScope}
                         >
-                            {hasScopeRow && (
-                                <Button
-                                    variant="ghost"
-                                    role="option"
-                                    data-row-index={0}
-                                    aria-selected={clampedActive === 0}
-                                    data-active={clampedActive === 0 ? '' : undefined}
-                                    className={cn(
-                                        'spotlight-hit mb-1.5 h-auto w-full justify-start gap-3 rounded-xl border-0 px-2.5 py-2 text-start font-normal transition-colors focus-visible:ring-0',
-                                        clampedActive === 0 && 'bg-muted/80 text-text',
-                                    )}
-                                    onMouseEnter={() => setActive(0)}
-                                    onClick={onScope}
-                                >
-                                    <span
-                                        className={cn(
-                                            'inline-flex size-8 shrink-0 items-center justify-center rounded-xl transition-colors',
-                                            clampedActive === 0
-                                                ? 'bg-accent-soft text-accent'
-                                                : 'bg-surface-raised/70 text-text-muted',
-                                        )}
+                            <span
+                                className={cn(
+                                    'inline-flex size-8 shrink-0 items-center justify-center rounded-xl transition-colors',
+                                    clampedActive === 0
+                                        ? 'bg-accent-soft text-accent'
+                                        : 'bg-surface-raised/70 text-text-muted',
+                                )}
+                            >
+                                <Search aria-hidden={true} className="size-4" />
+                            </span>
+                            <span className="min-w-0 flex-1 truncate text-sm" dir="auto">
+                                {t('globalSearch.scope', { module: scope.label, query: trimmed })}
+                            </span>
+                            {clampedActive === 0 && (
+                                <CornerDownLeft
+                                    aria-hidden={true}
+                                    className="size-3.5 shrink-0 text-text-muted rtl:-scale-x-100"
+                                />
+                            )}
+                        </Button>
+                    )}
+
+                    {unavailable.length > 0 && (
+                        <p
+                            role="status"
+                            className="mx-1 mb-1.5 rounded-xl bg-warning/10 px-3 py-2 text-xs text-warning"
+                        >
+                            {t('globalSearch.unavailable', {
+                                modules: unavailable.map((name) => moduleLabel(t, name)).join(', '),
+                            })}
+                        </p>
+                    )}
+
+                    {showingRecent ? (
+                        <section className="mb-1">
+                            <div className="mx-2 mt-1 mb-1.5 flex items-center justify-between gap-2">
+                                <h2 className="flex items-center gap-1.5 text-xs font-medium ltr:tracking-wider text-text-muted uppercase">
+                                    <Clock aria-hidden={true} className="size-3.5" />
+                                    {t('globalSearch.recent')}
+                                </h2>
+                                {onClearRecent && (
+                                    <button
+                                        type="button"
+                                        className="press min-h-8 rounded-md px-1.5 py-0.5 text-xs text-text-muted transition-colors hover:bg-muted hover:text-text"
+                                        onClick={onClearRecent}
                                     >
-                                        <Search aria-hidden={true} className="size-4" />
-                                    </span>
-                                    <span className="min-w-0 flex-1 truncate text-sm" dir="auto">
-                                        {t('globalSearch.scope', { module: scope.label, query: trimmed })}
-                                    </span>
-                                    {clampedActive === 0 && (
-                                        <CornerDownLeft
-                                            aria-hidden={true}
-                                            className="size-3.5 shrink-0 text-text-muted rtl:-scale-x-100"
-                                        />
-                                    )}
-                                </Button>
-                            )}
+                                        {t('globalSearch.clearRecent')}
+                                    </button>
+                                )}
+                            </div>
+                            {recent.map((hit) => {
+                                const index = rowIndex;
+                                rowIndex += 1;
 
-                            {unavailable.length > 0 && (
-                                <p
-                                    role="status"
-                                    className="mx-1 mb-1.5 rounded-xl bg-warning/10 px-3 py-2 text-xs text-warning"
-                                >
-                                    {t('globalSearch.unavailable', {
-                                        modules: unavailable.map((name) => moduleLabel(t, name)).join(', '),
-                                    })}
-                                </p>
-                            )}
-
-                            {showingRecent ? (
-                                <section className="mb-1">
-                                    <div className="mx-2 mt-1 mb-1.5 flex items-center justify-between gap-2">
-                                        <h2 className="flex items-center gap-1.5 text-xs font-medium ltr:tracking-wider text-text-muted uppercase">
-                                            <Clock aria-hidden={true} className="size-3.5" />
-                                            {t('globalSearch.recent')}
-                                        </h2>
-                                        {onClearRecent && (
-                                            <button
-                                                type="button"
-                                                className="press min-h-8 rounded-md px-1.5 py-0.5 text-xs text-text-muted transition-colors hover:bg-muted hover:text-text"
-                                                onClick={onClearRecent}
-                                            >
-                                                {t('globalSearch.clearRecent')}
-                                            </button>
-                                        )}
-                                    </div>
-                                    {recent.map((hit) => {
-                                        const index = rowIndex;
-                                        rowIndex += 1;
-
+                                return (
+                                    <HitRow
+                                        key={`recent:${hit.module}:${hit.id}`}
+                                        hit={hit}
+                                        query=""
+                                        index={index}
+                                        selected={clampedActive === index}
+                                        onSelect={() => setActive(index)}
+                                        onOpen={() => onOpenHit(hit)}
+                                    />
+                                );
+                            })}
+                        </section>
+                    ) : short ? (
+                        <div className="grid justify-items-center gap-3 px-3 py-6 text-center">
+                            <p className="text-sm rtl:text-base text-text-muted">{t('globalSearch.hint')}</p>
+                            {emptyQuery && (
+                                <div className="flex flex-wrap items-center justify-center gap-1.5">
+                                    {searchableModules.map((module) => {
+                                        const Icon = moduleIcons[module];
                                         return (
-                                            <HitRow
-                                                key={`recent:${hit.module}:${hit.id}`}
-                                                hit={hit}
-                                                query=""
-                                                index={index}
-                                                selected={clampedActive === index}
-                                                onSelect={() => setActive(index)}
-                                                onOpen={() => onOpenHit(hit)}
-                                            />
+                                            <span
+                                                key={module}
+                                                className="inline-flex items-center gap-1.5 rounded-xl bg-text/[0.04] px-2.5 py-1.5 text-sm text-text-muted"
+                                            >
+                                                {Icon && (
+                                                    <Icon aria-hidden={true} className="size-3.5 text-text-faint" />
+                                                )}
+                                                {moduleLabel(t, module)}
+                                            </span>
                                         );
                                     })}
-                                </section>
-                            ) : short ? (
-                                <p role="status" className="px-3 py-2 text-sm text-text-muted">
-                                    {t('globalSearch.hint')}
-                                </p>
-                            ) : orderedHits.length === 0 ? (
-                                <div className="grid justify-items-center gap-2 px-4 py-8 text-center">
-                                    {!pending && (
-                                        <span className="inline-flex size-10 items-center justify-center rounded-full bg-surface-raised/80 text-text-muted">
-                                            <SearchX aria-hidden={true} className="size-5" strokeWidth={1.75} />
-                                        </span>
-                                    )}
-                                    <p className="text-sm text-text-muted">
-                                        {pending ? t('loading') : t('globalSearch.empty', { query: trimmed })}
-                                    </p>
                                 </div>
-                            ) : (
-                                groups.map(([module, items]) => (
-                                    <section key={module} className="mb-2 last:mb-0">
-                                        <div className="mx-2 mt-2 mb-1 flex items-center justify-between gap-2 first:mt-0.5">
-                                            <h2 className="text-xs font-medium ltr:tracking-wider text-text-muted uppercase">
-                                                {moduleLabel(t, module)}
-                                            </h2>
-                                            <span className="text-xs font-light text-text-muted tabular-nums">
-                                                {count(items.length)}
-                                            </span>
-                                        </div>
-                                        {items.map((hit) => {
-                                            const index = rowIndex;
-                                            rowIndex += 1;
-
-                                            return (
-                                                <HitRow
-                                                    key={`${hit.module}:${hit.id}`}
-                                                    hit={hit}
-                                                    query={trimmed}
-                                                    index={index}
-                                                    selected={clampedActive === index}
-                                                    onSelect={() => setActive(index)}
-                                                    onOpen={() => onOpenHit(hit)}
-                                                />
-                                            );
-                                        })}
-                                    </section>
-                                ))
                             )}
                         </div>
-                    </>
-                )}
-                {totalRows > 0 && (
-                    <div className="hidden items-center justify-between gap-3 border-t bg-bg px-5 py-3 text-xs text-text-muted lg:flex">
-                        <div className="flex items-center gap-3.5">
-                            <span className="inline-flex items-center gap-1.5">
-                                <kbd
-                                    translate="no"
-                                    className="rounded border border-border/60 bg-surface-raised/70 px-1 py-0.5 font-sans text-[10px] leading-none"
-                                >
-                                    ↑↓
-                                </kbd>
-                                {t('globalSearch.navigate')}
-                            </span>
-                            <span className="inline-flex items-center gap-1.5">
-                                <kbd
-                                    translate="no"
-                                    className="rounded border border-border/60 bg-surface-raised/70 px-1 py-0.5 font-sans text-[10px] leading-none"
-                                >
-                                    ↵
-                                </kbd>
-                                {t('globalSearch.open')}
-                            </span>
-                            <span className="inline-flex items-center gap-1.5">
-                                <kbd
-                                    translate="no"
-                                    className="rounded border border-border/60 bg-surface-raised/70 px-1 py-0.5 font-sans text-[10px] leading-none"
-                                >
-                                    Esc
-                                </kbd>
-                                {t('close')}
-                            </span>
+                    ) : orderedHits.length === 0 ? (
+                        <div className="grid justify-items-center gap-2 px-4 py-8 text-center">
+                            {!pending && (
+                                <span className="inline-flex size-10 items-center justify-center rounded-full bg-surface-raised/80 text-text-muted">
+                                    <SearchX aria-hidden={true} className="size-5" strokeWidth={1.75} />
+                                </span>
+                            )}
+                            <p className="text-sm text-text-muted">
+                                {pending ? t('loading') : t('globalSearch.empty', { query: trimmed })}
+                            </p>
                         </div>
-                        {!short && orderedHits.length > 0 && (
-                            <span className="tabular-nums">{t('showingCount', { shown: orderedHits.length })}</span>
-                        )}
+                    ) : (
+                        groups.map(([module, items]) => (
+                            <section key={module} className="mb-2 last:mb-0">
+                                <div className="mx-2 mt-2 mb-1 flex items-center justify-between gap-2 first:mt-0.5">
+                                    <h2 className="text-xs font-medium ltr:tracking-wider text-text-muted uppercase">
+                                        {moduleLabel(t, module)}
+                                    </h2>
+                                    <span className="text-xs font-light text-text-muted tabular-nums">
+                                        {count(items.length)}
+                                    </span>
+                                </div>
+                                {items.map((hit) => {
+                                    const index = rowIndex;
+                                    rowIndex += 1;
+
+                                    return (
+                                        <HitRow
+                                            key={`${hit.module}:${hit.id}`}
+                                            hit={hit}
+                                            query={trimmed}
+                                            index={index}
+                                            selected={clampedActive === index}
+                                            onSelect={() => setActive(index)}
+                                            onOpen={() => onOpenHit(hit)}
+                                        />
+                                    );
+                                })}
+                            </section>
+                        ))
+                    )}
+                </div>
+
+                {/* Quiet keyboard legend footer on desktop */}
+                <div className="hidden items-center justify-between gap-3 border-t border-border/70 bg-text/[0.025] px-5 py-3 text-xs text-text-faint lg:flex">
+                    <div className="flex items-center gap-3.5">
+                        <span className="inline-flex items-center gap-1.5">
+                            <kbd
+                                translate="no"
+                                className="rounded border border-border/60 bg-surface-raised/70 px-1 py-0.5 font-sans text-[10px] leading-none"
+                            >
+                                ↑↓
+                            </kbd>
+                            {t('globalSearch.navigate')}
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                            <kbd
+                                translate="no"
+                                className="rounded border border-border/60 bg-surface-raised/70 px-1 py-0.5 font-sans text-[10px] leading-none"
+                            >
+                                ↵
+                            </kbd>
+                            {t('globalSearch.open')}
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                            <kbd
+                                translate="no"
+                                className="rounded border border-border/60 bg-surface-raised/70 px-1 py-0.5 font-sans text-[10px] leading-none"
+                            >
+                                Esc
+                            </kbd>
+                            {t('close')}
+                        </span>
                     </div>
-                )}
+                    {!short && orderedHits.length > 0 && (
+                        <span className="tabular-nums">{t('showingCount', { shown: orderedHits.length })}</span>
+                    )}
+                </div>
             </DialogContent>
         </Dialog>
     );

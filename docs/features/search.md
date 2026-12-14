@@ -29,7 +29,7 @@ or name.
   diacritics and tatweel stripped, `أإآٱى` folded onto `ا`/`ي`) and matched as a literal substring
   against `search_text` (`%`, `_`, and `\` in user input are escaped automatically).
 - **SEARCH-B02** A query shorter than 2 normalized characters returns empty (`hits: []`) without
-  querying the database. The palette shows the minimum-length hint after the first character.
+  querying the database. The palette shows the minimum-length hint before the second character when recent results are absent.
 - **SEARCH-B03** All five modules run concurrently (`laravel::task::join!`). Each returns at most 5
   hits; the merged list is capped at `limit` (default 20, max 20). Within each module, prefix
   matches on the title/name (`rank: 0`) come before substring matches (`rank: 1`). Across modules,
@@ -42,7 +42,7 @@ or name.
 - **SEARCH-B07** Opening a hit navigates to the module's list route with `?panel={id}` so the
   record opens in the entity detail panel.
 - **SEARCH-B08** `⌘K` / `Ctrl+K` or the header Search button opens the palette without changing the
-  URL. With no recent records it opens with just the focused search field and a close button. The keyboard legend appears when rows are available. `Esc` closes it, `↑`/`↓` move through results, and `Enter` opens the selected hit.
+  URL. With no recent records it shows a focused search field, a short hint and muted labels for the five searchable modules. Phones use the shorter “Search everywhere” prompt. Desktop keeps the keyboard legend visible and the Esc keycap also closes the palette. `Esc` closes it, `↑`/`↓` move through results, and `Enter` opens the selected hit.
 - **SEARCH-B09** Typing debounces at 200 ms and cancels superseded in-flight requests so an older
   response never overwrites a newer one.
 - **SEARCH-B10** The last 5 records opened from the palette are saved per user in `localStorage`

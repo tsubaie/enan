@@ -9,6 +9,8 @@ vi.mock('@inertiajs/react', () => ({
     router: { visit: vi.fn() },
 }));
 
+vi.mock('@/entity/adapter/useBreakpoint', () => ({ useBreakpoint: () => true }));
+
 afterEach(cleanup);
 
 function ScopedPage({ label }: { label: string }) {

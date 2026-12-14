@@ -26,7 +26,7 @@ const noteHit: SearchHit = {
 afterEach(cleanup);
 
 describe('SearchPalette', () => {
-    it('SEARCH-B08: an empty search opens with a single prompt and a close action', () => {
+    it('SEARCH-B08: an empty search explains scope and keyboard actions and offers a close action', () => {
         const close = vi.fn();
         renderWithMessages(
             <SearchPalette
@@ -42,9 +42,11 @@ describe('SearchPalette', () => {
                 onScope={() => {}}
             />,
         );
-        expect(screen.getByRole('searchbox').getAttribute('placeholder')).toBe('Search everywhere');
-        expect(screen.queryByRole('listbox')).toBeNull();
-        expect(screen.queryByText('Navigate')).toBeNull();
+        expect(screen.getByRole('searchbox').getAttribute('placeholder')).toContain('Search tasks');
+        expect(screen.getByText('Type at least two characters to search.')).toBeTruthy();
+        for (const label of ['Tasks', 'Notes', 'People', 'Committees', 'KPIs', 'Navigate']) {
+            expect(screen.getByText(label)).toBeTruthy();
+        }
         fireEvent.click(screen.getByRole('button', { name: 'Close' }));
         expect(close).toHaveBeenCalledWith(false);
     });
