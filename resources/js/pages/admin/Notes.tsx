@@ -338,15 +338,9 @@ export function AddEntryForm({
                 className="w-44"
                 onChange={(event) => setLabelAr(event.target.value)}
             />
-            <Button
-                type="submit"
-                size="sm"
-                variant="outline"
-                className="h-9 gap-1.5 rounded-full px-3.5 text-xs"
-                disabled={!valid}
-            >
+            <Button type="submit" size="sm" className="create-action h-10 text-sm" disabled={!valid}>
                 <Plus className="size-3.5" aria-hidden={true} />
-                {names.add}
+                <span>{names.add}</span>
             </Button>
         </form>
     );

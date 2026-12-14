@@ -2123,13 +2123,40 @@ progress::-moz-progress-bar {
 }
 /* An Administration page's sections stand apart, each under a heading of the text's own size, as
    the original's do; a record's sections are spaced by the record instead. */
+.admin-page {
+    overflow-wrap: anywhere;
+}
+.admin-page .property-rows {
+    padding: 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: 1rem;
+    background: var(--surface);
+}
+.admin-page .property {
+    grid-template-columns: min(38%, 14rem) minmax(0, 1fr);
+}
+.admin-page [data-slot='button'][data-size='sm'] {
+    min-height: 2.25rem;
+    border-radius: 0.625rem;
+}
+@media (max-width: 40rem) {
+    .admin-page .property {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0.25rem;
+        padding-block: 0.5rem;
+    }
+    .admin-page .property [data-slot='select-value'] {
+        white-space: normal;
+        text-align: start;
+    }
+}
 .admin-page section[aria-labelledby] {
     margin-top: 2rem;
 }
 .admin-page section[aria-labelledby] > h3 {
     min-height: 2rem;
     padding-inline: 0;
-    font-size: var(--text-sm);
+    font-size: 1rem;
     font-weight: 500;
     color: var(--color-text);
 }
@@ -2196,7 +2223,7 @@ html.dark[data-wallpaper='custom']:has(.auth-page) {
     background-color: var(--accent-soft);
 }
 
-.dark :is(.home-page, [data-module]) .create-action {
+.dark .create-action {
     --action-color: var(--accent);
     --icon-wash: var(--accent-soft);
     --primary: color-mix(in srgb, var(--action-color) 9%, var(--surface));
@@ -2212,7 +2239,7 @@ html.dark[data-wallpaper='custom']:has(.auth-page) {
     --primary-hover: #18684e;
     --primary-active: #104935;
 }
-:is(.dark :is(.home-page, [data-module]) .create-action, .task-complete) {
+:is(.dark .create-action, .task-complete) {
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--action-color) 30%, transparent);
     &:focus-visible {
         outline: 2px solid var(--action-color);

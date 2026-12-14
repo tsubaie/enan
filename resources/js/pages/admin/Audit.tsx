@@ -97,7 +97,7 @@ export default function Audit({ entries, more, kinds, changes, filter, today, ti
             <Head title={t('audit')} />
             <div className="max-w-4xl space-y-5">
                 <div className="entity-glass glass-static flex flex-wrap items-end gap-3 rounded-2xl border border-border/60 bg-bg/50 p-3.5">
-                    <div className="w-56 max-w-full">
+                    <div className="min-w-0 w-full sm:flex-1 sm:min-w-52">
                         <ChoiceSelect
                             label={t('auditFilter')}
                             value={filter.kind ?? 'all'}
@@ -114,7 +114,7 @@ export default function Audit({ entries, more, kinds, changes, filter, today, ti
                         />
                     </div>
                     {filter.kind !== 'sign_in' && (
-                        <div className="w-44 max-w-full">
+                        <div className="w-full sm:w-44">
                             <ChoiceSelect
                                 label={t('auditChangeFilter')}
                                 value={filter.change ?? 'all'}
@@ -125,7 +125,7 @@ export default function Audit({ entries, more, kinds, changes, filter, today, ti
                             />
                         </div>
                     )}
-                    <div className="w-44 max-w-full">
+                    <div className="w-full sm:w-44">
                         <ChoiceSelect
                             label={t('auditWhen')}
                             value={when}

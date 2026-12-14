@@ -155,7 +155,7 @@ export function JobRow({ job }: { job: Job }) {
                         {job.queue && (
                             <>
                                 <span aria-hidden={true}>·</span>
-                                <span className="font-mono text-[11px] opacity-80">
+                                <span className="font-mono text-xs opacity-80">
                                     <bdi dir="ltr">{job.queue}</bdi>
                                 </span>
                             </>
@@ -185,9 +185,7 @@ export function JobRow({ job }: { job: Job }) {
                         {c('retry')}
                     </Button>
                 )}
-                <span
-                    className={cn('shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium', stateTone[job.state])}
-                >
+                <span className={cn('shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium', stateTone[job.state])}>
                     {t(`jobState_${job.state}`)}
                 </span>
                 {job.meta && (
@@ -217,7 +215,7 @@ export function JobRow({ job }: { job: Job }) {
             {expanded && job.meta && (
                 <pre
                     dir="ltr"
-                    className="overflow-x-auto rounded-xl border border-border/50 bg-text/[0.03] px-3 py-2.5 text-left font-mono text-[11px] leading-relaxed text-text-muted"
+                    className="overflow-x-auto rounded-xl border border-border/50 bg-text/[0.03] px-3 py-2.5 text-left font-mono text-xs leading-relaxed text-text-muted"
                 >
                     {JSON.stringify(job.meta, null, 2)}
                 </pre>

@@ -10,20 +10,20 @@ import { adminPageOf, adminSections, type AdminPage } from './admin-sections';
 import { AppShell } from './AppShell';
 
 // ADMIN-B40, ported from Enan's AdminLayout: from lg the grouped list stands beside the page as the
-// same glass rail a list page uses; below lg a compact section picker opens the same grouped list in a sheet.
+// same views rail a list page uses; below lg a compact section picker opens the same grouped list in a sheet.
 export function AdminLayout({ children }: { children: ReactNode }) {
     const t = useTranslations('admin');
     const c = useTranslations('common');
     const current = adminPageOf(usePage().url);
 
     return (
-        <div className="admin-page px-5 py-6 lg:flex lg:h-full lg:min-h-0 lg:gap-6 lg:p-0 lg:ps-6">
+        <div className="admin-page px-5 py-6 lg:flex lg:h-full lg:min-h-0 lg:gap-5 lg:p-0 lg:ps-6">
             <AdminNav current={current} />
             {/* The page scrolls on its own from lg, so it is a named region that takes focus. */}
             <section
                 tabIndex={0}
                 aria-label={current ? t(current) : c('admin')}
-                className="min-w-0 rounded-2xl outline-none focus-visible:ring-3 focus-visible:ring-ring/50 lg:flex-1 lg:overflow-y-auto lg:py-8 lg:pe-8"
+                className="min-w-0 rounded-2xl outline-none focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring/50 lg:flex-1 lg:overflow-y-auto lg:py-6 lg:ps-1 lg:pe-8"
             >
                 <MobileAdminNav current={current} />
                 <h1 className="mb-6 font-display text-title leading-snug font-semibold">
@@ -101,10 +101,7 @@ function AdminNavList({ current, onNavigate }: { current: AdminPage | null; onNa
             <div>
                 {adminSections.map((section) => (
                     <div key={section.group} className="mt-2.5 border-t border-border/50 pt-3">
-                        <h2
-                            id={`admin-nav-${section.group}`}
-                            className="mb-1 px-3 text-[11px] font-medium text-text-muted/60"
-                        >
+                        <h2 id={`admin-nav-${section.group}`} className="mb-1 px-3 text-xs font-medium text-text-faint">
                             {t(section.group)}
                         </h2>
                         <ul aria-labelledby={`admin-nav-${section.group}`} className="grid gap-0.5">
@@ -147,12 +144,12 @@ function NavLink({
             aria-current={active ? 'page' : undefined}
             onClick={onClick}
             className={cn(
-                'flex h-9 w-full items-center justify-start gap-2.5 rounded-lg border border-transparent px-3 text-meta font-light whitespace-nowrap text-text-muted transition-colors outline-none hover:bg-[var(--nav-hover)] hover:text-text focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 rtl:text-sm',
+                'flex min-h-10 w-full pointer-coarse:min-h-11 items-center justify-start gap-2.5 rounded-lg border border-transparent px-3 text-meta font-normal text-text-muted transition-colors outline-none hover:bg-[var(--nav-hover)] hover:text-text focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 rtl:text-sm',
                 active && 'bg-[var(--nav-selected)] text-text hover:bg-[var(--nav-selected)]',
             )}
         >
             <Icon className={cn('size-4 shrink-0', active && 'text-accent')} strokeWidth={1.75} aria-hidden={true} />
-            <span className="min-w-0 flex-1 truncate text-start">{children}</span>
+            <span className="min-w-0 flex-1 text-start">{children}</span>
         </Link>
     );
 }

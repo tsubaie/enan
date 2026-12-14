@@ -195,7 +195,7 @@ export default function Backups({ backups, in_progress = false }: Props) {
                     <section className="entity-glass glass-static rounded-2xl border border-border/60 bg-bg/50 p-5">
                         <h2 className="flex flex-wrap items-center gap-2 text-sm font-medium">
                             {t('restoreTitle')}
-                            <span className="rounded-full bg-text/[0.07] px-2.5 py-0.5 text-[11px] font-normal text-text-muted">
+                            <span className="rounded-full bg-text/[0.07] px-2.5 py-0.5 text-xs font-normal text-text-muted">
                                 {t('restoreSoon')}
                             </span>
                         </h2>
@@ -204,7 +204,7 @@ export default function Backups({ backups, in_progress = false }: Props) {
                     <section className="entity-glass glass-static rounded-2xl border border-border/60 bg-bg/50 p-5">
                         <h2 className="flex flex-wrap items-center gap-2 text-sm font-medium">
                             {t('scheduledBackupsTitle')}
-                            <span className="rounded-full bg-text/[0.07] px-2.5 py-0.5 text-[11px] font-normal text-text-muted">
+                            <span className="rounded-full bg-text/[0.07] px-2.5 py-0.5 text-xs font-normal text-text-muted">
                                 {t('restoreSoon')}
                             </span>
                         </h2>

@@ -50,13 +50,9 @@ export default function Users({ members, people }: Props) {
             <div className="max-w-3xl">
                 <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
                     <p className="text-sm font-light text-text-muted">{t('usersDescription')}</p>
-                    <Button
-                        size="sm"
-                        className="h-8 gap-1.5 rounded-full px-3.5 text-xs"
-                        onClick={() => setAdding(true)}
-                    >
+                    <Button size="sm" className="create-action h-10 text-sm" onClick={() => setAdding(true)}>
                         <Plus className="size-3.5" aria-hidden={true} />
-                        {t('addUser')}
+                        <span>{t('addUser')}</span>
                     </Button>
                 </div>
                 <ul className={panel}>

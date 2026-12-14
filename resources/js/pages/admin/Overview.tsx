@@ -185,7 +185,7 @@ function StatTile({
                 {badge ? (
                     <span
                         className={cn(
-                            'inline-flex h-5 items-center rounded-full px-2 text-[11px] font-medium tabular-nums',
+                            'inline-flex h-5 items-center rounded-full px-2 text-xs font-medium tabular-nums',
                             badge.tone === 'danger' ? 'bg-danger/12 text-danger' : 'bg-accent/12 text-accent',
                         )}
                     >
