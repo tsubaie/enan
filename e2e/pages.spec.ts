@@ -75,5 +75,8 @@ test('ADMIN-B42 a dark workspace reload keeps the canvas solid', async ({ page }
     await page.reload();
     await expect(page.locator('html')).toHaveCSS('background-image', 'none');
     await expect(page.locator('html')).toHaveCSS('background-color', 'rgb(16, 20, 25)');
+    await page.goto('/admin/settings');
+    await expect(page.getByRole('heading', { name: 'Workspace settings', level: 1 })).toBeVisible();
+    await expect(page.getByRole('radiogroup', { name: /wallpaper|workspace accent/i })).toHaveCount(0);
     expect(images).toEqual([]);
 });

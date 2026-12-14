@@ -40,7 +40,6 @@ export default function Error({ error }: Props) {
         <>
             <Head title={`${error.status} · ${title}`} />
             <main className="grid min-h-dvh place-items-center px-4 py-10 text-text">
-                {/* The sign-in pages' pane of solid surface, so the wallpaper stays behind the words. */}
                 <div className="auth-panel w-full max-w-[480px] overflow-hidden rounded-[20px] border">
                     <EmptyState
                         className="min-h-0 px-6 pt-4 pb-10"
