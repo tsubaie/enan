@@ -106,7 +106,7 @@ Status: **done**, **partly** (what is missing), **left out** (why).
 ### Shell
 
 - ADMIN-B19 **done.** On desktop, the avatar in the header opens the account menu (Account, Administration for an administrator, Sign out) beside the language toggle. On mobile (`< lg`), those live inside the floating bottom bar's **More** sheet alongside overflow destinations.
-- ADMIN-B39 **done.** A missing or stale backup offers the same Create backup button as Backups. It queues the job and takes the administrator to Backups after the server accepts the request. The overview is a Mission Control dashboard showing what needs attention (failed jobs in seven days, no backup or stale backup), live workspace pulse stat tiles, and system health cards.
+- ADMIN-B39 **done.** A missing or stale backup offers the same Create backup button as Backups. It queues the job and takes the administrator to Backups after the server accepts the request. The overview places alerts for failed jobs in seven days and missing or stale backups above links to members, jobs, backups and email. Workspace activity totals stay off this page.
 - ADMIN-B40 **done.** Administration uses the full available content width with 20 px navigation icons and 44 px navigation rows. The pages are grouped as Workspace, Work and strategy, and Maintenance, in a rail from `lg` and in a compact section picker opening a bottom sheet below `lg`.
 - ADMIN-B43 **done.** Jobs and audit entries are said in words, grouped by day, with a run of reorders as one line.
 - ADMIN-B70 **done.** Backups show five and the rest behind Show more; jobs and audit entries twenty-five.

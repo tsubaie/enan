@@ -1,18 +1,5 @@
 import { Head, Link } from '@inertiajs/react';
-import {
-    ChevronRight,
-    CircleAlert,
-    CircleCheck,
-    Cog,
-    HardDrive,
-    Landmark,
-    ListTodo,
-    Mail,
-    NotebookPen,
-    Target,
-    Users,
-    type LucideIcon,
-} from 'lucide-react';
+import { ChevronRight, CircleAlert, CircleCheck, Cog, HardDrive, Mail, Users, type LucideIcon } from 'lucide-react';
 import { useId } from 'react';
 import { useTranslations } from 'use-intl';
 
@@ -24,74 +11,21 @@ import { useCount, useDateTime, useRelativeTime } from '@/lib/format';
 import { attentionOf, type Attention, type Summary } from './summary';
 
 type DashboardProps = Summary & {
-    stats: {
-        open_tasks: number;
-        overdue_tasks: number;
-        live_notes: number;
-        archived_notes: number;
-        active_committees: number;
-        total_committees: number;
-        live_kpis: number;
-        objectives: number;
-        people: number;
-    };
     backups_count: number;
     mail_ready: boolean;
 };
 
-// ADMIN-B39: Admin Mission Control — alerts, live workspace metrics, and system health.
+// ADMIN-B39: Surface maintenance alerts before the administrative controls.
 export default function Overview(props: DashboardProps) {
     const c = useTranslations('common');
-    const t = useTranslations('admin');
-    const tasks = useTranslations('tasks');
-    const kpis = useTranslations('kpis');
-    const count = useCount();
-    const { stats } = props;
+    const attention = attentionOf(props);
 
     return (
         <>
             <Head title={c('admin')} />
             <div className="@container w-full space-y-7">
-                <AttentionBanner items={attentionOf(props)} summary={props} />
-
-                {/* Workspace pulse: 4 live metric tiles */}
-                <section aria-label={t('overview')} className="grid grid-cols-2 gap-3 @3xl:grid-cols-4">
-                    <StatTile
-                        href="/tasks"
-                        icon={ListTodo}
-                        label={c('tasks')}
-                        value={count(stats.open_tasks)}
-                        badge={
-                            stats.overdue_tasks > 0
-                                ? { text: `${count(stats.overdue_tasks)} ${tasks('overdue')}`, tone: 'danger' }
-                                : undefined
-                        }
-                    />
-                    <StatTile
-                        href="/notes"
-                        icon={NotebookPen}
-                        label={c('notes')}
-                        value={count(stats.live_notes)}
-                        sub={stats.archived_notes > 0 ? `${count(stats.archived_notes)} ${t('notes')}` : undefined}
-                    />
-                    <StatTile
-                        href="/committees"
-                        icon={Landmark}
-                        label={c('committees')}
-                        value={count(stats.active_committees)}
-                        sub={`${count(stats.total_committees)} ${c('all')}`}
-                    />
-                    <StatTile
-                        href="/kpis"
-                        icon={Target}
-                        label={c('kpis')}
-                        value={count(stats.live_kpis)}
-                        sub={`${count(stats.objectives)} ${kpis('objectives')}`}
-                    />
-                </section>
-
-                {/* System health grid */}
-                <SystemHealth props={props} />
+                <AttentionBanner items={attention} summary={props} />
+                <SystemHealth props={props} staleBackup={attention.includes('staleBackup')} />
             </div>
         </>
     );
@@ -152,54 +86,8 @@ function AttentionBanner({ items, summary }: { items: Attention[]; summary: Summ
     );
 }
 
-function StatTile({
-    href,
-    icon: Icon,
-    label,
-    value,
-    sub,
-    badge,
-}: {
-    href: string;
-    icon: LucideIcon;
-    label: string;
-    value: string;
-    sub?: string;
-    badge?: { text: string; tone: 'danger' | 'accent' };
-}) {
-    return (
-        <Link
-            href={href}
-            className="entity-card entity-surface group flex flex-col justify-between gap-3 rounded-2xl border border-border/60 bg-bg/55 p-3 sm:p-4 @3xl:p-5 transition-colors hover:border-accent/35"
-        >
-            <div className="flex items-center justify-between gap-1 sm:gap-2">
-                <span className="text-sm sm:text-base font-medium text-text-muted">{label}</span>
-                <span className="flex size-8 sm:size-10 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-accent ring-1 ring-accent/15 ring-inset">
-                    <Icon className="size-5" strokeWidth={1.75} aria-hidden={true} />
-                </span>
-            </div>
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <span className="font-display text-3xl font-semibold text-text tabular-nums">{value}</span>
-                {badge ? (
-                    <span
-                        className={cn(
-                            'inline-flex h-5 items-center rounded-full px-2 text-xs font-medium tabular-nums',
-                            badge.tone === 'danger' ? 'bg-danger/12 text-danger' : 'bg-accent/12 text-accent',
-                        )}
-                    >
-                        {badge.text}
-                    </span>
-                ) : (
-                    sub && <span className="text-sm text-text-muted tabular-nums">{sub}</span>
-                )}
-            </div>
-        </Link>
-    );
-}
-
-function SystemHealth({ props }: { props: DashboardProps }) {
+function SystemHealth({ props, staleBackup }: { props: DashboardProps; staleBackup: boolean }) {
     const t = useTranslations('admin');
-    const c = useTranslations('common');
     const count = useCount();
     const relative = useRelativeTime();
     const dateTime = useDateTime();
@@ -215,7 +103,7 @@ function SystemHealth({ props }: { props: DashboardProps }) {
             href: '/admin/users',
             icon: Users,
             title: t('users'),
-            detail: `${t('overviewMembers', props.members)} · ${count(props.stats.people)} ${c('people')}`,
+            detail: t('overviewMembers', props.members),
             tone: 'good',
         },
         {
@@ -236,7 +124,7 @@ function SystemHealth({ props }: { props: DashboardProps }) {
             detail: props.last_backup
                 ? `${count(props.backups_count)} · ${relative(props.last_backup)}`
                 : t('noBackups'),
-            tone: props.last_backup ? 'good' : 'warn',
+            tone: props.last_backup && !staleBackup ? 'good' : 'warn',
         },
         {
             href: '/admin/mail',
@@ -282,7 +170,7 @@ function SystemHealth({ props }: { props: DashboardProps }) {
                                             )}
                                         />
                                     </span>
-                                    <span className="mt-0.5 block truncate text-sm text-text-muted">{row.detail}</span>
+                                    <span className="mt-0.5 block text-sm text-text-muted">{row.detail}</span>
                                 </span>
                                 <ChevronRight
                                     className="size-5 shrink-0 text-text-faint transition-transform motion-safe:group-hover:translate-x-0.5 group-hover:text-text-muted rtl:rotate-180 motion-safe:rtl:group-hover:-translate-x-0.5"

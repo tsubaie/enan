@@ -81,6 +81,15 @@ test('ADMIN-B42 a dark workspace reload keeps the canvas solid', async ({ page }
     expect(images).toEqual([]);
 });
 
+test('ADMIN-B39 the overview focuses on administration', async ({ page }) => {
+    await page.goto('/admin');
+    const cards = page.getByRole('main').locator('a.entity-card');
+    await expect(cards).toHaveCount(4);
+    for (const path of ['users', 'jobs', 'backups', 'mail']) {
+        await expect(cards.and(page.locator(`[href="/admin/${path}"]`))).toBeVisible();
+    }
+});
+
 test('ADMIN-B12 ADMIN-B39 both backup entry points create downloadable backups', async ({ page }) => {
     await page.goto('/admin');
     const create = page.getByRole('button', { name: 'Create backup', exact: true });
