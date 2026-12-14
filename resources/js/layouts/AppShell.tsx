@@ -432,8 +432,8 @@ function Header({ title }: { title: (slot: HTMLElement | null) => void }) {
             <div ref={title} className="flex min-w-0 items-center gap-2 empty:hidden lg:me-5" />
             {user && (
                 <>
-                    <SearchLauncher />
                     <div className="ms-auto flex shrink-0 items-center gap-1 sm:gap-3">
+                        <SearchLauncher />
                         <NotificationBell />
                         <span aria-hidden className="h-6 w-px bg-border" />
                         <AccountMenu user={user} />
@@ -448,8 +448,8 @@ function isMacPlatform() {
     return typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform);
 }
 
-// SEARCH-B11: a compact ghost button (icon + label + shortcut hint on desktop, icon alone on mobile) —
-// never a second text field above the entity list's own search bar.
+// SEARCH-B11: a compact pill beside the bell (icon + label + shortcut hint on desktop, icon alone on
+// mobile) — never a second text field above the entity list's own search bar.
 function SearchLauncher() {
     const t = useTranslations('common');
     const search = useGlobalSearch();
@@ -461,14 +461,14 @@ function SearchLauncher() {
             aria-label={t('search')}
             aria-keyshortcuts="Meta+K Control+K"
             title={t('search')}
-            className="press flex h-11 w-11 shrink-0 items-center justify-center gap-2 rounded-xl text-sm text-text-muted hover:text-text lg:w-72 lg:border lg:bg-surface-raised/40 lg:px-3 lg:hover:bg-surface-raised"
+            className="press flex size-11 shrink-0 items-center justify-center gap-2.5 rounded-full text-sm text-text-muted transition-colors outline-none hover:bg-muted hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50 lg:h-10 lg:w-52 lg:border lg:border-border lg:bg-surface-raised/40 lg:ps-3.5 lg:pe-2 lg:hover:bg-surface-raised"
             onClick={() => search?.open()}
         >
-            <Search aria-hidden={true} className="size-[16px] shrink-0 lg:size-[15px]" strokeWidth={1.9} />
+            <Search aria-hidden={true} className="size-5 shrink-0 lg:size-[15px]" strokeWidth={1.9} />
             <span className="hidden flex-1 text-start lg:inline">{t('search')}</span>
             <kbd
                 translate="no"
-                className="hidden rounded-md border border-border/60 bg-surface/60 px-1.5 py-0.5 font-sans text-[11px] leading-none text-text-muted lg:inline"
+                className="hidden rounded-md border border-border bg-surface/60 px-1.5 py-1 font-sans text-[11px] leading-none text-text-muted lg:inline"
             >
                 {shortcut}
             </kbd>

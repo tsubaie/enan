@@ -12,7 +12,7 @@ import {
     X,
     type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { Button } from '@/components/Button';
@@ -50,6 +50,8 @@ const moduleIcons: Record<string, LucideIcon> = {
 type PaletteProps = {
     compact?: boolean;
     open: boolean;
+    /** Where focus goes when the palette closes; it has no trigger of its own. */
+    returnFocus?: RefObject<HTMLElement | null>;
     query: string;
     pending: boolean;
     hits: SearchHit[];
@@ -68,6 +70,7 @@ type PaletteProps = {
 export function SearchPalette({
     compact = false,
     open,
+    returnFocus,
     query,
     pending,
     hits,
@@ -174,6 +177,7 @@ export function SearchPalette({
             <DialogContent
                 sheet={true}
                 closeLabel={null}
+                finalFocus={returnFocus ?? true}
                 className="search-palette gap-0 overflow-hidden rounded-t-[24px] p-0 lg:top-[16dvh] lg:max-w-[660px] lg:translate-y-0 lg:rounded-[24px]"
             >
                 <DialogTitle className="sr-only">{t('search')}</DialogTitle>

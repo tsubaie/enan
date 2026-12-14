@@ -47,8 +47,9 @@ or name.
   response never overwrites a newer one.
 - **SEARCH-B10** The last 5 records opened from the palette are saved per user in `localStorage`
   and shown under **Recent** when the palette opens with an empty query (with a Clear action).
-- **SEARCH-B11** The header launcher is a compact ghost button (icon + label + `⌘K` hint on
-  desktop; icon alone on mobile), never a second text input above the list's own search field.
+- **SEARCH-B11** The header launcher is a compact rounded pill at the end of the header, beside the
+  notification bell (left in Arabic, right in English): icon + label + `⌘K` hint on desktop, icon
+  alone on mobile. It is never a second text input above the list's own search field.
 - **SEARCH-B12** When opened over an entity list, the first row offers *"Search in {Module} for
   '{query}'"* — choosing it closes the palette and filters that list in place. From a list's
   no-matches state, the reader can hand their phrase over into the global palette.
