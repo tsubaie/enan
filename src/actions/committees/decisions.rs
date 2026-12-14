@@ -128,7 +128,6 @@ pub async fn add_decision(
             rationale,
             decision_date,
             status: input.status,
-            implemented_at: (input.status == DecisionStatus::Implemented).then(|| laravel::now().timestamp()),
             source_note_id: input.source_note_id,
             search_text,
             created_by: user.id,
@@ -239,11 +238,6 @@ pub async fn update_decision(
     }
 
     let search_text = decision_search_text(&reference_code, &title, rationale.as_deref());
-    let implemented_at = if status == decision.status {
-        decision.implemented_at
-    } else {
-        (status == DecisionStatus::Implemented).then(|| laravel::now().timestamp())
-    };
     let save = CommitteeDecision::query()
         .filter(
             CommitteeDecision::id.eq(decision.id)
@@ -256,7 +250,6 @@ pub async fn update_decision(
         .rationale(rationale)
         .decision_date(decision_date)
         .status(status)
-        .implemented_at(implemented_at)
         .source_note_id(source_note_id)
         .search_text(search_text)
         .increment(CommitteeDecision::revision, 1)

@@ -60,7 +60,7 @@ pub fn band_of(finished: bool, due_date: Option<Date>, today: Date, past_cutoff:
     })
 }
 
-pub(crate) fn timezone() -> String {
+fn timezone() -> String {
     // ADMIN-B07: the workspace's time zone is a setting; a request carries it. Outside a request
     // (a job, a command) the server's own setting stands.
     if let Some(zone) = laravel::context::get_hidden::<String>(crate::support::settings::TIMEZONE) {
