@@ -21,12 +21,23 @@ export function CardBody({ children }: { children: ReactNode }) {
     return <span className="flex min-w-0 flex-1 items-baseline gap-2.5 overflow-hidden">{children}</span>;
 }
 
-export function CardTrail({ children }: { children: ReactNode }) {
+/** `stacked`: on a wide card the trail is two lines of `CardTrailLine`, one beside the title and one beside the excerpt. */
+export function CardTrail({ children, stacked = false }: { children: ReactNode; stacked?: boolean }) {
     return (
-        <span className="flex w-full shrink-0 flex-wrap items-center justify-start gap-x-2 gap-y-1.5 empty:hidden max-sm:gap-x-3 max-sm:gap-y-1 @3xl:w-auto @3xl:flex-nowrap @3xl:justify-end @3xl:gap-2">
+        <span
+            className={cn(
+                'flex w-full shrink-0 flex-wrap items-center justify-start gap-x-2 gap-y-1.5 empty:hidden max-sm:gap-x-3 max-sm:gap-y-1 @3xl:w-auto @3xl:flex-nowrap @3xl:justify-end @3xl:gap-2',
+                stacked && '@3xl:flex-col @3xl:items-end @3xl:gap-1.5',
+            )}
+        >
             {children}
         </span>
     );
+}
+
+/** One line of a stacked trail; on a narrow card its facts flow into the trail's single wrapping row. */
+export function CardTrailLine({ children }: { children: ReactNode }) {
+    return <span className="contents @3xl:flex @3xl:items-center @3xl:justify-end @3xl:gap-2">{children}</span>;
 }
 
 /** `after` sits beside the title on its line; `done` strikes it through. */
