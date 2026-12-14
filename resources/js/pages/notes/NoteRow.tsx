@@ -26,8 +26,8 @@ export function NoteRow({ note, today }: { note: Note; today: string }) {
     const committee = useCommitteeLabel();
     const counts = { open: note.open_tasks, done: note.done_tasks };
     const tasks = note.open_tasks + note.done_tasks;
-    // What the note belongs to sits on its own line, under what it is and when.
-    const hasContext = Boolean(note.committee || note.tags.length > 0 || tasks > 0);
+    // What the note belongs to sits on its own line, under what it is, its tasks and when.
+    const hasContext = Boolean(note.committee || note.tags.length > 0);
 
     return (
         <CardRow>
@@ -38,6 +38,8 @@ export function NoteRow({ note, today }: { note: Note; today: string }) {
                 <CardTrailLine>
                     {note.note_type && <Chip>{t(note.note_type)}</Chip>}
                     {note.archived_at && <Chip>{t('archivedChip')}</Chip>}
+                    {/* NOTES-B09: what came out of the note, and how much of it is done. */}
+                    <CardProgress done={note.done_tasks} total={tasks} label={t('taskCounts', counts)} />
                     <time
                         dateTime={note.note_date}
                         className="ps-1 text-xs text-text-muted tabular-nums @max-3xl:order-last"
@@ -61,8 +63,6 @@ export function NoteRow({ note, today }: { note: Note; today: string }) {
                                 <Chip>{tag}</Chip>
                             </span>
                         ))}
-                        {/* NOTES-B09: what came out of the note, and how much of it is done. */}
-                        <CardProgress done={note.done_tasks} total={tasks} label={t('taskCounts', counts)} />
                     </CardTrailLine>
                 )}
             </CardTrail>

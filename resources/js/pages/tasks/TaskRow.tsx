@@ -32,7 +32,7 @@ export function TaskRow({ task, today }: { task: Task; today: string }) {
     const plainDate = usePlainDate();
     const status = task.status !== 'next_action' && task.status !== 'completed' && task.status !== 'closed';
     // What the task belongs to sits on its own line, under what needs attention.
-    const hasContext = Boolean(task.committee || task.source_note || progress);
+    const hasContext = Boolean(task.committee || task.source_note);
 
     if (task.subtask_only) {
         return (
@@ -52,6 +52,9 @@ export function TaskRow({ task, today }: { task: Task; today: string }) {
             </CardBody>
             <CardTrail stacked={hasContext}>
                 <CardTrailLine>
+                    {progress && (
+                        <CardProgress done={progress.done} total={progress.total} label={t('progress', progress)} />
+                    )}
                     {status && (
                         <Chip className="max-sm:h-auto max-sm:bg-transparent max-sm:px-0 max-sm:text-text-muted/80 max-sm:ring-0">
                             {t(task.status)}
@@ -117,9 +120,6 @@ export function TaskRow({ task, today }: { task: Task; today: string }) {
                                     {task.source_note.deleted ? t('noteTrashed') : task.source_note.title}
                                 </bdi>
                             </span>
-                        )}
-                        {progress && (
-                            <CardProgress done={progress.done} total={progress.total} label={t('progress', progress)} />
                         )}
                     </CardTrailLine>
                 )}

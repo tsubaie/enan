@@ -28,8 +28,8 @@ export function CommitteeRow({ committee }: { committee: Committee }) {
     const count = useCount();
     const { stats } = committee;
     const total = stats.open + stats.completed;
-    // Progress and the last note sit on their own line, under what needs attention.
-    const hasContext = total > 0 || Boolean(committee.last_note_date);
+    // The last note sits on its own line, under the committee's work.
+    const hasContext = Boolean(committee.last_note_date);
     const memberCount = committee.member_count ?? 0;
     const chair = committee.chair ?? null;
 
@@ -60,14 +60,14 @@ export function CommitteeRow({ committee }: { committee: Committee }) {
                 <CardTrailLine>
                     <CardWorkload open={stats.open} late={stats.overdue} today={stats.today} showOpen={total === 0} />
                     {committee.status === 'archived' && <Chip>{t('archived')}</Chip>}
+                    <CardProgress
+                        done={stats.completed}
+                        total={total}
+                        label={t('taskProgress', { done: stats.completed, total })}
+                    />
                 </CardTrailLine>
                 {hasContext && (
                     <CardTrailLine>
-                        <CardProgress
-                            done={stats.completed}
-                            total={total}
-                            label={t('taskProgress', { done: stats.completed, total })}
-                        />
                         {committee.last_note_date && (
                             <span className={cn(cardFact, 'ps-1 tabular-nums max-lg:hidden')}>
                                 <NotebookPen className={cardFactIcon} aria-hidden={true} />
