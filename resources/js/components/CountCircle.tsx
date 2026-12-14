@@ -12,7 +12,17 @@ export type CountTone = keyof typeof tones;
 
 // Ported from Enan's CountCircle: one or two digits sit in a 20 px disc, more stretch it into a
 // capsule. `current` gives it the accent, as the selected row of a navigation list has.
-export function CountCircle({ children, current, tone }: { children: ReactNode; current?: boolean; tone?: CountTone }) {
+export function CountCircle({
+    children,
+    current,
+    tone,
+    className,
+}: {
+    children: ReactNode;
+    current?: boolean;
+    tone?: CountTone;
+    className?: string;
+}) {
     return (
         <span
             className={cn(
@@ -22,6 +32,7 @@ export function CountCircle({ children, current, tone }: { children: ReactNode; 
                     : current
                       ? 'bg-accent-soft text-accent'
                       : 'bg-[var(--nav-selected)] text-text-muted',
+                className,
             )}
         >
             {children}

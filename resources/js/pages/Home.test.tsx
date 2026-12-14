@@ -61,8 +61,16 @@ it('HOME-B01: counts a task only once after the daily cutoff', () => {
 });
 
 it('HOME-B14: a day in the workload chart links to just that date', () => {
-    mount({ week: [{ date: '2026-12-15', count: 3 }] });
+    mount({
+        week: [
+            { date: today, count: 0 },
+            { date: '2026-12-15', count: 3 },
+        ],
+    });
     expect(screen.getByRole('link', { name: /3 due/ }).getAttribute('href')).toBe('/tasks?view=all&due=2026-12-15');
+    const zero = screen.getByRole('link', { name: /none/ });
+    expect(zero.querySelector('[aria-hidden]')?.childElementCount).toBe(0);
+    expect(screen.getByRole('link', { name: /3 due/ }).querySelector('[aria-hidden]')?.childElementCount).toBe(1);
     expect(screen.getByText('Nothing needs you today.')).toBeTruthy();
 });
 

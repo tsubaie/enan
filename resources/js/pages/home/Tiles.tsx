@@ -3,6 +3,7 @@ import { ChevronRight, UserX } from 'lucide-react';
 import { Fragment, type ReactNode } from 'react';
 import { useFormatter, useTranslations } from 'use-intl';
 
+import { CountCircle } from '@/components/CountCircle';
 import { Avatar } from '@/components/Avatar';
 import { cn } from '@/lib/cn';
 import { atUtc, dayValue } from '@/lib/days';
@@ -25,24 +26,35 @@ function Tile({ children }: { children: ReactNode }) {
     );
 }
 
-function TileHead({ title, count, href }: { title: string; count: number; href: string }) {
+function CountBadge({ value, overdue = false }: { value: number; overdue?: boolean }) {
+    const count = useCount();
+    return (
+        <CountCircle
+            tone={overdue ? 'danger' : undefined}
+            className={cn('h-6 min-w-6 text-sm font-medium', !overdue && 'bg-text/[0.07]')}
+        >
+            {count(value)}
+        </CountCircle>
+    );
+}
+
+function TileHead({ title, count, href }: { title: string; count: number; href?: string }) {
     const t = useTranslations('home');
-    const format = useCount();
 
     return (
-        <div className="flex min-h-7 items-baseline justify-between gap-3">
-            <div className="flex min-w-0 items-baseline gap-x-3">
+        <div className="flex min-h-8 items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-2">
                 <h2 className="min-w-0 text-start text-xl leading-8 font-semibold text-balance">{title}</h2>
-                <span key={count} className="count-tick shrink-0 text-sm font-light tabular-nums text-text-muted">
-                    {format(count)}
-                </span>
+                <CountBadge value={count} />
             </div>
-            <Link
-                className="home-hit shrink-0 text-sm font-medium text-accent transition-colors duration-150 hover:text-accent hover:underline focus-visible:text-accent dark:text-accent"
-                href={href}
-            >
-                {t('viewAll')}
-            </Link>
+            {href && (
+                <Link
+                    className="home-hit shrink-0 text-sm font-medium text-accent transition-colors duration-150 hover:text-accent hover:underline focus-visible:text-accent dark:text-accent"
+                    href={href}
+                >
+                    {t('viewAll')}
+                </Link>
+            )}
         </div>
     );
 }
@@ -127,7 +139,6 @@ export function Actions({
     filter: 'today' | 'overdue' | null;
 }) {
     const t = useTranslations('home');
-    const count = useCount();
     const bands = (['overdue', 'today'] as const).filter((key) => (!filter || filter === key) && home[key].count > 0);
 
     return (
@@ -144,17 +155,14 @@ export function Actions({
                     <div key={key} className="mt-2">
                         <p
                             className={cn(
-                                'flex flex-wrap items-baseline gap-x-1.5 py-1 text-sm font-medium rtl:text-nav text-text-muted',
+                                'flex flex-wrap items-center gap-2 py-1 text-sm font-medium rtl:text-nav text-text-muted',
                                 key === 'overdue' && 'text-danger',
                             )}
                         >
                             <Link className="hover:underline" href={key === 'today' ? links.day(today) : links.overdue}>
                                 {t(key)}
                             </Link>
-                            <span aria-hidden={true}>·</span>
-                            <span key={band.count} className="count-tick tabular-nums">
-                                {count(band.count)}
-                            </span>
+                            <CountBadge value={band.count} overdue={key === 'overdue'} />
                             {band.stale > 0 && (
                                 <>
                                     <span aria-hidden={true}>·</span>
@@ -203,17 +211,17 @@ export function Week({ home, today }: { home: HomeSummary; today: string }) {
                             >
                                 <span className="text-sm font-medium tabular-nums">{count(amount)}</span>
                                 <span className="my-1 flex h-11 w-3 items-end" aria-hidden>
-                                    <span
-                                        className={cn(
-                                            'w-full rounded-md',
-                                            amount === 0
-                                                ? 'bg-border'
-                                                : amount === peak
-                                                  ? 'bg-accent'
-                                                  : 'bg-text-muted/70 group-hover:bg-accent',
-                                        )}
-                                        style={{ height: Math.max(4, (100 * amount) / peak) + '%' }}
-                                    />
+                                    {amount > 0 && (
+                                        <span
+                                            className={cn(
+                                                'w-full rounded-md',
+                                                amount === peak
+                                                    ? 'bg-accent'
+                                                    : 'bg-text-muted/70 group-hover:bg-accent',
+                                            )}
+                                            style={{ height: Math.max(4, (100 * amount) / peak) + '%' }}
+                                        />
+                                    )}
                                 </span>
                                 <span className="rtl:@max-[22rem]:hidden">{datePart(date, { weekday: 'short' })}</span>
                                 <span className="hidden rtl:@max-[22rem]:inline">
@@ -361,17 +369,11 @@ function KpiRow({ kpi, today }: { kpi: Kpi; today: string }) {
 export function Decisions({ decisions }: { decisions: HomeSummary['decisions'] }) {
     const t = useTranslations('home');
     const date = usePlainDate();
-    const count = useCount();
 
     return (
         <Tile>
-            <div className="flex flex-wrap items-baseline gap-x-3">
-                <h2 className="text-xl leading-8 font-semibold">{t('decisions')}</h2>
-                <span className="text-sm tabular-nums text-text-muted">{count(decisions.count)}</span>
-                {decisions.count > decisions.items.length && (
-                    <span className="ms-auto text-sm text-text-muted">{t('oldest')}</span>
-                )}
-            </div>
+            <TileHead title={t('decisions')} count={decisions.count} />
+            {decisions.count > decisions.items.length && <p className="mt-1 text-sm text-text-muted">{t('oldest')}</p>}
             <ul className="mt-2 divide-y divide-border/70">
                 {decisions.items.map((decision) => (
                     <li key={decision.id}>
@@ -379,11 +381,11 @@ export function Decisions({ decisions }: { decisions: HomeSummary['decisions'] }
                             href={links.decision(decision)}
                             className="-mx-2 flex items-center gap-3 rounded-lg px-2 py-3 hover:bg-[var(--nav-hover)]"
                         >
-                            <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                            <span className="grid min-w-0 flex-1 gap-0.5">
                                 <bdi className="home-title text-[17px] leading-relaxed wrap-anywhere">
                                     {decision.title}
                                 </bdi>
-                                <span className="flex min-w-0 flex-wrap gap-x-3 text-sm text-text-muted">
+                                <span className="flex min-w-0 flex-wrap justify-between gap-x-3 text-sm text-text-muted">
                                     <bdi className="truncate">{decision.committee_name}</bdi>
                                     <time className="tabular-nums" dateTime={decision.decision_date}>
                                         {date(decision.decision_date)}

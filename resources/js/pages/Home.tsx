@@ -57,6 +57,7 @@ export default function Home({ today, home: summary }: Props) {
         if (home.waiting.count) highlights.push(t('headline_waiting', { count: home.waiting.count }));
         if (home.decisions.count) highlights.push(t('headline_decisions', { count: home.decisions.count }));
     }
+    const hasPrimary = Boolean(focus || home.overdue.count || home.today.count || home.decisions.count);
     const date = format.dateTime(atUtc(today), {
         timeZone: 'UTC',
         weekday: 'long',
@@ -126,19 +127,31 @@ export default function Home({ today, home: summary }: Props) {
                         );
                     })}
                 </div>
-                <div className="mt-4 grid items-start gap-4 sm:mt-5 sm:gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(19rem,1fr)] xl:gap-6">
-                    <div id="briefing" className="peer min-w-0 empty:hidden" aria-live="polite">
-                        {focus && !home[focus].count ? (
-                            <p className="rounded-2xl border bg-surface p-5 text-text-muted first-letter:uppercase">
-                                {t(`quiet_${focus}`)}
-                            </p>
-                        ) : focus === 'waiting' || focus === 'kpis' ? (
-                            <Stream section={focus} home={home} today={today} />
-                        ) : home.overdue.count || home.today.count ? (
-                            <Actions home={home} today={today} filter={focus} />
-                        ) : null}
+                <div
+                    className={cn(
+                        'mt-4 grid items-start gap-4 sm:mt-5 sm:gap-5 xl:gap-6',
+                        hasPrimary && 'lg:grid-cols-[minmax(0,1.55fr)_minmax(19rem,1fr)]',
+                    )}
+                >
+                    <div className={hasPrimary ? 'contents lg:grid lg:min-w-0 lg:gap-5 xl:gap-6' : 'hidden'}>
+                        <div id="briefing" className="min-w-0 empty:hidden" aria-live="polite">
+                            {focus && !home[focus].count ? (
+                                <p className="rounded-2xl border bg-surface p-5 text-text-muted first-letter:uppercase">
+                                    {t(`quiet_${focus}`)}
+                                </p>
+                            ) : focus === 'waiting' || focus === 'kpis' ? (
+                                <Stream section={focus} home={home} today={today} />
+                            ) : home.overdue.count || home.today.count ? (
+                                <Actions home={home} today={today} filter={focus} />
+                            ) : null}
+                        </div>
+                        {home.decisions.items.length > 0 && (
+                            <div className="order-last min-w-0">
+                                <Decisions decisions={home.decisions} />
+                            </div>
+                        )}
                     </div>
-                    <div className="grid min-w-0 gap-4 sm:gap-5 lg:peer-empty:col-span-2">
+                    <div className="grid min-w-0 gap-4 sm:gap-5 xl:gap-6">
                         <Week home={home} today={today} />
                         {context.map(
                             (section) =>
@@ -148,11 +161,6 @@ export default function Home({ today, home: summary }: Props) {
                                 ),
                         )}
                     </div>
-                    {home.decisions.items.length > 0 && (
-                        <div className="min-w-0 lg:col-span-2">
-                            <Decisions decisions={home.decisions} />
-                        </div>
-                    )}
                 </div>
             </div>
         </>
