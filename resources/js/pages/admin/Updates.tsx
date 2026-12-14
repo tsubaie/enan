@@ -67,6 +67,8 @@ export default function Updates({ update, history }: Props) {
     const [progress, setProgress] = useState(0);
     // Set once this page saw an update under way, so its end is announced here and not on a later visit.
     const watched = useRef(update?.state === 'updating');
+    // The finish the history already shows, so each new outcome reloads it once.
+    const shownFinish = useRef(update?.finished_at);
     const askedRef = useRef(asked);
     askedRef.current = asked;
 
@@ -101,7 +103,8 @@ export default function Updates({ update, history }: Props) {
                 }
                 setReconnecting(false);
                 setStatus(next);
-                if (next?.finished_at && next.finished_at !== update?.finished_at) {
+                if (next?.finished_at && next.finished_at !== shownFinish.current) {
+                    shownFinish.current = next.finished_at;
                     router.reload({ only: ['history'] });
                 }
                 if (next?.state === 'updating') {
@@ -143,7 +146,7 @@ export default function Updates({ update, history }: Props) {
                 window.clearTimeout(timer);
             }
         };
-    }, [polling, update?.finished_at]);
+    }, [polling]);
 
     // Smoothly advance the bar inside the current step's band, as the backup bar does.
     useEffect(() => {
