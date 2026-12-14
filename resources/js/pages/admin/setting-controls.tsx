@@ -40,36 +40,44 @@ export function SettingRowFrame({
 }) {
     const t = useTranslations('admin');
     const changed = JSON.stringify(setting.value) !== JSON.stringify(setting.default);
-    const control = (
-        <span className="flex min-w-0 items-center gap-2">
-            <span className="min-w-0 flex-1">{children}</span>
-            {changed && (
-                <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={t('resetNamed', { name: label })}
-                    title={t('reset')}
-                    className="shrink-0 text-text-faint hover:text-text"
-                    onClick={() => save({ key: setting.key, value: setting.default })}
-                >
-                    <RotateCcw className="size-4" aria-hidden={true} />
-                </Button>
-            )}
-        </span>
+    const reset = changed && (
+        <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={t('resetNamed', { name: label })}
+            title={t('reset')}
+            className="shrink-0 text-text-faint hover:text-text"
+            onClick={() => save({ key: setting.key, value: setting.default })}
+        >
+            <RotateCcw className="size-4" aria-hidden={true} />
+        </Button>
     );
+
+    if (hint) {
+        return (
+            <div className="grid items-center gap-3 px-3 py-4 @lg:grid-cols-[minmax(0,1fr)_auto] @lg:gap-6">
+                <div className="grid gap-1">
+                    <label htmlFor={hintId + '-input'} className="text-nav font-medium text-text">
+                        {label}
+                    </label>
+                    <span id={hintId} className="text-sm leading-relaxed text-text-muted">
+                        {hint}
+                    </span>
+                </div>
+                <div className="flex items-center gap-2 @lg:flex-row-reverse">
+                    {children}
+                    {reset}
+                </div>
+            </div>
+        );
+    }
 
     return (
         <Property label={label} quiet>
-            {hint ? (
-                <span className="flex min-w-0 flex-col gap-1 py-1.5">
-                    {control}
-                    <span id={hintId} className="text-sm font-normal text-text-muted">
-                        {hint}
-                    </span>
-                </span>
-            ) : (
-                control
-            )}
+            <span className="flex min-w-0 items-center gap-2">
+                <span className="min-w-0 flex-1">{children}</span>
+                {reset}
+            </span>
         </Property>
     );
 }
@@ -131,6 +139,7 @@ export function NumberSetting({
             <span className="flex items-center gap-2">
                 <Input
                     aria-label={label}
+                    id={hintId + '-input'}
                     aria-describedby={hint ? hintId : undefined}
                     dir="ltr"
                     type="number"
@@ -138,7 +147,7 @@ export function NumberSetting({
                     min={min}
                     max={max}
                     value={draft}
-                    className="w-24 text-start tabular-nums"
+                    className="w-24 tabular-nums"
                     onChange={(event) => setDraft(event.target.value)}
                     onBlur={() => {
                         const next = draft.trim() === '' ? Number.NaN : Number(draft);
@@ -150,7 +159,7 @@ export function NumberSetting({
                         }
                     }}
                 />
-                <span className="text-nav font-normal text-text-muted">
+                <span className="w-20 text-nav font-normal text-text-muted">
                     {zero !== undefined && draft.trim() !== '' && Number(draft) === 0 ? zero : unit}
                 </span>
             </span>
@@ -188,7 +197,7 @@ export function PercentInput({
                 inputMode="decimal"
                 step="0.1"
                 value={draft}
-                className="w-24 text-start tabular-nums"
+                className="w-24 tabular-nums"
                 onChange={(event) => {
                     setDraft(event.target.value);
                     const next = Number(event.target.value);
@@ -206,7 +215,7 @@ export function PercentInput({
                     }
                 }}
             />
-            <span className="text-nav font-normal text-text-muted">%</span>
+            <span className="w-20 text-nav font-normal text-text-muted">%</span>
         </span>
     );
 }

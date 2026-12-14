@@ -151,7 +151,7 @@ function RetentionSection({ settings, save }: Section) {
 
     return (
         <RecordSection title={t('settingsRetention')}>
-            <PropertySheet>
+            <PropertySheet className="@container divide-y divide-border">
                 <NumberSetting
                     setting={settingOf(settings, 'retention.trash_days')}
                     save={save}
