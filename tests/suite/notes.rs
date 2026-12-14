@@ -112,6 +112,19 @@ async fn notes_b07_the_record_carries_the_content_as_safe_html(app: Application)
 }
 
 #[laravel::test]
+async fn notes_b09_the_record_carries_the_task_wording_its_task_list_uses(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+
+    app.get(list("")?)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .has("messages.tasks");
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn notes_b06_a_note_is_banded_by_how_long_ago_it_was(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
     let today = laravel::time::today();
