@@ -96,7 +96,7 @@ export default function Audit({ entries, more, kinds, changes, filter, today, ti
         <>
             <Head title={t('audit')} />
             <div className="max-w-4xl space-y-5">
-                <div className="entity-glass glass-static flex flex-wrap items-end gap-3 rounded-2xl border border-border/60 bg-bg/50 p-3.5">
+                <div className="entity-surface flex flex-wrap items-end gap-3 rounded-2xl border border-border/60 bg-bg/50 p-3.5">
                     <div className="min-w-0 w-full sm:flex-1 sm:min-w-52">
                         <ChoiceSelect
                             label={t('auditFilter')}
@@ -153,7 +153,7 @@ export default function Audit({ entries, more, kinds, changes, filter, today, ti
                     )}
                 </div>
                 {entries.length === 0 ? (
-                    <p className="entity-glass glass-static rounded-2xl border border-border/60 bg-bg/50 p-8 text-center text-sm font-light text-text-muted">
+                    <p className="entity-surface rounded-2xl border border-border/60 bg-bg/50 p-8 text-center text-sm font-light text-text-muted">
                         {t(narrowed ? 'auditNoneOfType' : 'noAudit')}
                     </p>
                 ) : (

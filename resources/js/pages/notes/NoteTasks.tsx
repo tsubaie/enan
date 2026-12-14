@@ -17,7 +17,7 @@ type Props = {
     attachable?: { id: string; title: string }[];
 };
 
-// NOTES-B09: the tasks that came out of a note, using the shared frosted LinkedTasks sheet. A task
+// NOTES-B09: the tasks that came out of a note, using the shared LinkedTasks sheet. A task
 // is added inline by its title alone, an existing one is attached from the same footer row, and
 // either is completed or let go here.
 export function NoteTasks({ note, attachable }: Props) {

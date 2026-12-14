@@ -107,7 +107,7 @@ export default function Index({ feed, filters }: Props) {
                     // NOTIF-B20: a changed filter shows the feed's shape until the lines arrive.
                     <Skeleton
                         label={common('loading')}
-                        className="entity-glass glass-static max-w-3xl rounded-2xl border border-border/60 bg-bg/50 p-1.5"
+                        className="entity-surface max-w-3xl rounded-2xl border border-border/60 bg-bg/50 p-1.5"
                     >
                         <SkeletonRows count={6} mark={true} />
                     </Skeleton>
@@ -128,7 +128,7 @@ export default function Index({ feed, filters }: Props) {
                 ) : (
                     <NotificationList
                         notices={visible}
-                        className="entity-glass glass-static max-w-3xl rounded-2xl border border-border/60 bg-bg/50 p-1.5"
+                        className="entity-surface max-w-3xl rounded-2xl border border-border/60 bg-bg/50 p-1.5"
                         onOpen={openNotice}
                     />
                 )}

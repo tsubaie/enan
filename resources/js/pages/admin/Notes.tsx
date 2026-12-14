@@ -132,9 +132,9 @@ function TypesForm({ initial, initialDefault }: { initial: NoteType[]; initialDe
 
     return (
         <div className="grid gap-4">
-            <div className="entity-glass glass-static overflow-x-auto rounded-2xl border border-border/60 bg-bg/50">
+            <div className="entity-surface @container overflow-x-auto rounded-2xl border border-border/60 bg-bg/50">
                 <table className="w-full text-sm">
-                    <thead className="border-b border-text/[0.06] bg-text/[0.02] text-start text-xs font-medium text-text-muted">
+                    <thead className="@max-xl:sr-only border-b border-text/[0.06] bg-text/[0.02] text-start text-xs font-medium text-text-muted">
                         <tr>
                             <th className="px-4 py-2.5 text-start">{t('typeId')}</th>
                             <th className="px-3 py-2.5 text-start">{t('labelEn')}</th>
@@ -145,9 +145,17 @@ function TypesForm({ initial, initialDefault }: { initial: NoteType[]; initialDe
                     </thead>
                     <tbody className="divide-y divide-text/[0.06]">
                         {types.map((type, index) => (
-                            <tr key={type.id} className="transition-colors hover:bg-text/[0.02]">
-                                <td className="px-4 py-2.5 font-mono text-xs text-text-muted">{type.id}</td>
+                            <tr
+                                key={type.id}
+                                className="@max-xl:grid @max-xl:grid-cols-2 @max-xl:py-2 transition-colors hover:bg-text/[0.02]"
+                            >
+                                <td className="@max-xl:col-span-full px-4 py-2.5 font-mono text-xs text-text-muted">
+                                    <bdi dir="ltr">{type.id}</bdi>
+                                </td>
                                 <td className="px-3 py-2">
+                                    <span aria-hidden="true" className="mb-1 block text-xs text-text-muted @xl:hidden">
+                                        {t('labelEn')}
+                                    </span>
                                     <Input
                                         aria-label={`${t('labelEn')} ${type.id}`}
                                         value={type.labels.en ?? ''}
@@ -155,6 +163,9 @@ function TypesForm({ initial, initialDefault }: { initial: NoteType[]; initialDe
                                     />
                                 </td>
                                 <td className="px-3 py-2">
+                                    <span aria-hidden="true" className="mb-1 block text-xs text-text-muted @xl:hidden">
+                                        {t('labelAr')}
+                                    </span>
                                     <Input
                                         dir="rtl"
                                         aria-label={`${t('labelAr')} ${type.id}`}
@@ -163,6 +174,9 @@ function TypesForm({ initial, initialDefault }: { initial: NoteType[]; initialDe
                                     />
                                 </td>
                                 <td className="px-3 py-2">
+                                    <span aria-hidden="true" className="mb-1 block text-xs text-text-muted @xl:hidden">
+                                        {t('enabled')}
+                                    </span>
                                     <Checkbox
                                         aria-label={`${t('enabled')} ${type.id}`}
                                         checked={type.enabled}
@@ -170,6 +184,9 @@ function TypesForm({ initial, initialDefault }: { initial: NoteType[]; initialDe
                                     />
                                 </td>
                                 <td className="px-4 py-2">
+                                    <span aria-hidden="true" className="mb-1 block text-xs text-text-muted @xl:hidden">
+                                        {t('defaultType')}
+                                    </span>
                                     <input
                                         type="radio"
                                         name="defaultType"
@@ -223,7 +240,7 @@ function TemplatesForm({ initial }: { initial: NoteTemplate[] }) {
                     return (
                         <fieldset
                             key={template.id}
-                            className="entity-glass glass-static grid gap-3 rounded-2xl border border-border/60 bg-bg/50 p-4"
+                            className="entity-surface grid gap-3 rounded-2xl border border-border/60 bg-bg/50 p-4"
                         >
                             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-text/[0.06] pb-2.5">
                                 <legend className="rounded-full bg-text/[0.06] px-2.5 py-0.5 font-mono text-xs text-text-muted">

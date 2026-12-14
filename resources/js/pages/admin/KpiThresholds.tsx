@@ -158,7 +158,7 @@ function DirectionCard({
     };
 
     return (
-        <div className="entity-glass glass-static grid content-start gap-3 rounded-2xl border border-border/60 bg-bg/50 p-4">
+        <div className="entity-surface grid content-start gap-3 rounded-2xl border border-border/60 bg-bg/50 p-4">
             <h4 className="text-sm font-medium">{t(higher ? 'thresholdHigher' : 'thresholdLower')}</h4>
             <ul className="grid grid-cols-[minmax(3rem,auto)_auto_minmax(0,1fr)] gap-x-2 gap-y-3 sm:grid-cols-[10rem_minmax(3.5rem,auto)_auto_minmax(0,1fr)] sm:gap-x-3 sm:gap-y-2">
                 {rules.map(({ status, rule }) => (

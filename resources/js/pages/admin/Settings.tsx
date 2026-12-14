@@ -202,7 +202,7 @@ function WallpaperPicker({ value, busy, save }: { value: string; busy: boolean; 
             <div
                 role="radiogroup"
                 aria-label={t('wallpaper')}
-                className="entity-glass glass-static grid grid-cols-2 gap-3.5 rounded-2xl border border-border/60 bg-bg/50 p-4 sm:grid-cols-4"
+                className="entity-surface grid grid-cols-2 gap-3.5 rounded-2xl border border-border/60 bg-bg/50 p-4 sm:grid-cols-4"
             >
                 {wallpapers.map((wallpaper) => {
                     const chosen = value === wallpaper;

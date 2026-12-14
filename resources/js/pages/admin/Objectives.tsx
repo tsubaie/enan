@@ -53,7 +53,7 @@ export default function Objectives({ objectives, settings }: Props) {
                 <Form
                     action="/admin/objectives"
                     method="post"
-                    className="entity-glass glass-static grid gap-3 rounded-2xl border border-border/60 bg-bg/50 p-4"
+                    className="entity-surface grid gap-3 rounded-2xl border border-border/60 bg-bg/50 p-4"
                     options={{ preserveScroll: true, only: ['objectives'] }}
                     resetOnSuccess={true}
                 >

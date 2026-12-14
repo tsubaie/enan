@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 
 import { cn } from '@/lib/cn';
 
@@ -24,8 +24,6 @@ type Props = {
     rtl?: boolean;
 };
 
-const TONES: readonly (Tone | 'series')[] = ['positive', 'caution', 'negative', 'neutral', 'series'];
-
 const toneColors: Record<Tone | 'series', string> = {
     positive: 'var(--color-status-good)',
     caution: 'var(--color-status-warn)',
@@ -42,12 +40,11 @@ const readingAbove = 'fill-text text-[12.5px] font-semibold tabular-nums';
 // About what one character of a figure takes at this size: enough to tell whether it fits its bar.
 const CHARACTER = 6.8;
 
-// Ported from Enan's TrendChart (KPIS-B05): a luminous gradient bar per period for the reading, in
+// Ported from Enan's TrendChart (KPIS-B05): a bar per period for the reading, in
 // the colour of that period's status, and each period's target as a discrete fine dashed tick
 // across its column. Subtle horizontal hairlines anchor the vertical scale; hovering a period
 // softly focuses its column and surfaces its exact figures in the header.
 export function TrendChart({ series, labels, format, formatCompact, tone = 'series', rtl = false }: Props) {
-    const id = useId();
     const [active, setActive] = useState<string | null>(null);
     const compact = formatCompact ?? format;
     const hasTarget = series.some((point) => point.target !== null);
@@ -142,15 +139,6 @@ export function TrendChart({ series, labels, format, formatCompact, tone = 'seri
                 className="h-52 w-full select-none"
                 onMouseLeave={() => setActive(null)}
             >
-                <defs>
-                    {TONES.map((name) => (
-                        <linearGradient key={name} id={`${id}-${name}`} x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="0%" stopColor={toneColors[name]} stopOpacity="0.82" />
-                            <stop offset="55%" stopColor={toneColors[name]} stopOpacity="0.46" />
-                            <stop offset="100%" stopColor={toneColors[name]} stopOpacity="0.14" />
-                        </linearGradient>
-                    ))}
-                </defs>
                 {GRID_STEPS.map((ratio) => {
                     const y = floor - plotHeight * ratio;
 
@@ -192,7 +180,8 @@ export function TrendChart({ series, labels, format, formatCompact, tone = 'seri
                                 <>
                                     <path
                                         d={roundedTopBar(barX, barY, bar, tall, radius)}
-                                        fill={`url(#${id}-${resolvedTone})`}
+                                        fill={toneColors[resolvedTone]}
+                                        fillOpacity={0.32}
                                         data-bar={true}
                                         data-tone={resolvedTone}
                                     />

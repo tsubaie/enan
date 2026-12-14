@@ -172,7 +172,7 @@ function StatTile({
     return (
         <Link
             href={href}
-            className="entity-card entity-glass group flex flex-col justify-between gap-3 rounded-2xl border border-border/60 bg-bg/55 p-4 transition-colors hover:border-accent/35"
+            className="entity-card entity-surface group flex flex-col justify-between gap-3 rounded-2xl border border-border/60 bg-bg/55 p-4 transition-colors hover:border-accent/35"
         >
             <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-medium text-text-muted">{label}</span>
@@ -265,7 +265,7 @@ function SystemHealth({ props }: { props: DashboardProps }) {
                                         ? dateTime(props.last_backup)
                                         : undefined
                                 }
-                                className="entity-card entity-glass group flex h-full items-center gap-3.5 rounded-2xl border border-border/60 bg-bg/55 p-4 transition-colors hover:border-accent/35"
+                                className="entity-card entity-surface group flex h-full items-center gap-3.5 rounded-2xl border border-border/60 bg-bg/55 p-4 transition-colors hover:border-accent/35"
                             >
                                 <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-text/[0.05] text-text-muted">
                                     <Icon className="size-4" strokeWidth={1.75} aria-hidden={true} />

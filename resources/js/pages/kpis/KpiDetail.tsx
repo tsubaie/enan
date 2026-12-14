@@ -79,7 +79,7 @@ export function KpiDetail({ kpi, today, people, objectives, api, me, mentionable
                 )}
                 <KpiSummary kpi={kpi} today={today} />
             </div>
-            <div className="grid gap-6">
+            <div className="grid min-w-0 gap-6">
                 <KpiHeadline kpi={kpi} />
                 <LatestNote kpi={kpi} />
                 <fieldset disabled={readOnly} data-autosave={true} className="grid min-w-0">
@@ -180,7 +180,7 @@ function KpiHeadline({ kpi }: { kpi: KpiRecord }) {
     }
 
     return (
-        <div className="grid justify-items-center gap-4">
+        <div className="grid min-w-0 justify-items-center gap-4">
             <Segmented
                 label={t('measuredAgainst')}
                 value={chosen}
@@ -189,7 +189,7 @@ function KpiHeadline({ kpi }: { kpi: KpiRecord }) {
                     label: labels.period(period, kpi.frequency),
                 }))}
                 onChange={setChosen}
-                className="justify-self-center"
+                className="max-w-full justify-self-center [&>label]:h-auto [&>label]:min-h-8 [&>label]:whitespace-normal [&>label]:text-center"
             />
             <PeriodReading kpi={kpi} view={view} />
         </div>

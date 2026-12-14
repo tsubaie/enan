@@ -34,7 +34,7 @@ const bands: Record<Step, [number, number]> = { backup: [8, 40], switch: [40, 70
 // The updater reads requests every five seconds; a minute without an answer means it is not there.
 const NO_ANSWER_MS = 60_000;
 
-const box = 'entity-glass glass-static rounded-2xl border border-border/60 bg-bg/50 p-5';
+const box = 'entity-surface rounded-2xl border border-border/60 bg-bg/50 p-5';
 
 /** What a version is called: its release, else the start of its image id. */
 function named(image: Image | null | undefined, unknown: string) {

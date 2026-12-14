@@ -91,7 +91,7 @@ export function EntityTable<T extends Entity>(props: Props<T>) {
                                         <th
                                             scope="colgroup"
                                             colSpan={span}
-                                            className="border-b bg-surface-raised/60 px-3 py-1.5 text-start text-[11px] font-semibold tracking-wider text-text-muted uppercase"
+                                            className="border-b bg-surface-raised/60 px-3 py-1.5 text-start text-xs font-medium ltr:tracking-wider text-text-muted uppercase"
                                         >
                                             <span className="flex items-center gap-2">
                                                 {group.heading}

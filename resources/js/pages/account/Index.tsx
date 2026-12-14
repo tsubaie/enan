@@ -32,8 +32,7 @@ type Props = {
     sessions: Session[];
 };
 
-const sheet =
-    'entity-glass glass-static overflow-hidden rounded-2xl border border-border/60 bg-bg/50 divide-y divide-text/[0.06]';
+const sheet = 'entity-surface overflow-hidden rounded-2xl border border-border/60 bg-bg/50 divide-y divide-text/[0.06]';
 const rowClass = 'grid items-center gap-2 px-5 py-3.5 sm:grid-cols-[11rem_minmax(0,1fr)] sm:gap-4';
 const labelClass = 'text-xs font-medium text-text-muted';
 const inlineInput =
@@ -51,7 +50,7 @@ export default function Index({ account, person, preferences, sessions }: Props)
             <Head title={c('account')} />
             <div className="account-page max-w-3xl px-5 py-8 lg:px-8">
                 {/* Profile hero card */}
-                <div className="entity-glass glass-static mb-8 flex flex-wrap items-center gap-4 rounded-2xl border border-border/60 bg-bg/50 p-5">
+                <div className="entity-surface mb-8 flex flex-wrap items-center gap-4 rounded-2xl border border-border/60 bg-bg/50 p-5">
                     <Avatar name={account.name} size="lg" />
                     <div className="min-w-0 flex-1">
                         <p className="text-xs font-medium text-accent">{c('account')}</p>

@@ -109,7 +109,7 @@ function MailServerForm({ status }: { status: Status }) {
             <Form
                 action="/admin/mail"
                 method="put"
-                className="entity-glass glass-static grid gap-4 rounded-2xl border border-border/60 bg-bg/50 p-5"
+                className="entity-surface grid gap-4 rounded-2xl border border-border/60 bg-bg/50 p-5"
                 options={{ preserveScroll: true }}
                 transform={(data) => ({ ...data, port: Number(data.port) })}
             >

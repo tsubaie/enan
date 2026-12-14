@@ -31,7 +31,7 @@ const quietLink =
     'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-normal text-text-muted outline-none transition-colors hover:bg-text/8 hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50';
 
 // COMM-B03: the committee's name and shared property sheet lead; tasks, notes and activity flow
-// naturally underneath—no tabs—using the shared frosted sheet pattern across every module.
+// naturally underneath—no tabs—using the shared sheet pattern across every module.
 export function CommitteeDetail({ committee, today, api }: Props) {
     const t = useTranslations('committees');
     const common = useTranslations('common');
