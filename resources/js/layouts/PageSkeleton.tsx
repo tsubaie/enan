@@ -83,15 +83,13 @@ export function PageSkeleton({ shape, label }: { shape: PageShape; label: string
             <Skeleton label={label} className="mx-auto max-w-[1280px] px-4 pt-8 pb-10 sm:px-6 lg:px-10">
                 <Bar className="h-4 w-40" />
                 <Bar className="mt-3 h-7 w-[32rem] max-w-full" />
-                <div className="mt-10 grid gap-5 lg:mt-8 lg:grid-cols-3">
-                    <Tile className="h-96" />
-                    <div className="grid gap-5 lg:col-span-2">
-                        <Tile className="h-28" />
-                        <div className="grid gap-5 md:grid-cols-2">
-                            <Tile className="h-60" />
-                            <Tile className="h-48" />
-                        </div>
+                <Tile className="mt-6 h-32 sm:h-18" />
+                <div className="mt-6 grid gap-8 lg:grid-cols-[1.55fr_1fr]">
+                    <div>
+                        <Bar className="h-6 w-28" />
+                        <Tile className="mt-4 h-56" />
                     </div>
+                    <Tile className="h-48" />
                 </div>
             </Skeleton>
         );

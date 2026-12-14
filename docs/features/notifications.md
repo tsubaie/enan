@@ -47,7 +47,7 @@ Index `(user_id, read_at, created_at)`. Unique `(user_id, kind, subject_id)` whe
 | NOTIF-B01 | **Who is told.** People are told through the member they are linked to (ADMIN-B06). A person with no member, a person in the trash and a deactivated member get nothing. |
 | NOTIF-B02 | **Never of one's own doing.** Whoever made the change gets no line for it. |
 | NOTIF-B03 | **Repeats.** News that repeats while its line is unread brings that line to the top with the new actor; it does not add a line. Once the line is read, the same news is a new line. |
-| NOTIF-B04 | **The bell** in the header shows how many lines are unread: nothing at zero, `99+` above 99. On a phone, which has no bell, a dot on "More" says some are unread. The number is asked for again every 60 seconds and when the window regains focus. |
+| NOTIF-B04 | **The bell** in the header shows how many lines are unread: nothing at zero, `99+` above 99. The bell stays beside the account in the top bar at every width, including when navigation is collapsed. The number is asked for again every 60 seconds and when the window regains focus. |
 | NOTIF-B05 | **Opening a line** marks it read and opens its record, in one request. |
 | NOTIF-B06 | **A record in the trash.** Its lines are neither shown nor counted, and return if the record is restored. The title shown is the record's name now. |
 | NOTIF-B07 | **The bell's list** shows ten lines, unread first, then newest first, read from the server each time the bell is opened, with "Mark all as read" and a link to the page. |

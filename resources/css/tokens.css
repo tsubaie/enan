@@ -144,66 +144,44 @@
     }
 }
 .dark {
-    /* ADR 0031, the night theme and the default, after Apple's dark materials: a wallpaper
-     behind everything (the drawn indigo of ADR 0031 is retired; Jade is the default, ADR 0037), the page as frosted glass over it, text as white at four
-     strengths rather than four greys, and Apple's system hues for meaning. The glass is a grey frost
-     at 66 %, lighter than the wallpaper the way Apple's is,, so contrast is measured over the peak of a light band before any blur, the worst a
-     reader can meet: there every text token clears 4.5:1 on the canvas, the raised step and an
-     inset sheet (tertiary text 4.6:1, the green ink 11:1, the red ink 4.6:1). The inks are a step lighter than
-     Apple's own marks for that reason; the marks keep Apple's values (status scale below). */
-    --wallpaper-base: #0a0f0b;
-    /* A tile of fractal noise at a few per cent: the frost's texture, invisible as a pattern. Served
-     from public/ because the security policy allows images from the app itself, not data: URLs. */
+    --wallpaper-base: #0c1015;
+    --font-weight-light: 400;
     --frost-grain: url('/frost-grain.svg');
-    /* The wallpaper a page falls back to when it carries no choice, or when an uploaded image cannot
-     be shown (ADR 0037): the default, Jade, over its own near-black green. */
     --wallpaper: url('/wallpapers/jade.jpg');
-    --bg: rgb(10 10 24 / 0.4);
-    --surface: rgb(36 36 40 / 0.7);
-    --raised: rgb(255 255 255 / 0.08);
-    --border: rgb(255 255 255 / 0.14);
-    --text: rgb(255 255 255 / 0.96);
-    --muted-text: rgb(235 235 245 / 0.8);
-    --faint-text: rgb(235 235 245 / 0.72);
-    --accent: #9ad8b4;
-    --accent-soft: rgb(84 170 124 / 0.24);
-    --on-accent: #0b2418;
-    /* The primary action is Apple's own button, as apple.com draws it: a capsule in Apple blue with
-     white text (4.7:1). Apple's lighter hover blue drops below 4.5:1, so hover and press darken a
-     step instead (4.9:1 and 5.6:1). */
-    --primary: #0071e3;
-    --primary-hover: #006edb;
-    --primary-active: #0064c8;
-    --on-primary: #ffffff;
-    --success: #7aeba2;
-    --success-soft: rgb(48 209 88 / 0.18);
-    --warning: #ffc670;
-    --warning-soft: rgb(255 159 10 / 0.2);
-    --danger: #ffa8a1;
-    --danger-soft: rgb(255 69 58 / 0.2);
-    /* A mark needs 3:1 and a word needs 4.5:1: the dot, the spark, the columns and the arc take
-     Apple's system green, orange and red; the word beside them takes the lighter ink. */
-    --status-good: #30d158;
-    --status-warn: #ff9f0a;
-    --status-bad: #ff453a;
-    --status-good-ink: #7aeba2;
-    --status-warn-ink: #ffc670;
-    --status-bad-ink: #ffa8a1;
-    /* The record panel's and the sheets' frosted fill: dense enough that muted text clears 4.5:1
-     over a white page under the light scrim and the sheen (#166). */
-    --sheet-glass: rgb(36 36 40 / 0.76);
-    --shadow-panel: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 24px 60px -24px rgb(0 0 0 / 0.7);
+    --bg: #101419;
+    --surface: #191f26;
+    --raised: rgb(195 212 228 / 0.09);
+    --border: rgb(185 202 218 / 0.14);
+    --text: #f1f3f5;
+    --muted-text: #adb7c4;
+    --faint-text: #98a5b4;
+    --accent: #d6bc86;
+    --accent-soft: rgb(214 188 134 / 0.12);
+    --on-accent: #221c10;
+    --primary: #f1f3f5;
+    --primary-hover: #ffffff;
+    --primary-active: #d7dce2;
+    --on-primary: #101419;
+    --success: #65c59b;
+    --success-soft: rgb(101 197 155 / 0.13);
+    --warning: #e8b866;
+    --warning-soft: rgb(232 184 102 / 0.13);
+    --danger: #f28b82;
+    --danger-soft: rgb(242 139 130 / 0.12);
+    --status-good: var(--success);
+    --status-warn: var(--warning);
+    --status-bad: var(--danger);
+    --status-good-ink: var(--success);
+    --status-warn-ink: var(--warning);
+    --status-bad-ink: var(--danger);
+    --sheet-glass: rgb(25 31 38 / 0.97);
+    --shadow-panel: 0 12px 36px -18px rgb(0 0 0 / 0.6);
     --shadow-slideover: 0 0 1px rgb(255 255 255 / 0.12), 0 0 60px -10px rgb(0 0 0 / 0.75);
-    --scrim: rgb(5 5 15 / 0.6);
-    --elevated: #232326;
-    /* The page card is the same frost as the menu (ADR 0031: the maintainer's call, over Apple's
-     advice to keep content off glass; contrast is measured at the brightest point regardless). */
-    --canvas: rgb(36 36 40 / 0.7);
-    /* On glass a row brightens rather than darkens, the way a sidebar does on Apple's platforms: a
-     faint white wash under the pointer, a stronger one under the current entry, no outline. A
-     dark fill on glass reads as a hole punched in it. */
-    --nav-hover: rgb(255 255 255 / 0.07);
-    --nav-selected: rgb(255 255 255 / 0.13);
+    --scrim: rgb(4 10 19 / 0.65);
+    --elevated: #222a33;
+    --canvas: var(--bg);
+    --nav-hover: rgb(192 214 240 / 0.08);
+    --nav-selected: color-mix(in oklab, var(--accent) 15%, transparent);
     color-scheme: dark;
 }
 /* The capsule under the chosen one of a few side-by-side choices (useGlide): it sits behind the
@@ -240,7 +218,7 @@
 :is([data-slot='select-item'], [data-slot='combobox-item'], [data-slot='dropdown-menu-item']),
 [data-slot='dialog-content']
     :is(input, [data-slot='select-trigger'], button[data-slot='button']:not(.bg-primary), label) {
-    font-weight: 300;
+    font-weight: var(--font-weight-light);
 }
 /* The list bar's controls are a compact step with a pointer: 32 px tall, 13 px labels and 14 px
    icons, so search, sort and filter sit quietly beside the page title rather than matching its
@@ -415,15 +393,15 @@ html.dark[data-wallpaper='sky'] {
 html.dark[data-wallpaper='custom'] {
     background-image: var(--wallpaper-image, var(--wallpaper));
 }
-/* ADR 0037: the accent follows the wallpaper. The page carries the wallpaper's accent for both
-   themes on <html> (computed once for the built-ins, at upload for an image); each theme takes its
-   own, and a page without them keeps the sage of ADR 0036. */
-html[data-wallpaper] {
+/* Jade uses the default gold accent at night. Other wallpaper choices retain their own accents. */
+html:not(.dark)[data-wallpaper] {
     --accent: var(--wallpaper-accent-paper, #2e6b54);
     --accent-soft: var(--wallpaper-accent-soft-paper, #e1eee6);
     --on-accent: var(--wallpaper-on-accent-paper, #ffffff);
 }
-html.dark[data-wallpaper] {
+html.dark[data-wallpaper]:not([data-wallpaper='jade']) {
+    --bg: rgb(16 20 25 / 0.65);
+    --canvas: rgb(16 20 25 / 0.86);
     --accent: var(--wallpaper-accent-night, #9ad8b4);
     --accent-soft: var(--wallpaper-accent-soft-night, rgb(84 170 124 / 0.24));
     --on-accent: var(--wallpaper-on-accent-night, #0b2418);
@@ -538,10 +516,10 @@ html[data-wallpaper='sky'] {
    the bands of light into soft clouds and a faint grain that makes it read as frosted rather than
    tinted. The page card takes the same frost as the menu, by the maintainer's choice. Menus, selects and dialogs are controls, so they take a light glass; the list bar is
    the page's scroll edge effect, a light blur over the rows that pass beneath it. */
-.dark .app-sidebar {
+.dark .auth-glass {
     background:
         radial-gradient(130% 28% at 50% 0%, color-mix(in oklch, var(--color-accent) 6%, transparent), transparent 75%),
-        var(--frost-grain), rgb(36 36 42 / 0.26);
+        var(--frost-grain), rgb(8 16 27 / 0.82);
     backdrop-filter: blur(48px) saturate(140%);
     box-shadow: var(--shadow-panel);
 }
@@ -972,13 +950,8 @@ mark.mention-typed button:hover {
 /* A reader who has asked the system for less transparency gets the same theme on solid ground. */
 @media (prefers-reduced-transparency: reduce) {
     .dark {
-        --bg: #0e130f;
-        --surface: #1e1e21;
-        --raised: #2a2a2e;
-        --border: #3a3a3f;
-        --elevated: #2a2a2e;
-        --canvas: #1a1a1c;
-        --status-bad: #ff6961;
+        --raised: #29313b;
+        --border: #39434f;
     }
     html.dark {
         background-image: none;
@@ -1026,11 +999,6 @@ mark.mention-typed button:hover {
     body {
         margin: 0;
         color: var(--text);
-        /* ADR 0032: Inter first, then Noto Sans Arabic. Inter has no Arabic glyphs, so every Arabic
-       character falls through to Noto, while Latin stays in Inter (Noto carries Latin glyphs of its
-       own, so the order is what keeps English in Inter). Inter is named on its own, without the
-       Arial-based fallback face next/font pairs with it: that face covers Arabic and would catch
-       every Arabic character before Noto. */
         font-family:
             'Inter',
             var(--font-arabic-custom,) var(--font-arabic),
@@ -1357,20 +1325,6 @@ mark.mention-typed button:hover {
 .plaintext {
     unicode-bidi: plaintext;
 }
-/* ADR 0030: the shell's one flourish. A faint wash of the marker hue falls from behind the brand
-   and is gone before the first destination ends, so the rail has depth without a drawn edge or a
-   decoration. It is a background on the ground token, so it follows both themes. */
-.app-sidebar {
-    background:
-        radial-gradient(130% 28% at 50% 0%, color-mix(in oklch, var(--color-accent) 9%, transparent), transparent 75%),
-        var(--color-bg);
-}
-/* ADR 0030: the page canvas, lifted off the frame the menu belongs to. */
-@media (min-width: 1024px) {
-    .app-canvas {
-        box-shadow: var(--shadow-panel);
-    }
-}
 /* Secondary controls unfold on hover or focus where a pointer can hover; touch sees them always. */
 @media (hover: hover) {
     .hover-reveal-target {
@@ -1400,6 +1354,18 @@ mark.mention-typed button:hover {
    rise out of a soft blur — and nothing else on the page moves on arrival. The tiles, the strip
    and the marks are at rest from the first frame, so the one moment that moves is the one that
    matters. `backwards` holds it at its start state until it runs. */
+.dark .app-sidebar {
+    background-color: var(--wallpaper-base);
+}
+.dark .app-canvas:has(.home-page)::before {
+    background: var(--canvas);
+    backdrop-filter: none;
+}
+.home-page :is(button, a):focus-visible,
+#desktop-links a:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
 .home-headline {
     animation: home-headline var(--duration-enter) var(--ease-rise) backwards;
 }
@@ -1999,13 +1965,13 @@ mark.mention-typed button:hover {
     background: var(--color-bg);
     box-shadow: var(--shadow-panel);
 }
-/* The night bar is the .app-sidebar recipe — the grain, a clear tint and the heavy blur — a step
+/* The night bar uses the sign-in tint — the grain, a clear tint and the heavy blur — a step
    denser because it floats over rows rather than the wallpaper, with the lit top rim the other
    floating glass carries. */
 .dark .mobile-navigation {
     background:
         radial-gradient(120% 60% at 50% 0%, color-mix(in oklch, var(--color-accent) 6%, transparent), transparent 75%),
-        var(--frost-grain), rgb(36 36 42 / 0.64);
+        var(--frost-grain), rgb(10 19 32 / 0.95);
     backdrop-filter: blur(48px) saturate(140%);
     border-color: rgb(255 255 255 / 0.12);
     box-shadow:
@@ -2302,30 +2268,6 @@ progress::-moz-progress-bar {
     border-radius: 9999px;
     background: currentColor;
 }
-/* List pages are nearly see-through: on a page of records the page card keeps only a light tint
-   and a soft blur, so the wallpaper shows behind the list and the cards stand out on it as glass.
-   The views rail is its own lighter glass, clearer than a solid panel and less clear than a card.
-   Other pages keep the frosted card. */
-.dark .app-canvas:has(:is(.entity-page, .account-page))::before {
-    background-color: rgb(24 24 32 / 0.48);
-    backdrop-filter: blur(16px) saturate(120%);
-}
-/* Over a light wallpaper (`data-wallpaper-tone`: a built-in's own, or the tone measured from an
-   uploaded image) the list side takes the menu's own frost (its tint, blur and grain), so the two
-   panels read as the same light glass rather than a white menu beside a grey page. */
-html.dark[data-wallpaper-tone='light'] .app-canvas:has(:is(.entity-page, .account-page))::before {
-    background-color: rgb(36 36 42 / 0.26);
-    background-image: var(--frost-grain);
-    backdrop-filter: blur(48px) saturate(140%);
-}
-/* The administration pages sit on the menu's own frost: its tint, its grain and its blur, so the
-   page card and the menu beside it read as one sheet of glass. The card keeps its edge and panel
-   shadow; only the layer beneath it changes, so the sticky bars inside still frost over the wallpaper. */
-.dark .app-canvas:has(.admin-page)::before {
-    background-color: rgb(36 36 42 / 0.26);
-    background-image: var(--frost-grain);
-    backdrop-filter: blur(48px) saturate(140%);
-}
 /* An Administration page's sections stand apart, each under a heading of the text's own size, as
    the original's do; a record's sections are spaced by the record instead. */
 .admin-page section[aria-labelledby] {
@@ -2339,7 +2281,7 @@ html.dark[data-wallpaper-tone='light'] .app-canvas:has(:is(.entity-page, .accoun
     color: var(--color-text);
 }
 .dark .entity-rail {
-    background-color: rgb(30 30 38 / 0.12);
+    background-color: rgb(19 30 45 / 0.8);
     background-image: var(--frost-grain);
     backdrop-filter: blur(40px) saturate(140%);
 }
@@ -2355,7 +2297,7 @@ html.dark[data-wallpaper-tone='light'] .app-canvas:has(:is(.entity-page, .accoun
     position: relative;
     isolation: isolate;
     border-color: rgb(255 255 255 / 0.08);
-    background-color: rgb(30 30 38 / 0.16);
+    background-color: var(--surface);
     background-image:
         radial-gradient(
             55% 85% at var(--tile-wash-at),
@@ -2377,7 +2319,7 @@ html.dark[data-wallpaper-tone='light'] .app-canvas:has(:is(.entity-page, .accoun
    ground for contrast, and only the row under the pointer changes, not the panel. */
 .dark .entity-table-frame {
     border-color: rgb(255 255 255 / 0.08);
-    background-color: rgb(30 30 38 / 0.12);
+    background-color: rgb(19 30 45 / 0.8);
     background-image: var(--frost-grain);
     backdrop-filter: blur(40px) saturate(140%);
 }
@@ -2396,7 +2338,7 @@ html.dark[data-wallpaper-tone='light'] .app-canvas:has(:is(.entity-page, .accoun
     .dark .entity-glass:not(.glass-static):hover {
         translate: none;
         border-color: rgb(255 255 255 / 0.16);
-        background-color: rgb(42 42 54 / 0.24);
+        background-color: var(--elevated);
         box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.1);
     }
 }
@@ -2406,7 +2348,7 @@ html.dark[data-wallpaper-tone='light'] .app-canvas:has(:is(.entity-page, .accoun
 }
 .dark .entity-glass[data-current] {
     border-color: color-mix(in oklch, var(--color-accent) 42%, transparent);
-    background-color: color-mix(in oklch, var(--color-accent) 9%, rgb(30 30 38 / 0.24));
+    background-color: color-mix(in oklch, var(--color-accent) 9%, var(--surface));
     box-shadow: inset 0 1px 0 color-mix(in oklch, var(--color-accent) 20%, transparent);
 }
 /* The light behind the arc, in the status colour, and a faint glow along the arc itself. */
@@ -2448,29 +2390,13 @@ html.dark[data-wallpaper-tone='light'] .app-canvas:has(:is(.entity-page, .accoun
         background-image: none;
         backdrop-filter: none;
     }
-    .dark .app-canvas:has(:is(.entity-page, .account-page))::before {
-        background-color: var(--canvas);
-    }
-    .dark .app-canvas:has(.admin-page)::before {
-        background-color: var(--canvas);
-        backdrop-filter: none;
-    }
 }
-/* The sign-in pages (login, setup, recovery; AuthForm). The form is one pane of the side menu's
-   own material, copied from `.app-sidebar` value for value rather than a recipe of its own: on
-   paper the ground with the accent's faint wash, at night the clear grey tint, the grain and the
-   heavy blur over the wallpaper, with the panel shadow's lit top edge. */
+
 .auth-glass {
     background:
         radial-gradient(130% 28% at 50% 0%, color-mix(in oklch, var(--color-accent) 9%, transparent), transparent 75%),
         var(--color-bg);
     box-shadow: var(--shadow-panel);
-}
-.dark .auth-glass {
-    background:
-        radial-gradient(130% 28% at 50% 0%, color-mix(in oklch, var(--color-accent) 6%, transparent), transparent 75%),
-        var(--frost-grain), rgb(36 36 42 / 0.26);
-    backdrop-filter: blur(48px) saturate(140%);
 }
 /* An uploaded wallpaper is served only to a signed-in reader, so a signed-out visitor's request for
    it is refused. Behind the sign-in pages the drawn wallpaper is laid under the image, so a refused
@@ -2485,23 +2411,6 @@ html.dark[data-wallpaper='custom']:has(.auth-page) {
         backdrop-filter: none;
     }
 }
-/* Home (HOME-B15). The page sits on the list pages' see-through canvas, so its tiles read as the
-   same glass over the wallpaper as the cards on Tasks and the tiles on KPIs. Hover is the shared
-   one: a tile is not a control and is `.glass-static`; its rows take the panel-row wash. */
-.dark .app-canvas:has(.home-page)::before {
-    background-color: rgb(24 24 32 / 0.48);
-    backdrop-filter: blur(16px) saturate(120%);
-}
-html.dark[data-wallpaper-tone='light'] .app-canvas:has(.home-page)::before {
-    background-color: rgb(36 36 42 / 0.26);
-    background-image: var(--frost-grain);
-    backdrop-filter: blur(48px) saturate(140%);
-}
-@media (prefers-reduced-transparency: reduce) {
-    .dark .app-canvas:has(.home-page)::before {
-        background-color: var(--canvas);
-    }
-}
 /* Global search palette (SEARCH-B08): frosted glass with subtle specular edge and accent glow. */
 .search-palette {
     box-shadow: var(--shadow-slideover);
@@ -2509,7 +2418,7 @@ html.dark[data-wallpaper-tone='light'] .app-canvas:has(.home-page)::before {
 .dark .search-palette {
     background:
         radial-gradient(120% 24% at 50% 0%, color-mix(in oklch, var(--color-accent) 9%, transparent), transparent 72%),
-        var(--frost-grain), rgb(30 30 36 / 0.78);
+        var(--frost-grain), var(--sheet-glass);
     backdrop-filter: blur(48px) saturate(145%);
     box-shadow:
         inset 0 1px 0 rgb(255 255 255 / 0.16),

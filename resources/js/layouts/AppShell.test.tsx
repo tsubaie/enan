@@ -1,4 +1,4 @@
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useCallback, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
@@ -96,4 +96,30 @@ describe('AppShell polling', () => {
         );
         expect(poll.options?.()).toEqual({ only: ['nav'] });
     });
+});
+
+it('HOME-B15: collapsing navigation keeps all six destinations available', () => {
+    render(
+        <AppShell>
+            <p>Home</p>
+        </AppShell>,
+    );
+    const sidebar = within(screen.getByRole('complementary'));
+    fireEvent.click(sidebar.getByRole('button', { name: 'Collapse navigation' }));
+    expect(within(sidebar.getByRole('navigation')).getAllByRole('link')).toHaveLength(6);
+    expect(sidebar.getByRole('link', { name: 'People' }).getAttribute('href')).toBe('/people');
+    fireEvent.click(sidebar.getByRole('button', { name: 'Expand navigation' }));
+    expect(sidebar.getByRole('button', { name: 'Collapse navigation' }).getAttribute('aria-expanded')).toBe('true');
+});
+
+it('NOTIF-B04: the top bar keeps unread notifications and the named account available with navigation collapsed', () => {
+    render(
+        <AppShell>
+            <p>Home</p>
+        </AppShell>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse navigation' }));
+    const bar = within(screen.getByRole('banner'));
+    expect(bar.getByRole('button', { name: 'Notifications, one unread' })).toBeTruthy();
+    expect(bar.getByRole('button', { name: 'Account, Ali' }).textContent).toContain('Ali');
 });

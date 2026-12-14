@@ -1,34 +1,59 @@
-import { Head, Link } from '@inertiajs/react';
-import { CirclePlus } from 'lucide-react';
-import { Fragment, type ReactNode } from 'react';
+import { Head, Link, usePage } from '@inertiajs/react';
+import { CalendarDays, ClockAlert, ListChecks, Plus, Target, UsersRound } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useFormatter, useLocale, useTranslations } from 'use-intl';
 
 import { buttonClass } from '@/components/Button';
 import { AppShell } from '@/layouts/AppShell';
 import { cn } from '@/lib/cn';
 import { atUtc } from '@/lib/days';
+import { useCount } from '@/lib/format';
+import type { SharedProps } from '@/types/shared';
 
-import { Actions, itemsOf, Stream, Week, type StreamKey } from './home/Tiles';
+import { Actions, itemsOf, Stream, Week } from './home/Tiles';
 import { links, type HomeSummary } from './home/types';
 
-// Ported from Enan's HomePage: the day and what needs the principal, the week ahead, the Actions
-// tile and the sections in the order the principal asks; an empty section joins one quiet line.
-type Props = {
-    /** The workspace's calendar day, `YYYY-MM-DD`. */
-    today: string;
-    home: HomeSummary;
-};
+type Props = { today: string; home: HomeSummary };
 
-const page = 'home-page mx-auto max-w-[1280px] px-4 pt-8 pb-10 sm:px-6 lg:px-10 lg:pt-8 lg:pb-5';
+const sections = [
+    { key: 'today', icon: ListChecks, tone: 'text-text' },
+    { key: 'overdue', icon: ClockAlert, tone: 'text-danger' },
+    { key: 'waiting', icon: UsersRound, tone: 'text-text' },
+    { key: 'kpis', icon: Target, tone: 'text-warning' },
+] as const;
+const context = ['committees', 'notes'] as const;
+type Focus = (typeof sections)[number]['key'];
 
-// HOME-B07: who to chase, what moved, the bodies carrying work, then their own recent writing.
-const gridOrder: StreamKey[] = ['waiting', 'kpis', 'committees', 'notes'];
-
-export default function Home({ today, home }: Props) {
+export default function Home({ today, home: summary }: Props) {
+    // After the workspace cutoff, the overdue query already includes everything due today.
+    const home =
+        summary.today.items[0]?.band === 'overdue' ? { ...summary, today: { count: 0, stale: 0, items: [] } } : summary;
     const t = useTranslations('home');
     const common = useTranslations('common');
     const format = useFormatter();
-    // The workspace's day, the one the week and the counts below are reckoned in...
+    const count = useCount();
+    const locale = useLocale();
+    const name = usePage<SharedProps>().props.user?.name.trim();
+    const [selected, select] = useState<Focus | null>(null);
+    const focus =
+        selected ??
+        (home.overdue.count || home.today.count
+            ? null
+            : home.kpis.count
+              ? 'kpis'
+              : home.waiting.count
+                ? 'waiting'
+                : null);
+    const [greeting, setGreeting] = useState<'welcome' | 'morning' | 'afternoon' | 'evening'>('welcome');
+    useEffect(() => {
+        const hour = new Date().getHours();
+        setGreeting(hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening');
+    }, [today]);
+    const list = new Intl.ListFormat(locale, { type: 'conjunction' });
+    const highlights = (['today', 'overdue', 'kpis'] as const)
+        .filter((key) => home[key].count > 0)
+        .map((key) => t(`headline_${key}`, { count: home[key].count }));
+    const empty = context.filter((key) => !itemsOf(home, key)).map((key) => t(`quiet_${key}`));
     const date = format.dateTime(atUtc(today), {
         timeZone: 'UTC',
         weekday: 'long',
@@ -41,21 +66,85 @@ export default function Home({ today, home }: Props) {
     return (
         <>
             <Head title={common('brand')} />
-            <div className={page}>
-                <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-5">
-                    <div className="min-w-0 max-w-2xl">
-                        <p className="text-sm text-text-muted">{date}</p>
-                        <h1 className="home-headline mt-3 text-start text-title leading-snug font-light text-balance">
-                            <Headline home={home} />
-                        </h1>
-                    </div>
-                    {/* HOME-B16: one quick capture, the task list's own create sheet. */}
-                    <Link href={links.addTask} className={buttonClass()}>
-                        <CirclePlus className="size-4" aria-hidden={true} />
+            <div className="home-page mx-auto max-w-7xl px-4 py-4 sm:px-8 sm:py-6 xl:px-12">
+                <header className="relative isolate grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 overflow-hidden rounded-3xl border bg-surface p-4 sm:px-7 sm:py-5">
+                    <Dunes />
+                    <p className="col-span-2 flex items-center gap-2 text-sm text-text-muted">
+                        <CalendarDays className="size-4 text-accent" aria-hidden />
+                        {date}
+                    </p>
+                    <h1 className="home-headline text-2xl leading-relaxed font-semibold wrap-anywhere sm:text-3xl sm:leading-relaxed">
+                        {name ? t(greeting, { name }) : t('title')}
+                    </h1>
+                    <Link href={links.addTask} className={cn(buttonClass(), 'h-11 px-3 sm:px-5 rtl:text-nav')}>
+                        <Plus aria-hidden />
                         {t('addTask')}
                     </Link>
+                    <p className="col-span-2 text-base leading-relaxed text-text-muted rtl:text-[17px]">
+                        {highlights.length ? t('summary', { items: list.format(highlights) }) : t('headline_clear')}
+                    </p>
                 </header>
-                <Board home={home} today={today} />
+                <div
+                    role="group"
+                    aria-label={t('overview')}
+                    className="mt-4 grid grid-cols-2 gap-2 sm:mt-5 sm:grid-cols-4 sm:gap-4"
+                >
+                    {sections.map(({ key, icon: Icon, tone }) => {
+                        const total = home[key].count;
+                        return (
+                            <button
+                                key={key}
+                                type="button"
+                                aria-pressed={focus === key}
+                                aria-controls="briefing"
+                                aria-label={count(total) + ' ' + t(key)}
+                                onClick={() => select(selected === key ? null : key)}
+                                className="flex min-w-0 items-center justify-center gap-3 rounded-2xl border bg-surface px-2 py-2.5 sm:py-4 text-start transition-colors hover:border-accent/60 aria-pressed:bg-accent-soft aria-pressed:ring-1 aria-pressed:ring-accent aria-pressed:ring-inset sm:gap-4 sm:px-3"
+                            >
+                                <span className="flex min-w-0 items-center gap-2 text-sm font-medium text-text-muted rtl:text-base">
+                                    <Icon
+                                        className={cn('hidden size-5 shrink-0 lg:block', total > 0 && tone)}
+                                        aria-hidden
+                                    />
+                                    {t(key)}
+                                </span>
+                                <span
+                                    className={cn(
+                                        'order-first text-2xl font-semibold tabular-nums sm:text-3xl',
+                                        total ? tone : 'text-text-muted',
+                                    )}
+                                >
+                                    {count(total)}
+                                </span>
+                            </button>
+                        );
+                    })}
+                </div>
+                <div className="mt-4 grid items-start gap-4 sm:mt-5 sm:gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(19rem,1fr)] xl:gap-6">
+                    <div id="briefing" className="peer min-w-0 empty:hidden" aria-live="polite">
+                        {focus && !home[focus].count ? (
+                            <p className="rounded-2xl border bg-surface p-5 text-text-muted first-letter:uppercase">
+                                {t(`quiet_${focus}`)}
+                            </p>
+                        ) : focus === 'waiting' || focus === 'kpis' ? (
+                            <Stream section={focus} home={home} today={today} />
+                        ) : home.overdue.count || home.today.count ? (
+                            <Actions home={home} today={today} filter={focus} />
+                        ) : null}
+                    </div>
+                    <div className="grid min-w-0 gap-4 sm:gap-5 lg:peer-empty:col-span-2">
+                        <Week home={home} today={today} />
+                        {context.map(
+                            (section) =>
+                                itemsOf(home, section) > 0 && (
+                                    <Stream key={section} section={section} home={home} today={today} />
+                                ),
+                        )}
+                        {empty.length > 0 && (
+                            <p className="text-sm text-text-muted first-letter:uppercase">{list.format(empty)}.</p>
+                        )}
+                    </div>
+                </div>
             </div>
         </>
     );
@@ -63,128 +152,23 @@ export default function Home({ today, home }: Props) {
 
 Home.layout = (page: ReactNode) => <AppShell>{page}</AppShell>;
 
-// HOME-B07: every number in the headline is one the reader finds below it, each a link into that work.
-const parts = [
-    { key: 'today', label: 'headline_today', href: links.today },
-    { key: 'overdue', label: 'headline_overdue', href: links.overdue },
-    { key: 'kpis', label: 'headline_kpis', href: links.kpis },
-] as const;
-
-function Headline({ home }: { home: HomeSummary }) {
-    const t = useTranslations('home');
-    const locale = useLocale();
-    const counted = parts.filter(({ key }) => home[key].count > 0);
-
-    if (counted.length === 0) {
-        return t('headline_clear');
-    }
-
-    const total = counted.reduce((sum, { key }) => sum + home[key].count, 0);
-    // Joined the way the reader's language joins a list; placeholders are swapped back for links.
-    const joined = new Intl.ListFormat(locale, { type: 'conjunction' }).formatToParts(
-        counted.map((_, index) => String(index)),
-    );
-
+function Dunes() {
     return (
-        <>
-            {joined.map((part, index) => {
-                const entry = part.type === 'element' ? counted[Number(part.value)] : undefined;
-
-                return entry ? (
-                    <Link
-                        key={entry.key}
-                        href={entry.href}
-                        className="underline-offset-4 transition-colors duration-150 hover:underline"
-                    >
-                        {t.rich(entry.label, {
-                            count: home[entry.key].count,
-                            n: (chunks) => <span className="font-normal text-accent tabular-nums">{chunks}</span>,
-                        })}
-                    </Link>
-                ) : (
-                    <Fragment key={`sep-${index}`}>{part.value}</Fragment>
-                );
-            })}{' '}
-            {t('headline_tail', { count: total })}
-        </>
-    );
-}
-
-// HOME-B07, B15: one grid of three columns from 1024 px; Actions runs down the first column beside
-// every row, the week across the other two, the remaining tiles two to a row under it. An odd last
-// tile takes the whole row.
-const actionSpan: Record<number, string> = {
-    1: 'lg:row-span-1',
-    2: 'lg:row-span-2',
-    3: 'lg:row-span-3',
-    4: 'lg:row-span-4',
-};
-const lgSpan: Record<number, string> = { 1: 'lg:col-span-1', 2: 'lg:col-span-2', 3: 'lg:col-span-3' };
-
-function tileSpan(index: number, count: number, perRow: number) {
-    const spare = count % perRow;
-    const last = index === count - 1;
-    let lg = 1;
-
-    if (spare === 1 && last) {
-        lg = perRow;
-    } else if (spare === 2 && perRow === 3 && index === count - 2) {
-        lg = 2;
-    }
-
-    return cn(last && count % 2 === 1 && 'md:col-span-2', lgSpan[lg]);
-}
-
-function Board({ home, today }: { home: HomeSummary; today: string }) {
-    const working = home.overdue.count + home.today.count > 0;
-    const tiles = gridOrder.filter((section) => itemsOf(home, section) > 0);
-    const quiet = [
-        ...(working ? [] : ['quiet_actions' as const]),
-        ...gridOrder.filter((section) => itemsOf(home, section) === 0).map((section) => `quiet_${section}` as const),
-    ];
-    const perRow = working ? 2 : 3;
-    const rows = 1 + Math.ceil(tiles.length / perRow);
-
-    return (
-        <>
-            <div className="home-column mt-10 grid grid-cols-[minmax(0,1fr)] gap-5 md:grid-cols-[repeat(2,minmax(0,1fr))] lg:mt-8 lg:auto-rows-fr lg:grid-cols-[repeat(3,minmax(0,1fr))] lg:grid-rows-[auto]">
-                {working && (
-                    <Actions
-                        home={home}
-                        today={today}
-                        className={cn('md:col-span-2 lg:col-span-1', actionSpan[rows])}
-                    />
-                )}
-                <Week
-                    home={home}
-                    today={today}
-                    className={cn('self-start md:col-span-2', !working && 'lg:col-span-3')}
+        <svg
+            aria-hidden
+            viewBox="0 0 760 200"
+            preserveAspectRatio="none"
+            className="pointer-events-none absolute inset-y-0 end-0 -z-10 h-full w-3/5 text-accent opacity-20 rtl:-scale-x-100"
+        >
+            {Array.from({ length: 16 }, (_, index) => (
+                <path
+                    key={index}
+                    d={`M0 208 C240 210 310 ${20 + index * 7} 480 ${108 + index * 4} S650 ${176 - index * 6} 770 ${34 - index * 2}`}
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="0.8"
                 />
-                {tiles.map((section, index) => (
-                    <Stream
-                        key={section}
-                        section={section}
-                        home={home}
-                        today={today}
-                        className={tileSpan(index, tiles.length, perRow)}
-                    />
-                ))}
-            </div>
-            <QuietLine keys={quiet} />
-        </>
+            ))}
+        </svg>
     );
-}
-
-// HOME-B02: the sections with nothing in them, said once, as one sentence.
-function QuietLine({ keys }: { keys: `quiet_${'actions' | StreamKey}`[] }) {
-    const t = useTranslations('home');
-    const locale = useLocale();
-
-    if (keys.length === 0) {
-        return null;
-    }
-
-    const text = new Intl.ListFormat(locale, { type: 'conjunction' }).format(keys.map((key) => t(key)));
-
-    return <p className="home-quiet mt-6 text-sm font-light text-text-muted first-letter:uppercase">{text}.</p>;
 }
