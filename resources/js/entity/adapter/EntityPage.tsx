@@ -25,27 +25,14 @@ import {
 } from '../core/EntityStates';
 import { EntityFacets } from '../core/EntityFacets';
 import { EntitySurface } from '../core/EntitySurface';
-import { EntityTable } from '../core/EntityTable';
 import { EntitySort, EntityToolbar, RailCreate, facetCount, narrowed } from '../core/EntityToolbar';
 import { EntityViewSummary, EntityViews } from '../core/EntityViews';
-import type {
-    BulkAction,
-    Column,
-    CreateApi,
-    Entity,
-    Facet,
-    Group,
-    RecordApi,
-    Revised,
-    SortOption,
-    View,
-} from '../core/types';
+import type { BulkAction, CreateApi, Entity, Facet, Group, RecordApi, Revised, SortOption, View } from '../core/types';
 import { panelKey, readReturn } from '../core/url-state';
 import { useSelection } from '../core/use-selection';
 import { useStaleList } from './stale-list';
 import { useBreakpoint } from './useBreakpoint';
 import { useBulkRemove } from './useBulkRemove';
-import { useLayout } from './useLayout';
 import { useListState, type AppliedFilters } from './useListState';
 import { useReturnLabel } from './useReturnTo';
 import { useNeighbours } from './useNeighbours';
@@ -53,7 +40,7 @@ import { usePanelState } from './usePanelState';
 import { useRecord, type Leave } from './useRecord';
 
 type Props<T extends Entity, D extends Revised, P> = {
-    /** Names the module where the reader's layout choice is remembered. */
+    /** Identifies the module on the list and its filter sheet. */
     module: string;
     title: string;
     /** The name of the page prop that holds the list, which "Show more" reloads. */
@@ -94,8 +81,6 @@ type Props<T extends Entity, D extends Revised, P> = {
     mode?: { key: string; label: string; options: { value: string; label: string }[]; aside?: ReactNode };
     /** How many rows the first page holds, so a refresh knows whether it would drop loaded ones. */
     pageSize?: number;
-    /** EP-B29: declaring columns offers the table layout. */
-    columns?: Column<T>[];
     /**
      * Offers "Move to trash" for selected rows: where the operation is posted, and what its Undo
      * toast says. Left out in a view whose rows are already in the trash.
@@ -166,9 +151,6 @@ export function EntityPage<T extends Entity, D extends Revised, P extends object
     const move = useNeighbours(props.items, moves.state.panel, panel.open, scroll);
     const bulkActions = useBulkActions(props);
     const selectable = bulkActions.length > 0;
-    const layouts = useLayout(props.module);
-    // A table cannot be read on a phone, whatever the address or the last choice says.
-    const table = desktop && props.columns !== undefined && layouts.layout === 'table';
     const selection = selectable && chosen.selecting ? chosen : undefined;
 
     const [filtersOpen, setFiltersOpen] = useState(false);
@@ -240,7 +222,6 @@ export function EntityPage<T extends Entity, D extends Revised, P extends object
                             openFilters={() => setFiltersOpen(true)}
                             facets={facets.length > 0}
                             back={panelKey(state) === null ? listBack : undefined}
-                            layout={props.columns ? { value: layouts.layout, set: layouts.setLayout } : undefined}
                             selection={
                                 selectable
                                     ? {
@@ -302,47 +283,29 @@ export function EntityPage<T extends Entity, D extends Revised, P extends object
                                     )
                                 }
                             >
-                                {table && props.columns && props.items.length > 0 ? (
-                                    <EntityTable
-                                        title={props.title}
-                                        items={props.items}
-                                        columns={props.columns}
-                                        current={state.panel}
-                                        sort={list.state.sort}
-                                        changeSort={(sort) => list.change({ sort })}
-                                        group={grouped ? props.group : undefined}
-                                        partial={total !== undefined && props.items.length < total}
-                                        pending={list.pending}
-                                        selection={selection}
-                                        lead={props.rowAction}
-                                        name={props.name}
-                                        open={panel.open}
-                                    />
-                                ) : (
-                                    <EntityList
-                                        items={props.items}
-                                        current={state.panel}
-                                        row={props.row}
-                                        lead={props.rowAction}
-                                        tiles={props.tiles}
-                                        corner={props.rowCorner}
-                                        group={grouped ? props.group : undefined}
-                                        partial={total !== undefined && props.items.length < total}
-                                        narrowed={narrowed(list.state) && !vacant}
-                                        pending={list.pending}
-                                        selection={selection}
-                                        name={props.name}
-                                        open={panel.open}
-                                        create={panel.create}
-                                        clear={list.clear}
-                                        searchEverywhere={
-                                            list.state.q.trim() && globalSearch
-                                                ? () => globalSearch.open(list.state.q.trim())
-                                                : undefined
-                                        }
-                                        empty={props.empty}
-                                    />
-                                )}
+                                <EntityList
+                                    items={props.items}
+                                    current={state.panel}
+                                    row={props.row}
+                                    lead={props.rowAction}
+                                    tiles={props.tiles}
+                                    corner={props.rowCorner}
+                                    group={grouped ? props.group : undefined}
+                                    partial={total !== undefined && props.items.length < total}
+                                    narrowed={narrowed(list.state) && !vacant}
+                                    pending={list.pending}
+                                    selection={selection}
+                                    name={props.name}
+                                    open={panel.open}
+                                    create={panel.create}
+                                    clear={list.clear}
+                                    searchEverywhere={
+                                        list.state.q.trim() && globalSearch
+                                            ? () => globalSearch.open(list.state.q.trim())
+                                            : undefined
+                                    }
+                                    empty={props.empty}
+                                />
                             </InfiniteScroll>
                         )}
                     </>

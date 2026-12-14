@@ -73,7 +73,7 @@ Status: **done**, **partly** (what is missing), **left out** (why).
 - ADMIN-B09 **partly.** The thresholds editor sits under the objectives on `/admin/objectives`, stores `kpis.status_thresholds`, validates the order of each direction on the page and on the server, and shows a worked example. The scorecard reads the saved thresholds. Missing: the count of KPIs that would change status.
 - ADMIN-B48 **done** for the trash and the backups: 0 means never. The daily purge deletes tasks, notes, people, committees, KPIs (with their readings and targets) and objectives that outstayed `retention.trash_days`, skips an item something still links to (a person a task, a note or a KPI names), and deletes the comments of what it deleted. Its audit entry counts every kind it deleted. `retention.meeting_files_days` is left out: there are no meeting files.
 - ADMIN-B49 **left out.** The framework has no server-timing header.
-- ADMIN-B42 **done.** The eight built-in wallpapers; the choice shows at once and on every page.
+- ADMIN-B42 **done.** The eight built-in palettes set the workspace accent. Only the picker shows image previews. The application canvas stays solid during startup and navigation.
 - ADMIN-B47 **left out.** Uploaded wallpapers need image decoding and a file store that is not here.
 
 ### AI

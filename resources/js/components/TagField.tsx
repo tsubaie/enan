@@ -122,7 +122,7 @@ export function TagField({ tags: saved, save: write, suggestions, limit = TAG_LI
 
 type Picker = ReturnType<typeof useTagPicker>;
 
-// The list is a dropdown like any other: it is drawn on the page, outside the record's glass, so it
+// The list is a dropdown like any other: it is drawn on the page, outside the record panel, so it
 // takes the dropdowns' own surface, and it sits under the input wherever the input is.
 function TagList({ picker, label, addLabel }: { picker: Picker; label: string; addLabel: (tag: string) => string }) {
     const field = picker.input.current;

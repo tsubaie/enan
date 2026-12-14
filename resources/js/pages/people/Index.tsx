@@ -8,7 +8,6 @@ import type { AppliedFilters } from '@/entity/adapter/useListState';
 import { AppShell } from '@/layouts/AppShell';
 import type { SharedProps } from '@/types/shared';
 
-import { usePersonColumns } from './columns';
 import { CreatePerson } from './CreatePerson';
 import { PersonDetail } from './PersonDetail';
 import { PersonRow } from './PersonRow';
@@ -45,7 +44,6 @@ export default function Index({
     const t = useTranslations();
     const names = tags.map((row) => row.tag);
     const views = usePersonViews();
-    const columns = usePersonColumns();
     const facets = usePersonFacets(names, organizations);
 
     return (
@@ -73,7 +71,6 @@ export default function Index({
             deletedMessage={t('people.deletedToast')}
             name={(person) => person.full_name}
             row={(person) => <PersonRow person={person} />}
-            columns={columns}
             pageSize={people.per_page}
             // What is already in the trash has nowhere further to go.
             bulkRemove={

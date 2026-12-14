@@ -144,10 +144,9 @@
     }
 }
 .dark {
-    --wallpaper-base: #0c1015;
+    --sidebar: #0c1015;
     --font-weight-light: 400;
 
-    --wallpaper: url('/wallpapers/jade.jpg');
     --bg: #101419;
     --surface: #191f26;
     --raised: rgb(195 212 228 / 0.09);
@@ -342,56 +341,6 @@
         translate: none;
     }
 }
-/* ADR 0031: the wallpaper is the window's own background, fixed so the glass slides over it. */
-html.dark {
-    background-color: var(--wallpaper-base);
-    background-image: var(--wallpaper);
-    background-attachment: fixed;
-}
-/* ADMIN-B42: the workspace's wallpaper, chosen in Administration and carried on <html> as
-   `data-wallpaper`: a photograph from public/wallpapers/ (or an uploaded image, ADMIN-B47),
-   covering the window behind the glass. Ribbon is drawn larger than the window so its sweep
-   crosses behind the menus. The same images are the picker's swatches. */
-html.dark {
-    background-size: cover;
-    background-position: center;
-}
-html.dark[data-wallpaper] {
-    background-color: #000;
-    background-size: cover;
-    background-position: center;
-}
-html.dark[data-wallpaper='ribbon'] {
-    background-image: url('/wallpapers/ribbon.jpg');
-    background-size: max(140vw, 250vh) auto;
-    background-position: 70% 28%;
-}
-html.dark[data-wallpaper='copper'] {
-    background-image: url('/wallpapers/copper.jpg');
-}
-html.dark[data-wallpaper='jade'] {
-    background-image: url('/wallpapers/jade.jpg');
-}
-html.dark[data-wallpaper='neon'] {
-    background-image: url('/wallpapers/neon.jpg');
-}
-html.dark[data-wallpaper='folds'] {
-    background-image: url('/wallpapers/folds.jpg');
-}
-html.dark[data-wallpaper='stone'] {
-    background-image: url('/wallpapers/stone.jpg');
-}
-html.dark[data-wallpaper='arc'] {
-    background-image: url('/wallpapers/arc.jpg');
-}
-html.dark[data-wallpaper='sky'] {
-    background-image: url('/wallpapers/sky.jpg');
-}
-/* ADMIN-B47: an image an administrator uploaded. The page carries its address on <html> as
-   `--wallpaper-image`, since the image is the workspace's own and not one this sheet can name. */
-html.dark[data-wallpaper='custom'] {
-    background-image: var(--wallpaper-image, var(--wallpaper));
-}
 /* Jade uses the default gold accent at night. Other wallpaper choices retain their own accents. */
 html:not(.dark)[data-wallpaper] {
     --accent: var(--wallpaper-accent-paper, #2e6b54);
@@ -399,8 +348,6 @@ html:not(.dark)[data-wallpaper] {
     --on-accent: var(--wallpaper-on-accent-paper, #ffffff);
 }
 html.dark[data-wallpaper]:not([data-wallpaper='jade']) {
-    --bg: rgb(16 20 25 / 0.65);
-    --canvas: rgb(16 20 25 / 0.86);
     --accent: var(--wallpaper-accent-night, #9ad8b4);
     --accent-soft: var(--wallpaper-accent-soft-night, rgb(84 170 124 / 0.24));
     --on-accent: var(--wallpaper-on-accent-night, #0b2418);
@@ -1228,7 +1175,7 @@ mark.mention-typed button:hover {
    and the marks are at rest from the first frame, so the one moment that moves is the one that
    matters. `backwards` holds it at its start state until it runs. */
 .dark .app-sidebar {
-    background-color: var(--wallpaper-base);
+    background-color: var(--sidebar);
 }
 
 .home-page :is(button, a):focus-visible,
@@ -1296,15 +1243,6 @@ mark.mention-typed button:hover {
     to {
         stroke-dashoffset: 0;
     }
-}
-/* EP-B29: one control opens the record and the whole row is its hit area. The row is the
-   positioned ancestor and the control's own pseudo-element covers it, so the accessible name and
-   the focus ring stay on a single button — a row of nested buttons is a row the keyboard has to
-   walk through cell by cell to get past. Cells holding controls of their own are lifted above it. */
-.entity-table-open::after {
-    content: '';
-    position: absolute;
-    inset: 0;
 }
 /* EP-B12, EP-B27: a list arrives as a cascade rather than all at once, for the reason Home's lead
    rows do: it walks the eye down the page in reading order instead of presenting a finished wall.
@@ -2171,7 +2109,7 @@ progress::-moz-progress-bar {
     font-weight: 500;
     color: var(--color-text);
 }
-.dark :is(.entity-surface, .entity-table-frame, .entity-rail, .auth-panel) {
+.dark :is(.entity-surface, .entity-rail, .auth-panel) {
     background: var(--surface);
     border-color: var(--border);
 }
@@ -2190,13 +2128,6 @@ progress::-moz-progress-bar {
 .auth-panel :is([data-slot='input'], button[type='submit']) {
     min-height: 2.75rem;
     border-radius: 0.625rem;
-}
-/* An uploaded wallpaper is served only to a signed-in reader, so a signed-out visitor's request for
-   it is refused. Behind the sign-in pages the drawn wallpaper is laid under the image, so a refused
-   image leaves the default Jade wallpaper rather than a black window. */
-html.dark[data-wallpaper='custom']:has(.auth-page) {
-    background-color: var(--wallpaper-base);
-    background-image: var(--wallpaper-image, none), var(--wallpaper);
 }
 /* Popups render in portals outside the page. Share the briefing surface there too. */
 .search-palette {

@@ -52,3 +52,28 @@ test('every page opens, with the records above in it', async ({ page }) => {
     await page.goto('/account');
     await expect(page.getByRole('main').getByRole('radiogroup', { name: 'Language' })).toBeVisible();
 });
+
+test('EP-B29 legacy table links and saved choices still open cards', async ({ page }) => {
+    await page.addInitScript(() => {
+        localStorage.setItem(`enan.layout.${location.pathname.slice(1)}`, 'table');
+    });
+    for (const [path] of modules) {
+        await page.goto(`${path}?view=all&layout=table`);
+        const list = page.locator('[data-module]').first();
+        await expect(list).toBeVisible();
+        await expect(list.getByRole('table')).toHaveCount(0);
+        await expect(list.getByRole('button', { name: 'Table', exact: true })).toHaveCount(0);
+    }
+});
+
+test('ADMIN-B42 a dark workspace reload keeps the canvas solid', async ({ page }) => {
+    const images: string[] = [];
+    page.on('request', (request) => {
+        if (request.url().includes('/wallpapers/')) images.push(request.url());
+    });
+    await page.goto('/');
+    await page.reload();
+    await expect(page.locator('html')).toHaveCSS('background-image', 'none');
+    await expect(page.locator('html')).toHaveCSS('background-color', 'rgb(16, 20, 25)');
+    expect(images).toEqual([]);
+});

@@ -8,7 +8,6 @@ import type { AppliedFilters } from '@/entity/adapter/useListState';
 import { AppShell } from '@/layouts/AppShell';
 import type { Assignee } from '@/pages/tasks/types';
 
-import { useKpiColumns } from './columns';
 import { CreateKpi } from './CreateKpi';
 import { KpiCard } from './KpiCard';
 import { KpiDetail } from './KpiDetail';
@@ -43,7 +42,6 @@ export default function Index(props: Props) {
     const t = useTranslations('kpis');
     const views = useKpiViews();
     const sorts = useKpiSorts();
-    const columns = useKpiColumns();
     const group = useKpiGroup();
     const mode = useKpiMode();
     const facets = useKpiFacets(objectives, props.categories, assignees);
@@ -80,7 +78,6 @@ export default function Index(props: Props) {
             name={(kpi) => kpi.name}
             row={(kpi) => <KpiCard kpi={kpi} today={today} />}
             rowCorner={ordering ? (kpi) => <KpiMove kpi={kpi} items={kpis.data} /> : undefined}
-            columns={columns}
             pageSize={kpis.per_page}
             readOnly={(kpi) => kpi.deleted_at !== null}
             record={(kpi, api) => (

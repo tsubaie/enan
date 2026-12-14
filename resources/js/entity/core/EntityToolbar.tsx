@@ -1,10 +1,9 @@
-import { LayoutGrid, ListChecks, Plus, SlidersHorizontal, Table2, X } from 'lucide-react';
+import { ListChecks, Plus, SlidersHorizontal, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { Button } from '@/components/Button';
 import { ChoiceSelect } from '@/components/ChoiceSelect';
-import { useGlide } from '@/components/use-glide';
 import { cn } from '@/lib/cn';
 
 import { BackPill, type Back } from './EntityPanel';
@@ -12,7 +11,6 @@ import { EntitySearch } from './EntitySearch';
 import { useCount } from '@/lib/format';
 
 import type { ListPatch, ListState, SortOption } from './types';
-import type { Layout } from './use-layout';
 
 type Props = {
     state: ListState;
@@ -27,8 +25,6 @@ type Props = {
     openFilters: () => void;
     /** The module has facets, so Filter is offered at every width and counts the ones in use. */
     facets?: boolean;
-    /** EP-B29: offered where the module declares columns. */
-    layout?: { value: Layout; set: (layout: Layout) => void } | undefined;
     /** Offered where the module has a bulk action for selected rows to take. */
     selection?: { selecting: boolean; toggle: () => void } | undefined;
     /** EP-B57: a list opened from a record's "View all" link offers the way back to it. */
@@ -51,7 +47,7 @@ export function narrowed(state: ListState): boolean {
 // Create sits at the head of the views rail. Below that it is one row: search, Filter, which opens
 // the views and the sort as a sheet, and a round Create (EP-B32).
 export function EntityToolbar(props: Props) {
-    const { state, searchLabel, sorts, covered, change, clear, create, openFilters, layout, selection } = props;
+    const { state, searchLabel, sorts, covered, change, clear, create, openFilters, selection } = props;
     const t = useTranslations('common');
     const shown = useCount();
     const count = facetCount(state);
@@ -94,7 +90,6 @@ export function EntityToolbar(props: Props) {
                     <EntitySort state={state} sorts={sorts} change={change} />
                 </div>
             )}
-            {!covered && layout && <LayoutSwitch {...layout} />}
             {clearButton}
             {selection && (
                 <Button
@@ -154,52 +149,5 @@ export function RailCreate({ create, label }: { create: () => void; label: strin
             <Plus className="size-5" strokeWidth={2.25} aria-hidden={true} />
             <span>{label}</span>
         </Button>
-    );
-}
-
-// Ported from Enan's EntityLayout (EP-B29): cards or table. Icons alone, because the two
-// arrangements are the thing being chosen; both carry their name for assistive technology. It is
-// offered from 1024 px only: a table cannot be read on a phone.
-function LayoutSwitch({ value, set }: { value: Layout; set: (layout: Layout) => void }) {
-    const t = useTranslations('common');
-    const options = [
-        { id: '' as const, label: t('layoutCards'), Icon: LayoutGrid },
-        { id: 'table' as const, label: t('layoutTable'), Icon: Table2 },
-    ];
-    const glide = useGlide<HTMLDivElement>('[aria-pressed="true"]');
-
-    return (
-        <div
-            ref={glide.group}
-            role="group"
-            aria-label={t('layout')}
-            className="relative isolate flex shrink-0 rounded-full border p-0.5 max-lg:hidden"
-        >
-            <span
-                ref={glide.pill}
-                aria-hidden={true}
-                className={cn('glide bg-surface-raised dark:bg-white/15', !glide.gliding && 'hidden')}
-            />
-            {options.map((option) => (
-                <Button
-                    key={option.id}
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={option.label}
-                    title={option.label}
-                    aria-pressed={option.id === value}
-                    className={cn(
-                        'text-text-muted focus-visible:ring-2 focus-visible:ring-inset dark:hover:bg-white/8',
-                        option.id === value &&
-                            (glide.gliding
-                                ? 'text-text hover:bg-transparent dark:hover:bg-transparent'
-                                : 'bg-surface-raised text-text dark:bg-white/15 dark:hover:bg-white/15'),
-                    )}
-                    onClick={() => set(option.id)}
-                >
-                    <option.Icon className="size-4" aria-hidden={true} />
-                </Button>
-            ))}
-        </div>
     );
 }

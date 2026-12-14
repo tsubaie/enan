@@ -99,19 +99,6 @@ export type RecordApi<P> = {
     revision: () => number;
 };
 
-/** EP-B29: one column of a module's table layout. */
-export type Column<T> = {
-    key: string;
-    head: string;
-    /** The column that names the record: its cell is the row header and opens the record. */
-    primary?: boolean;
-    /** Set at the end edge with tabular figures. */
-    numeric?: boolean;
-    /** EP-B31: the sort this column's header orders by. */
-    sort?: string;
-    cell: (item: T) => ReactNode;
-};
-
 /** Which rows are selected, and how a row joins or leaves them. */
 export type Selection = { selected: string[]; toggle: (id: string, on?: boolean) => void };
 

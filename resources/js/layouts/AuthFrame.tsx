@@ -11,8 +11,8 @@ import { useDocumentLanguage } from '@/lib/useDocumentLanguage';
 import { useLanguageChoice } from '@/lib/useLanguageChoice';
 import type { SharedProps } from '@/types/shared';
 
-// Ported from Enan's AuthFrame: the sign-in pages sit on the wallpaper, with the form in a pane of
-// solid surface and the product's mark above it. The language toggle keeps the top corner, so the
+// Ported from Enan's AuthFrame: the sign-in pages sit on the canvas, with a
+// solid panel and the product's mark above it. The language toggle keeps the top corner, so the
 // language is chosen the same way before and after signing in.
 export function AuthFrame({ children }: { children: ReactNode }) {
     const { locale, dir, messages, numerals } = usePage<SharedProps>().props;
