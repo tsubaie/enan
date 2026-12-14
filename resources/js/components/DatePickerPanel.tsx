@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useFormatter, useTranslations } from 'use-intl';
 
 import {
@@ -12,7 +12,7 @@ import {
     startOfNextWeek,
 } from '@/lib/calendar';
 import { cn } from '@/lib/cn';
-import { addDays, atUtc } from '@/lib/days';
+import { addDays, atUtc, weekdayOf } from '@/lib/days';
 import { useCount, usePlainDate } from '@/lib/format';
 
 import { Button } from './Button';
@@ -44,13 +44,14 @@ function QuickPicks({ today, value, pick }: PanelProps) {
     ];
 
     return (
-        <div className="mb-3 grid grid-cols-2 gap-1.5">
+        <div className="mb-2 grid grid-cols-2 gap-2 border-b pb-3">
             {options.map((option) => (
                 <Button
                     key={option.key}
                     size="sm"
                     variant={value === option.day ? 'secondary' : 'outline'}
-                    className="h-7 min-h-0 px-2 text-xs"
+                    aria-pressed={value === option.day}
+                    className="h-10 rounded-xl px-2 text-sm aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-accent pointer-coarse:h-11"
                     onClick={() => pick(option.day)}
                 >
                     {t(option.key)}
@@ -69,13 +70,13 @@ function MonthHeader({ month, setMonth }: { month: string; setMonth: (month: str
             <Button
                 size="icon-sm"
                 variant="ghost"
-                className="size-7 min-h-0"
+                className="size-10 pointer-coarse:size-11"
                 aria-label={t('previousMonth')}
                 onClick={() => setMonth(addMonths(month, -1))}
             >
                 <ChevronLeft className="size-4 rtl:rotate-180" />
             </Button>
-            <span className="text-sm font-medium">
+            <span aria-live="polite" className="text-base font-semibold">
                 {format.dateTime(atUtc(firstOfMonth(month)), {
                     month: 'long',
                     year: 'numeric',
@@ -86,7 +87,7 @@ function MonthHeader({ month, setMonth }: { month: string; setMonth: (month: str
             <Button
                 size="icon-sm"
                 variant="ghost"
-                className="size-7 min-h-0"
+                className="size-10 pointer-coarse:size-11"
                 aria-label={t('nextMonth')}
                 onClick={() => setMonth(addMonths(month, 1))}
             >
@@ -100,12 +101,43 @@ function MonthGrid({ initial, value, today, pick }: PanelProps & { initial: stri
     const format = useFormatter();
     const count = useCount();
     const plainDate = usePlainDate();
-    const [month, setMonth] = useState(monthOf(initial));
+    const [cursor, setCursor] = useState(initial);
+    const month = monthOf(cursor);
+    const current = useRef<HTMLDivElement>(null);
+    const focusDay = useRef(true);
+
+    useEffect(() => {
+        if (focusDay.current) current.current?.querySelector<HTMLButtonElement>('button[tabindex="0"]')?.focus();
+        focusDay.current = false;
+    }, [cursor]);
+
+    function navigate(event: KeyboardEvent<HTMLButtonElement>, day: string) {
+        const forward = event.currentTarget.closest('[dir]')?.getAttribute('dir') === 'rtl' ? -1 : 1;
+        const weekday = weekdayOf(day) % 7;
+        const offsets: Record<string, number> = {
+            ArrowLeft: -forward,
+            ArrowRight: forward,
+            ArrowUp: -7,
+            ArrowDown: 7,
+            Home: -weekday,
+            End: 6 - weekday,
+        };
+        const offset = offsets[event.key];
+        if (offset === undefined) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (offset === 0) return;
+        focusDay.current = true;
+        setCursor(addDays(day, offset));
+    }
 
     return (
-        <div className="grid gap-1">
-            <MonthHeader month={month} setMonth={setMonth} />
-            <div className="grid grid-cols-7 text-center text-[11px] font-medium text-text-muted">
+        <div ref={current} className="grid gap-1">
+            <MonthHeader
+                month={month}
+                setMonth={(next) => setCursor(next === monthOf(initial) ? initial : firstOfMonth(next))}
+            />
+            <div className="grid grid-cols-7 pb-1 text-center text-xs font-medium text-text-muted">
                 {WEEKDAY_SAMPLE.map((day) => (
                     <span key={day} aria-hidden={true}>
                         {format.dateTime(atUtc(day), { weekday: 'short', timeZone: 'UTC' })}
@@ -120,12 +152,18 @@ function MonthGrid({ initial, value, today, pick }: PanelProps & { initial: stri
                                 key={cell.key}
                                 size="icon-sm"
                                 variant="ghost"
+                                tabIndex={cell.day === cursor ? 0 : -1}
+                                onKeyDown={(event) => cell.day && navigate(event, cell.day)}
+                                aria-current={cell.day === today ? 'date' : undefined}
                                 aria-label={plainDate(cell.day)}
                                 aria-pressed={cell.day === value}
                                 className={cn(
-                                    'mx-auto size-8 min-h-0 rounded-full p-0 text-sm font-normal text-text tabular-nums',
-                                    cell.day === today && cell.day !== value && 'ring-1 ring-accent/60 ring-inset',
-                                    cell.day === value && 'bg-accent text-on-accent hover:bg-accent',
+                                    'mx-auto size-10 max-w-full min-h-0 rounded-xl p-0 text-sm font-medium text-text tabular-nums pointer-coarse:h-11 pointer-coarse:w-11 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent',
+                                    cell.day === today &&
+                                        cell.day !== value &&
+                                        'text-accent ring-1 ring-accent/70 ring-inset',
+                                    cell.day === value &&
+                                        'bg-accent text-on-accent hover:bg-accent hover:text-on-accent dark:hover:bg-accent',
                                 )}
                                 onClick={() => pick(cell.day ?? '')}
                             >

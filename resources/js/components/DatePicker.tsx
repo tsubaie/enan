@@ -102,7 +102,12 @@ export function DatePicker({
                     </Button>
                 )}
             </span>
-            <PopoverContent className="w-[19.5rem]" aria-label={t('pickDate')}>
+            <PopoverContent
+                surface="elevated"
+                collisionAvoidance={{ side: 'shift', align: 'shift' }}
+                className="field-popup w-[22rem] max-h-[calc(100dvh-1rem)] overflow-y-auto rounded-2xl p-3"
+                aria-label={t('pickDate')}
+            >
                 <Suspense fallback={<div className="h-72" />}>
                     <Panel value={value} today={today} pick={pick} />
                 </Suspense>

@@ -1,3 +1,4 @@
+import { Check, RotateCcw } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslations } from 'use-intl';
 
@@ -7,7 +8,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } f
 import { useNotice, useUndoToast } from '@/components/Toast';
 import { SaveError, useAction } from '@/entity/adapter/useAction';
 
-import type { Task } from './types';
+import type { RecordApi } from '@/entity/core/types';
+
+import type { Task, TaskPatch } from './types';
 
 type Props = {
     task: Pick<Task, 'id' | 'title' | 'revision' | 'status'>;
@@ -15,7 +18,7 @@ type Props = {
      * How the record's own panel steps aside once its task is done: completing takes the task out
      * of the view, so a panel left open would strand it.
      */
-    onCompleted?: (() => void) | undefined;
+    panel?: Pick<RecordApi<TaskPatch>, 'settled' | 'revision' | 'close'>;
     /** A line of a checklist: its receipt says so. */
     subtask?: boolean;
     /** The page prop a completion asks for again: Home's summary rather than the task list. */
@@ -26,7 +29,7 @@ type Props = {
 // with an Undo that puts the task, and every subtask the same operation completed, back to the
 // status each held. Reopening is the reader's own command in the other direction and carries no
 // toast: it is not an undo, and it lands on next action wherever the task came from.
-export function TaskToggle({ task, onCompleted, subtask = false, list = 'tasks' }: Props) {
+export function TaskToggle({ task, panel, subtask = false, list = 'tasks' }: Props) {
     const t = useTranslations('tasks');
     const errors = useTranslations('errors');
     const common = useTranslations('common');
@@ -42,9 +45,9 @@ export function TaskToggle({ task, onCompleted, subtask = false, list = 'tasks' 
     async function complete(force: boolean) {
         const op = crypto.randomUUID();
 
-        await act('post', `${url}/completion`, { revision: task.revision, op, force });
+        await act('post', `${url}/completion`, { revision: panel?.revision() ?? task.revision, op, force });
         // The panel goes first, so the receipt lands on the list.
-        onCompleted?.();
+        panel?.close();
         offerUndo({
             message:
                 force && open
@@ -59,7 +62,9 @@ export function TaskToggle({ task, onCompleted, subtask = false, list = 'tasks' 
         setPending(true);
 
         try {
-            await (completed ? act('post', `${url}/reopening`, { revision: task.revision }) : complete(force));
+            await (completed
+                ? act('post', `${url}/reopening`, { revision: panel?.revision() ?? task.revision })
+                : complete(force));
             setOpen(null);
         } catch (error) {
             const fields = error instanceof SaveError ? error.fields : {};
@@ -78,14 +83,25 @@ export function TaskToggle({ task, onCompleted, subtask = false, list = 'tasks' 
 
     return (
         <>
-            <Checkbox
-                className={subtask ? 'entity-check entity-check-sm rounded-full' : 'entity-check rounded-full'}
-                // The box answers at once and settles when the server does.
-                checked={pending ? !completed : completed}
-                disabled={pending}
-                aria-label={t(completed ? 'reopenNamed' : 'completeNamed', { name: task.title })}
-                onCheckedChange={() => void toggle()}
-            />
+            {panel ? (
+                <Button
+                    disabled={pending}
+                    className="h-11 bg-accent px-5 text-on-accent hover:bg-accent/90"
+                    onClick={() => panel.settled(() => void toggle())}
+                >
+                    {completed ? <RotateCcw aria-hidden /> : <Check aria-hidden />}
+                    {t(completed ? 'reopenTask' : 'completeTask')}
+                </Button>
+            ) : (
+                <Checkbox
+                    className={subtask ? 'entity-check entity-check-sm rounded-full' : 'entity-check rounded-full'}
+                    // The box answers at once and settles when the server does.
+                    checked={pending ? !completed : completed}
+                    disabled={pending}
+                    aria-label={t(completed ? 'reopenNamed' : 'completeNamed', { name: task.title })}
+                    onCheckedChange={() => void toggle()}
+                />
+            )}
             {/* The one confirmation that stays: it authorizes a change to records not on screen. */}
             <Dialog open={open !== null} onOpenChange={(next) => !next && setOpen(null)}>
                 <DialogContent closeLabel={common('close')}>

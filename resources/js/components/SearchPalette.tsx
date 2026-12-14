@@ -188,7 +188,7 @@ export function SearchPalette({
                     ) : (
                         <Search
                             aria-hidden={true}
-                            className="size-5 shrink-0 text-text-muted transition-colors"
+                            className="size-5 shrink-0 text-accent transition-colors"
                             strokeWidth={1.9}
                         />
                     )}
@@ -200,7 +200,7 @@ export function SearchPalette({
                         spellCheck={false}
                         aria-label={t('search')}
                         placeholder={t('globalSearch.placeholder')}
-                        className="h-12 border-0 bg-transparent px-0 text-base font-normal shadow-none placeholder:font-light placeholder:text-text-muted/75 focus-visible:ring-0 dark:bg-transparent lg:h-14 lg:text-[19px]"
+                        className="h-12 border-0 bg-transparent px-0 text-base font-normal shadow-none placeholder:text-text-muted focus-visible:ring-0 dark:bg-transparent lg:h-14 lg:text-lg"
                         value={query}
                         onChange={(event) => handleQuery(event.target.value)}
                         onKeyDown={handleKeyDown}
@@ -223,7 +223,7 @@ export function SearchPalette({
                     </kbd>
                 </div>
 
-                <div aria-hidden={true} className="mx-5 h-px bg-border/50" />
+                <div aria-hidden={true} className="mx-5 h-px bg-border" />
 
                 {/* Results body */}
                 <div
@@ -314,8 +314,8 @@ export function SearchPalette({
                             })}
                         </section>
                     ) : short ? (
-                        <div className="grid justify-items-center gap-3 px-4 py-7 text-center">
-                            <p className="text-sm text-text-muted">{t('globalSearch.hint')}</p>
+                        <div className="grid justify-items-center gap-4 px-3 py-8 text-center">
+                            <p className="text-sm rtl:text-base text-text">{t('globalSearch.hint')}</p>
                             {emptyQuery && (
                                 <div className="flex flex-wrap items-center justify-center gap-1.5">
                                     {searchableModules.map((module) => {
@@ -323,9 +323,9 @@ export function SearchPalette({
                                         return (
                                             <span
                                                 key={module}
-                                                className="inline-flex items-center gap-1.5 rounded-full border border-border/50 bg-surface-raised/50 px-2.5 py-1 text-xs font-light text-text-muted"
+                                                className="inline-flex items-center gap-1.5 rounded-xl border bg-bg px-2.5 py-1.5 text-sm text-text-muted"
                                             >
-                                                {Icon && <Icon aria-hidden={true} className="size-3.5" />}
+                                                {Icon && <Icon aria-hidden={true} className="size-3.5 text-accent" />}
                                                 {moduleLabel(t, module)}
                                             </span>
                                         );
@@ -377,7 +377,7 @@ export function SearchPalette({
                 </div>
 
                 {/* Quiet keyboard legend footer on desktop */}
-                <div className="hidden items-center justify-between gap-3 border-t border-border/40 bg-surface-raised/25 px-4 py-2 text-[11px] text-text-muted lg:flex">
+                <div className="hidden items-center justify-between gap-3 border-t bg-bg px-5 py-3 text-xs text-text-muted lg:flex">
                     <div className="flex items-center gap-3.5">
                         <span className="inline-flex items-center gap-1.5">
                             <kbd

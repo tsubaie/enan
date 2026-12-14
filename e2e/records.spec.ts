@@ -1,6 +1,6 @@
 import { expect, test, unique } from './test';
 
-test('TASKS-B01 TASKS-B02a a task is created, renamed in its record, and completed', async ({ page }) => {
+test('TASKS-B01 TASKS-B02a TASKS-B04 a task is created, renamed in its record, and completed', async ({ page }) => {
     const title = `Book the venue ${unique()}`;
 
     await page.goto('/tasks?new=1');
@@ -18,9 +18,11 @@ test('TASKS-B01 TASKS-B02a a task is created, renamed in its record, and complet
     await page.reload();
     await expect(name).toHaveValue(`${title} for June`);
 
-    await record.getByRole('checkbox', { name: `Complete ${title} for June` }).click();
+    await record.getByRole('button', { name: 'Mark complete', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible();
-    await page.goto('/tasks?view=completed');
+    await page.goto('/tasks?view=completed&layout=table');
+    await expect(page.locator('.entity-card').filter({ hasText: title })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Table', exact: true })).toHaveCount(0);
     await expect(page.getByRole('checkbox', { name: `Reopen ${title} for June` })).toBeChecked();
 });
 

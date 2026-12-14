@@ -205,6 +205,7 @@ export function EntityPage<T extends Entity, D extends Revised, P extends object
                 {props.title}
             </ShellTitle>
             <EntitySurface
+                module={props.module}
                 panel={panelKey(state)}
                 desktop={desktop}
                 close={panel.close}
@@ -374,7 +375,12 @@ export function EntityPage<T extends Entity, D extends Revised, P extends object
             </EntitySurface>
             {/* Below 1024 px the views and the sort are a sheet behind the Filter button (EP-B32). */}
             <Dialog open={filtersOpen && (!desktop || facets.length > 0)} onOpenChange={setFiltersOpen}>
-                <DialogContent sheet={!desktop} closeLabel={t('close')} className="max-h-[85dvh] overflow-y-auto">
+                <DialogContent
+                    data-module={props.module}
+                    sheet={!desktop}
+                    closeLabel={t('close')}
+                    className="max-h-[85dvh] overflow-y-auto"
+                >
                     <DialogTitle>{t('filter')}</DialogTitle>
                     <DialogDescription>{t('filterDescription')}</DialogDescription>
                     {/* From 1024 px the views are in the rail and the sort is in the bar. */}

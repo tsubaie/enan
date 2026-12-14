@@ -125,7 +125,7 @@ export function Subtasks({ task, today, people }: { task: TaskRecord; today: str
                 ref={place === null ? undefined : drag.row(subtask.id)}
                 style={place === null ? undefined : drag.style(subtask.id)}
                 className={cn(
-                    'group/subtask flex min-h-10 min-w-0 items-center gap-1 px-1.5 py-1 transition-colors hover:bg-text/[0.04]',
+                    'group/subtask flex max-sm:flex-wrap min-h-10 min-w-0 items-center gap-1 px-1.5 py-1 transition-colors hover:bg-text/[0.04]',
                     drag.dragging === subtask.id &&
                         'relative z-10 rounded-xl bg-surface-raised shadow-lg ring-1 ring-border',
                 )}
@@ -224,28 +224,27 @@ export function Subtasks({ task, today, people }: { task: TaskRecord; today: str
 
     return (
         <RecordSection
-            ruled={true}
             title={t('subtasks')}
             aside={
                 subtasks.length > 0 && (
                     <span
-                        className="flex items-center gap-2 font-normal tabular-nums"
+                        className="ms-auto flex items-center gap-2 font-normal tabular-nums"
                         title={t('progress', { done: completed.length, total: subtasks.length })}
                     >
                         <progress
-                            aria-hidden={true}
-                            className="h-1.5 w-16 rounded-full text-accent"
+                            aria-label={t('progress', { done: completed.length, total: subtasks.length })}
+                            className="h-2 w-24 rounded-full text-accent sm:w-32"
                             value={completed.length}
                             max={subtasks.length}
                         />
-                        <span className="rounded-md bg-text/8 px-1.5 py-px text-[0.6875rem] font-medium">
+                        <span className="rounded-md bg-accent-soft px-2 py-0.5 text-sm text-accent font-medium">
                             {t('progressShort', { done: completed.length, total: subtasks.length })}
                         </span>
                     </span>
                 )
             }
         >
-            <div className="grid min-w-0 divide-y divide-text/[0.06] overflow-hidden rounded-2xl bg-text/[0.03] ring-1 ring-text/[0.08]">
+            <div className="task-checklist grid min-w-0 divide-y divide-border overflow-hidden rounded-2xl border bg-surface">
                 {lines.length > 0 && (
                     <ul className="record-lines grid min-w-0 divide-y divide-text/[0.06]">
                         {lines.map((subtask) => line(subtask, open.indexOf(subtask)))}
@@ -347,7 +346,7 @@ function SubtaskFacts({ subtask, due }: { subtask: Subtask; due: ReturnType<Retu
     }
 
     return (
-        <span className="flex shrink-0 items-center gap-1.5 pe-1">
+        <span className="flex shrink-0 items-center gap-1.5 pe-1 max-sm:order-last max-sm:basis-full max-sm:ps-12 max-sm:pb-1">
             {due && (
                 <span
                     title={due.absolute}

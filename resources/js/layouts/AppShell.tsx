@@ -515,9 +515,9 @@ function NotificationBell() {
                     </span>
                 )}
             </PopoverTrigger>
-            <PopoverContent align="end" className="w-96 p-1.5">
-                <div className="flex items-center justify-between gap-2 px-2.5 pt-1 pb-1.5">
-                    <p className="font-medium">{t('title')}</p>
+            <PopoverContent align="end" surface="elevated" className="header-popover w-96 rounded-2xl border p-2">
+                <div className="flex items-center justify-between gap-2 border-b px-3 py-2.5">
+                    <p className="text-base font-semibold">{t('title')}</p>
                     {unread > 0 && (
                         <Link
                             href="/notifications/read-all"
@@ -525,7 +525,7 @@ function NotificationBell() {
                             as="button"
                             only={['notices', 'nav']}
                             preserveScroll={true}
-                            className="rounded-full px-2 py-1 text-xs text-text-muted transition-colors outline-none hover:bg-muted hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50"
+                            className="min-h-9 rounded-lg px-2 text-sm text-accent transition-colors outline-none hover:bg-accent-soft focus-visible:ring-2 focus-visible:ring-accent"
                         >
                             {t('markAllRead')}
                         </Link>
@@ -549,7 +549,7 @@ function NotificationBell() {
                 <div className="mt-1.5 border-t pt-1.5">
                     <Link
                         href="/notifications"
-                        className="flex h-9 items-center justify-center gap-1.5 rounded-lg text-sm font-medium text-accent transition-colors outline-none hover:bg-accent-soft focus-visible:ring-3 focus-visible:ring-ring/50"
+                        className="flex h-11 items-center justify-center gap-1.5 rounded-lg text-sm font-medium text-accent transition-colors outline-none hover:bg-accent-soft focus-visible:ring-3 focus-visible:ring-ring/50"
                         onClick={() => setOpen(false)}
                     >
                         {t('seeAll')}
@@ -562,7 +562,7 @@ function NotificationBell() {
 }
 
 const menuItem =
-    'flex h-9 w-full items-center justify-start gap-2.5 rounded-full px-3 text-sm text-text-muted transition-colors outline-none hover:bg-muted hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50';
+    'flex min-h-11 w-full items-center justify-start gap-3 rounded-xl px-3 text-sm rtl:text-base text-text transition-colors outline-none hover:bg-accent-soft hover:text-accent focus-visible:bg-accent-soft focus-visible:text-accent focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent';
 
 // ACCT-B08, ported from Enan's AccountMenu and AccountPanel: the reader's mark opens their name and
 // email, then Account, Administration for an administrator (ADMIN-B19), and Sign out.
@@ -586,14 +586,17 @@ function AccountMenu({ user }: { user: NonNullable<SharedProps['user']> }) {
                     <span className="absolute end-0.5 top-0.5 size-2.5 rounded-full bg-accent ring-2 ring-bg" />
                 )}
             </PopoverTrigger>
-            <PopoverContent align="end" className="w-64 p-1.5">
-                <div className="grid gap-0.5 border-b px-2.5 pt-1.5 pb-2.5 text-start">
-                    <p className="truncate font-medium">
-                        <bdi>{user.name}</bdi>
-                    </p>
-                    <p className="truncate text-xs text-text-muted" translate="no">
-                        <bdi dir="ltr">{user.email}</bdi>
-                    </p>
+            <PopoverContent align="end" surface="elevated" className="header-popover w-72 rounded-2xl border p-2">
+                <div className="flex items-center gap-3 border-b px-3 py-3 text-start">
+                    <Avatar name={user.name} size="sm" />
+                    <div className="grid min-w-0 gap-0.5">
+                        <p className="truncate text-base font-semibold">
+                            <bdi>{user.name}</bdi>
+                        </p>
+                        <p className="truncate text-xs text-text-muted" translate="no">
+                            <bdi dir="ltr">{user.email}</bdi>
+                        </p>
+                    </div>
                 </div>
                 <div className="grid gap-0.5 py-1.5">
                     <Link href="/account" className={menuItem} onClick={() => setOpen(false)}>
@@ -615,7 +618,7 @@ function AccountMenu({ user }: { user: NonNullable<SharedProps['user']> }) {
                     )}
                 </div>
                 <div className="flex items-center justify-between gap-2 border-y px-2.5 py-2">
-                    <span className="text-xs font-light text-text-muted">{t('language')}</span>
+                    <span className="text-sm text-text-muted">{t('language')}</span>
                     <LanguageToggle
                         current={locale}
                         label={t('language')}

@@ -81,7 +81,7 @@ Writes are ordinary routes that redirect back: `POST` creates, `PATCH` saves wit
 | EP-B39 | No control in the bar sits past the end of the screen; the bar wraps. | 5 |
 | EP-B40 | Below 1024 px there is no featured strip; the first thing under the bar is a record. On a phone the header gives the page title's place to the view summary. | 4 |
 | EP-B41 | The search field names its module ("Search tasks"). The no-matches state offers Clear filters. | 2 |
-| EP-B42 | A module may declare facets: each is one URL key, a choice from a fixed list or a single calendar day picked with the date picker. They sit behind the Filter button, which is then offered at every width and counts the facets in use. Changing one clears the open record and the selection; Clear and "Show in All" clear them. | 7 |
+| EP-B42 | The date picker focuses the selected date or today. Arrow keys move by day or week, with horizontal movement mirrored in Arabic. Home and End move to the first and last day of the week. A module may declare facets: each is one URL key, a choice from a fixed list or a single calendar day picked with the date picker. They sit behind the Filter button, which is then offered at every width and counts the facets in use. Changing one clears the open record and the selection; Clear and "Show in All" clear them. | 7 |
 | EP-B43 | From 1024 px a press anywhere outside the record closes it, as `Esc` does, and does nothing else: a row, a link or a button under the backdrop is not activated. Popups, dialogs and toasts sit above the backdrop and work as usual. | 4 |
 
 ## Forms and records

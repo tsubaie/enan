@@ -1,5 +1,5 @@
 import { Toast as ToastPrimitive } from '@base-ui/react/toast';
-import { X } from 'lucide-react';
+import { Undo2, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import { Button } from './Button';
@@ -84,12 +84,18 @@ export function useUndoToast() {
     const manager = ToastPrimitive.useToastManager();
 
     return ({ message, labels, undo }: UndoToast) => {
+        const action = (
+            <>
+                <Undo2 aria-hidden className="size-4 rtl:-scale-x-100" />
+                {labels.undo}
+            </>
+        );
         const id = manager.add({
             title: message,
             actionProps: {
-                children: labels.undo,
+                children: action,
                 onClick: () => {
-                    manager.update(id, { timeout: 0, actionProps: { children: labels.undo, disabled: true } });
+                    manager.update(id, { timeout: 0, actionProps: { children: action, disabled: true } });
                     void undo().then(
                         () => manager.close(id),
                         () =>

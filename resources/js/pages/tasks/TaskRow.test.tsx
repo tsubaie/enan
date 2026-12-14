@@ -122,7 +122,7 @@ describe('TaskDetail', () => {
         deleted_subtasks: [],
     };
 
-    it('renders the record from the props the server test asserts', () => {
+    it('TASKS-B04: the open record shows all five properties immediately', () => {
         renderWithMessages(
             <TaskDetail
                 people={[]}
@@ -137,6 +137,11 @@ describe('TaskDetail', () => {
         expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Task title' }).value).toBe(
             'Send the board pack',
         );
+        expect(screen.queryByText('Details')).toBeNull();
+        expect(screen.getByRole('combobox', { name: 'Assignee' })).toBeTruthy();
+        expect(screen.getByRole('combobox', { name: 'Status' })).toBeTruthy();
+        expect(screen.getByRole('combobox', { name: 'Priority' })).toBeTruthy();
+        expect(screen.getByRole('combobox', { name: 'Committee' })).toBeTruthy();
         expect(screen.getByText('Inbox')).toBeTruthy();
         expect(screen.getByText('High')).toBeTruthy();
         // EP-B25: the accent on a date due today is said in a word as well.
@@ -206,7 +211,7 @@ describe('TaskDetail', () => {
 
         expect(screen.getByRole('heading', { level: 2, name: 'Send the board pack' })).toBeTruthy();
         expect(screen.queryByRole('textbox', { name: 'Task title' })).toBeNull();
-        expect(screen.getByRole<HTMLFieldSetElement>('group').disabled).toBe(true);
+        expect(screen.getByRole<HTMLFieldSetElement>('group', { name: 'Details' }).disabled).toBe(true);
     });
 
     it('ACCESS-I07: an assigned task with can_edit=false renders read-only fields and a plain heading', () => {
@@ -222,7 +227,7 @@ describe('TaskDetail', () => {
 
         expect(screen.getByRole('heading', { level: 2, name: 'Send the board pack' })).toBeTruthy();
         expect(screen.queryByRole('textbox', { name: 'Task title' })).toBeNull();
-        expect(screen.getByRole<HTMLFieldSetElement>('group').disabled).toBe(true);
+        expect(screen.getByRole<HTMLFieldSetElement>('group', { name: 'Details' }).disabled).toBe(true);
     });
 
     it('ACCESS-I04 ACCESS-I07: a subtask_only parent renders only its title and subtasks', () => {
@@ -306,6 +311,6 @@ describe('TaskDetail', () => {
 
         expect(screen.getByText('Reopen from the menu to edit this closed task.')).toBeTruthy();
         expect(screen.queryByRole('checkbox')).toBeNull();
-        expect(screen.getByRole<HTMLFieldSetElement>('group').disabled).toBe(true);
+        expect(screen.getByRole<HTMLFieldSetElement>('group', { name: 'Details' }).disabled).toBe(true);
     });
 });
