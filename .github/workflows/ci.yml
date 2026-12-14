@@ -217,6 +217,14 @@ jobs:
                   path: ~/.cache/ms-playwright
                   key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
             - run: npx playwright install --with-deps chromium
+            # Backups run pg_dump here, which refuses a server newer than itself: the client comes
+            # from PostgreSQL's own repository at the services' version, as in the Dockerfile.
+            - name: PostgreSQL 19 client
+              run: |
+                  sudo apt-get install -y --no-install-recommends postgresql-common
+                  sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+                  sudo apt-get install -y --no-install-recommends postgresql-client-19
+                  echo /usr/lib/postgresql/19/bin >> "$GITHUB_PATH"
             - name: Browser journeys
               run: scripts/build/e2e.sh
             - if: failure()

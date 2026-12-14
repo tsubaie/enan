@@ -27,7 +27,8 @@ WORKDIR /app
 RUN useradd --system --uid 10001 app && mkdir -p storage/app storage/logs && chown -R app:app storage
 # The workspace's time zone (ADMIN-B07) uses tzdata; backups and restore use pg_dump/pg_restore.
 # pg_dump refuses a server newer than itself and Debian's client is older than the compose files'
-# postgres:19, so the client comes from PostgreSQL's own repository. Keep the two versions together.
+# postgres:19, so the client comes from PostgreSQL's own repository. Keep the two versions together,
+# and with the browser journeys' client in .github/workflows/ci.yml.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends tzdata ca-certificates curl postgresql-common \
     && /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y \
