@@ -1596,7 +1596,6 @@ mark.mention-typed button:hover {
    its own value, so the new number replaces the old rather than the element redrawing: the reading
    is that something was counted again, which is what happened. */
 .count-tick {
-    display: inline-block;
     animation: count-tick 240ms var(--ease-rise);
 }
 @keyframes count-tick {
