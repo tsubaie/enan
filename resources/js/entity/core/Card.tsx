@@ -37,7 +37,11 @@ export function CardTrail({ children, stacked = false }: { children: ReactNode; 
 
 /** One line of a stacked trail; on a narrow card its facts flow into the trail's single wrapping row. */
 export function CardTrailLine({ children }: { children: ReactNode }) {
-    return <span className="contents @3xl:flex @3xl:items-center @3xl:justify-end @3xl:gap-2">{children}</span>;
+    return (
+        <span className="contents empty:hidden @3xl:flex @3xl:items-center @3xl:justify-end @3xl:gap-2">
+            {children}
+        </span>
+    );
 }
 
 /** `after` sits beside the title on its line; `done` strikes it through. */

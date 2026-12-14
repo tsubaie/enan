@@ -32,8 +32,6 @@ export function TaskRow({ task, today }: { task: Task; today: string }) {
     const plainDate = usePlainDate();
     const status = task.status !== 'next_action' && task.status !== 'completed' && task.status !== 'closed';
     // What the task belongs to sits on its own line, under what needs attention.
-    const hasContext = Boolean(task.committee || task.source_note);
-
     if (task.subtask_only) {
         return (
             <CardRow>
@@ -50,7 +48,7 @@ export function TaskRow({ task, today }: { task: Task; today: string }) {
                 <CardTitle done={task.status === 'completed'}>{task.title}</CardTitle>
                 {excerpt && <CardExcerpt>{excerpt}</CardExcerpt>}
             </CardBody>
-            <CardTrail stacked={hasContext}>
+            <CardTrail stacked>
                 <CardTrailLine>
                     {progress && (
                         <CardProgress done={progress.done} total={progress.total} label={t('progress', progress)} />
@@ -61,6 +59,8 @@ export function TaskRow({ task, today }: { task: Task; today: string }) {
                         </Chip>
                     )}
                     <TaskPriorityMark priority={task.priority} />
+                </CardTrailLine>
+                <CardTrailLine>
                     {task.snoozed_until && (
                         <time
                             dateTime={task.snoozed_until}
@@ -85,6 +85,23 @@ export function TaskRow({ task, today }: { task: Task; today: string }) {
                             {due.label}
                         </time>
                     )}
+                    {task.committee && (
+                        <span
+                            className={cn(cardFact, 'max-w-36 text-accent max-lg:hidden')}
+                            title={committee(task.committee)}
+                        >
+                            <Landmark className={cardFactIcon} aria-hidden={true} />
+                            <bdi className="truncate">{committee(task.committee)}</bdi>
+                        </span>
+                    )}
+                    {task.source_note && (
+                        <span className={cn(cardFact, 'max-w-32 max-lg:hidden')}>
+                            <NotebookPen className={cardFactIcon} aria-hidden={true} />
+                            <bdi className="truncate">
+                                {task.source_note.deleted ? t('noteTrashed') : task.source_note.title}
+                            </bdi>
+                        </span>
+                    )}
                     {task.owner && (
                         <span
                             className="inline-flex shrink-0 items-center max-sm:ms-auto @max-3xl:order-last"
@@ -102,27 +119,6 @@ export function TaskRow({ task, today }: { task: Task; today: string }) {
                         </span>
                     )}
                 </CardTrailLine>
-                {hasContext && (
-                    <CardTrailLine>
-                        {task.committee && (
-                            <span
-                                className={cn(cardFact, 'max-w-36 text-accent max-lg:hidden')}
-                                title={committee(task.committee)}
-                            >
-                                <Landmark className={cardFactIcon} aria-hidden={true} />
-                                <bdi className="truncate">{committee(task.committee)}</bdi>
-                            </span>
-                        )}
-                        {task.source_note && (
-                            <span className={cn(cardFact, 'max-w-32 max-lg:hidden')}>
-                                <NotebookPen className={cardFactIcon} aria-hidden={true} />
-                                <bdi className="truncate">
-                                    {task.source_note.deleted ? t('noteTrashed') : task.source_note.title}
-                                </bdi>
-                            </span>
-                        )}
-                    </CardTrailLine>
-                )}
             </CardTrail>
         </CardRow>
     );
