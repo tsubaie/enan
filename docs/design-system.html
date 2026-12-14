@@ -23,6 +23,7 @@
                 --elevated: #222a33;
                 --text: #f1f3f5;
                 --muted-text: #adb7c4;
+                --faint-text: #98a5b4;
                 --accent: #e2b75c;
                 --success: #65c59b;
                 --danger: #f28b82;
@@ -960,6 +961,41 @@
                     font-size: 14px;
                 }
             }
+            #comparison {
+                width: 100%;
+                border-collapse: collapse;
+                font-variant-numeric: tabular-nums;
+                table-layout: fixed;
+            }
+            #comparison :is(th, td) {
+                padding: 12px 4px;
+                text-align: start;
+                border-block-end: 1px solid var(--border);
+                overflow-wrap: anywhere;
+            }
+            #comparison th:first-child {
+                width: 42%;
+            }
+            #comparison th button {
+                color: var(--accent);
+                min-height: 44px;
+            }
+            #comparison progress {
+                display: block;
+                width: 100%;
+                height: 8px;
+                accent-color: var(--success);
+            }
+            #comparison tr[data-late] progress {
+                accent-color: var(--danger);
+            }
+            #comparison tr:hover {
+                background: var(--elevated);
+            }
+            #index details code {
+                overflow-wrap: anywhere;
+                white-space: normal;
+            }
         </style>
     </head>
     <body>
@@ -993,6 +1029,25 @@
                     >
                         مرجع عملي لواجهة عِنان الداكنة. استعرض الألوان، وجرّب عناصر التحكم، وقارن بين حالاتها.
                     </p>
+                </section>
+                <section id="principles">
+                    <h2 data-en="Principles and brand">المبادئ والهوية</h2>
+                    <p
+                        data-en="Show the decision first. Keep the owner, deadline and next action visible. Move history and infrequent commands into menus. Use the Enan mark unchanged and reserve gold for identity, creation icons and selection."
+                    >
+                        ابدأ بالقرار المطلوب. أظهر المسؤول والموعد والخطوة التالية. ضع السجل والأوامر الأقل استخدامًا في
+                        القوائم. حافظ على شعار عِنان واستخدم الذهبي للهوية وأيقونة الإضافة والتحديد.
+                    </p>
+                    <div class="panel">
+                        <b data-en="Production patterns">أنماط التطبيق المعتمدة</b>
+                        <p
+                            data-en="The source files in the index define the controls. These interactive examples are standalone prototypes. They keep changes only until reload. In the app, wait for a successful response before showing completion or Undo."
+                        >
+                            تحدّد ملفات الفهرس سلوك المكوّنات. الأمثلة التفاعلية هنا نماذج مستقلة تُمسح تغييراتها عند إعادة
+                            التحميل. في التطبيق، انتظر نجاح الطلب قبل إظهار الإنجاز أو التراجع.
+                        </p>
+                        <code class="source">resources/css/tokens.css · resources/js/layouts/AppShell.tsx</code>
+                    </div>
                 </section>
                 <section id="colors">
                     <h2 data-en="Colors">الألوان</h2>
@@ -1396,6 +1451,54 @@
                         </div>
                     </div>
                 </section>
+                <section id="comparison-demo">
+                    <h2 data-en="Tables and performance">الجداول والأداء</h2>
+                    <p
+                        data-en="Compare repeated values in a table. Tasks stay in cards. On narrow screens keep the metric, actual and target together. Sort by progress using the column header."
+                    >
+                        استخدم الجدول لمقارنة القيم المتكررة. تُعرض المهام في بطاقات. أبقِ المؤشر والقراءة والمستهدف معًا
+                        على الشاشات الصغيرة. اضغط عنوان الإنجاز لترتيب الصفوف.
+                    </p>
+                    <div class="panel">
+                        <table id="comparison">
+                            <caption data-en="Sample quarterly results">
+                                مثال لنتائج الربع
+                            </caption>
+                            <thead>
+                                <tr>
+                                    <th scope="col" data-en="Metric">المؤشر</th>
+                                    <th scope="col" data-en="Actual / target">الفعلي / المستهدف</th>
+                                    <th scope="col" aria-sort="descending">
+                                        <button id="order">
+                                            <span data-en="Progress">الإنجاز</span> <span aria-hidden="true">↓</span>
+                                        </button>
+                                    </th>
+                                </tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
+                        <code class="source"
+                            >entity/core/EntityTable.tsx · components/Meter.tsx · components/TrendChart.tsx</code
+                        >
+                    </div>
+                </section>
+                <section id="behavior">
+                    <h2 data-en="Interaction and localization">التفاعل والتوطين</h2>
+                    <p
+                        data-en="Use a solid surface and a fine border at rest. Highlight available choices on hover. Press for 100 ms, then mark persistent selections with a check or an active label. Keep a visible focus ring inside scroll containers. Disabled controls stay legible and do not respond. During saves, retain entered values and announce the outcome."
+                    >
+                        استخدم سطحًا مصمتًا وحدًا رفيعًا. أبرز الخيار المتاح عند المرور واستجب للضغط خلال ١٠٠ مللي ثانية. ميّز
+                        التحديد بعلامة أو نص. حافظ على وضوح إطار التركيز داخل مناطق التمرير. أبقِ العناصر المعطلة مقروءة
+                        بلا استجابة. احتفظ بالمدخلات أثناء الحفظ وأعلن النتيجة.
+                    </p>
+                    <p
+                        data-en="Mirror navigation and arrows in Arabic. Isolate dates, addresses and IDs with bdi. Keep Arabic letter spacing natural. Below 1024 px move views and sort into the filter sheet. Test keyboard order, Escape, focus return, reduced motion and 200% zoom."
+                    >
+                        اعكس التنقل والأسهم في العربية. اعزل التواريخ والعناوين والمعرّفات بعنصر bdi وحافظ على اتصال
+                        الحروف. تحت ١٠٢٤ بكسل تنتقل العروض والترتيب إلى لوحة التصفية. اختبر ترتيب التنقل والإغلاق واستعادة
+                        التركيز وتقليل الحركة والتكبير إلى ٢٠٠٪.
+                    </p>
+                </section>
                 <section id="library">
                     <h2 data-en="Component index">فهرس المكوّنات</h2>
                     <p
@@ -1504,6 +1607,8 @@
                 ['surface', 'السطح', 'Surface'],
                 ['elevated', 'سطح مرتفع', 'Elevated'],
                 ['text', 'النص الرئيسي', 'Primary text'],
+                ['muted-text', 'النص الثانوي', 'Secondary text'],
+                ['faint-text', 'النص المساند', 'Supporting text'],
                 ['accent', 'التحديد', 'Accent'],
                 ['success', 'الإنجاز', 'Success'],
                 ['danger', 'التأخير والخطر', 'Danger'],
@@ -1916,6 +2021,39 @@
                 row.innerHTML = '<strong>' + t(a, c) + '</strong><small>' + t(b, d) + '</small>';
                 $('#copy').append(row);
             }
+            const metrics = [
+                [t('التسليم', 'Delivery'), 96, 95],
+                [t('الاحتفاظ', 'Retention'), 81, 90],
+                [t('الرضا', 'Satisfaction'), 76, 95],
+            ];
+            const orderButton = $('#order');
+            function renderMetrics(descending) {
+                orderButton.parentElement.setAttribute('aria-sort', descending ? 'descending' : 'ascending');
+                orderButton.lastElementChild.textContent = descending ? '↓' : '↑';
+                const body = $('#comparison tbody');
+                body.replaceChildren();
+                for (const [label, actual, target] of metrics.toSorted(
+                    (a, b) => (a[1] / a[2] - b[1] / b[2]) * (descending ? -1 : 1),
+                )) {
+                    const row = body.insertRow();
+                    const heading = document.createElement('th');
+                    heading.scope = 'row';
+                    heading.textContent = label;
+                    row.append(heading);
+                    const ratio = Math.round((actual / target) * 100);
+                    row.toggleAttribute('data-late', actual < target);
+                    row.insertCell().innerHTML = '<bdi dir="ltr">' + actual + ' / ' + target + '</bdi>';
+                    row.insertCell().innerHTML =
+                        '<bdi dir="ltr">' +
+                        ratio +
+                        '%</bdi><progress aria-hidden="true" value="' +
+                        Math.min(100, ratio) +
+                        '" max="100"></progress>';
+                }
+            }
+            orderButton.onclick = () =>
+                renderMetrics(orderButton.parentElement.getAttribute('aria-sort') !== 'descending');
+            renderMetrics(true);
             const catalog = [
                 [
                     'الهوية والأيقونات',
@@ -1988,7 +2126,49 @@
                     'Keep the open task in focus. Reveal history on demand and return the user to the list when closing.',
                 ],
             ];
-            catalog.forEach(([ar, english, files, arabic, description]) => {
+            const guidance = [
+                t(
+                    'لا تعتمد على الصورة وحدها. أظهر الاسم أو الأحرف الأولى واعزل الأسماء المختلطة.',
+                    'Avoid image-only identification. Pair initials with a name and isolate mixed scripts.',
+                ),
+                t(
+                    'ارتفاع الإضافة ٤٠ والإنجاز ٤٤ بكسل. لا تستخدم الأخضر للتراجع. زر المسافة يغيّر الاختيار.',
+                    'Use 40 px for rail creation and 44 px for completion. Keep Undo neutral. Space toggles a checkbox.',
+                ),
+                t(
+                    'لا تستبدل التسمية بنص مؤقت. اربط الخطأ بالحقل وميّز اليوم عن التاريخ المختار.',
+                    'Avoid placeholder-only labels. Associate errors with fields. Distinguish today from the selected date.',
+                ),
+                t(
+                    'تجنّب إخفاء الخصائص الأساسية. عرض التسمية حتى ٣٦٪ أو ٧٫٥ رم. أظهر التحرير عند التركيز.',
+                    'Keep key facts visible. Cap record labels at 36% or 7.5 rem. Reveal editing on focus.',
+                ),
+                t(
+                    'لا تستخدم حوارًا لاختيار بسيط. احصر التركيز في الحوار وأعده عند الإغلاق.',
+                    'Avoid modals for simple choices. Contain modal focus and return it on close.',
+                ),
+                t(
+                    'لا تقاطع الكتابة بإشعار. يتوقف مؤقت التراجع عند التركيز أو المرور.',
+                    'Avoid interrupting typing with a notification. Pause the eight-second Undo timer on focus or hover.',
+                ),
+                t(
+                    'لا تعرض حالة الفراغ قبل اكتمال الطلب. أعلن الخطأ وأتح إعادة المحاولة.',
+                    'Avoid premature empty states. Announce errors and offer retry where supported.',
+                ),
+                t(
+                    'لا تعتمد على اللون. اعرض القيمة مع الوحدة والمستهدف واعزل الأرقام.',
+                    'Avoid color-only comparisons. Isolate numbers and show units and targets.',
+                ),
+                t(
+                    'ابدأ بالبحث ثم التصفية والترتيب والتحديد. تجنّب الحركة على اللمس. ترتفع البطاقة بكسلين خلال ١٨٠ مللي ثانية.',
+                    'Use search, filter, sort and selection in order. Lift cards 2 px over 180 ms with a fine pointer. Avoid lift on touch.',
+                ),
+                t(
+                    'تجنب اللوحات المتداخلة. افتح السجل على الحافة المقابلة للتنقل واستخدم لوحة سفلية للهاتف.',
+                    'Avoid nested panels. Open records opposite navigation and use a bottom sheet on mobile.',
+                ),
+            ];
+            catalog.forEach(([ar, english, files, arabic, description], index) => {
                 const item = document.createElement('details');
                 item.innerHTML =
                     '<summary>' +
@@ -1998,8 +2178,13 @@
                     '</p><code class="source">' +
                     (files.startsWith('Entity') ? 'entity/core/' : 'components/') +
                     '</code><code class="source">' +
-                    files +
-                    '</code>';
+                    files
+                        .split(' · ')
+                        .map((file) => file + '.tsx')
+                        .join(' · ') +
+                    '</code><p>' +
+                    guidance[index] +
+                    '</p>';
                 $('#index').append(item);
             });
             const checks = [
@@ -2059,7 +2244,7 @@
                 getComputedStyle(document.documentElement)
                     .getPropertyValue('--' + name)
                     .trim();
-            for (const name of ['text', 'muted-text', 'accent', 'success', 'danger', 'warning']) {
+            for (const name of ['text', 'muted-text', 'faint-text', 'accent', 'success', 'danger', 'warning']) {
                 const item = document.createElement('div');
                 item.className = 'rule';
                 item.style.background = 'var(--surface)';
