@@ -1,5 +1,5 @@
 import { Link } from '@inertiajs/react';
-import { ChevronRight, NotebookPen, Plus } from 'lucide-react';
+import { ChevronRight, NotebookPen, Plus, Globe, CircleDot, UserRound, Building2, FileText } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 
 import { Avatar } from '@/components/Avatar';
@@ -83,7 +83,7 @@ export function CommitteeDetail({ committee, today, api }: Props) {
             </div>
             <fieldset disabled={readOnly} data-autosave={true} className="grid min-w-0">
                 <PropertySheet>
-                    <Property label={t('scope')} quiet={true}>
+                    <Property icon={Globe} label={t('scope')} quiet={true}>
                         <ChoiceSelect
                             label={t('scope')}
                             value={committee.scope}
@@ -91,7 +91,7 @@ export function CommitteeDetail({ committee, today, api }: Props) {
                             onChange={(scope) => api.save({ scope })}
                         />
                     </Property>
-                    <Property label={t('status')} quiet={true}>
+                    <Property icon={CircleDot} label={t('status')} quiet={true}>
                         <ChoiceSelect
                             label={t('status')}
                             value={committee.status}
@@ -100,7 +100,7 @@ export function CommitteeDetail({ committee, today, api }: Props) {
                         />
                     </Property>
                     {(chair || secretary) && (
-                        <Property label={t('leadership')} quiet={true}>
+                        <Property icon={UserRound} label={t('leadership')} quiet={true}>
                             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 py-1 text-sm">
                                 {chair && (
                                     <span className="inline-flex items-center gap-1.5">
@@ -119,7 +119,7 @@ export function CommitteeDetail({ committee, today, api }: Props) {
                             </div>
                         </Property>
                     )}
-                    <Property label={t('ownership')} quiet={true} empty={!committee.ownership}>
+                    <Property icon={Building2} label={t('ownership')} quiet={true} empty={!committee.ownership}>
                         <TextValue
                             value={committee.ownership ?? ''}
                             label={t('ownership')}
@@ -127,7 +127,7 @@ export function CommitteeDetail({ committee, today, api }: Props) {
                             save={(ownership) => api.save({ ownership })}
                         />
                     </Property>
-                    <Property label={t('description')} quiet={true} empty={!committee.description}>
+                    <Property icon={FileText} label={t('description')} quiet={true} empty={!committee.description}>
                         <RecordTextField
                             value={committee.description ?? ''}
                             label={t('description')}

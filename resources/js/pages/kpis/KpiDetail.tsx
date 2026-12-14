@@ -1,4 +1,4 @@
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, UserRound, Bell, Target } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useLocale, useTranslations } from 'use-intl';
 
@@ -84,7 +84,7 @@ export function KpiDetail({ kpi, today, people, objectives, api, me, mentionable
                 <LatestNote kpi={kpi} />
                 <fieldset disabled={readOnly} data-autosave={true} className="grid min-w-0">
                     <PropertySheet layout="strip">
-                        <Property label={t('owner')} quiet={true} empty={!kpi.owner}>
+                        <Property icon={UserRound} label={t('owner')} quiet={true} empty={!kpi.owner}>
                             <OwnerSelect
                                 value={kpi.owner?.id ?? ''}
                                 owner={kpi.owner}
@@ -92,10 +92,10 @@ export function KpiDetail({ kpi, today, people, objectives, api, me, mentionable
                                 onChange={(owner) => api.save({ owner_id: owner || null })}
                             />
                         </Property>
-                        <Property label={t('reminders')}>
+                        <Property icon={Bell} label={t('reminders')}>
                             <Reminder kpi={kpi} save={api.save} />
                         </Property>
-                        <Property label={t('objective')} quiet={true} empty={!kpi.objective_id}>
+                        <Property icon={Target} label={t('objective')} quiet={true} empty={!kpi.objective_id}>
                             <ObjectiveSelect kpi={kpi} objectives={objectives} save={api.save} />
                         </Property>
                     </PropertySheet>

@@ -11,7 +11,6 @@ import type { Kpi } from './types';
 // are asked. Which measure is this; how far through its target is it; what does it read against
 // what was promised; and which way has it moved. The status rides the arc and the word beside the
 // name, never the whole tile: when every tile shouts, nothing is left for the eye to catch on.
-// `data-kpi-tone` is what the night theme's glass reads the light behind the arc from.
 export function KpiCard({ kpi, today }: { kpi: Kpi; today: string }) {
     const t = useTranslations('kpis');
     const labels = useKpiLabels();
@@ -20,7 +19,7 @@ export function KpiCard({ kpi, today }: { kpi: Kpi; today: string }) {
     return (
         <span data-kpi-tone={labels.tone(meta.status)} className="flex min-w-0 flex-1 flex-col gap-5">
             <span className="flex min-w-0 items-start justify-between gap-3">
-                <span dir="auto" className="line-clamp-2 min-w-0 text-nav leading-snug font-normal">
+                <span dir="auto" className="line-clamp-2 min-w-0 text-base leading-relaxed font-medium wrap-anywhere">
                     {kpi.name}
                 </span>
                 <span

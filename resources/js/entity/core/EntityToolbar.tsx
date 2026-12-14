@@ -27,7 +27,6 @@ type Props = {
     openFilters: () => void;
     /** The module has facets, so Filter is offered at every width and counts the ones in use. */
     facets?: boolean;
-    filterFirst?: boolean;
     /** EP-B29: offered where the module declares columns. */
     layout?: { value: Layout; set: (layout: Layout) => void } | undefined;
     /** Offered where the module has a bulk action for selected rows to take. */
@@ -89,23 +88,22 @@ export function EntityToolbar(props: Props) {
             <div className="flex min-w-40 flex-1">
                 <EntitySearch query={state.q} label={searchLabel} search={(q) => change({ q })} />
             </div>
-            {props.filterFirst && filter}
+            {filter}
             {!covered && sorts.length > 0 && (
                 <div className="max-w-44 min-w-0 max-lg:hidden">
                     <EntitySort state={state} sorts={sorts} change={change} />
                 </div>
             )}
             {!covered && layout && <LayoutSwitch {...layout} />}
-            {props.filterFirst && clearButton}
+            {clearButton}
             {selection && (
                 <Button
                     variant={selection.selecting ? 'secondary' : 'ghost'}
-                    size={props.filterFirst ? 'default' : 'icon'}
+                    size="default"
                     // Selecting is a desktop task; the toggle stays while selecting so the mode can be left.
                     className={cn(
                         'shrink-0',
-                        props.filterFirst &&
-                            'lg:relative lg:ms-2 lg:before:absolute lg:before:-start-2 lg:before:h-5 lg:before:w-px lg:before:bg-border',
+                        'lg:relative lg:ms-2 lg:before:absolute lg:before:-start-2 lg:before:h-5 lg:before:w-px lg:before:bg-border',
                         (!selection.selecting || covered) && 'max-lg:hidden',
                         covered && 'hidden',
                     )}
@@ -115,15 +113,12 @@ export function EntityToolbar(props: Props) {
                     onClick={selection.toggle}
                 >
                     <ListChecks aria-hidden={true} />
-                    {props.filterFirst && (
-                        <span className="max-lg:hidden @max-[42rem]:hidden">
-                            {t(selection.selecting ? 'doneSelecting' : 'selectShort')}
-                        </span>
-                    )}
+
+                    <span className="max-lg:hidden @max-[42rem]:hidden">
+                        {t(selection.selecting ? 'doneSelecting' : 'selectShort')}
+                    </span>
                 </Button>
             )}
-            {!props.filterFirst && filter}
-            {!props.filterFirst && clearButton}
             <Button
                 size="icon"
                 className="create-action shrink-0 lg:hidden"

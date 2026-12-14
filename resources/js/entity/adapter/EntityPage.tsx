@@ -229,7 +229,6 @@ export function EntityPage<T extends Entity, D extends Revised, P extends object
                 toolbar={
                     <>
                         <EntityToolbar
-                            filterFirst={props.module === 'tasks'}
                             state={list.state}
                             createLabel={createLabel}
                             searchLabel={props.searchLabel}

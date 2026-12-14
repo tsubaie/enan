@@ -1595,14 +1595,22 @@ mark.mention-typed button:hover {
         margin: 0.375rem 0.5rem 0.25rem;
     }
 }
-/* EP-B52: the shared frosted property sheet used across every record detail and create form.
+/* EP-B52: the shared inline property sheet used across every record detail and create form.
    Each property is a quiet label-value row with a soft hover wash and full horizontal room so
    dates, names, and descriptions never truncate. */
 .property-rows .property {
-    grid-template-columns: 7.5rem minmax(0, 1fr);
+    grid-template-columns: min(36%, 7.5rem) minmax(0, 1fr);
     min-height: 2.5rem;
-    padding: 0.25rem 0.875rem;
-    border-radius: 0;
+    padding: 0.125rem 0.5rem;
+    border-radius: 0.625rem;
+    overflow-wrap: anywhere;
+    & > :last-child {
+        min-width: 0;
+        max-width: 100%;
+    }
+    @media (pointer: coarse) {
+        min-height: 2.75rem;
+    }
     transition: background-color var(--duration-micro) var(--ease-rise);
 }
 .property-rows .property:is(:hover, :focus-within) {
@@ -1613,9 +1621,10 @@ mark.mention-typed button:hover {
     font-weight: 500;
 }
 .property-rows .property :is([data-slot='select-trigger'], [data-slot='popover-trigger']) {
+    max-width: 100%;
     width: auto;
-    height: 2rem;
-    min-height: 2rem;
+    height: auto;
+    min-height: 2.375rem;
     border-color: transparent;
     background: transparent;
     padding-inline-start: 0.5rem;

@@ -1,9 +1,11 @@
+import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import { cn } from '@/lib/cn';
 
 type Props = {
     label: string;
+    icon?: LucideIcon;
     children: ReactNode;
     /** The row is being read: the control drops its chrome until the pointer or keyboard arrives. */
     quiet?: boolean;
@@ -18,7 +20,7 @@ const controls = '[role="checkbox"], button, input, textarea, select, a[href]';
 
 // Ported from Enan's Property (EP-B25): a record is a record before it is a form. A property reads
 // label, then value, on one line; the control keeps its own accessible label.
-export function Property({ label, children, quiet = false, empty = false, wide = false }: Props) {
+export function Property({ icon: Icon, label, children, quiet = false, empty = false, wide = false }: Props) {
     return (
         // The label is part of the target: a press beside the control is a press on it. It is a
         // pointer shortcut only; the control stays the one stop for the keyboard and for names.
@@ -41,7 +43,10 @@ export function Property({ label, children, quiet = false, empty = false, wide =
                 wide && 'property-wide',
             )}
         >
-            <span className="text-meta text-text-muted">{label}</span>
+            <span className="flex min-w-0 items-center gap-1.5 text-meta text-text-muted">
+                {Icon && <Icon aria-hidden className="size-4 shrink-0" />}
+                {label}
+            </span>
             {children}
         </div>
     );
@@ -49,17 +54,17 @@ export function Property({ label, children, quiet = false, empty = false, wide =
 
 type SheetProps = {
     children: ReactNode;
-    /** Kept for callers; every sheet renders as the unified frosted label-value rows (EP-B52). */
+    /** Kept for callers; every sheet renders as the unified label-value rows (EP-B52). */
     layout?: 'rows' | 'strip';
     className?: string;
 };
 
-/** ADR 0030 / EP-B52: a record's properties sit together in one shared frosted row sheet. */
+/** ADR 0030 / EP-B52: a record's properties sit together in one shared row sheet. */
 export function PropertySheet({ children, className }: SheetProps) {
     return (
         <div
             className={cn(
-                'property-sheet property-rows grid min-w-0 divide-y divide-text/[0.06] overflow-hidden rounded-2xl bg-text/[0.03] ring-1 ring-text/[0.08]',
+                'property-sheet property-rows grid min-w-0 gap-0.5 border-y border-border/70 py-2',
                 className,
             )}
         >

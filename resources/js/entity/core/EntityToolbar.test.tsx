@@ -38,6 +38,34 @@ describe('the list bar', () => {
         expect(openFilters).toHaveBeenCalledOnce();
     });
 
+    it('EP-B39: search, filter, sort and selection follow the same reading order', () => {
+        const noop = () => {};
+        renderWithMessages(
+            <EntityToolbar
+                state={{ view: 'all', q: '', sort: 'title', facets: {} }}
+                searchLabel="Search notes"
+                createLabel="Add note"
+                sorts={[{ id: 'title', label: 'Title' }]}
+                facets
+                covered={false}
+                selection={{ selecting: false, toggle: noop }}
+                change={noop}
+                clear={noop}
+                create={noop}
+                openFilters={noop}
+            />,
+        );
+        const controls = [
+            screen.getByRole('searchbox'),
+            screen.getByRole('button', { name: 'Filter' }),
+            screen.getByRole('combobox'),
+            screen.getByRole('button', { name: /select/i }),
+        ];
+        for (const [index, control] of controls.slice(1).entries()) {
+            expect(controls[index]!.compareDocumentPosition(control) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        }
+    });
+
     it('EP-B41: the rail and mobile create buttons name the record they add', () => {
         const create = vi.fn<() => void>();
         const noop = () => {};
