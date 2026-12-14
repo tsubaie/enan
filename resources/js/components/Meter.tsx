@@ -6,17 +6,10 @@ import { cn } from '@/lib/cn';
 export type Tone = 'positive' | 'caution' | 'negative' | 'neutral';
 
 const strokes: Record<Tone, string> = {
-    positive: 'stroke-status-good',
-    caution: 'stroke-status-warn',
-    negative: 'stroke-status-bad',
+    positive: 'stroke-chart-good',
+    caution: 'stroke-chart-warn',
+    negative: 'stroke-chart-bad',
     neutral: 'stroke-text-muted',
-};
-
-const toneColors: Record<Tone, string> = {
-    positive: 'var(--color-status-good)',
-    caution: 'var(--color-status-warn)',
-    negative: 'var(--color-status-bad)',
-    neutral: 'var(--color-text-muted)',
 };
 
 const ARC = { sweep: 240, radius: 38, width: 9, centre: 50 };
@@ -90,7 +83,6 @@ function gaugePath(portion: number) {
 // KPIS-B03: fill the arc from the reading edge in either direction.
 export function Gauge({ achievement, tone, label, start, end, children }: GaugeProps) {
     const portion = portionOf(achievement);
-    const color = toneColors[tone];
     const [tipX, tipY] = gaugePoint(portion);
 
     return (
@@ -117,10 +109,9 @@ export function Gauge({ achievement, tone, label, start, end, children }: GaugeP
                                 d={gaugePath(portion)}
                                 fill="none"
                                 pathLength={1}
-                                stroke={color}
                                 strokeWidth={GAUGE.width}
                                 strokeLinecap="round"
-                                className="meter-arc"
+                                className={cn('meter-arc', strokes[tone])}
                             />
                             <circle
                                 cx={tipX}
@@ -128,7 +119,7 @@ export function Gauge({ achievement, tone, label, start, end, children }: GaugeP
                                 r={3.5}
                                 fill="var(--surface)"
                                 fillOpacity="0.88"
-                                stroke={color}
+                                className={strokes[tone]}
                                 strokeWidth={1.5}
                             />
                         </>

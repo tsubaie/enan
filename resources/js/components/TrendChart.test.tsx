@@ -140,6 +140,23 @@ describe('Meter', () => {
         expect(container.querySelector('.meter-arc')?.getAttribute('d')).toBe(track);
     });
 
+    it.each([
+        ['positive', 'stroke-chart-good'],
+        ['caution', 'stroke-chart-warn'],
+        ['negative', 'stroke-chart-bad'],
+    ] as const)('KPIS-B03 KPIS-B07: %s uses the chart palette on both arcs and the tip', (tone, stroke) => {
+        const { container } = render(
+            <>
+                <MeterArc ratio={1.07} tone={tone} />
+                <Gauge achievement={1.07} tone={tone} label="Achievement">
+                    107%
+                </Gauge>
+            </>,
+        );
+        expect(container.querySelectorAll('.meter-arc.' + stroke)).toHaveLength(2);
+        expect(container.querySelector('circle.' + stroke)).toBeTruthy();
+    });
+
     it('KPIS-B03: the gauge says in words what it draws', () => {
         render(
             <Gauge achievement={0.5} tone="caution" label="50% of target · Partially achieved">
