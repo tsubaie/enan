@@ -7,7 +7,8 @@ import { ToastHost } from '@/components/Toast';
 import { renderWithMessages } from '@/testing/render';
 
 import Home from './Home';
-import type { HomeSummary } from './home/types';
+import { shownHolders } from './home/Tiles';
+import type { Holder, HomeSummary } from './home/types';
 import type { Task } from './tasks/types';
 
 vi.mock('@inertiajs/react', async () => ({ ...(await import('@/testing/inertia')), Head: () => null }));
@@ -198,4 +199,19 @@ it('HOME-B18: an old KPI reading stays distinct from a current result', () => {
     expect(screen.queryByText('Actual 80 SAR')).toBeNull();
     expect(screen.getByText('Target 100 SAR')).toBeTruthy();
     expect(screen.getAllByRole('link', { name: /Revenue/ })).toHaveLength(1);
+});
+
+it('HOME-B10: a shortened follow-up list keeps the "No one assigned" row last', () => {
+    const named = (id: string): Holder => ({
+        person: { id, name: id } as Holder['person'],
+        count: 1,
+        earliest: null,
+        late: 0,
+    });
+    const unassigned: Holder = { person: null, count: 2, earliest: null, late: 0 };
+    const holders = [named('a'), named('b'), named('c'), named('d'), unassigned];
+
+    expect(shownHolders(holders, 3)).toEqual([named('a'), named('b'), unassigned]);
+    expect(shownHolders(holders, 5)).toEqual(holders);
+    expect(shownHolders([named('a'), named('b'), named('c'), named('d')], 3)).toHaveLength(3);
 });

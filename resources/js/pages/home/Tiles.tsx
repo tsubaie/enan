@@ -263,11 +263,9 @@ export function Stream({
             />
             <ul className="mt-2 divide-y divide-border/70">
                 {section === 'waiting'
-                    ? home.waiting.holders
-                          .slice(0, limit)
-                          .map((holder) => (
-                              <HolderRow key={holder.person?.id ?? 'unassigned'} holder={holder} today={today} />
-                          ))
+                    ? shownHolders(home.waiting.holders, limit).map((holder) => (
+                          <HolderRow key={holder.person?.id ?? 'unassigned'} holder={holder} today={today} />
+                      ))
                     : home.kpis.items.slice(0, limit).map((kpi) => <KpiRow key={kpi.id} today={today} kpi={kpi} />)}
             </ul>
         </Tile>
@@ -275,6 +273,17 @@ export function Stream({
 }
 
 /** HOME-B10: a chase list, one row per person holding the work. */
+// HOME-B10: the "No one assigned" row always comes last, so a short list keeps it in place of a named holder.
+export function shownHolders(holders: Holder[], limit: number): Holder[] {
+    const unassigned = holders.at(-1);
+
+    if (holders.length <= limit || !unassigned || unassigned.person !== null) {
+        return holders.slice(0, limit);
+    }
+
+    return [...holders.slice(0, limit - 1), unassigned];
+}
+
 function HolderRow({ holder, today }: { holder: Holder; today: string }) {
     const t = useTranslations('home');
     const date = usePlainDate();
