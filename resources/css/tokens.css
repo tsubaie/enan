@@ -411,7 +411,7 @@ main:has(.home-page)::-webkit-scrollbar {
     transition: background-color 150ms;
 }
 .dark .note-window {
-    background: rgb(0 0 0 / 0.24);
+    background: #24252b;
     box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06);
 }
 .note-window[data-maximized] {
@@ -424,21 +424,19 @@ main:has(.home-page)::-webkit-scrollbar {
 .note-window:not([data-maximized]):focus-within {
     border-color: color-mix(in oklch, var(--color-accent), transparent 45%);
 }
-/* The formatting row: the window's own black, solid, because the text scrolls under it. */
+/* The formatting row: the window's own ground, solid, because the text scrolls under it. */
 .dark .editor-toolbar {
-    background: rgb(27 27 30);
+    background: #24252b;
     transition: background-color 150ms;
 }
 /* Being written in, the window's ground lifts a step, so the mode shows without reading the switch. */
 .note-window:not([data-maximized]):has(textarea:focus) {
     background: color-mix(in oklch, var(--color-text), transparent 92%);
 }
-.dark .note-window:not([data-maximized]):has(textarea:focus) {
-    background: rgb(0 0 0 / 0.1);
-}
+.dark .note-window:not([data-maximized]):has(textarea:focus),
 .dark [data-slot='dialog-content'].note-window-sheet:has(textarea:focus),
 .dark .note-window-sheet:has(textarea:focus) .editor-toolbar {
-    background: rgb(36 37 43);
+    background: #2c2d34;
 }
 /* EP-B45 for a note's window wherever it is drawn: maximized it leaves the record, and its text
    still starts on the interface's side whatever language a line is in, so empty new lines begin on
