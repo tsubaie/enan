@@ -2,11 +2,21 @@ import { useState, type ReactNode } from 'react';
 
 import { cn } from '@/lib/cn';
 
+import type { Tone } from './Meter';
+
+const barFill: Record<Tone, string> = {
+    positive: 'fill-status-good-ink',
+    caution: 'fill-status-warn',
+    negative: 'fill-status-bad-ink',
+    neutral: 'fill-text-muted',
+};
+
 export type TrendPoint = {
     key: string;
     label: string;
     value: number | null;
     target: number | null;
+    tone?: Tone | undefined;
 };
 
 type Props = {
@@ -22,7 +32,7 @@ type Props = {
 const VIEW = { width: 560, height: 188, top: 22, bottom: 26, side: 14 };
 const BAR = { widest: 54, cap: 8 };
 const GRID_STEPS = [0.25, 0.5, 0.75];
-const readingInk = 'fill-text text-[12.5px] font-semibold tabular-nums';
+const readingInk = 'fill-surface text-[12.5px] font-semibold tabular-nums';
 const readingAbove = 'fill-text text-[12.5px] font-semibold tabular-nums';
 // About what one character of a figure takes at this size: enough to tell whether it fits its bar.
 const CHARACTER = 6.8;
@@ -156,7 +166,7 @@ export function TrendChart({ series, labels, format, formatCompact, rtl = false 
                             {point.value !== null && tall > 0 && (
                                 <path
                                     d={roundedTopBar(barX, barY, bar, tall, radius)}
-                                    className="fill-text-muted/35"
+                                    className={barFill[point.tone ?? 'neutral']}
                                     data-bar={true}
                                 />
                             )}
@@ -180,7 +190,7 @@ export function TrendChart({ series, labels, format, formatCompact, rtl = false 
                                         strokeWidth={1.5}
                                         strokeDasharray="3 3"
                                         strokeLinecap="round"
-                                        className="stroke-text/75"
+                                        className={aim.y > barY ? 'stroke-surface/85' : 'stroke-text/75'}
                                         data-target={true}
                                     />
                                     <circle cx={x - reach} cy={aim.y} r={1.75} className="fill-text/80" />

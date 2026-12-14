@@ -331,6 +331,7 @@ function KpiTrend({ kpi, today }: { kpi: KpiRecord; today: string }) {
     const locale = useLocale();
     const key = (period: { year: number; period: number }) => `${period.year}-${period.period}`;
     const targets = new Map(kpi.targets.map((row) => [key(row), row.target_value]));
+    const tones = new Map(kpi.history.map((period) => [key(period), labels.tone(period.status)]));
     const readings = new Map<string, number>();
 
     // Newest first, so the first reading met in a period is the one it closed on.
@@ -358,6 +359,7 @@ function KpiTrend({ kpi, today }: { kpi: KpiRecord; today: string }) {
                 label: labels.period(at, kpi.frequency),
                 value: readings.get(key(at)) ?? null,
                 target: targets.get(key(at)) ?? null,
+                tone: tones.get(key(at)),
             }))}
             rtl={locale === 'ar'}
             labels={{
