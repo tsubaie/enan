@@ -177,6 +177,7 @@ pub struct CommitteeDecision {
     pub decision_date: Date,
     #[default]
     pub status: DecisionStatus,
+    pub implemented_at: Option<Timestamp>,
     pub source_note_id: Option<Uuid>,
     #[default]
     #[serde(skip)]

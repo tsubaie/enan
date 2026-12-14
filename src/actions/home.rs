@@ -1,3 +1,5 @@
+pub mod achievements;
+
 use laravel::pagination::Paginator;
 use laravel::str::Uuid;
 use laravel::task;
@@ -17,6 +19,7 @@ const SHOWN: usize = 5;
 pub struct Home {
     #[serde(flatten)]
     pub tasks: tasks::TaskHome,
+    pub achievements: achievements::History,
     pub kpis: Section<KpiRow>,
     pub decisions: Section<PendingDecision>,
 }
@@ -36,7 +39,7 @@ pub struct Section<T> {
     pub items: Vec<T>,
 }
 
-pub async fn summary(viewer: Option<ViewerScope>) -> laravel::Result<Home> {
+pub async fn summary(viewer: Option<ViewerScope>, person: Option<Uuid>) -> laravel::Result<Home> {
     let kpi_query = KpiQuery {
         view: KpiView::Attention,
         search: None,
@@ -48,14 +51,16 @@ pub async fn summary(viewer: Option<ViewerScope>) -> laravel::Result<Home> {
         viewer,
     };
     let today = today()?;
-    let (tasks, kpis, decisions) = task::try_join!(
+    let (tasks, kpis, decisions, achievements) = task::try_join!(
         tasks::home(today, viewer),
         kpis::list(&kpi_query),
         pending_decisions(viewer),
+        achievements::history(today, viewer, person),
     )?;
 
     Ok(Home {
         tasks,
+        achievements,
         kpis: section(kpis),
         decisions,
     })
