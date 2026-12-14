@@ -1,5 +1,17 @@
-import { ArrowDown, ArrowUp, Check, CornerLeftUp, Ellipsis, Eye, GripVertical, Plus, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import {
+    ArrowDown,
+    ArrowUp,
+    CalendarDays,
+    Check,
+    CornerLeftUp,
+    Ellipsis,
+    Eye,
+    GripVertical,
+    Plus,
+    Trash2,
+    UserRound,
+} from 'lucide-react';
+import { useId, useState } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { Avatar } from '@/components/Avatar';
@@ -8,7 +20,6 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { FoldMore } from '@/components/FoldMore';
 import { Input } from '@/components/Input';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/Menu';
-import { Property, PropertySheet } from '@/components/Property';
 import { RecordSection } from '@/components/RecordSection';
 import { useNotice, useUndoToast } from '@/components/Toast';
 import { SaveError, useAction } from '@/entity/adapter/useAction';
@@ -16,7 +27,7 @@ import { useDragOrder } from '@/entity/core/use-drag-order';
 import { cn } from '@/lib/cn';
 
 import { useDueLabel } from './due-label';
-import { DueDateField, OwnerSelect } from './TaskPickers';
+import { DueDateField, OwnerSelect, TaskProperty } from './TaskPickers';
 import { TaskToggle } from './TaskToggle';
 import type { Assignee, Subtask, TaskPatch, TaskRecord } from './types';
 
@@ -233,11 +244,11 @@ export function Subtasks({ task, today, people }: { task: TaskRecord; today: str
                     >
                         <progress
                             aria-label={t('progress', { done: completed.length, total: subtasks.length })}
-                            className="h-2 w-24 rounded-full text-accent sm:w-32"
+                            className="h-2 w-24 rounded-full text-success sm:w-32"
                             value={completed.length}
                             max={subtasks.length}
                         />
-                        <span className="rounded-md bg-accent-soft px-2 py-0.5 text-sm text-accent font-medium">
+                        <span className="rounded-md bg-success-soft px-2 py-0.5 text-sm text-success font-medium">
                             {t('progressShort', { done: completed.length, total: subtasks.length })}
                         </span>
                     </span>
@@ -274,11 +285,11 @@ export function Subtasks({ task, today, people }: { task: TaskRecord; today: str
                                 peek={
                                     <span className="flex min-h-9 min-w-0 items-center px-1.5">
                                         <span className="flex w-11 shrink-0 justify-center">
-                                            <span className="flex size-4 items-center justify-center rounded-full bg-accent text-background">
-                                                <Check className="size-[11px]" strokeWidth={3} />
+                                            <span className="flex size-4 items-center justify-center rounded-full bg-success text-background">
+                                                <Check className="size-3 translate-y-[0.25px]" strokeWidth={2.5} />
                                             </span>
                                         </span>
-                                        <bdi className="min-w-0 flex-1 truncate px-2 text-sm text-text-muted line-through">
+                                        <bdi className="min-w-0 flex-1 truncate px-2 text-sm text-success line-through">
                                             {completed[1]?.title}
                                         </bdi>
                                     </span>
@@ -382,44 +393,62 @@ type DetailsProps = {
 };
 
 function SubtaskDetails({ subtask, today, people, pending, save, convert, trash, close }: DetailsProps) {
+    const fields = useId();
     const t = useTranslations('tasks');
     const common = useTranslations('common');
 
     return (
         <Dialog open={true} onOpenChange={(open) => !open && close()}>
-            <DialogContent sheet={true} closeLabel={common('close')} className="gap-6 p-6 lg:max-w-xl">
+            <DialogContent
+                sheet={true}
+                closeLabel={common('close')}
+                className="task-dialog @container gap-4 p-5 lg:max-w-lg lg:p-6"
+            >
                 <div className="grid gap-1.5">
-                    <DialogTitle className="text-lg">
+                    <DialogTitle className="text-lg break-words">
                         <bdi>{subtask.title}</bdi>
                     </DialogTitle>
-                    <DialogDescription className="mt-0">{t('subtaskDetailsDescription')}</DialogDescription>
+                    <DialogDescription className="sr-only">{t('subtaskDetailsDescription')}</DialogDescription>
                 </div>
-                <fieldset disabled={pending} className="min-w-0">
-                    <PropertySheet layout="strip">
-                        <Property label={t('owner')} quiet={true} empty={!subtask.owner}>
-                            <OwnerSelect
-                                value={subtask.owner?.id ?? ''}
-                                owner={subtask.owner}
-                                people={people}
-                                onChange={(owner) => void save({ owner_id: owner || null })}
-                            />
-                        </Property>
-                        <Property label={t('dueDate')} quiet={true} empty={!subtask.due_date}>
-                            <DueDateField
-                                value={subtask.due_date}
-                                today={today}
-                                onChange={(due_date) => void save({ due_date })}
-                            />
-                        </Property>
-                    </PropertySheet>
+                <fieldset
+                    disabled={pending}
+                    className="task-fields grid min-w-0 gap-0.5 border-y border-border/70 py-2"
+                >
+                    <TaskProperty icon={UserRound} label={t('owner')} id={fields + '-owner'}>
+                        <OwnerSelect
+                            id={fields + '-owner'}
+                            value={subtask.owner?.id ?? ''}
+                            owner={subtask.owner}
+                            people={people}
+                            onChange={(owner) => void save({ owner_id: owner || null })}
+                        />
+                    </TaskProperty>
+                    <TaskProperty icon={CalendarDays} label={t('dueDate')} id={fields + '-dueDate'}>
+                        <DueDateField
+                            id={fields + '-dueDate'}
+                            value={subtask.due_date}
+                            today={today}
+                            onChange={(due_date) => void save({ due_date })}
+                        />
+                    </TaskProperty>
                 </fieldset>
                 {/* The × closes the dialog; the foot holds only what acts on the subtask, the trash apart at the far end. */}
-                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
-                    <Button variant="outline" disabled={pending} onClick={convert}>
+                <div className="flex flex-wrap items-center justify-between gap-2 max-sm:[&>button]:w-full">
+                    <Button
+                        variant="ghost"
+                        className="bg-accent-soft text-accent hover:bg-accent/20 hover:text-accent"
+                        disabled={pending}
+                        onClick={convert}
+                    >
                         <CornerLeftUp className="rtl:-scale-x-100" aria-hidden={true} />
                         {t('convert')}
                     </Button>
-                    <Button variant="ghost" className="text-danger" disabled={pending} onClick={trash}>
+                    <Button
+                        variant="ghost"
+                        className="text-danger hover:bg-danger/10 hover:text-danger"
+                        disabled={pending}
+                        onClick={trash}
+                    >
                         <Trash2 aria-hidden={true} />
                         {common('delete')}
                     </Button>
@@ -438,7 +467,7 @@ function SubtaskTitle({ subtask, readOnly, save }: TitleProps) {
 
     if (readOnly || completed) {
         return (
-            <bdi className={cn('min-w-0 flex-1 truncate px-2 text-sm', completed && 'text-text-muted line-through')}>
+            <bdi className={cn('min-w-0 flex-1 truncate px-2 text-sm', completed && 'text-success line-through')}>
                 {subtask.title}
             </bdi>
         );

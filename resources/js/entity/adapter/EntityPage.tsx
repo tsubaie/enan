@@ -119,6 +119,7 @@ type Props<T extends Entity, D extends Revised, P> = {
 // and renderers and writes no address, breakpoint or visit code of its own (EP-A01).
 export function EntityPage<T extends Entity, D extends Revised, P extends object>(props: Props<T, D, P>) {
     const t = useTranslations('common');
+    const createLabel = props.empty?.action ?? t('create');
     const desktop = useBreakpoint();
     const moves = usePanelState('detail');
     const page = usePage();
@@ -221,14 +222,16 @@ export function EntityPage<T extends Entity, D extends Revised, P extends object
                 }
                 rail={
                     <>
-                        <RailCreate create={panel.create} />
+                        <RailCreate create={panel.create} label={createLabel} />
                         <EntityViews {...views} />
                     </>
                 }
                 toolbar={
                     <>
                         <EntityToolbar
+                            filterFirst={props.module === 'tasks'}
                             state={list.state}
+                            createLabel={createLabel}
                             searchLabel={props.searchLabel}
                             sorts={props.sorts}
                             covered={panelKey(state) !== null}

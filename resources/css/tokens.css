@@ -1212,6 +1212,10 @@ mark.mention-typed button:hover {
     background: var(--color-accent);
     border-color: var(--color-accent);
 }
+.entity-check[data-task-toggle][data-checked]::before {
+    background: var(--success);
+    border-color: var(--success);
+}
 .entity-check [data-slot='checkbox-indicator'] {
     position: relative;
     color: var(--color-background);
@@ -1258,8 +1262,10 @@ mark.mention-typed button:hover {
     inset: 14px;
 }
 .entity-check-sm [data-slot='checkbox-indicator'] > svg {
-    width: 11px;
-    height: 11px;
+    width: 12px;
+    height: 12px;
+    translate: 0 0.25px;
+    stroke-width: 2.5;
 }
 /* A row leaving the list (completed, trashed, restored) fades, then collapses. */
 .entity-row-leaving {
@@ -2098,9 +2104,6 @@ mark.mention-typed button:hover {
     font-size: 0.9375rem;
     line-height: 1.4;
 }
-/* The action takes the tinted pair the product already confirms in — the ground and ink the save
-   tick wears (SaveStatus) — rather than a filled accent pill. It is reached for against a clock, so
-   it is a control and not a word; it is the only one on the toast and does not have to shout. */
 /* These two carry their own floor. The control sizes in the base layer are keyed on the button's
    own data-slot, and the toast parts replace that attribute with their own, so the 36 px pointer
    and 44 px touch minimums (docs/05 § Density) have to be restated here or the only way back from
@@ -2118,14 +2121,14 @@ mark.mention-typed button:hover {
     }
 }
 [data-slot='toast-action'] {
-    background: var(--accent-soft);
-    color: var(--accent);
+    background: var(--raised);
+    color: var(--text);
     padding-inline: 0.875rem;
     font-weight: 500;
 }
 [data-slot='toast-action']:hover {
-    background: color-mix(in oklch, var(--accent-soft), var(--accent) 22%);
-    color: var(--accent);
+    background: color-mix(in oklch, var(--raised), var(--text) 8%);
+    color: var(--text);
 }
 [data-slot='toast-close'] {
     color: var(--muted-text);
@@ -2408,6 +2411,8 @@ html.dark[data-wallpaper='custom']:has(.auth-page) {
 .dark [data-slot='select-content'],
 .dark [data-slot='popover-content'].field-popup,
 .dark [data-slot='popover-content'].header-popover,
+.dark [data-slot='popover-content'].activity-popover,
+.dark [data-slot='dialog-content'].task-dialog,
 .dark [data-slot='dialog-content'].search-palette {
     background: var(--surface);
     color: var(--text);
@@ -2434,6 +2439,76 @@ html.dark[data-wallpaper='custom']:has(.auth-page) {
     background-color: var(--accent-soft);
 }
 
+.dark :is(.home-page, [data-module='tasks']) .create-action {
+    --action-color: var(--accent);
+    --icon-wash: var(--accent-soft);
+    --primary: color-mix(in srgb, var(--action-color) 9%, var(--surface));
+    --on-primary: var(--action-color);
+    --primary-hover: color-mix(in srgb, var(--action-color) 15%, var(--surface));
+    --primary-active: color-mix(in srgb, var(--action-color) 6%, var(--surface));
+}
+.task-complete {
+    --action-color: var(--success);
+    --icon-wash: var(--success-soft);
+    --primary: #145741;
+    --on-primary: #c8f7df;
+    --primary-hover: #18684e;
+    --primary-active: #104935;
+}
+:is(.dark :is(.home-page, [data-module='tasks']) .create-action, .task-complete) {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--action-color) 30%, transparent);
+    &:focus-visible {
+        outline: 2px solid var(--action-color);
+        outline-offset: 2px;
+    }
+    border-radius: 10px;
+    font-weight: 600;
+
+    & > svg {
+        width: 1.25rem;
+        height: 1.25rem;
+        stroke-width: 2.5;
+    }
+    &:has(> span) {
+        position: relative;
+        isolation: isolate;
+        overflow: hidden;
+        border: 0;
+        padding-inline: 0.75rem 0;
+        gap: 0.75rem;
+    }
+    &:has(> span)::before {
+        content: '';
+        position: absolute;
+        inset-block: 0;
+        inset-inline-start: 0;
+        width: 2.75rem;
+        background: var(--icon-wash);
+        z-index: -1;
+    }
+    & > span {
+        flex: 1;
+        padding-inline: 1rem;
+        line-height: 1.5rem;
+        text-align: center;
+    }
+    @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+        transition-property: color, background-color, border-color, opacity, scale, translate;
+        &:not(:active) {
+            transition-duration: 180ms;
+        }
+        & > svg {
+            transition: scale 180ms var(--ease-rise);
+        }
+        &:hover:not(:active, :disabled) {
+            translate: 0 -1px;
+            & > svg {
+                scale: 1.1;
+            }
+        }
+    }
+}
+
 /* Tasks uses the same solid surfaces and selection treatment as the home briefing. */
 .dark [data-module='tasks'] :is(.entity-rail, .entity-card, .entity-detail),
 .dark [data-module='tasks'][data-slot='dialog-content'] {
@@ -2451,6 +2526,26 @@ html.dark[data-wallpaper='custom']:has(.auth-page) {
 .dark [data-module='tasks'] .entity-card:is(:hover, :focus-within, [data-current]) {
     border-color: color-mix(in srgb, var(--accent) 60%, transparent);
 }
+@media (hover: none), (pointer: coarse) {
+    .dark [data-module='tasks'] .entity-card {
+        transition: none;
+    }
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    .dark [data-module='tasks'] .entity-card {
+        transition-property: border-color, background-color, box-shadow, translate;
+    }
+    .dark [data-module='tasks'] .entity-card:hover {
+        translate: 0 -2px;
+        background-color: color-mix(in srgb, var(--surface) 60%, var(--elevated));
+        box-shadow: 0 8px 18px -8px rgb(0 0 0 / 0.5);
+    }
+    .dark [data-module='tasks'] .entity-card:has(> .entity-card-open:enabled:active) {
+        translate: none;
+        box-shadow: none;
+        transition-duration: 100ms;
+    }
+}
 .dark [data-module='tasks'] .entity-rail {
     padding: var(--task-inset);
     border-radius: 1.25rem;
@@ -2458,6 +2553,27 @@ html.dark[data-wallpaper='custom']:has(.auth-page) {
 .dark [data-module='tasks'] .entity-rail button {
     min-height: var(--task-control);
     font-size: 0.9375rem;
+}
+.dark [data-module='tasks'] .entity-rail .create-action {
+    --primary: var(--raised);
+    --primary-hover: color-mix(in srgb, var(--text) 14%, var(--surface));
+    --primary-active: var(--elevated);
+    --on-primary: var(--muted-text);
+    min-height: 2.5rem;
+    margin-bottom: 0.75rem;
+    --icon-wash: var(--raised);
+    padding-inline-start: 0.6875rem;
+    gap: 0.6875rem;
+    box-shadow: inset 0 0 0 1px var(--border);
+
+    &::before {
+        width: 2.5rem;
+    }
+    & > svg {
+        color: var(--accent);
+        width: 1.125rem;
+        height: 1.125rem;
+    }
 }
 .dark [data-module='tasks'] .entity-rail p {
     color: var(--muted-text);
@@ -2494,16 +2610,14 @@ html.dark[data-wallpaper='custom']:has(.auth-page) {
     padding-top: 0.75rem;
 }
 .task-fields :is([data-slot='select-trigger'], [data-slot='popover-trigger']) {
-    min-height: 2.75rem;
-    border-radius: 0.75rem;
-    border-color: var(--border);
-    background: var(--raised);
+    min-height: 2.375rem;
+    height: auto;
+    padding-inline-start: 0.5rem;
+    border-radius: 0.625rem;
+    border-color: transparent;
+    background: transparent;
     font-size: 0.9375rem;
     font-weight: 500;
-}
-.task-primary :is([data-slot='select-trigger'], [data-slot='popover-trigger']) {
-    background: transparent;
-    border-color: transparent;
 }
 .task-fields
     :is([data-slot='select-trigger'], [data-slot='popover-trigger']):enabled:is(
@@ -2511,7 +2625,46 @@ html.dark[data-wallpaper='custom']:has(.auth-page) {
         :focus-visible,
         [data-popup-open]
     ) {
-    border-color: var(--accent);
+    background: var(--raised);
+}
+.task-fields [data-slot='popover-trigger']:has([data-date-note]) {
+    flex-wrap: wrap;
+    row-gap: 0.125rem;
+    padding-block: 0.375rem;
+}
+.task-fields [data-property-tone] [data-slot='select-value'] {
+    padding: 0.1875rem 0.625rem;
+    border-radius: 0.5rem;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 0.875rem;
+}
+[data-module='tasks'] .entity-card progress,
+[data-module='tasks'] [data-card-title].line-through {
+    color: var(--success);
+}
+.task-fields [data-property-tone='completed'] [data-slot='select-value'] {
+    background: var(--success-soft);
+    color: var(--success);
+}
+.task-fields [data-property-tone='urgent'] [data-slot='select-value'] {
+    background: var(--danger-soft);
+    color: var(--danger);
+}
+.task-fields [data-property-tone] [data-slot='select-value'] svg {
+    display: none;
+}
+@media (hover: hover) and (pointer: fine) {
+    .task-fields [data-slot='select-trigger']:not(:hover, :focus-visible, [data-popup-open]) [data-slot='select-icon'],
+    .task-fields [data-slot='popover-trigger']:not(:hover, :focus-visible, [data-popup-open]) > svg:last-child,
+    .task-fields span.relative:not(:hover, :focus-within) > button:last-child:not([data-slot='popover-trigger']) {
+        opacity: 0;
+    }
+}
+@media (pointer: coarse) {
+    .task-fields :is([data-slot='select-trigger'], [data-slot='popover-trigger']) {
+        min-height: 2.75rem;
+    }
 }
 section:has(> .task-checklist) > h3 {
     font-size: 1rem;
@@ -2553,7 +2706,7 @@ section:has(> .task-checklist) > h3 {
     .dark [data-module='tasks'] .entity-toolbar button[data-size^='icon'] {
         width: var(--task-control);
     }
-    @container (width < 34rem) {
+    @container (width < 42rem) {
         .dark [data-module='tasks'] .entity-toolbar {
             gap: 0.25rem;
         }

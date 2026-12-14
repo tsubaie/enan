@@ -81,8 +81,16 @@ export function DatePicker({
                     <CalendarDays className="size-4 shrink-0" />
                     <span className="truncate">{value ? plainDate(value) : t('noDate')}</span>
                     {value && note && (
-                        <span data-date-note={true} className="shrink-0 text-xs font-medium">
-                            · {note}
+                        <span
+                            data-date-note={true}
+                            className={cn(
+                                'shrink-0 text-xs font-medium',
+                                tone === 'danger' &&
+                                    'rounded-full bg-danger-soft px-2 py-0.5 font-semibold text-danger',
+                            )}
+                        >
+                            {tone !== 'danger' && '· '}
+                            {note}
                         </span>
                     )}
                 </PopoverTrigger>

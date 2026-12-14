@@ -62,7 +62,7 @@ export default function Index({
                 around: [CalendarDays, UserRound, Flag, CircleCheck],
                 title: t('tasks.emptyTitle'),
                 description: t('tasks.emptyDescription'),
-                action: t('tasks.newTask'),
+                action: t('tasks.createLabel'),
             }}
             title={t('common.tasks')}
             listProp="tasks"

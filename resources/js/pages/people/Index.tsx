@@ -56,7 +56,7 @@ export default function Index({
                 around: [Building2, Mail, Phone, Tag],
                 title: t('people.emptyTitle'),
                 description: t('people.emptyDescription'),
-                action: t('people.newPerson'),
+                action: t('people.createLabel'),
             }}
             title={t('common.people')}
             listProp="people"

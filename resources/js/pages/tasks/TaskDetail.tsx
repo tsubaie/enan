@@ -1,5 +1,5 @@
 import { Link } from '@inertiajs/react';
-import { NotebookPen, RotateCcw, XCircle } from 'lucide-react';
+import { CalendarDays, CircleDashed, Flag, Landmark, NotebookPen, RotateCcw, UserRound, XCircle } from 'lucide-react';
 import { useId } from 'react';
 import { useTranslations } from 'use-intl';
 
@@ -18,7 +18,7 @@ import { CommitteeSelect } from '@/pages/committees/CommitteePicker';
 import type { CommitteeChoice } from '@/pages/committees/types';
 
 import { Subtasks } from './Subtasks';
-import { DueDateField, OwnerSelect, PrioritySelect, StatusSelect } from './TaskPickers';
+import { DueDateField, OwnerSelect, PrioritySelect, StatusSelect, TaskProperty } from './TaskPickers';
 import { TaskSnoozeBanner } from './TaskSnooze';
 import { TaskToggle } from './TaskToggle';
 import { isReadOnly, type Assignee, type TaskPatch, type TaskRecord } from './types';
@@ -68,7 +68,7 @@ export function TaskDetail({ task, today, people, committees, api, me, mentionab
             <TaskSnoozeBanner task={task} api={api} />
             <div className="@container grid min-w-0 gap-4">
                 <div className="record-hero flex min-w-0 flex-col items-start gap-3 @min-[29rem]:flex-row @min-[29rem]:items-center">
-                    <div className="min-w-0 w-full border-s-[3px] border-accent ps-1 @min-[29rem]:flex-1">
+                    <div className="min-w-0 w-full @min-[29rem]:flex-1">
                         {locked ? (
                             <h2
                                 tabIndex={-1}
@@ -76,7 +76,7 @@ export function TaskDetail({ task, today, people, committees, api, me, mentionab
                                 className={cn(
                                     recordTitle,
                                     'plaintext px-2 outline-none',
-                                    completed && 'text-text-muted line-through',
+                                    completed && 'text-success line-through',
                                 )}
                             >
                                 {task.title}
@@ -121,11 +121,8 @@ export function TaskDetail({ task, today, people, committees, api, me, mentionab
                             save={(description) => api.save({ description })}
                         />
                     </div>
-                    <div className="task-fields grid min-w-0 grid-cols-1 items-center gap-1 rounded-2xl border bg-surface p-1.5 @min-[28rem]:grid-cols-[minmax(0,1fr)_minmax(16rem,1.2fr)]">
-                        <div className="task-primary min-w-0">
-                            <label className="sr-only" htmlFor={fields + '-owner'}>
-                                {t('owner')}
-                            </label>
+                    <div className="task-fields grid min-w-0 gap-0.5 border-y border-border/70 py-2">
+                        <TaskProperty icon={UserRound} label={t('owner')} id={fields + '-owner'}>
                             <OwnerSelect
                                 id={fields + '-owner'}
                                 value={task.owner?.id ?? ''}
@@ -133,55 +130,48 @@ export function TaskDetail({ task, today, people, committees, api, me, mentionab
                                 people={people}
                                 onChange={(owner) => api.save({ owner_id: owner || null })}
                             />
-                        </div>
-                        <div className="task-primary min-w-0">
-                            <label className="sr-only" htmlFor={fields + '-dueDate'}>
-                                {t('dueDate')}
-                            </label>
+                        </TaskProperty>
+                        <TaskProperty icon={CalendarDays} label={t('dueDate')} id={fields + '-dueDate'}>
                             <DueDateField
                                 id={fields + '-dueDate'}
                                 value={task.due_date}
                                 today={today}
                                 onChange={(due_date) => api.save({ due_date })}
                             />
-                        </div>
-                        <div className="col-span-full grid min-w-0 grid-cols-1 gap-3 border-t p-2 pt-3 @min-[22rem]:grid-cols-2 @min-[32rem]:grid-cols-[1fr_1fr_1.25fr]">
-                            <div className="grid min-w-0 gap-1.5">
-                                <label className="text-sm font-medium text-text-muted" htmlFor={fields + '-status'}>
-                                    {t('status')}
-                                </label>
-                                <StatusSelect
-                                    id={fields + '-status'}
-                                    value={task.status}
-                                    onChange={(status) => status !== 'completed' && api.save({ status })}
-                                />
-                            </div>
-                            <div className="grid min-w-0 gap-1.5">
-                                <label className="text-sm font-medium text-text-muted" htmlFor={fields + '-priority'}>
-                                    {t('priority')}
-                                </label>
-                                <PrioritySelect
-                                    id={fields + '-priority'}
-                                    value={task.priority ?? ''}
-                                    onChange={(priority) => api.save({ priority: priority || null })}
-                                />
-                            </div>
-                            <div className="grid min-w-0 gap-1.5 col-span-full @min-[32rem]:col-span-1">
-                                <label
-                                    className="text-sm font-medium text-text-muted"
-                                    htmlFor={fields + '-committeeColumn'}
-                                >
-                                    {t('committeeColumn')}
-                                </label>
-                                <CommitteeSelect
-                                    id={fields + '-committeeColumn'}
-                                    value={task.committee?.id ?? ''}
-                                    current={task.committee}
-                                    committees={committees}
-                                    onChange={(committee) => api.save({ committee_id: committee || null })}
-                                />
-                            </div>
-                        </div>
+                        </TaskProperty>
+                        <TaskProperty
+                            icon={CircleDashed}
+                            label={t('status')}
+                            id={fields + '-status'}
+                            tone={completed ? 'completed' : 'status'}
+                        >
+                            <StatusSelect
+                                id={fields + '-status'}
+                                value={task.status}
+                                onChange={(status) => status !== 'completed' && api.save({ status })}
+                            />
+                        </TaskProperty>
+                        <TaskProperty
+                            icon={Flag}
+                            label={t('priority')}
+                            id={fields + '-priority'}
+                            tone={task.priority === 'urgent' ? 'urgent' : task.priority === 'high' ? 'high' : undefined}
+                        >
+                            <PrioritySelect
+                                id={fields + '-priority'}
+                                value={task.priority ?? ''}
+                                onChange={(priority) => api.save({ priority: priority || null })}
+                            />
+                        </TaskProperty>
+                        <TaskProperty icon={Landmark} label={t('committeeColumn')} id={fields + '-committeeColumn'}>
+                            <CommitteeSelect
+                                id={fields + '-committeeColumn'}
+                                value={task.committee?.id ?? ''}
+                                current={task.committee}
+                                committees={committees}
+                                onChange={(committee) => api.save({ committee_id: committee || null })}
+                            />
+                        </TaskProperty>
                     </div>
                 </fieldset>
             </div>

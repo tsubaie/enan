@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { renderWithMessages } from '@/testing/render';
 
 import { EntitySearch, SEARCH_DELAY } from './EntitySearch';
-import { EntityToolbar, narrowed } from './EntityToolbar';
+import { EntityToolbar, narrowed, RailCreate } from './EntityToolbar';
 
 afterEach(() => {
     cleanup();
@@ -23,7 +23,7 @@ describe('the list bar', () => {
     it('TASKS-B05: a facet in use narrows the list and is counted on Filter; an empty one is neither', () => {
         const state = { view: 'all', q: '', sort: '', facets: { priority: 'urgent', due: '' } };
         const openFilters = vi.fn<() => void>();
-        const bar = { searchLabel: 'Search tasks', sorts: [], covered: false, facets: true };
+        const bar = { createLabel: 'Add task', searchLabel: 'Search tasks', sorts: [], covered: false, facets: true };
         const noop = () => {};
 
         expect(narrowed(state)).toBe(true);
@@ -38,6 +38,32 @@ describe('the list bar', () => {
         expect(openFilters).toHaveBeenCalledOnce();
     });
 
+    it('EP-B41: the rail and mobile create buttons name the record they add', () => {
+        const create = vi.fn<() => void>();
+        const noop = () => {};
+        renderWithMessages(
+            <>
+                <RailCreate create={create} label="Add task" />
+                <EntityToolbar
+                    state={{ view: 'all', q: '', sort: '', facets: {} }}
+                    createLabel="Add task"
+                    searchLabel="Search tasks"
+                    sorts={[]}
+                    covered={false}
+                    change={noop}
+                    clear={noop}
+                    create={create}
+                    openFilters={noop}
+                />
+            </>,
+        );
+
+        const buttons = screen.getAllByRole('button', { name: 'Add task' });
+        expect(buttons).toHaveLength(2);
+        for (const button of buttons) fireEvent.click(button);
+        expect(create).toHaveBeenCalledTimes(2);
+    });
+
     it('EP-B57: a list opened from a record offers the way back to it', () => {
         const go = vi.fn<() => void>();
         const noop = () => {};
@@ -45,6 +71,7 @@ describe('the list bar', () => {
         renderWithMessages(
             <EntityToolbar
                 state={{ view: 'completed', q: '', sort: '', facets: {} }}
+                createLabel="Add task"
                 searchLabel="Search tasks"
                 sorts={[]}
                 covered={false}

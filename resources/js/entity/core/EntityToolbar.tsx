@@ -1,4 +1,4 @@
-import { CirclePlus, LayoutGrid, ListChecks, Plus, SlidersHorizontal, Table2, X } from 'lucide-react';
+import { LayoutGrid, ListChecks, Plus, SlidersHorizontal, Table2, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
 
@@ -17,6 +17,7 @@ import type { Layout } from './use-layout';
 type Props = {
     state: ListState;
     searchLabel: string;
+    createLabel: string;
     sorts: SortOption[];
     /** A record is open over the end of the list (EP-B34). */
     covered: boolean;
@@ -26,6 +27,7 @@ type Props = {
     openFilters: () => void;
     /** The module has facets, so Filter is offered at every width and counts the ones in use. */
     facets?: boolean;
+    filterFirst?: boolean;
     /** EP-B29: offered where the module declares columns. */
     layout?: { value: Layout; set: (layout: Layout) => void } | undefined;
     /** Offered where the module has a bulk action for selected rows to take. */
@@ -54,6 +56,31 @@ export function EntityToolbar(props: Props) {
     const t = useTranslations('common');
     const shown = useCount();
     const count = facetCount(state);
+    const filter = (
+        <Button
+            variant={count > 0 ? 'secondary' : 'outline'}
+            // Below 1024 px Filter also holds the views and the sort, so it is always there.
+            className={cn('shrink-0 max-lg:rounded-full max-lg:px-2.5', !props.facets && 'lg:hidden')}
+            aria-label={count > 0 ? t('filtersActive', { count }) : t('filter')}
+            onClick={openFilters}
+        >
+            <SlidersHorizontal aria-hidden={true} />
+            <span className="max-lg:hidden">{t('filter')}</span>
+            {count > 0 && <span className="tabular-nums">{shown(count)}</span>}
+        </Button>
+    );
+    const clearButton = !covered && (
+        <Button
+            variant="ghost"
+            size="icon"
+            className={cn('shrink-0 max-lg:hidden', !narrowed(state) && 'invisible')}
+            aria-label={t('clear')}
+            title={t('clear')}
+            onClick={clear}
+        >
+            <X aria-hidden={true} />
+        </Button>
+    );
 
     return (
         // EP-B39: the bar wraps, so no control ever sits past the end of the screen.
@@ -62,19 +89,23 @@ export function EntityToolbar(props: Props) {
             <div className="flex min-w-40 flex-1">
                 <EntitySearch query={state.q} label={searchLabel} search={(q) => change({ q })} />
             </div>
+            {props.filterFirst && filter}
             {!covered && sorts.length > 0 && (
                 <div className="max-w-44 min-w-0 max-lg:hidden">
                     <EntitySort state={state} sorts={sorts} change={change} />
                 </div>
             )}
             {!covered && layout && <LayoutSwitch {...layout} />}
+            {props.filterFirst && clearButton}
             {selection && (
                 <Button
                     variant={selection.selecting ? 'secondary' : 'ghost'}
-                    size="icon"
+                    size={props.filterFirst ? 'default' : 'icon'}
                     // Selecting is a desktop task; the toggle stays while selecting so the mode can be left.
                     className={cn(
                         'shrink-0',
+                        props.filterFirst &&
+                            'lg:relative lg:ms-2 lg:before:absolute lg:before:-start-2 lg:before:h-5 lg:before:w-px lg:before:bg-border',
                         (!selection.selecting || covered) && 'max-lg:hidden',
                         covered && 'hidden',
                     )}
@@ -84,36 +115,20 @@ export function EntityToolbar(props: Props) {
                     onClick={selection.toggle}
                 >
                     <ListChecks aria-hidden={true} />
+                    {props.filterFirst && (
+                        <span className="max-lg:hidden @max-[42rem]:hidden">
+                            {t(selection.selecting ? 'doneSelecting' : 'selectShort')}
+                        </span>
+                    )}
                 </Button>
             )}
-            <Button
-                variant={count > 0 ? 'secondary' : 'outline'}
-                // Below 1024 px Filter also holds the views and the sort, so it is always there.
-                className={cn('shrink-0 max-lg:rounded-full max-lg:px-2.5', !props.facets && 'lg:hidden')}
-                aria-label={count > 0 ? t('filtersActive', { count }) : t('filter')}
-                onClick={openFilters}
-            >
-                <SlidersHorizontal aria-hidden={true} />
-                <span className="max-lg:hidden">{t('filter')}</span>
-                {count > 0 && <span className="tabular-nums">{shown(count)}</span>}
-            </Button>
-            {!covered && (
-                <Button
-                    variant="ghost"
-                    size="icon"
-                    className={cn('shrink-0 max-lg:hidden', !narrowed(state) && 'invisible')}
-                    aria-label={t('clear')}
-                    title={t('clear')}
-                    onClick={clear}
-                >
-                    <X aria-hidden={true} />
-                </Button>
-            )}
+            {!props.filterFirst && filter}
+            {!props.filterFirst && clearButton}
             <Button
                 size="icon"
-                className="shrink-0 lg:hidden"
-                aria-label={t('create')}
-                title={t('create')}
+                className="create-action shrink-0 lg:hidden"
+                aria-label={props.createLabel}
+                title={props.createLabel}
                 onClick={create}
             >
                 <Plus className="size-5" strokeWidth={2.25} aria-hidden={true} />
@@ -138,13 +153,11 @@ export function EntitySort({ state, sorts, change }: Pick<Props, 'state' | 'sort
 }
 
 /** EP-B22: the primary action at the head of the views rail. */
-export function RailCreate({ create }: { create: () => void }) {
-    const t = useTranslations('common');
-
+export function RailCreate({ create, label }: { create: () => void; label: string }) {
     return (
-        <Button className="mb-2 w-full" onClick={create}>
-            <CirclePlus className="size-5" strokeWidth={2.25} aria-hidden={true} />
-            {t('create')}
+        <Button className="create-action mb-2 w-full" onClick={create}>
+            <Plus className="size-5" strokeWidth={2.25} aria-hidden={true} />
+            <span>{label}</span>
         </Button>
     );
 }

@@ -76,9 +76,12 @@ export default function Home({ today, home: summary }: Props) {
                     <h1 className="home-headline text-2xl leading-relaxed font-semibold wrap-anywhere sm:text-3xl sm:leading-relaxed">
                         {name ? t(greeting, { name }) : t('title')}
                     </h1>
-                    <Link href={links.addTask} className={cn(buttonClass(), 'h-11 px-3 sm:px-5 rtl:text-nav')}>
+                    <Link
+                        href={links.addTask}
+                        className={cn(buttonClass(), 'create-action h-11 px-3 sm:px-5 rtl:text-nav')}
+                    >
                         <Plus aria-hidden />
-                        {t('addTask')}
+                        <span>{t('addTask')}</span>
                     </Link>
                     <p className="col-span-2 text-base leading-relaxed text-text-muted rtl:text-[17px]">
                         {highlights.length ? t('summary', { items: list.format(highlights) }) : t('headline_clear')}

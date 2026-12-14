@@ -36,7 +36,7 @@ function GroupDialog({ tasks, finish }: Props) {
 
     return (
         <Dialog open={true} onOpenChange={(next) => !next && finish(false)}>
-            <DialogContent closeLabel={common('close')}>
+            <DialogContent className="task-dialog" closeLabel={common('close')}>
                 <DialogTitle>{t('group')}</DialogTitle>
                 <DialogDescription>{t('groupDescription')}</DialogDescription>
                 <Form

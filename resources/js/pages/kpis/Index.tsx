@@ -58,7 +58,7 @@ export default function Index(props: Props) {
                 around: [TrendingUp, Gauge, Flag, CalendarRange],
                 title: t('emptyTitle'),
                 description: t('emptyDescription'),
-                action: t('newKpi'),
+                action: t('createLabel'),
             }}
             title={t('title')}
             listProp="kpis"

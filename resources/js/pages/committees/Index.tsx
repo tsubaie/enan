@@ -40,7 +40,7 @@ export default function Index({ committees, counts, filters, detail, today }: Pr
                 around: [ListTodo, NotebookPen, UsersRound, CalendarDays],
                 title: t('emptyTitle'),
                 description: t('emptyDescription'),
-                action: t('newCommittee'),
+                action: t('createLabel'),
             }}
             title={t('title')}
             listProp="committees"

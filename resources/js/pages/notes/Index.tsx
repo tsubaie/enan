@@ -64,7 +64,7 @@ export default function Index({
                 around: [AtSign, ListTodo, Landmark, FileDown],
                 title: t('notes.emptyTitle'),
                 description: t('notes.emptyDescription'),
-                action: t('notes.newNote'),
+                action: t('notes.createLabel'),
             }}
             title={t('common.notes')}
             listProp="notes"
