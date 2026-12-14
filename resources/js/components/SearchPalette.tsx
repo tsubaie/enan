@@ -332,7 +332,9 @@ export function SearchPalette({
                         </section>
                     ) : short ? (
                         <div className="grid justify-items-center gap-2.5 px-3 py-5 text-center">
-                            <p className="text-[0.8125rem] text-text-muted rtl:text-sm">{t('globalSearch.hint')}</p>
+                            <p className="text-[0.8125rem] text-text-muted rtl:text-sm dark:text-text-muted/75">
+                                {t('globalSearch.hint')}
+                            </p>
                             {emptyQuery && (
                                 <div className="flex flex-wrap items-center justify-center gap-1.5">
                                     {searchableModules.map((module) => {
@@ -340,9 +342,11 @@ export function SearchPalette({
                                         return (
                                             <span
                                                 key={module}
-                                                className="inline-flex items-center gap-1.5 rounded-lg border border-border/40 px-2 py-1 text-xs text-text-muted rtl:text-[0.8125rem]"
+                                                className="inline-flex items-center gap-1.5 rounded-lg border border-border/25 px-2 py-1 text-xs text-text-muted/85 rtl:text-[0.8125rem] dark:text-text-muted/60"
                                             >
-                                                {Icon && <Icon aria-hidden={true} className="size-3 text-text-faint" />}
+                                                {Icon && (
+                                                    <Icon aria-hidden={true} className="size-3 text-text-faint/70" />
+                                                )}
                                                 {moduleLabel(t, module)}
                                             </span>
                                         );
