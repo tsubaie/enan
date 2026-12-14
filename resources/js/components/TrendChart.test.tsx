@@ -86,7 +86,7 @@ describe('TrendChart', () => {
             (node) => node.textContent === '5000000 SAR a quarter' || node.textContent === '6000000 SAR a quarter',
         );
 
-        expect(bars.map((bar) => bar.getAttribute('class'))).toEqual(['fill-status-bad-ink', 'fill-status-warn']);
+        expect(bars.map((bar) => bar.getAttribute('class'))).toEqual(['fill-chart-bad', 'fill-chart-warn']);
         expect(container.querySelector('g.opacity-40')).toBeNull();
         expect(targets.map((node) => node.getAttribute('text-anchor'))).toEqual(['middle', 'middle']);
     });

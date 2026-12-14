@@ -5,9 +5,9 @@ import { cn } from '@/lib/cn';
 import type { Tone } from './Meter';
 
 const barFill: Record<Tone, string> = {
-    positive: 'fill-status-good-ink',
-    caution: 'fill-status-warn',
-    negative: 'fill-status-bad-ink',
+    positive: 'fill-chart-good',
+    caution: 'fill-chart-warn',
+    negative: 'fill-chart-bad',
     neutral: 'fill-text-muted',
 };
 
