@@ -1329,14 +1329,6 @@ mark.mention-typed button:hover {
         opacity: 0.5;
     }
 }
-/* In the strip the whole fact is the target and takes the wash, so the value draws no outline of
-   its own inside it; the keyboard's focus ring is the control's own and stays. */
-:is(.entity-detail, :root)
-    .property-strip
-    .property-quiet:is(:hover, :focus-within)
-    :is([data-slot='select-trigger'], [data-slot='popover-trigger']) {
-    border-color: transparent;
-}
 /* The record's own toggle leads: its ring is a size up from a list row's. */
 .record-hero .entity-check[data-slot='checkbox']::before {
     inset: 11px;
@@ -1344,83 +1336,6 @@ mark.mention-typed button:hover {
 .record-hero .entity-check [data-slot='checkbox-indicator'] > svg {
     width: 16px;
     height: 16px;
-}
-/* The strip: a record's few defining facts on a ground a step lighter than the panel (the lowest
-   of Material's dark elevation steps would be 5%; glass needs a little more to read as a surface).
-   Each fact is still one target. From 481px the facts stand side by side, label over value, a short
-   hairline between two. Narrower than that three do not fit a line, and two and one leaves a hole,
-   so the facts are rows: label, then value, a hairline between two rows. */
-.property-strip {
-    gap: 0;
-    padding: 0.25rem 0;
-    background: color-mix(in oklab, var(--color-text) 7%, transparent);
-}
-.property-strip .property {
-    position: relative;
-    border-radius: 0.75rem;
-}
-.property-strip .property :is([data-slot='select-trigger'], [data-slot='popover-trigger']) {
-    font-weight: 500;
-}
-/* A date's word ("Overdue") beside it says what its colour means (EP-B25). Where the fact is too
-   narrow for both, the word leaves the eye but stays for a screen reader, so the date itself is
-   never cut or run under its ×. */
-.property-strip .property {
-    container-type: inline-size;
-}
-@container (max-width: 13rem) {
-    .property-strip [data-date-note] {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip-path: inset(50%);
-        white-space: nowrap;
-    }
-}
-@media (max-width: 30rem) {
-    .property-strip .property {
-        padding-inline: 1rem 0.5rem;
-    }
-    .property-strip .property + .property::before {
-        content: '';
-        position: absolute;
-        inset-block-start: 0;
-        inset-inline: 1rem;
-        height: 1px;
-        background: color-mix(in oklab, var(--color-text) 8%, transparent);
-    }
-}
-@media (min-width: 30.0625rem) {
-    .property-strip {
-        grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
-    }
-    .property-strip .property {
-        grid-template-columns: minmax(0, 1fr);
-        align-content: start;
-        gap: 0;
-        min-height: 0;
-        padding: 0.5rem 0.375rem 0.25rem;
-    }
-    .property-strip .property::before {
-        content: '';
-        position: absolute;
-        inset-block: 0.625rem;
-        inset-inline-start: -1px;
-        width: 1px;
-        background: color-mix(in oklab, var(--color-text) 10%, transparent);
-    }
-    .property-strip .property > span:first-child {
-        padding-inline: 0.625rem;
-        font-size: 0.75rem;
-    }
-    .property-strip .property-wide {
-        grid-column: span 2;
-    }
-    /* A capsule of choices has its own outline, so it stands off the label above it and the cell's edge. */
-    .property-strip .property [role='radiogroup'] {
-        margin: 0.375rem 0.5rem 0.25rem;
-    }
 }
 /* EP-B52: the shared inline property sheet used across every record detail and create form.
    Each property is a quiet label-value row with a soft hover wash and full horizontal room so
