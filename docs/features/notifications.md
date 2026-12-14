@@ -60,7 +60,7 @@ Index `(user_id, read_at, created_at)`. Unique `(user_id, kind, subject_id)` whe
 | NOTIF-B14 | **`task.assigned`**: a task or subtask is created with an owner, or its owner changes to someone else. Clearing the owner tells nobody. |
 | NOTIF-B15 | **`note.mentioned`**: a note's content comes to mention someone it did not mention before (NOTES-B08). |
 | NOTIF-B16 | **`comment.mentioned`**: a comment names people the way a note does (`@` and the whole name). The line is about the record commented on, so several comments on one record are one unread line. |
-| NOTIF-B17 | **`kpi.off_target`**: a reading added, overwritten or deleted, or a change of targets, moves a KPI from any other status to off target; its owner is told. |
+| NOTIF-B17 | **`kpi.off_target`**: a reading added, overwritten or deleted, or a change of targets, moves a KPI from any other status to off target; its owner is told with a red off-target indicator and a text label. |
 | NOTIF-B18 | **`task.due_today`**: from 04:00 in the workspace's time zone, the owner of an open task due that day is told, once. The run repeats each hour for the rest of the day and writes nothing more, so an hour the scheduler missed is caught up. |
 | NOTIF-B19 | **`task.overdue`**: in the same run, the owner of an open task up to 30 days late is told once, not again each morning it stays late. A task given to someone else while late tells its new owner too. A run that was missed is caught up by the next. |
 | NOTIF-B20 | While the bell's newest lines are read, the popover shows three placeholder lines in their shape, and a changed filter on the notifications page shows the feed's placeholder lines until the new lines arrive (EP-B56). |

@@ -100,10 +100,10 @@
     /* Scorecard status scale (features/kpis.md): three hues a state is read in, each dark enough to
      carry a word on the sheet as well as a mark. */
     --status-good: #157a3c;
-    --status-warn: #967d00;
+    --status-warn: #b46100;
     --status-bad: #b91c1c;
-    --status-good-ink: #157a3c;
-    --status-warn-ink: #695800;
+    --status-good-ink: #126633;
+    --status-warn-ink: #854300;
     --status-bad-ink: #b91c1c;
     --shadow-panel: 0 10px 30px -14px #1b1e1c40;
     /* EP-B26: the slide-over covers the list instead of sitting beside it, so it needs the
@@ -168,7 +168,7 @@
     --danger: #f28b82;
     --danger-soft: rgb(242 139 130 / 0.12);
     --status-good: var(--success);
-    --status-warn: #f5e653;
+    --status-warn: #ffb020;
     --status-bad: var(--danger);
     --status-good-ink: var(--success);
     --status-warn-ink: var(--status-warn);

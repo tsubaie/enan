@@ -19,7 +19,7 @@ const sections = [
     { key: 'today', icon: ListChecks, tone: 'text-text' },
     { key: 'overdue', icon: ClockAlert, tone: 'text-danger' },
     { key: 'waiting', icon: UsersRound, tone: 'text-text' },
-    { key: 'kpis', icon: Target, tone: 'text-warning' },
+    { key: 'kpis', icon: Target, tone: 'text-status-warn-ink' },
 ] as const;
 const context = ['waiting', 'kpis'] as const;
 type Focus = (typeof sections)[number]['key'];

@@ -49,7 +49,7 @@ const looks: Record<NoticeKind, { icon: LucideIcon; tone: keyof typeof tones; se
     'task.snooze_ended': { icon: AlarmClock, tone: 'info', sentence: 'taskSnoozeEnded' },
     'note.mentioned': { icon: NotebookPen, tone: 'info', sentence: 'noteMentioned' },
     'comment.mentioned': { icon: MessageSquare, tone: 'info', sentence: 'commentMentioned' },
-    'kpi.off_target': { icon: Target, tone: 'warning', sentence: 'kpiOffTarget' },
+    'kpi.off_target': { icon: Target, tone: 'danger', sentence: 'kpiOffTarget' },
     'kpi.reading_due': { icon: Target, tone: 'info', sentence: 'kpiReadingDue' },
 };
 
