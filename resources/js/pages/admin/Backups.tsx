@@ -10,6 +10,7 @@ import { adminLayout } from '@/layouts/AdminLayout';
 import { cn } from '@/lib/cn';
 import { useDateTime, useRelativeTime } from '@/lib/format';
 
+import { CreateBackup } from './CreateBackup';
 import { chipLink, panel } from './types';
 import { useWrite } from './write';
 
@@ -25,7 +26,6 @@ export default function Backups({ backups, in_progress = false }: Props) {
     const t = useTranslations('admin');
     const flash = usePage().flash as { status?: unknown };
     const status = typeof flash.status === 'string' ? flash.status : null;
-    const { send, pending } = useWrite();
     const { start: startPolling, stop: stopPolling } = usePoll(
         1200,
         { only: ['backups', 'in_progress'] },
@@ -53,7 +53,7 @@ export default function Backups({ backups, in_progress = false }: Props) {
             return;
         }
 
-        if (!in_progress && !pending) {
+        if (!in_progress) {
             // Poll once more in case the job finished right as the page reloaded; stop if it failed/ended without a new backup.
             const check = window.setTimeout(() => {
                 router.reload({
@@ -74,7 +74,7 @@ export default function Backups({ backups, in_progress = false }: Props) {
 
             return () => window.clearTimeout(check);
         }
-    }, [phase, in_progress, pending, latestId, baselineId]);
+    }, [phase, in_progress, latestId, baselineId]);
 
     // Smoothly advance the bar and poll the server while the backup job is running.
     useEffect(() => {
@@ -123,7 +123,6 @@ export default function Backups({ backups, in_progress = false }: Props) {
         setHighlightedId(null);
         setPhase('running');
         setProgress(18);
-        send({ url: '/admin/backups', method: 'post', fail: () => setPhase('idle') });
     };
 
     return (
@@ -132,14 +131,7 @@ export default function Backups({ backups, in_progress = false }: Props) {
             <div className="w-full">
                 <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
                     <p className="text-nav font-normal text-text-muted">{t('backupDescription')}</p>
-                    <Button
-                        size="sm"
-                        className="h-8 rounded-full px-3.5 text-xs"
-                        disabled={pending || phase === 'running'}
-                        onClick={startBackup}
-                    >
-                        {t('createBackup')}
-                    </Button>
+                    <CreateBackup running={phase === 'running' || in_progress} onQueued={startBackup} />
                 </div>
                 {status === 'backup-unavailable' && (
                     <p

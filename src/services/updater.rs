@@ -105,6 +105,7 @@ impl Updater {
     /// reported in the status, never raised: the next check tries again.
     pub async fn check(&self) -> laravel::Result<()> {
         let mut status = self.store.status().unwrap_or_default();
+        self.store.remember(&status);
 
         status.interval_seconds = self.interval;
         status.last_check_at = Some(laravel::now().timestamp());
@@ -168,6 +169,8 @@ impl Updater {
         }
 
         let mut status = self.store.status().unwrap_or_default();
+        self.store.remember(&status);
+        status.candidate = Some(target.clone());
         status.state = "updating".to_owned();
         status.step = Some("backup".to_owned());
         status.error = None;
@@ -191,6 +194,7 @@ impl Updater {
                 status.error = Some(error.to_string());
                 status.finished_at = Some(laravel::now().timestamp());
                 self.store.write("status.json", &status)?;
+                self.store.remember(&status);
 
                 return Ok(false);
             }
@@ -354,6 +358,7 @@ impl Updater {
         status.candidate = None;
         status.finished_at = Some(laravel::now().timestamp());
         self.store.write("status.json", &status)?;
+        self.store.remember(&status);
 
         Ok(())
     }
@@ -402,6 +407,7 @@ impl Updater {
 
         status.finished_at = Some(laravel::now().timestamp());
         status.running = state.previous.clone();
+        status.candidate = state.target.clone();
 
         match reversed {
             Ok(_) => {
@@ -417,6 +423,7 @@ impl Updater {
         }
 
         self.store.write("status.json", &status)?;
+        self.store.remember(&status);
 
         Ok(())
     }

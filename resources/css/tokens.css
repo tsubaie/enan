@@ -2185,12 +2185,14 @@ progress::-moz-progress-bar {
     font-size: 0.9375rem;
 }
 .dark [data-module] .entity-rail .create-action {
+    margin-bottom: 0.75rem;
+}
+.dark :is(.entity-rail, .admin-page) .create-action {
     --primary: var(--raised);
     --primary-hover: color-mix(in srgb, var(--text) 14%, var(--surface));
     --primary-active: var(--elevated);
     --on-primary: var(--muted-text);
     min-height: 2.5rem;
-    margin-bottom: 0.75rem;
     --icon-wash: var(--raised);
     padding-inline-start: 0.6875rem;
     gap: 0.6875rem;

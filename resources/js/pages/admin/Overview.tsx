@@ -17,7 +17,7 @@ import { useId } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { adminLayout } from '@/layouts/AdminLayout';
-import type { AdminPage } from '@/layouts/admin-sections';
+import { CreateBackup } from './CreateBackup';
 import { cn } from '@/lib/cn';
 import { useCount, useDateTime, useRelativeTime } from '@/lib/format';
 
@@ -99,12 +99,6 @@ export default function Overview(props: DashboardProps) {
 
 Overview.layout = adminLayout;
 
-const attentionTarget: Record<Attention, { page: AdminPage; action: 'reviewJobs' | 'openBackups' }> = {
-    failedJobs: { page: 'jobs', action: 'reviewJobs' },
-    noBackup: { page: 'backups', action: 'openBackups' },
-    staleBackup: { page: 'backups', action: 'openBackups' },
-};
-
 function AttentionBanner({ items, summary }: { items: Attention[]; summary: Summary }) {
     const t = useTranslations('admin');
     const titleId = useId();
@@ -129,7 +123,7 @@ function AttentionBanner({ items, summary }: { items: Attention[]; summary: Summ
             <ul className="divide-y divide-warning/15 overflow-hidden rounded-2xl border border-warning/25 bg-warning/[0.07]">
                 {items.map((item) => (
                     <li key={item} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
-                        <span className="flex min-w-0 flex-1 items-center gap-3">
+                        <span className="flex min-w-0 flex-auto items-center gap-3">
                             <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-warning/15">
                                 <CircleAlert className="size-5 text-warning" aria-hidden={true} />
                             </span>
@@ -141,12 +135,16 @@ function AttentionBanner({ items, summary }: { items: Attention[]; summary: Summ
                                       : t('attentionStaleBackup')}
                             </span>
                         </span>
-                        <Link
-                            href={`/admin/${attentionTarget[item].page}`}
-                            className="inline-flex min-h-10 items-center rounded-[10px] border bg-surface px-4 text-nav font-medium text-text transition-colors hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-accent"
-                        >
-                            {t(attentionTarget[item].action)}
-                        </Link>
+                        {item === 'failedJobs' ? (
+                            <Link
+                                href="/admin/jobs"
+                                className="inline-flex min-h-10 items-center rounded-[10px] border bg-surface px-4 text-nav font-medium text-text transition-colors hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-accent"
+                            >
+                                {t('reviewJobs')}
+                            </Link>
+                        ) : (
+                            <CreateBackup />
+                        )}
                     </li>
                 ))}
             </ul>

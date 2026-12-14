@@ -22,6 +22,7 @@ pub async fn index(user: Authenticated<User>, request: Request) -> laravel::Resu
         "admin/Updates",
         props! {
             update => updater::status(),
+            history => updater::history().await?,
             messages => Locale::of(&request).messages(&["common", "admin", "errors"]),
         },
     ))

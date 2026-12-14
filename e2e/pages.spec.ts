@@ -80,3 +80,21 @@ test('ADMIN-B42 a dark workspace reload keeps the canvas solid', async ({ page }
     await expect(page.getByRole('radiogroup', { name: /wallpaper|workspace accent/i })).toHaveCount(0);
     expect(images).toEqual([]);
 });
+
+test('ADMIN-B12 ADMIN-B39 both backup entry points create downloadable backups', async ({ page }) => {
+    await page.goto('/admin');
+    const create = page.getByRole('button', { name: 'Create backup', exact: true });
+    await create.click();
+    await expect(page).toHaveURL('/admin/backups');
+    const downloads = page.getByRole('link', { name: /Download/ });
+    await expect(downloads).toHaveCount(1, { timeout: 12000 });
+    await expect(create).toBeEnabled();
+    await create.click();
+    await expect(downloads).toHaveCount(2, { timeout: 12000 });
+});
+
+test('ADMIN-B77 update history remains available without a connected updater', async ({ page }) => {
+    await page.goto('/admin/updates');
+    const history = page.getByRole('table', { name: 'Update history' });
+    await expect(history.getByText('No updates recorded yet.')).toBeVisible();
+});

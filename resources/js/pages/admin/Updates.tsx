@@ -1,8 +1,9 @@
-import { Head } from '@inertiajs/react';
+import { Head, router } from '@inertiajs/react';
 import { CircleCheck, Download, LoaderCircle, RefreshCw, TriangleAlert } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'use-intl';
 
+import { ShowMore } from '@/components/ShowMore';
 import { Button } from '@/components/Button';
 import { adminLayout } from '@/layouts/AdminLayout';
 import { cn } from '@/lib/cn';
@@ -26,7 +27,13 @@ type Status = {
     last_check_at: string | null;
     interval_seconds: number;
 };
-type Props = { update: Status | null };
+type UpdateEvent = {
+    at: string;
+    image: Image | null;
+    event: 'requested' | 'updated' | 'rolled_back' | 'rollback_failed' | 'backup_failed';
+    actor: string | null;
+};
+type Props = { update: Status | null; history: UpdateEvent[] };
 
 const steps: Step[] = ['backup', 'switch', 'verify'];
 // Where the bar starts and stops for each step, so it moves on while the updater works.
@@ -43,7 +50,7 @@ function named(image: Image | null | undefined, unknown: string) {
 
 // ADMIN-B56 to ADMIN-B59: the running version, a new one with Install now, and while it installs the
 // same progress bar as a backup; when it finishes, a note to reload the page onto the new version.
-export default function Updates({ update }: Props) {
+export default function Updates({ update, history }: Props) {
     const t = useTranslations('admin');
     const dateTime = useDateTime();
     const relative = useRelativeTime();
@@ -94,6 +101,9 @@ export default function Updates({ update }: Props) {
                 }
                 setReconnecting(false);
                 setStatus(next);
+                if (next?.finished_at && next.finished_at !== update?.finished_at) {
+                    router.reload({ only: ['history'] });
+                }
                 if (next?.state === 'updating') {
                     watched.current = true;
                 }
@@ -133,7 +143,7 @@ export default function Updates({ update }: Props) {
                 window.clearTimeout(timer);
             }
         };
-    }, [polling]);
+    }, [polling, update?.finished_at]);
 
     // Smoothly advance the bar inside the current step's band, as the backup bar does.
     useEffect(() => {
@@ -173,6 +183,7 @@ export default function Updates({ update }: Props) {
                     body={t('updaterNotRunningHelp')}
                     command="docker compose up -d updater"
                 />
+                <UpdateHistory history={history} />
             </>
         );
     }
@@ -361,6 +372,7 @@ export default function Updates({ update }: Props) {
                     {noAnswer && <p className="mt-3 text-sm text-text-muted">{t('updateNoAnswer')}</p>}
                 </section>
             </div>
+            <UpdateHistory history={history} />
         </>
     );
 }
@@ -388,5 +400,96 @@ function Command({ children }: { children: string }) {
         >
             {children}
         </pre>
+    );
+}
+
+const eventStyles: Record<UpdateEvent['event'], string> = {
+    requested: 'bg-surface-raised text-text-muted',
+    updated: 'bg-success-soft text-success',
+    rolled_back: 'bg-warning-soft text-warning',
+    rollback_failed: 'bg-danger-soft text-danger',
+    backup_failed: 'bg-danger-soft text-danger',
+};
+
+export function UpdateHistory({ history }: Pick<Props, 'history'>) {
+    const t = useTranslations('admin');
+    const dateTime = useDateTime();
+    const [shown, setShown] = useState(10);
+    return (
+        <section className="mt-8 grid gap-3" aria-labelledby="update-history">
+            <h2 className="text-heading font-medium" id="update-history">
+                {t('updateHistory')}
+            </h2>
+            {history.length > 0 && <p className="text-sm text-text-muted">{t('updateHistoryHint')}</p>}
+            <div className="entity-surface overflow-hidden rounded-2xl border">
+                <table className="w-full table-fixed text-start text-sm" aria-labelledby="update-history">
+                    <thead className="bg-surface-raised text-text-muted max-sm:sr-only">
+                        <tr>
+                            {[
+                                t('updateHistoryDate'),
+                                t('updateHistoryVersion'),
+                                t('updateHistoryEvent'),
+                                t('updateHistoryBy'),
+                            ].map((label) => (
+                                <th key={label} scope="col" className="px-4 py-3 text-start font-medium">
+                                    {label}
+                                </th>
+                            ))}
+                        </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                        {history.slice(0, shown).map(({ at, event, image, actor }, index) => (
+                            <tr
+                                key={at + event + index}
+                                className="hover:bg-surface-raised max-sm:grid max-sm:grid-cols-2 max-sm:items-center max-sm:gap-y-3 max-sm:py-4 [&>td]:px-4 sm:[&>td]:py-4"
+                            >
+                                <td>
+                                    <time dateTime={at} className="text-text-muted tabular-nums">
+                                        {dateTime(at)}
+                                    </time>
+                                </td>
+                                <td>
+                                    <bdi dir="ltr" className="font-mono wrap-anywhere" title={image?.id}>
+                                        {named(image, t('updateVersionUnknown'))}
+                                    </bdi>
+                                </td>
+                                <td>
+                                    <span
+                                        className={cn(
+                                            'inline-flex rounded-full px-2.5 py-1 text-meta font-medium',
+                                            eventStyles[event],
+                                        )}
+                                    >
+                                        {t(`updateEvent_${event}`)}
+                                    </span>
+                                </td>
+                                <td>
+                                    <bdi>
+                                        {event === 'requested'
+                                            ? (actor ?? t('updateHistoryUnknown'))
+                                            : t('updateHistoryService')}
+                                    </bdi>
+                                </td>
+                            </tr>
+                        ))}
+                        {!history.length && (
+                            <tr>
+                                <td colSpan={4} className="p-6 text-center text-text-muted">
+                                    {t('updateHistoryEmpty')}
+                                </td>
+                            </tr>
+                        )}
+                    </tbody>
+                </table>
+                {history.length > shown && (
+                    <ShowMore
+                        pending={false}
+                        shown={shown}
+                        total={history.length}
+                        onMore={() => setShown(shown + 10)}
+                    />
+                )}
+            </div>
+        </section>
     );
 }

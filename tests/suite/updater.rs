@@ -532,7 +532,7 @@ fn app_with_an_updater() -> Application {
 }
 
 #[laravel::test(app = app_with_an_updater)]
-async fn admin_b57_administration_asks_and_the_updater_answers(app: Application) -> laravel::Result<()> {
+async fn admin_b57_admin_b77_administration_asks_and_the_updater_answers(app: Application) -> laravel::Result<()> {
     let store = Store { dir: shared_folder() };
     let _ = std::fs::remove_dir_all(&store.dir);
     let admin = User::factory().admin().create().await?;
@@ -618,6 +618,14 @@ async fn admin_b57_administration_asks_and_the_updater_answers(app: Application)
         .form(json!({}))
         .await
         .assert_redirect_back_with_errors(&["id"]);
+
+    app.get(route!(updates::index)?)
+        .acting_as(&admin)
+        .await
+        .assert_inertia()
+        .equals("history.0.event", "requested")
+        .equals("history.0.image.id", NEW)
+        .equals("history.0.actor", admin.name.clone());
 
     assert_eq!(
         store.take_commands(),
@@ -752,5 +760,21 @@ async fn admin_b56_rollback_rename_failure_marks_rollback_failed_and_keeps_state
     assert_eq!(updater.store.status().expect("status").state, "rollback_failed");
     assert_eq!(updater.state_store.state().phase, Phase::Switching);
 
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b77_results_survive_later_checks_without_repeating(_app: Application) -> laravel::Result<()> {
+    let world = world_with_release();
+    let (updater, _docker) = started("history", &world);
+    updater.check().await?;
+    assert!(updater.store.history().is_empty());
+    updater.install(NEW).await?;
+    updater.check().await?;
+    updater.check().await?;
+    let events = updater.store.history();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].event, "updated");
+    assert_eq!(events[0].image.as_ref().unwrap().id, NEW);
     Ok(())
 }
