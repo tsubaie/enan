@@ -220,7 +220,7 @@ export function Subtasks({ task, today, people }: { task: TaskRecord; today: str
                     <Button
                         variant="ghost"
                         size="icon-sm"
-                        className="size-7 shrink-0 rounded-full text-text-muted/45 transition-colors group-hover/subtask:text-text-muted hover:text-text pointer-coarse:size-10"
+                        className="size-7 shrink-0 rounded-full text-text-muted opacity-0 transition-opacity group-focus-within/subtask:opacity-100 group-hover/subtask:opacity-100 hover:text-text focus-visible:opacity-100 pointer-coarse:size-10 pointer-coarse:opacity-100"
                         aria-label={`${t('subtaskDetails')}: ${subtask.title}`}
                         onClick={() => setDetailsOf(subtask.id)}
                     >
@@ -239,16 +239,24 @@ export function Subtasks({ task, today, people }: { task: TaskRecord; today: str
             aside={
                 subtasks.length > 0 && (
                     <span
-                        className="ms-auto flex items-center gap-2 font-normal tabular-nums"
+                        className="ms-auto flex items-center gap-2.5 font-normal tabular-nums"
                         title={t('progress', { done: completed.length, total: subtasks.length })}
                     >
                         <progress
                             aria-label={t('progress', { done: completed.length, total: subtasks.length })}
-                            className="h-2 w-24 rounded-full text-success sm:w-32"
+                            className={cn(
+                                'h-1.5 w-20 rounded-full sm:w-24',
+                                completed.length === subtasks.length ? 'text-success' : 'text-accent',
+                            )}
                             value={completed.length}
                             max={subtasks.length}
                         />
-                        <span className="rounded-md bg-success-soft px-2 py-0.5 text-sm text-success font-medium">
+                        <span
+                            className={cn(
+                                'text-xs font-medium',
+                                completed.length === subtasks.length ? 'text-success' : 'text-text-muted',
+                            )}
+                        >
                             {t('progressShort', { done: completed.length, total: subtasks.length })}
                         </span>
                     </span>

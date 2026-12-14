@@ -1,4 +1,4 @@
-import { AtSign, Pin, Trash2 } from 'lucide-react';
+import { AtSign, Pin, ThumbsUp, Trash2 } from 'lucide-react';
 import { Fragment, useId, useRef, useState } from 'react';
 import { useFormatter, useTranslations } from 'use-intl';
 
@@ -251,22 +251,17 @@ function Line({ comment, like, pin, remove, replaces = 0, brief = false, names }
                                     'press group/like relative inline-flex h-5.5 items-center gap-1 rounded-full text-[0.6875rem] font-medium outline-none transition-colors after:absolute after:-inset-1 enabled:cursor-pointer focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:after:-inset-2',
                                     comment.likes > 0
                                         ? comment.liked
-                                            ? 'bg-accent/16 px-2 text-accent ring-1 ring-accent/25'
-                                            : 'bg-text/[0.07] px-2 text-text/85 enabled:hover:bg-text/[0.11]'
-                                        : 'bg-text/[0.05] px-1.5 text-text-muted/75 enabled:hover:bg-text/[0.09] enabled:hover:text-text',
+                                            ? 'bg-accent/12 px-2 text-accent ring-1 ring-accent/25'
+                                            : 'px-2 text-text-muted ring-1 ring-border enabled:hover:text-text'
+                                        : 'px-1.5 text-text-muted/70 enabled:hover:text-text',
                                 )}
                                 onClick={() => like && run(like(comment, !comment.liked))}
                             >
-                                <span
+                                <ThumbsUp
                                     aria-hidden={true}
-                                    className={cn(
-                                        'text-xs leading-none transition-[opacity,filter]',
-                                        comment.likes === 0 &&
-                                            'opacity-70 grayscale-[0.35] group-hover/like:opacity-100 group-hover/like:grayscale-0',
-                                    )}
-                                >
-                                    👍
-                                </span>
+                                    className={cn('size-3', comment.liked && 'fill-current')}
+                                    strokeWidth={2}
+                                />
                                 {comment.likes > 0 && <span className="tabular-nums">{comment.likes}</span>}
                             </button>
                         )}
@@ -484,7 +479,7 @@ function Composer({ submit, people }: Pick<Props, 'submit' | 'people'>) {
                     type="submit"
                     size="sm"
                     disabled={body === '' || pending}
-                    className="mb-0.5 h-7 shrink-0 rounded-full px-3.5 text-xs font-medium"
+                    className="mb-0.5 h-7 shrink-0 rounded-full px-3.5 text-xs font-medium disabled:bg-text/[0.06] disabled:text-text-muted disabled:opacity-100"
                 >
                     {t('comments.post')}
                 </Button>
