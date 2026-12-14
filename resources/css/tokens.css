@@ -402,7 +402,7 @@ main:has(.home-page)::-webkit-scrollbar {
 }
 /* A note's content sits in a window (NoteWindow): a framed box with a slim bar, a shade apart
    from the record around it, so the writing reads as a sheet of its own. In the dark theme the
-   sheet is charcoal a step above the record, never black. Maximized, the frame is
+   sheet is a solid neutral near-black (#1b1b1e), lifting to #24252b while it is written in. Maximized, the frame is
    the expanded sheet itself and draws no second edge. */
 .note-window {
     overflow: hidden;
@@ -412,7 +412,7 @@ main:has(.home-page)::-webkit-scrollbar {
     transition: background-color 150ms;
 }
 .dark .note-window {
-    --note-ground: color-mix(in oklch, var(--surface), var(--elevated) 55%);
+    --note-ground: #1b1b1e;
     background: var(--note-ground);
     box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
 }
@@ -436,11 +436,12 @@ main:has(.home-page)::-webkit-scrollbar {
     background: color-mix(in oklch, var(--color-text), transparent 92%);
 }
 .dark .note-window:not([data-maximized]):has(textarea:focus) {
-    --note-ground: var(--elevated);
+    --note-ground: #24252b;
+    background: var(--note-ground);
 }
 .dark [data-slot='dialog-content'].note-window-sheet:has(textarea:focus),
 .dark .note-window-sheet:has(textarea:focus) .editor-toolbar {
-    background: var(--elevated);
+    background: #24252b;
 }
 /* EP-B45 for a note's window wherever it is drawn: maximized it leaves the record, and its text
    still starts on the interface's side whatever language a line is in, so empty new lines begin on
