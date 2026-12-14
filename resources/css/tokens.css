@@ -102,10 +102,9 @@
     --nav-selected: rgb(0 0 0 / 0.08);
     /* Scorecard status scale (features/kpis.md): three hues a state is read in, each dark enough to
      carry a word on the sheet as well as a mark. */
-    /* Solid bars share perceptual lightness and chroma within each theme. */
-    --chart-good: oklch(50% 0.105 158);
-    --chart-warn: oklch(50% 0.105 68);
-    --chart-bad: oklch(50% 0.105 24);
+    --chart-good: #14815e;
+    --chart-warn: #ea9c2e;
+    --chart-bad: #d2322e;
     --status-good: #157a3c;
     --status-warn: #b46100;
     --status-bad: #b91c1c;
@@ -174,9 +173,6 @@
     --warning-soft: rgb(232 184 102 / 0.13);
     --danger: #f28b82;
     --danger-soft: rgb(242 139 130 / 0.12);
-    --chart-good: oklch(74% 0.12 158);
-    --chart-warn: oklch(74% 0.12 73);
-    --chart-bad: oklch(74% 0.12 24);
     --status-good: var(--success);
     --status-warn: #ffb020;
     --status-bad: var(--danger);

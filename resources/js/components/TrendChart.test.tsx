@@ -63,7 +63,7 @@ describe('TrendChart', () => {
 
         // The floor is at 162: the first sits just above it, the second above its own short bar.
         expect(figure('40%')?.getAttribute('y')).toBe('153');
-        expect(figure('40%')?.getAttribute('class')).toContain('fill-surface');
+        expect(figure('40%')?.getAttribute('class')).toContain('fill-current');
         expect(Number(figure('1%')?.getAttribute('y'))).toBeLessThan(153);
         expect(figure('1%')?.getAttribute('class')).toContain('font-semibold');
     });
@@ -87,6 +87,7 @@ describe('TrendChart', () => {
         );
 
         expect(bars.map((bar) => bar.getAttribute('class'))).toEqual(['fill-chart-bad', 'fill-chart-warn']);
+        expect(bars.map((bar) => bar.parentElement?.getAttribute('class'))).toEqual(['text-white', 'text-black']);
         expect(container.querySelector('g.opacity-40')).toBeNull();
         expect(targets.map((node) => node.getAttribute('text-anchor'))).toEqual(['middle', 'middle']);
     });

@@ -29,10 +29,17 @@ type Props = {
     rtl?: boolean;
 };
 
+const barInk: Record<Tone, string> = {
+    positive: 'text-white',
+    caution: 'text-black',
+    negative: 'text-white',
+    neutral: 'text-surface',
+};
+
 const VIEW = { width: 560, height: 188, top: 22, bottom: 26, side: 14 };
 const BAR = { widest: 54, cap: 8 };
 const GRID_STEPS = [0.25, 0.5, 0.75];
-const readingInk = 'fill-surface text-[12.5px] font-semibold tabular-nums';
+const readingInk = 'fill-current text-[12.5px] font-semibold tabular-nums';
 const readingAbove = 'fill-text text-[12.5px] font-semibold tabular-nums';
 // About what one character of a figure takes at this size: enough to tell whether it fits its bar.
 const CHARACTER = 6.8;
@@ -154,7 +161,11 @@ export function TrendChart({ series, labels, format, formatCompact, rtl = false 
                     const avoidY = aim?.y ?? null;
 
                     return (
-                        <g key={point.key} onMouseEnter={() => setActive(point.key)}>
+                        <g
+                            key={point.key}
+                            className={barInk[point.tone ?? 'neutral']}
+                            onMouseEnter={() => setActive(point.key)}
+                        >
                             {/* Transparent column hit zone so hovering anywhere in the period focuses it smoothly. */}
                             <rect
                                 x={x - slot / 2}
@@ -190,7 +201,7 @@ export function TrendChart({ series, labels, format, formatCompact, rtl = false 
                                         strokeWidth={1.5}
                                         strokeDasharray="3 3"
                                         strokeLinecap="round"
-                                        className={aim.y > barY ? 'stroke-surface/85' : 'stroke-text/75'}
+                                        className={aim.y > barY ? 'stroke-current/85' : 'stroke-text/75'}
                                         data-target={true}
                                     />
                                     <circle cx={x - reach} cy={aim.y} r={1.75} className="fill-text/80" />
