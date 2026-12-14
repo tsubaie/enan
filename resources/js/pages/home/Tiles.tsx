@@ -1,5 +1,5 @@
 import { Link } from '@inertiajs/react';
-import { Check, UserX } from 'lucide-react';
+import { ChevronRight, UserX } from 'lucide-react';
 import { Fragment, type ReactNode } from 'react';
 import { useFormatter, useTranslations } from 'use-intl';
 
@@ -7,10 +7,9 @@ import { Avatar } from '@/components/Avatar';
 import { cn } from '@/lib/cn';
 import { atUtc, dayValue } from '@/lib/days';
 import { useCount, usePlainDate } from '@/lib/format';
-import type { Committee } from '@/pages/committees/types';
+import { KpiChange } from '@/pages/kpis/KpiCard';
 import { useKpiLabels } from '@/pages/kpis/labels';
 import type { Kpi } from '@/pages/kpis/types';
-import type { Note } from '@/pages/notes/types';
 import { TaskToggle } from '@/pages/tasks/TaskToggle';
 import type { Task } from '@/pages/tasks/types';
 
@@ -26,31 +25,14 @@ function Tile({ children }: { children: ReactNode }) {
     );
 }
 
-function TileHead({
-    title,
-    count,
-    href,
-    quiet = false,
-}: {
-    title: string;
-    count: number;
-    href: string;
-    quiet?: boolean;
-}) {
+function TileHead({ title, count, href }: { title: string; count: number; href: string }) {
     const t = useTranslations('home');
     const format = useCount();
 
     return (
         <div className="flex min-h-7 items-baseline justify-between gap-3">
             <div className="flex min-w-0 items-baseline gap-x-3">
-                <h2
-                    className={cn(
-                        'min-w-0 text-start text-xl leading-8 font-semibold text-balance',
-                        quiet && 'text-text-muted',
-                    )}
-                >
-                    {title}
-                </h2>
+                <h2 className="min-w-0 text-start text-xl leading-8 font-semibold text-balance">{title}</h2>
                 <span key={count} className="count-tick shrink-0 text-sm font-light tabular-nums text-text-muted">
                     {format(count)}
                 </span>
@@ -247,37 +229,42 @@ export function Week({ home, today }: { home: HomeSummary; today: string }) {
     );
 }
 
-export type StreamKey = 'waiting' | 'kpis' | 'committees' | 'notes';
+type StreamKey = 'waiting' | 'kpis';
 
 /** One section as a tile: its head, then up to five rows with hairlines between them. */
-export function Stream({ section, home, today }: { section: StreamKey; home: HomeSummary; today: string }) {
+export function Stream({
+    section,
+    home,
+    today,
+    compact = false,
+}: {
+    section: StreamKey;
+    home: HomeSummary;
+    today: string;
+    compact?: boolean;
+}) {
     const t = useTranslations('home');
-    const heads = {
-        waiting: { count: home.waiting.count, href: links.waiting() },
-        kpis: { count: home.kpis.count, href: links.kpis },
-        committees: { count: home.committees.count, href: links.committees },
-        notes: { count: home.notes.count, href: links.notes },
-    };
+    const limit = compact ? 3 : 5;
 
     return (
         <Tile>
-            <TileHead title={t(section)} {...heads[section]} quiet={section === 'notes'} />
+            <TileHead
+                title={t(section)}
+                count={home[section].count}
+                href={section === 'waiting' ? links.waiting() : links.kpis}
+            />
             <ul className="mt-2 divide-y divide-border/70">
-                {section === 'waiting' &&
-                    home.waiting.holders.map((holder) => (
-                        <HolderRow key={holder.person?.id ?? 'unassigned'} holder={holder} today={today} />
-                    ))}
-                {section === 'kpis' && home.kpis.items.map((kpi) => <KpiRow key={kpi.id} kpi={kpi} />)}
-                {section === 'committees' &&
-                    home.committees.items.map((committee) => <CommitteeRow key={committee.id} committee={committee} />)}
-                {section === 'notes' && home.notes.items.map((note) => <NoteRow key={note.id} note={note} />)}
+                {section === 'waiting'
+                    ? home.waiting.holders
+                          .slice(0, limit)
+                          .map((holder) => (
+                              <HolderRow key={holder.person?.id ?? 'unassigned'} holder={holder} today={today} />
+                          ))
+                    : home.kpis.items.slice(0, limit).map((kpi) => <KpiRow key={kpi.id} today={today} kpi={kpi} />)}
             </ul>
         </Tile>
     );
 }
-
-export const itemsOf = (home: HomeSummary, section: StreamKey) =>
-    section === 'waiting' ? home.waiting.holders.length : home[section].items.length;
 
 /** HOME-B10: a chase list, one row per person holding the work. */
 function HolderRow({ holder, today }: { holder: Holder; today: string }) {
@@ -328,11 +315,11 @@ function HolderRow({ holder, today }: { holder: Holder; today: string }) {
 }
 
 /** A KPI row leads with its state in the scorecard's words and ink (KPIS-B07). */
-function KpiRow({ kpi }: { kpi: Kpi }) {
+function KpiRow({ kpi, today }: { kpi: Kpi; today: string }) {
     const t = useTranslations('home');
-    const k = useTranslations('kpis');
     const labels = useKpiLabels();
-    const { status, achievement } = kpi.meta;
+    const k = useTranslations('kpis');
+    const { status, value, current, current_date, effective_target } = kpi.meta;
 
     return (
         <Row
@@ -349,47 +336,65 @@ function KpiRow({ kpi }: { kpi: Kpi }) {
                 </span>
             }
         >
-            <Fact>
-                {achievement !== null ? t('ofTarget', { percent: labels.percent(achievement) }) : k('noReading')}
-            </Fact>
-        </Row>
-    );
-}
-
-/** HOME-B09: how far a committee has got, in the compact form the row's other facts use. */
-function CommitteeRow({ committee }: { committee: Committee }) {
-    const t = useTranslations('home');
-    const count = useCount();
-    const { open, completed, overdue } = committee.stats;
-    const total = open + completed;
-
-    return (
-        <Row href={links.committee(committee.id)} title={committee.name}>
-            {committee.ownership && <Fact>{committee.ownership}</Fact>}
-            <Fact>{t('openWork', { count: open })}</Fact>
-            {overdue > 0 && <Fact className="font-normal text-danger">{t('lateOpen', { count: overdue })}</Fact>}
-            {total > 0 && (
-                <span className="inline-flex items-center gap-1.5 text-text-muted">
-                    <Check className="size-3 shrink-0 text-accent" aria-hidden={true} />
-                    <span aria-hidden={true} className="h-1 w-10 overflow-hidden rounded-full bg-border">
-                        <span className="block h-full bg-accent" style={{ width: `${(completed / total) * 100}%` }} />
-                    </span>
-                    <span className="tabular-nums">
-                        {count(completed)}/{count(total)}
-                    </span>
-                </span>
+            {value !== null ? (
+                <Fact>{t('actual', { value: labels.value(value, kpi.unit) })}</Fact>
+            ) : (
+                current !== null &&
+                current_date && (
+                    <Fact>
+                        {k('lastReading', {
+                            value: labels.value(current, kpi.unit),
+                            age: labels.ago(current_date, today),
+                        })}
+                    </Fact>
+                )
             )}
+            {effective_target !== null && (
+                <Fact>{t('target', { value: labels.value(effective_target, kpi.unit) })}</Fact>
+            )}
+            <KpiChange kpi={kpi} />
+            {kpi.owner && <Fact>{kpi.owner.name}</Fact>}
         </Row>
     );
 }
 
-function NoteRow({ note }: { note: Note }) {
+export function Decisions({ decisions }: { decisions: HomeSummary['decisions'] }) {
+    const t = useTranslations('home');
     const date = usePlainDate();
+    const count = useCount();
 
     return (
-        <Row href={links.note(note.id)} title={note.title}>
-            {note.committee && <Fact>{note.committee.name}</Fact>}
-            <Fact>{date(note.note_date)}</Fact>
-        </Row>
+        <Tile>
+            <div className="flex flex-wrap items-baseline gap-x-3">
+                <h2 className="text-xl leading-8 font-semibold">{t('decisions')}</h2>
+                <span className="text-sm tabular-nums text-text-muted">{count(decisions.count)}</span>
+                {decisions.count > decisions.items.length && (
+                    <span className="ms-auto text-sm text-text-muted">{t('oldest')}</span>
+                )}
+            </div>
+            <ul className="mt-2 divide-y divide-border/70">
+                {decisions.items.map((decision) => (
+                    <li key={decision.id}>
+                        <Link
+                            href={links.decision(decision)}
+                            className="-mx-2 flex items-center gap-3 rounded-lg px-2 py-3 hover:bg-[var(--nav-hover)]"
+                        >
+                            <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                                <bdi className="home-title text-[17px] leading-relaxed wrap-anywhere">
+                                    {decision.title}
+                                </bdi>
+                                <span className="flex min-w-0 flex-wrap gap-x-3 text-sm text-text-muted">
+                                    <bdi className="truncate">{decision.committee_name}</bdi>
+                                    <time className="tabular-nums" dateTime={decision.decision_date}>
+                                        {date(decision.decision_date)}
+                                    </time>
+                                </span>
+                            </span>
+                            <ChevronRight aria-hidden className="size-4 shrink-0 text-text-muted rtl:rotate-180" />
+                        </Link>
+                    </li>
+                ))}
+            </ul>
+        </Tile>
     );
 }

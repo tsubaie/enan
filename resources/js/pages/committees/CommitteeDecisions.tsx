@@ -1,6 +1,6 @@
 import { Link } from '@inertiajs/react';
 import { Check, NotebookPen, Plus, Trash2 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { Button } from '@/components/Button';
@@ -347,6 +347,17 @@ function DecisionRow({
         [t],
     );
 
+    const anchor = `decision-${decision.id}`;
+    useEffect(() => {
+        if (window.location.hash !== '#' + anchor) return;
+        const frame = requestAnimationFrame(() => {
+            const row = document.getElementById(anchor);
+            row?.focus({ preventScroll: true });
+            row?.scrollIntoView({ block: 'center' });
+        });
+        return () => cancelAnimationFrame(frame);
+    }, [anchor]);
+
     const allTasksDone =
         decision.tasks_total > 0 &&
         decision.tasks_completed === decision.tasks_total &&
@@ -368,7 +379,11 @@ function DecisionRow({
     };
 
     return (
-        <li className="grid min-w-0 gap-2 px-3.5 py-3 text-sm">
+        <li
+            id={anchor}
+            tabIndex={-1}
+            className="grid min-w-0 gap-2 px-3.5 py-3 text-sm scroll-mt-24 focus:bg-accent-soft focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+        >
             <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <span
                     dir="ltr"

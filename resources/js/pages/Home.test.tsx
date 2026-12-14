@@ -21,8 +21,7 @@ const empty: HomeSummary = {
     overdue: { items: [], count: 0, stale: 0 },
     waiting: { holders: [], count: 0 },
     kpis: { items: [], count: 0 },
-    notes: { items: [], count: 0 },
-    committees: { items: [], count: 0 },
+    decisions: { items: [], count: 0 },
     week: [{ date: today, count: 0 }],
 };
 
@@ -38,7 +37,7 @@ it('HOME-B07: starts with follow-ups when only waiting work remains and switches
     mount({ waiting: { count: 2, holders: [{ person: null, count: 2, earliest: null, late: 0 }] } });
     expect(screen.getByRole('link', { name: /No one assigned/ }).getAttribute('href')).toBe('/tasks?view=waiting');
     fireEvent.click(screen.getByRole('button', { name: /KPIs to review/ }));
-    expect(screen.queryByText('No one assigned')).toBeNull();
+    expect(screen.getAllByText('No one assigned')).toHaveLength(1);
     expect(screen.getByText('every KPI on track')).toBeTruthy();
 });
 
@@ -104,4 +103,91 @@ it('HOME-B07: the Arabic briefing separates due and late tasks and restores both
     fireEvent.click(overdue);
     expect(screen.getByText(task.title)).toBeTruthy();
     expect(screen.getByText(late.title)).toBeTruthy();
+});
+
+it('HOME-B17: pending decisions link directly to the committee record and replace the all-clear message', () => {
+    mount({
+        decisions: {
+            count: 1,
+            items: [
+                {
+                    id: 'd1',
+                    committee_id: 'c1',
+                    committee_name: 'Finance',
+                    title: 'Approve budget',
+                    decision_date: '2026-11-01',
+                },
+            ],
+        },
+    });
+    expect(screen.queryByText('Nothing needs you today.')).toBeNull();
+    expect(screen.getByRole('link', { name: /Approve budget/ }).getAttribute('href')).toBe(
+        '/committees?view=all&panel=c1#decision-d1',
+    );
+    expect(screen.queryByRole('heading', { name: 'Follow-ups' })).toBeNull();
+});
+
+it('HOME-B18: key follow-ups stay visible beside priorities and move to focus without duplication', () => {
+    const task: Task = {
+        id: '1',
+        revision: 1,
+        title: 'Review forecast',
+        description: null,
+        status: 'inbox',
+        priority: null,
+        due_date: today,
+        band: 'today',
+        owner: null,
+    };
+    mount({
+        today: { items: [task], count: 1, stale: 0 },
+        waiting: { count: 1, holders: [{ person: null, count: 1, earliest: null, late: 0 }] },
+    });
+    expect(screen.getByText(task.title)).toBeTruthy();
+    expect(screen.getByText('No one assigned')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Follow-ups/ }));
+    expect(screen.getAllByText('No one assigned')).toHaveLength(1);
+    expect(screen.queryByText(task.title)).toBeNull();
+});
+
+it('HOME-B18: an old KPI reading stays distinct from a current result', () => {
+    mount({
+        kpis: {
+            count: 1,
+            items: [
+                {
+                    id: 'revenue',
+                    name: 'Revenue',
+                    revision: 1,
+                    direction: 'higher',
+                    unit: 'sar',
+                    frequency: 'monthly',
+                    category: null,
+                    objective_id: null,
+                    objective_name: null,
+                    objective_deleted: false,
+                    owner: null,
+                    sort_order: 0,
+                    reminders_enabled: false,
+                    updated_at: today,
+                    deleted_at: null,
+                    deleted_op_id: null,
+                    meta: {
+                        status: 'stale',
+                        current: 80,
+                        current_date: '2026-10-01',
+                        value: null,
+                        percent_change: null,
+                        effective_target: 100,
+                        effective_target_period: { year: 2026, period: 12 },
+                        achievement: null,
+                    },
+                },
+            ],
+        },
+    });
+    expect(screen.getByText(/Last reading 80 SAR/)).toBeTruthy();
+    expect(screen.queryByText('Actual 80 SAR')).toBeNull();
+    expect(screen.getByText('Target 100 SAR')).toBeTruthy();
+    expect(screen.getAllByRole('link', { name: /Revenue/ })).toHaveLength(1);
 });

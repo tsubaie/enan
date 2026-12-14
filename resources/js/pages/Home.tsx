@@ -10,7 +10,7 @@ import { atUtc } from '@/lib/days';
 import { useCount } from '@/lib/format';
 import type { SharedProps } from '@/types/shared';
 
-import { Actions, itemsOf, Stream, Week } from './home/Tiles';
+import { Actions, Decisions, Stream, Week } from './home/Tiles';
 import { links, type HomeSummary } from './home/types';
 
 type Props = { today: string; home: HomeSummary };
@@ -21,7 +21,7 @@ const sections = [
     { key: 'waiting', icon: UsersRound, tone: 'text-text' },
     { key: 'kpis', icon: Target, tone: 'text-warning' },
 ] as const;
-const context = ['committees', 'notes'] as const;
+const context = ['waiting', 'kpis'] as const;
 type Focus = (typeof sections)[number]['key'];
 
 export default function Home({ today, home: summary }: Props) {
@@ -53,7 +53,10 @@ export default function Home({ today, home: summary }: Props) {
     const highlights = (['today', 'overdue', 'kpis'] as const)
         .filter((key) => home[key].count > 0)
         .map((key) => t(`headline_${key}`, { count: home[key].count }));
-    const empty = context.filter((key) => !itemsOf(home, key)).map((key) => t(`quiet_${key}`));
+    if (!highlights.length) {
+        if (home.waiting.count) highlights.push(t('headline_waiting', { count: home.waiting.count }));
+        if (home.decisions.count) highlights.push(t('headline_decisions', { count: home.decisions.count }));
+    }
     const date = format.dateTime(atUtc(today), {
         timeZone: 'UTC',
         weekday: 'long',
@@ -139,14 +142,17 @@ export default function Home({ today, home: summary }: Props) {
                         <Week home={home} today={today} />
                         {context.map(
                             (section) =>
-                                itemsOf(home, section) > 0 && (
-                                    <Stream key={section} section={section} home={home} today={today} />
+                                section !== focus &&
+                                home[section].count > 0 && (
+                                    <Stream compact key={section} section={section} home={home} today={today} />
                                 ),
                         )}
-                        {empty.length > 0 && (
-                            <p className="text-sm text-text-muted first-letter:uppercase">{list.format(empty)}.</p>
-                        )}
                     </div>
+                    {home.decisions.items.length > 0 && (
+                        <div className="min-w-0 lg:col-span-2">
+                            <Decisions decisions={home.decisions} />
+                        </div>
+                    )}
                 </div>
             </div>
         </>

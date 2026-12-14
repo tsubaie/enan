@@ -191,6 +191,9 @@ async fn home_b10_waiting_is_a_chase_list_by_holder(app: Application) -> laravel
         .due(today.saturating_add(4.days()))
         .create()
         .await?;
+    // A larger workload with no late items comes after an overdue commitment.
+    waiting().owned_by(&light).create().await?;
+    waiting().owned_by(&light).create().await?;
     waiting().owned_by(&gone).create().await?;
     waiting().create().await?;
 
@@ -198,7 +201,7 @@ async fn home_b10_waiting_is_a_chase_list_by_holder(app: Application) -> laravel
         .acting_as(&user)
         .await
         .assert_inertia()
-        .equals("home.waiting.count", 5)
+        .equals("home.waiting.count", 7)
         .has_count("home.waiting.holders", 3)
         .equals("home.waiting.holders.0.person.id", busy.id.to_string())
         .equals("home.waiting.holders.0.count", 2)
@@ -226,6 +229,59 @@ async fn home_b08_a_write_from_the_page_skips_the_summary_until_it_is_asked_for(
     page.has("home.today.count");
     page.reload_only(&["nav"]).await.missing("home");
     page.reload_only(&["home"]).await.equals("home.today.count", 1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn home_b17_only_visible_pending_decisions_are_briefed_oldest_first(app: Application) -> laravel::Result<()> {
+    use app::http::handlers::committee_decisions;
+    use app::models::Committee;
+
+    let admin = User::factory().admin().create().await?;
+    let scoped = User::factory().scoped().create().await?;
+    let committee = Committee::factory().named("Finance").create().await?;
+    for (title, status, date) in [
+        ("Budget", "pending_implementation", "2025-05-02"),
+        ("Review", "pending_implementation", "2025-05-01"),
+        ("Closed", "implemented", "2025-04-01"),
+        ("Later", "deferred", "2025-03-01"),
+    ] {
+        app.post(route!(committee_decisions::store, &committee)?)
+            .acting_as(&admin)
+            .form([("title", title), ("status", status), ("decision_date", date)])
+            .await
+            .assert_redirect();
+    }
+
+    app.get(route!(home::show)?)
+        .acting_as(&admin)
+        .await
+        .assert_inertia()
+        .equals("home.decisions.count", 2)
+        .equals("home.decisions.items.0.title", "Review")
+        .equals("home.decisions.items.0.committee_name", "Finance")
+        .equals("home.decisions.items.1.title", "Budget")
+        .missing("home.notes")
+        .missing("home.committees");
+
+    app.get(route!(home::show)?)
+        .acting_as(&scoped)
+        .await
+        .assert_inertia()
+        .equals("home.decisions.count", 0)
+        .has_count("home.decisions.items", 0);
+
+    Committee::query()
+        .filter(Committee::id.eq(committee.id))
+        .update()
+        .status(app::models::CommitteeStatus::Archived)
+        .await?;
+    app.get(route!(home::show)?)
+        .acting_as(&admin)
+        .await
+        .assert_inertia()
+        .equals("home.decisions.count", 0);
 
     Ok(())
 }

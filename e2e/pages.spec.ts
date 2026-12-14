@@ -107,3 +107,20 @@ test('ADMIN-B77 update history remains available without a connected updater', a
     const history = page.getByRole('table', { name: 'Update history' });
     await expect(history.getByText('No updates recorded yet.')).toBeVisible();
 });
+
+test('HOME-B17 a pending decision opens at its row in the committee panel', async ({ page }) => {
+    const title = `Resolution ${unique()}`;
+    await page.goto('/committees?new=1');
+    await page.getByRole('textbox', { name: 'Name', exact: true }).fill(`Board ${unique()}`);
+    await page.getByRole('button', { name: 'Create', exact: true }).last().click();
+    await page.getByRole('button', { name: 'Log decision' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('textbox', { name: 'Decision', exact: true }).fill(title);
+    await dialog.getByRole('button', { name: 'Log decision' }).click();
+    await expect(page.getByText(title, { exact: true })).toBeVisible();
+    await page.goto('/');
+    await page.getByRole('link', { name: new RegExp(title) }).click();
+    const row = page.locator('li[id^="decision-"]').filter({ hasText: title });
+    await expect(row).toBeFocused();
+    await expect(row).toBeInViewport({ ratio: 0.95 });
+});

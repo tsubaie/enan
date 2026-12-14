@@ -85,7 +85,7 @@ export function KpiCard({ kpi, today }: { kpi: Kpi; today: string }) {
     );
 }
 
-function KpiChange({ kpi }: { kpi: Kpi }) {
+export function KpiChange({ kpi }: { kpi: Kpi }) {
     const labels = useKpiLabels();
     const change = kpi.meta.percent_change;
 
