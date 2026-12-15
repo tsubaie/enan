@@ -34,12 +34,30 @@ function mount(changes: Partial<HomeSummary> = {}) {
     );
 }
 
+it('HOME-B02: a clear day offers shortcuts and explains empty filters', () => {
+    mount();
+    expect(screen.getByText('Your day is clear')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Write a note' }).getAttribute('href')).toBe('/notes?new=1');
+    expect(screen.getByRole('link', { name: 'Add person' }).getAttribute('href')).toBe('/people?new=1');
+    expect(screen.getByRole('link', { name: 'Browse KPIs' }).getAttribute('href')).toBe('/kpis?view=all');
+    fireEvent.click(screen.getByRole('button', { name: /Overdue/ }));
+    expect(screen.getByText('Nothing overdue')).toBeTruthy();
+});
+
+it('HOME-B14: all seven dates stay available in an empty week', () => {
+    mount({ week: Array.from({ length: 7 }, (_, i) => ({ date: `2026-12-${14 + i}`, count: 0 })) });
+    const days = screen.getAllByRole('link', { name: /none/ });
+    expect(days).toHaveLength(7);
+    expect(days[0].getAttribute('aria-current')).toBe('date');
+});
+
 it('HOME-B07: starts with follow-ups when only waiting work remains and switches in place', () => {
     mount({ waiting: { count: 2, holders: [{ person: null, count: 2, earliest: null, late: 0 }] } });
+    expect(screen.queryByText('Quick actions')).toBeNull();
     expect(screen.getByRole('link', { name: /No one assigned/ }).getAttribute('href')).toBe('/tasks?view=waiting');
     fireEvent.click(screen.getByRole('button', { name: /KPIs to review/ }));
     expect(screen.getAllByText('No one assigned')).toHaveLength(1);
-    expect(screen.getByText('every KPI on track')).toBeTruthy();
+    expect(screen.getByText('No KPIs need review')).toBeTruthy();
 });
 
 it('HOME-B15: the briefing identifies each section link', () => {
@@ -47,6 +65,16 @@ it('HOME-B15: the briefing identifies each section link', () => {
     expect(screen.getByRole('link', { name: /View all · Follow-ups/ }).getAttribute('href')).toBe(
         '/tasks?view=waiting',
     );
+});
+
+it('HOME-B15: follow-ups move between the briefing and supporting panels without duplication', () => {
+    mount({ waiting: { count: 1, holders: [{ person: null, count: 1, earliest: null, late: 0 }] } });
+    const followUps = () => screen.getByRole('link', { name: /View all · Follow-ups/ });
+    expect(followUps().closest('#briefing')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /KPIs to review/ }));
+    expect(followUps().closest('#briefing')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Follow-ups/ }));
+    expect(followUps().closest('#briefing')).toBeTruthy();
 });
 
 it('HOME-B01: counts a task only once after the daily cutoff', () => {

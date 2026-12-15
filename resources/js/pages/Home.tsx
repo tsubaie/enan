@@ -1,5 +1,15 @@
 import { Head, Link, usePage } from '@inertiajs/react';
-import { CalendarDays, ClockAlert, ListChecks, Plus, Target, UsersRound } from 'lucide-react';
+import {
+    CalendarDays,
+    CircleCheck,
+    NotebookPen,
+    UserPlus,
+    ClockAlert,
+    ListChecks,
+    Plus,
+    Target,
+    UsersRound,
+} from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useFormatter, useLocale, useTranslations } from 'use-intl';
 
@@ -21,7 +31,13 @@ const sections = [
     { key: 'waiting', icon: UsersRound, tone: 'text-text' },
     { key: 'kpis', icon: Target, tone: 'text-status-warn-ink' },
 ] as const;
-const context = ['waiting', 'kpis'] as const;
+const shortcuts = [
+    { href: links.addTask, icon: Plus, label: 'addTask' },
+    { href: '/notes?new=1', icon: NotebookPen, label: 'addNote' },
+    { href: '/people?new=1', icon: UserPlus, label: 'addPerson' },
+    { href: '/kpis?view=all', icon: Target, label: 'browseKpis' },
+] as const;
+
 type Focus = (typeof sections)[number]['key'];
 
 export default function Home({ today, home: summary }: Props) {
@@ -57,7 +73,7 @@ export default function Home({ today, home: summary }: Props) {
         if (home.waiting.count) highlights.push(t('headline_waiting', { count: home.waiting.count }));
         if (home.decisions.count) highlights.push(t('headline_decisions', { count: home.decisions.count }));
     }
-    const hasPrimary = Boolean(focus || home.overdue.count || home.today.count || home.decisions.count);
+    const quiet = sections.reduce((sum, { key }) => sum + home[key].count, home.decisions.count) <= 1;
     const date = format.dateTime(atUtc(today), {
         timeZone: 'UTC',
         weekday: 'long',
@@ -127,40 +143,57 @@ export default function Home({ today, home: summary }: Props) {
                         );
                     })}
                 </div>
-                <div
-                    className={cn(
-                        'mt-4 grid items-start gap-4 sm:mt-5 sm:gap-5 xl:gap-6',
-                        hasPrimary && 'lg:grid-cols-[minmax(0,1.55fr)_minmax(19rem,1fr)]',
-                    )}
-                >
-                    <div className={hasPrimary ? 'contents lg:grid lg:min-w-0 lg:gap-5 xl:gap-6' : 'hidden'}>
-                        <div id="briefing" className="min-w-0 empty:hidden" aria-live="polite">
-                            {focus && !home[focus].count ? (
-                                <p className="rounded-2xl border bg-surface p-5 text-text-muted first-letter:uppercase">
-                                    {t(`quiet_${focus}`)}
+                <div className="mt-4 grid gap-4 sm:mt-5 sm:gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(19rem,1fr)] xl:gap-6">
+                    <div id="briefing" className="flex min-w-0 flex-col [&>*]:grow" aria-live="polite">
+                        {(focus ? home[focus].count : home.overdue.count + home.today.count) === 0 ? (
+                            <section className="home-tile flex flex-col items-center justify-center gap-2 rounded-2xl border bg-surface px-5 py-8 text-center">
+                                <CircleCheck aria-hidden className="mb-1 size-7 text-accent" strokeWidth={1.5} />
+                                <h2 className="text-xl font-semibold first-letter:uppercase">
+                                    {t(`quiet_${focus ?? 'actions'}`)}
+                                </h2>
+                                <p className="text-sm text-text-muted rtl:text-base">
+                                    {t(`hint_${focus ?? 'actions'}`)}
                                 </p>
-                            ) : focus === 'waiting' || focus === 'kpis' ? (
-                                <Stream section={focus} home={home} today={today} />
-                            ) : home.overdue.count || home.today.count ? (
-                                <Actions home={home} today={today} filter={focus} />
-                            ) : null}
-                        </div>
-                        {home.decisions.items.length > 0 && (
-                            <div className="order-last min-w-0">
-                                <Decisions decisions={home.decisions} />
-                            </div>
+                            </section>
+                        ) : focus === 'waiting' || focus === 'kpis' ? (
+                            <Stream section={focus} home={home} today={today} />
+                        ) : (
+                            <Actions home={home} today={today} filter={focus} />
                         )}
                     </div>
                     <div className="grid min-w-0 gap-4 sm:gap-5 xl:gap-6">
                         <Week home={home} today={today} />
-                        {context.map(
-                            (section) =>
-                                section !== focus &&
-                                home[section].count > 0 && (
-                                    <Stream compact key={section} section={section} home={home} today={today} />
-                                ),
+                        {focus !== 'waiting' && home.waiting.count > 0 && (
+                            <Stream compact section="waiting" home={home} today={today} />
                         )}
                     </div>
+                    {focus !== 'kpis' && home.kpis.count > 0 && (
+                        <div className="col-span-full min-w-0">
+                            <Stream compact section="kpis" home={home} today={today} />
+                        </div>
+                    )}
+                    {home.decisions.items.length > 0 && (
+                        <div className="col-span-full min-w-0">
+                            <Decisions decisions={home.decisions} />
+                        </div>
+                    )}
+                    {quiet && (
+                        <section className="home-tile col-span-full rounded-2xl border bg-surface p-4 sm:p-5">
+                            <h2 className="text-xl font-semibold">{t('quickActions')}</h2>
+                            <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+                                {shortcuts.map(({ href, icon: Icon, label }) => (
+                                    <Link
+                                        key={href}
+                                        href={href}
+                                        className="flex items-center justify-center gap-2 rounded-xl border px-2 py-3 text-center text-sm font-medium hover:border-accent/60 hover:bg-accent-soft rtl:text-base"
+                                    >
+                                        <Icon aria-hidden className="size-5 shrink-0 text-accent" />
+                                        {t(label)}
+                                    </Link>
+                                ))}
+                            </div>
+                        </section>
+                    )}
                 </div>
             </div>
         </>

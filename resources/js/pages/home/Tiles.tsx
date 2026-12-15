@@ -205,41 +205,36 @@ export function Week({ home, today }: { home: HomeSummary; today: string }) {
                 <h2 className="text-xl font-semibold">{t('week')}</h2>
                 <span className="text-sm text-text-muted">{t('weekDue', { count: due })}</span>
             </div>
-            {due > 0 && (
-                <ul className="@container mt-2 grid grid-cols-7 gap-1">
-                    {home.week.map(({ date, count: amount }) => (
-                        <li key={date} className="min-w-0">
-                            <Link
-                                href={links.day(date)}
-                                aria-current={date === today ? 'date' : undefined}
-                                aria-label={datePart(date, { dateStyle: 'full' }) + ' · ' + t('due', { count: amount })}
-                                className="group flex flex-col items-center rounded-xl py-2 text-xs rtl:leading-6 text-text-muted hover:bg-surface-raised aria-[current=date]:bg-accent-soft aria-[current=date]:text-accent"
-                            >
-                                <span className="text-sm font-medium tabular-nums">{count(amount)}</span>
-                                <span
-                                    className="my-1 flex h-12 w-3 items-end rounded bg-text/[0.045] sm:w-4"
-                                    aria-hidden
-                                >
-                                    {amount > 0 && (
-                                        <span
-                                            className={cn(
-                                                'w-full rounded-sm',
-                                                amount === peak ? 'bg-accent' : 'bg-accent/60 group-hover:bg-accent',
-                                            )}
-                                            style={{ height: Math.max(4, (100 * amount) / peak) + '%' }}
-                                        />
-                                    )}
-                                </span>
-                                <span className="rtl:@max-[22rem]:hidden">{datePart(date, { weekday: 'short' })}</span>
-                                <span className="hidden rtl:@max-[22rem]:inline">
-                                    {datePart(date, { weekday: 'narrow' })}
-                                </span>
-                                <span className="text-sm text-text">{datePart(date, { day: 'numeric' })}</span>
-                            </Link>
-                        </li>
-                    ))}
-                </ul>
-            )}
+            <ul className="@container mt-2 grid grid-cols-7 gap-1">
+                {home.week.map(({ date, count: amount }) => (
+                    <li key={date} className="min-w-0">
+                        <Link
+                            href={links.day(date)}
+                            aria-current={date === today ? 'date' : undefined}
+                            aria-label={datePart(date, { dateStyle: 'full' }) + ' · ' + t('due', { count: amount })}
+                            className="group flex flex-col items-center rounded-xl py-2 text-xs rtl:leading-6 text-text-muted hover:bg-surface-raised aria-[current=date]:bg-accent-soft aria-[current=date]:text-accent"
+                        >
+                            <span className="text-sm font-medium tabular-nums">{count(amount)}</span>
+                            <span className="my-1 flex h-12 w-3 items-end rounded bg-text/[0.045] sm:w-4" aria-hidden>
+                                {amount > 0 && (
+                                    <span
+                                        className={cn(
+                                            'w-full rounded-sm',
+                                            amount === peak ? 'bg-accent' : 'bg-accent/60 group-hover:bg-accent',
+                                        )}
+                                        style={{ height: Math.max(4, (100 * amount) / peak) + '%' }}
+                                    />
+                                )}
+                            </span>
+                            <span className="rtl:@max-[22rem]:hidden">{datePart(date, { weekday: 'short' })}</span>
+                            <span className="hidden rtl:@max-[22rem]:inline">
+                                {datePart(date, { weekday: 'narrow' })}
+                            </span>
+                            <span className="text-sm text-text">{datePart(date, { day: 'numeric' })}</span>
+                        </Link>
+                    </li>
+                ))}
+            </ul>
         </Tile>
     );
 }
@@ -268,7 +263,15 @@ export function Stream({
                 count={home[section].count}
                 href={section === 'waiting' ? links.waiting() : links.kpis}
             />
-            <ul className="mt-2 divide-y divide-border/70">
+            <ul
+                className={cn(
+                    'mt-2 divide-y divide-border/70',
+                    compact &&
+                        section === 'kpis' &&
+                        home.kpis.items.length > 1 &&
+                        'lg:grid lg:grid-cols-2 lg:gap-x-6 lg:divide-y-0 lg:[&>li:nth-child(n+3)]:border-t lg:[&>li:last-child:nth-child(odd)]:col-span-full',
+                )}
+            >
                 {section === 'waiting'
                     ? shownHolders(home.waiting.holders, limit).map((holder) => (
                           <HolderRow key={holder.person?.id ?? 'unassigned'} holder={holder} today={today} />
