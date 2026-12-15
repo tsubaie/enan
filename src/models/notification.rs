@@ -27,6 +27,20 @@ pub enum NotificationKind {
     KpiReadingDue,
 }
 
+impl NotificationKind {
+    // shortcut: written by hand, since the `Enum` derive gives no list of variants; a new kind goes here too.
+    pub const ALL: [Self; 8] = [
+        Self::TaskAssigned,
+        Self::TaskDueToday,
+        Self::TaskOverdue,
+        Self::TaskSnoozeEnded,
+        Self::NoteMentioned,
+        Self::CommentMentioned,
+        Self::KpiOffTarget,
+        Self::KpiReadingDue,
+    ];
+}
+
 /// The kind of record a line is about, named as the comments table names them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]

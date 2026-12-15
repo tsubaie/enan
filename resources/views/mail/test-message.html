@@ -1,5 +1,7 @@
-{% extends "laravel::mail.message" %} {% block content %}
-<div lang="{{ lang }}" dir="{{ dir }}" style="text-align: start">
+{% extends "mail.base" %}
+
+{% block content %}
+    <h1>{{ heading }}</h1>
+
     <p>{{ body }}</p>
-</div>
 {% endblock %}

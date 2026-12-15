@@ -1,6 +1,7 @@
 use serde_json::{Value, json};
 
 use crate::config::workspace::Workspace;
+use crate::models::NotificationKind;
 use crate::support::tasks::TaskView;
 
 /// Hidden request-context keys carrying workspace settings and member preferences (ADMIN-B07, ADMIN-B42, ACCT-B04).
@@ -29,6 +30,7 @@ pub const WORKSPACE_KEYS: &[&str] = &[
     "notes.templates",
     "kpis.status_thresholds",
     "tasks.default_view",
+    "notifications.channels",
 ];
 
 /// ACCT-B04: a member's own preferences. With no value saved, the workspace's applies (ACCT-I03).
@@ -36,6 +38,12 @@ pub const USER_KEYS: &[&str] = &["user.locale", "user.theme", "user.numerals"];
 
 pub const WALLPAPERS: &[&str] = &["ribbon", "copper", "jade", "neon", "folds", "stone", "arc", "sky"];
 pub const SIGN_IN_METHODS: &[&str] = &["password", "code", "google", "passkey"];
+/// NOTIF-B30: with nothing saved, these kinds are also emailed; every kind shows in the app.
+const EMAILED_BY_DEFAULT: [NotificationKind; 3] = [
+    NotificationKind::TaskAssigned,
+    NotificationKind::NoteMentioned,
+    NotificationKind::CommentMentioned,
+];
 
 pub fn default_of(key: &str) -> Option<Value> {
     Some(match key {
@@ -55,6 +63,16 @@ pub fn default_of(key: &str) -> Option<Value> {
             "higher": { "on": 0.99, "near": 0.85 },
             "lower": { "on": 1.01, "near": 1.18 },
         }),
+        "notifications.channels" => Value::Object(
+            NotificationKind::ALL
+                .into_iter()
+                .map(|kind| {
+                    let email = EMAILED_BY_DEFAULT.contains(&kind);
+
+                    (kind_name(kind), json!({ "in_app": true, "email": email }))
+                })
+                .collect(),
+        ),
         "user.theme" => json!("dark"),
         "user.numerals" => json!("western"),
         _ => return None,
@@ -85,6 +103,7 @@ pub fn accept(key: &str, value: &Value) -> Option<Value> {
         "tasks.default_view" => {
             value.is_null() || serde_json::from_value::<TaskView>(value.clone()).ok()? != TaskView::Trash
         }
+        "notifications.channels" => is_channels(value),
         "user.theme" => one_of(value, &["dark", "light"]),
         "user.numerals" => one_of(value, &["western", "arabic"]),
         _ => false,
@@ -144,6 +163,29 @@ fn is_vocabulary(entry: &Value, with_body: bool) -> bool {
         .is_some_and(|id| !id.is_empty() && id.len() <= MAX_ID);
 
     id_ok && texts("labels") && entry.get("enabled").is_some_and(Value::is_boolean) && (!with_body || texts("body"))
+}
+
+/// NOTIF-B30: every kind is named once, with a yes or no for the app and for email.
+fn is_channels(value: &Value) -> bool {
+    value.as_object().is_some_and(|kinds| {
+        kinds.len() == NotificationKind::ALL.len()
+            && kinds.iter().all(|(kind, channels)| {
+                serde_json::from_value::<NotificationKind>(json!(kind)).is_ok()
+                    && channels.as_object().is_some_and(|channels| {
+                        channels.len() == 2
+                            && channels.get("in_app").is_some_and(Value::is_boolean)
+                            && channels.get("email").is_some_and(Value::is_boolean)
+                    })
+            })
+    })
+}
+
+/// A kind as it is stored: `task.assigned`.
+fn kind_name(kind: NotificationKind) -> String {
+    serde_json::to_value(kind)
+        .ok()
+        .and_then(|name| name.as_str().map(str::to_owned))
+        .unwrap_or_default()
 }
 
 /// KPIS-I04: `on` and `near` are ratios of reading to target. Where higher is better `on` may not

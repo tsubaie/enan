@@ -1,7 +1,9 @@
 use laravel::auth::{Access, Authenticatable, RememberToken, policy};
 use laravel::db::Condition;
 use laravel::hash::PasswordHash;
+use laravel::mail::Address;
 use laravel::model::{Faker, IntoCreate, create, factory, model};
+use laravel::notification::ReceivesMail;
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
@@ -107,6 +109,13 @@ impl User {
 }
 
 /// ADMIN-B03: only an administrator sees or changes who is in the workspace.
+/// NOTIF-B33: a member is emailed at their sign-in address.
+impl ReceivesMail for User {
+    fn mail_address(&self) -> Option<Address> {
+        Some(Address::new(&self.email).with_name(&self.name))
+    }
+}
+
 pub struct UserPolicy;
 
 #[policy]

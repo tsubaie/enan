@@ -1,12 +1,12 @@
 # Feature: Notifications
 
-**Status:** delivered: NOTIF-I01 to NOTIF-I03, NOTIF-B01 to NOTIF-B19, with KPIS-B30 (the reminder itself).
-**Owner:** `src/actions/notifications.rs`, `src/actions/reminders.rs`, `src/models/notification.rs`, `src/events/mod.rs`, `src/listeners/notifications.rs`, `src/jobs/send_task_reminders.rs`, `src/jobs/send_kpi_reminders.rs`, `src/jobs/purge_notifications.rs`, `resources/js/components/NotificationList.tsx`, `resources/js/pages/notifications`, the bell in `resources/js/layouts/AppShell.tsx`
+**Status:** delivered: NOTIF-I01 to NOTIF-I03, NOTIF-B01 to NOTIF-B21, NOTIF-B30 to NOTIF-B34, with KPIS-B30 (the reminder itself).
+**Owner:** `src/actions/notifications.rs`, `src/actions/reminders.rs`, `src/models/notification.rs`, `src/events/mod.rs`, `src/listeners/notifications.rs`, `src/jobs/send_task_reminders.rs`, `src/jobs/send_kpi_reminders.rs`, `src/jobs/purge_notifications.rs`, `src/notifications.rs`, `resources/views/mail/notice.html`, `resources/js/components/NotificationList.tsx`, `resources/js/pages/admin/Notifications.tsx`, `resources/js/pages/notifications`, the bell in `resources/js/layouts/AppShell.tsx`
 **Source:** ported from the original Enan app's `docs/features/notifications.md` and its ADR 0022. The requirement ids are this port's own: the original's numbering covers kinds this app does not have.
 
 ## Purpose
 
-A member learns, inside the app, of what was done that concerns them and of what is due: a task given to them, a mention, a KPI that went off target, a date that arrived. The feed is stored for each member and asked for by the browser. Nothing is sent by email or pushed.
+A member learns, inside the app, of what was done that concerns them and of what is due: a task given to them, a mention, a KPI that went off target, a date that arrived. The feed is stored for each member and asked for by the browser. An administrator chooses, for each kind, whether it shows in the app and whether it is also emailed. Nothing is pushed.
 
 ## Vocabulary
 
@@ -65,6 +65,11 @@ Index `(user_id, read_at, created_at)`. Unique `(user_id, kind, subject_id)` whe
 | NOTIF-B19 | **`task.overdue`**: in the same run, the owner of an open task up to 30 days late is told once, not again each morning it stays late. A task given to someone else while late tells its new owner too. A run that was missed is caught up by the next. |
 | NOTIF-B20 | While the bell's newest lines are read, the popover shows three placeholder lines in their shape, and a changed filter on the notifications page shows the feed's placeholder lines until the new lines arrive (EP-B56). |
 | NOTIF-B21 | **`task.snooze_ended`**: in the morning task reminder run (`SendTaskReminders`), an open top-level task whose `snoozed_until <= today` notifies its owner and whoever snoozed it once, then clears `snoozed_until` and `snoozed_by`. While snoozed, a task emits neither `task.due_today` nor `task.overdue`. |
+| NOTIF-B30 | **Channels**: the workspace setting `notifications.channels` names every kind with `in_app` and `email`, each yes or no. With nothing saved, every kind shows in the app, and `task.assigned`, `note.mentioned` and `comment.mentioned` (the kinds that ask a member to act) are also emailed. A value that leaves a kind out, names an unknown one or is not yes or no for both is refused. |
+| NOTIF-B31 | **The Notifications page** `/admin/notifications`, in Administration's Workspace group, lists the kinds with a switch for the app and one for email. A switch saves the whole setting at once through `PATCH /admin/settings`, so it is audited as every setting is (ADMIN-B07). It is an administrator's; the page says when no mail server is set up. |
+| NOTIF-B32 | **A kind kept out of the app** is still written, as read, so the reminders still know it was sent and send it once; it is neither listed nor counted in the bell or on the notifications page. Brought back into the app, its lines show as read. |
+| NOTIF-B33 | **Email**: when a new line is written for a member and its kind is emailed, a `Notified` notification is queued to them through the framework's mail channel, after the change is saved. A line brought to the top again (NOTIF-B03) sends nothing. The email is in the member's own language (`user.locale`, else the workspace's), from the workspace's mail server and name, and says what happened, names the record, and opens it where NOTIF-B05 does, with the link written out below the button and a line saying why it was sent. A record in the trash is not emailed, and nothing is emailed while no mail can go out, by the rule the sign-in code follows (a server saved or given, or another `MAIL_MAILER`): the line is still written. |
+| NOTIF-B34 | **What an email shows**, top to bottom, on white with hairline rules and no boxes: the app's mark and the workspace's name; a short label naming the kind, coloured as the bell colours it (overdue red; due today and off target amber; the rest green); the record's name as the headline; what happened and who did it (a reminder names no one); one sentence saying what to do; and a dark button that opens it. Below a rule come the link written out on its own line, why it was sent, and a link to the app. The inbox shows that sentence beside the subject. The text body says the same without the hidden preview line or the link twice. |
 | KPIS-B30 | **`kpi.reading_due`**: in a run at the same hour, the owner of a live KPI with reminders on and no reading dated in the current period is told once a period. |
 
 ## How a line is written
@@ -78,6 +83,7 @@ A change dispatches a domain event inside its transaction (`TaskAssigned`, `Note
 | `GET /notifications?unread=&kind=` | `notifications::index` |
 | `POST /notifications/{notification}/read` | `notification_reads::store` |
 | `POST /notifications/read-all` (`kind` optional) | `notification_read_all::store` |
+| `GET /admin/notifications` | `notification_settings::show` |
 
 Every page also carries `nav.notifications` (the unread number) and, only when asked for, `notices` (the bell's ten lines).
 
@@ -94,9 +100,21 @@ Every page also carries `nav.notifications` (the unread number) and, only when a
 - **Only a write that takes a KPI out of off target reads its `kpi.off_target` line**; the original read it on any reading, so a second bad reading could hide the notice from an owner who had not seen it.
 - **Marking a line read twice is not an error**; the original answered 404.
 
+## Email
+
+Every email of the app extends `resources/views/mail/base.html`, which puts the workspace's mark and name in the header and a link to the app in the footer. The framework's frame and components are copied to `resources/views/vendor/laravel/mail/` (keep their file names: the framework uses a copy in place of its own) so that:
+
+- an email carries its reader's `lang` and `dir`, and Arabic reads right to left;
+- it is drawn in the app's colours, light only (as Gmail shows it): white, hairline rules, no boxes or shadows;
+- a view may pass `preheader`, the line an inbox shows beside the subject;
+- the button is a styled link (no image), at least 44 px tall and full width on a phone;
+- the fonts are ones Gmail and Outlook have, Arabic included, since they ignore web fonts.
+
+Beside the framework's `button`, `panel`, `table`, `subcopy`, `header` and `footer`, the copy adds `eyebrow(label, tone, dir)`: the kind's label above the headline. The header shows `public/mail/logo.png` (the mark, white on green, as a PNG since mail apps do not show SVG) beside the workspace's name; `MAIL_LOGO_URL` replaces it. Each email also has a plain-text body made from the same view (`mail_text` is true there).
+
 ## Tests
 
-`tests/suite/notifications.rs` (the feed, its routes and each trigger through its own endpoint), `tests/suite/notification_jobs.rs` (the two reminder jobs and the purge, each run twice), `resources/js/components/NotificationList.test.tsx`.
+`tests/suite/notifications.rs` (the feed, its routes and each trigger through its own endpoint), `tests/suite/notification_jobs.rs` (the two reminder jobs and the purge, each run twice), `tests/suite/notification_channels.rs` (NOTIF-B30 to NOTIF-B34), `resources/js/components/NotificationList.test.tsx`, `resources/js/pages/admin/Notifications.test.tsx`.
 
 ## Out of scope
 

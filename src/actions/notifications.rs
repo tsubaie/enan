@@ -4,11 +4,15 @@ use laravel::db::{self, Builder};
 use laravel::model::create;
 use laravel::prelude::*;
 use laravel::str::Uuid;
-use laravel::task;
 use laravel::time::{Timestamp, ToSpan};
+use laravel::{notification, task};
 use serde::{Deserialize, Serialize};
 
+use crate::actions::{mail_settings, settings};
+use crate::http::handlers::{kpis, notes, people, tasks};
 use crate::models::{Kpi, Note, Notification, NotificationKind, NotificationSubject, Person, Task, User};
+use crate::notifications::Notified;
+use crate::support::locale::Locale;
 
 /// NOTIF-B09: the page reads this many lines and shows them a screen at a time.
 const FEED: u64 = 100;
@@ -38,16 +42,7 @@ impl KindGroup {
         };
 
         match self {
-            Self::All => &[
-                TaskAssigned,
-                TaskDueToday,
-                TaskOverdue,
-                TaskSnoozeEnded,
-                NoteMentioned,
-                CommentMentioned,
-                KpiOffTarget,
-                KpiReadingDue,
-            ],
+            Self::All => &NotificationKind::ALL,
             Self::Tasks => &[TaskAssigned, TaskDueToday, TaskOverdue, TaskSnoozeEnded],
             Self::Notes => &[NoteMentioned],
             Self::Kpis => &[KpiOffTarget, KpiReadingDue],
@@ -82,6 +77,40 @@ pub struct Feed {
     pub total: u64,
 }
 
+/// NOTIF-B30: where one kind of notification goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub struct Channels {
+    pub in_app: bool,
+    pub email: bool,
+}
+
+impl Default for Channels {
+    fn default() -> Self {
+        Self {
+            in_app: true,
+            email: false,
+        }
+    }
+}
+
+/// NOTIF-B30: the workspace's choice for each kind, every kind named.
+pub async fn channels() -> laravel::Result<Vec<(NotificationKind, Channels)>> {
+    let saved = settings::get("notifications.channels").await?;
+
+    Ok(NotificationKind::ALL
+        .into_iter()
+        .map(|kind| {
+            let chosen = serde_json::to_value(kind)
+                .ok()
+                .and_then(|name| saved.get(name.as_str()?).cloned())
+                .and_then(|channels| serde_json::from_value(channels).ok())
+                .unwrap_or_default();
+
+            (kind, chosen)
+        })
+        .collect())
+}
+
 /// NOTIF-B01..B03: a line for each of these people who is a member, except whoever caused it. A line
 /// still unread is brought to the top again rather than written twice, so this is safe to run twice.
 pub async fn emit(
@@ -113,47 +142,163 @@ pub async fn emit_to_users(
     }
 
     let (subject_type, subject_id) = subject;
+    let chosen = channels_of(kind).await?;
+    let mut emailed = Vec::new();
 
-    for user_id in active_users(users, actor).await? {
-        let refreshed = Notification::query()
-            .filter(
-                Notification::user_id.eq(user_id)
-                    & Notification::kind.eq(kind)
-                    & Notification::subject_id.eq(subject_id)
-                    & Notification::read_at.is_null(),
-            )
-            .update()
-            .actor_id(actor)
-            .created_at(laravel::now())
-            .await?;
+    for user in active_users(users, actor).await? {
+        if chosen.in_app {
+            let refreshed = Notification::query()
+                .filter(
+                    Notification::user_id.eq(user.id)
+                        & Notification::kind.eq(kind)
+                        & Notification::subject_id.eq(subject_id)
+                        & Notification::read_at.is_null(),
+                )
+                .update()
+                .actor_id(actor)
+                .created_at(laravel::now())
+                .await?;
 
-        if refreshed > 0 {
-            continue;
+            if refreshed > 0 {
+                continue;
+            }
         }
 
+        // NOTIF-B32: a kind kept out of the app is still written, as read, so a reminder knows it was sent.
+        let read_at = (!chosen.in_app).then(laravel::now);
         let written = create!(Notification {
-            user_id: user_id,
+            user_id: user.id,
             kind: kind,
             subject_type: subject_type,
             subject_id: subject_id,
             actor_id: actor,
+            read_at: read_at,
         })
         .await;
 
-        // Two changes at once: the other one wrote the line.
-        if let Err(error) = written
-            && !db::is_unique_violation(&error)
-        {
-            return Err(error);
+        match written {
+            Ok(_) if chosen.email => emailed.push(user),
+            Ok(_) => {}
+            // Two changes at once: the other one wrote the line.
+            Err(error) if db::is_unique_violation(&error) => {}
+            Err(error) => return Err(error),
         }
+    }
+
+    email(actor, kind, subject, &emailed).await
+}
+
+/// NOTIF-B33: each member a new line was written for hears it by email too, in their own language.
+async fn email(
+    actor: Option<Uuid>,
+    kind: NotificationKind,
+    (subject_type, subject_id): (NotificationSubject, Uuid),
+    users: &[User],
+) -> laravel::Result<()> {
+    // Without mail, every email would fail on the queue and wait there as a failed job.
+    if users.is_empty() || !mail_settings::can_send().await? {
+        return Ok(());
+    }
+    let Some(title) = title_of(subject_type, subject_id).await? else {
+        return Ok(());
+    };
+    let actor = match actor {
+        Some(id) => User::find(id).await?.map(|user| user.name),
+        None => None,
+    };
+    let workspace = settings::text("workspace.name").await?;
+    let fallback = settings::text("workspace.default_locale").await?;
+    let url = record_url(subject_type, subject_id)?;
+
+    for user in users {
+        let locale = settings::preferences(user)
+            .await?
+            .into_iter()
+            .find(|(key, _)| key == "user.locale")
+            .and_then(|(_, code)| Locale::parse(code.as_str()?))
+            .or_else(|| Locale::parse(&fallback))
+            .unwrap_or_default();
+
+        notification::to(user)
+            .queue(Notified {
+                kind,
+                subject: subject_type,
+                title: title.clone(),
+                actor: actor.clone(),
+                url: url.clone(),
+                workspace: workspace.clone(),
+                locale,
+            })
+            .await?;
     }
 
     Ok(())
 }
 
+/// NOTIF-B05: where a line about this record opens it.
+pub fn record_url(subject_type: NotificationSubject, subject_id: Uuid) -> laravel::Result<String> {
+    let panel = subject_id.to_string();
+
+    match subject_type {
+        // The tasks list opens on a view that may not hold the task; All holds every open one.
+        NotificationSubject::Task => route!(tasks::index, view = "all", panel = panel.as_str()),
+        NotificationSubject::Note => route!(notes::index, panel = panel.as_str()),
+        NotificationSubject::Kpi => route!(kpis::index, panel = panel.as_str()),
+        NotificationSubject::Person => route!(people::index, panel = panel.as_str()),
+    }
+}
+
+async fn channels_of(kind: NotificationKind) -> laravel::Result<Channels> {
+    Ok(channels()
+        .await?
+        .into_iter()
+        .find_map(|(one, chosen)| (one == kind).then_some(chosen))
+        .unwrap_or_default())
+}
+
+/// NOTIF-B32: the kinds the workspace shows in the app.
+async fn in_app_kinds() -> laravel::Result<Vec<NotificationKind>> {
+    Ok(channels()
+        .await?
+        .into_iter()
+        .filter_map(|(kind, chosen)| chosen.in_app.then_some(kind))
+        .collect())
+}
+
+/// The record's name as it is now, or `None` when it is gone or in the trash.
+async fn title_of(subject_type: NotificationSubject, id: Uuid) -> laravel::Result<Option<String>> {
+    Ok(match subject_type {
+        NotificationSubject::Task => Task::query()
+            .filter(Task::id.eq(id) & Task::deleted_at.is_null())
+            .first()
+            .await?
+            .map(|task| task.title),
+        NotificationSubject::Note => Note::query()
+            .filter(Note::id.eq(id) & Note::deleted_at.is_null())
+            .first()
+            .await?
+            .map(|note| note.title),
+        NotificationSubject::Kpi => Kpi::query()
+            .filter(Kpi::id.eq(id) & Kpi::deleted_at.is_null())
+            .first()
+            .await?
+            .map(|kpi| kpi.name),
+        NotificationSubject::Person => Person::query()
+            .filter(Person::live() & Person::id.eq(id))
+            .first()
+            .await?
+            .map(|person| person.name().to_owned()),
+    })
+}
+
 pub async fn feed(user: &User, query: FeedQuery) -> laravel::Result<Feed> {
+    let kinds: Vec<NotificationKind> = in_app_kinds()
+        .await?
+        .into_iter()
+        .filter(|kind| query.group.kinds().contains(kind))
+        .collect();
     let lines = || {
-        let lines = shown(user.id).filter(Notification::kind.is_in(query.group.kinds()));
+        let lines = shown(user.id, &kinds);
 
         match query.unread {
             true => lines.filter(Notification::read_at.is_null()),
@@ -177,7 +322,7 @@ pub async fn feed(user: &User, query: FeedQuery) -> laravel::Result<Feed> {
 }
 
 pub async fn preview(user: Uuid) -> laravel::Result<Vec<Notice>> {
-    let rows = shown(user)
+    let rows = shown(user, &in_app_kinds().await?)
         .order_by(db::raw!("read_at is not null"))
         .order_by(Notification::created_at.desc())
         .order_by(Notification::id.desc())
@@ -190,7 +335,10 @@ pub async fn preview(user: Uuid) -> laravel::Result<Vec<Notice>> {
 }
 
 pub async fn unread_count(user: Uuid) -> laravel::Result<u64> {
-    shown(user).filter(Notification::read_at.is_null()).count().await
+    shown(user, &in_app_kinds().await?)
+        .filter(Notification::read_at.is_null())
+        .count()
+        .await
 }
 
 pub async fn mark_read(notification: &Notification) -> laravel::Result<()> {
@@ -244,21 +392,21 @@ pub async fn purge_expired() -> laravel::Result<u64> {
 }
 
 /// NOTIF-B01: only a member that can still sign in is told, and never of their own doing.
-async fn active_users(users: &[Uuid], actor: Option<Uuid>) -> laravel::Result<Vec<Uuid>> {
+async fn active_users(users: &[Uuid], actor: Option<Uuid>) -> laravel::Result<Vec<User>> {
     Ok(User::query()
         .filter(User::id.is_in(users) & User::is_active.eq(true))
         .get()
         .await?
         .into_iter()
-        .map(|user| user.id)
-        .filter(|id| Some(*id) != actor)
+        .filter(|user| Some(user.id) != actor)
         .collect())
 }
 
 /// NOTIF-B06: a line about a record in the trash is neither shown nor counted; it returns with the record.
-fn shown(user: Uuid) -> Builder<Notification> {
+/// NOTIF-B32: nor is a line of a kind the workspace keeps out of the app.
+fn shown(user: Uuid, kinds: &[NotificationKind]) -> Builder<Notification> {
     Notification::query()
-        .filter(Notification::user_id.eq(user))
+        .filter(Notification::user_id.eq(user) & Notification::kind.is_in(kinds))
         .filter(db::raw!(
             "case subject_type \
              when 'task' then exists (select 1 from tasks where tasks.id = subject_id and tasks.deleted_at is null) \

@@ -27,6 +27,7 @@ mod note_participants;
 mod note_tasks;
 mod note_views;
 mod notes;
+mod notification_channels;
 mod notification_jobs;
 mod notifications;
 mod objectives;

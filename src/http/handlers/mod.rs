@@ -29,6 +29,7 @@ pub mod note_tasks;
 pub mod notes;
 pub mod notification_read_all;
 pub mod notification_reads;
+pub mod notification_settings;
 pub mod notifications;
 pub mod objective_orders;
 pub mod objectives;

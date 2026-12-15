@@ -4,7 +4,6 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::actions::{audit, mail_settings, settings};
-use crate::config::mail::WORKSPACE_MAILER;
 use crate::models::User;
 use crate::support::settings::SIGN_IN_METHODS;
 
@@ -22,11 +21,8 @@ pub struct SignInMethods {
 pub async fn status() -> laravel::Result<SignInMethods> {
     let available = BTreeMap::from([
         ("password", true),
-        // A code needs mail: the workspace's own server, or a mailer the server was given (MAIL_MAILER).
-        (
-            "code",
-            mail_settings::status().await?.source != "none" || laravel::config().mail.default != WORKSPACE_MAILER,
-        ),
+        // A code needs mail.
+        ("code", mail_settings::can_send().await?),
         ("google", google_client_id().is_some()),
         // shortcut: the framework has no WebAuthn, so passkeys cannot be served; port them when it does (ADMIN-B76).
         ("passkey", false),

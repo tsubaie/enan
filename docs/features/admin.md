@@ -84,7 +84,7 @@ Status: **done**, **partly** (what is missing), **left out** (why).
 
 - ADMIN-B60 **done.** `/admin/mail` saves, replaces and removes the SMTP server. The password is encrypted, never sent to the page, and kept when the field is left empty and the host and user name are unchanged. A saved password or AI key that can no longer be decrypted (the `APP_KEY` changed) does not break the page: it is named as the cause of a failed test message and can be entered again or removed. Without saved settings the server's `SMTP_*` and `MAIL_FROM` are used.
 - ADMIN-B61 **done.** Mail goes out through SMTP with STARTTLS (587) or TLS from the start (465). "Send test email" sends to the administrator who asked, always through this server (whatever `MAIL_MAILER` is), and names why it failed. Other mail goes through it while `MAIL_MAILER` is unset, as `.env.example` leaves it.
-- ADMIN-B62 **done** for the test message and the sign-in code: each is written in the reader's language.
+- ADMIN-B62 **done** for the test message and the sign-in code: each is written in the reader's language, in the layout every email shares ([notifications.md](notifications.md#email)).
 
 ### Backups and export
 
@@ -107,7 +107,7 @@ Status: **done**, **partly** (what is missing), **left out** (why).
 
 - ADMIN-B19 **done.** On desktop, the avatar in the header opens the account menu (Account, Administration for an administrator, Sign out) beside the language toggle. On mobile (`< lg`), those live inside the floating bottom bar's **More** sheet alongside overflow destinations.
 - ADMIN-B39 **done.** A missing or stale backup offers the same Create backup button as Backups. It queues the job and takes the administrator to Backups after the server accepts the request. The overview places alerts for failed jobs in seven days and missing or stale backups above links to members, jobs, backups and email. Workspace activity totals stay off this page.
-- ADMIN-B40 **done.** Administration uses the full available content width with 20 px navigation icons and 44 px navigation rows. The pages are grouped as Workspace, Work and strategy, and Maintenance, in a rail from `lg` and in a compact section picker opening a bottom sheet below `lg`.
+- ADMIN-B40 **done.** Administration uses the full available content width with 20 px navigation icons and 44 px navigation rows. The pages are grouped as Workspace (with Notifications, NOTIF-B31), Work and strategy, and Maintenance, in a rail from `lg` and in a compact section picker opening a bottom sheet below `lg`.
 - ADMIN-B43 **done.** Jobs and audit entries are said in words, grouped by day, with a run of reorders as one line.
 - ADMIN-B70 **done.** Backups show five and the rest behind Show more; jobs and audit entries twenty-five.
 - ADMIN-B71 **done.** An entry shows what it was done to, its reason, and before/after field diffs with human-readable labels and translated values.

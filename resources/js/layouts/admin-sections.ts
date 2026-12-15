@@ -1,4 +1,5 @@
 import {
+    Bell,
     DatabaseBackup,
     History,
     KeyRound,
@@ -18,6 +19,7 @@ export type AdminPage =
     | 'users'
     | 'signin'
     | 'mail'
+    | 'notifications'
     | 'tasks'
     | 'notes'
     | 'objectives'
@@ -37,6 +39,7 @@ export const adminSections: { group: AdminGroup; pages: { page: AdminPage; icon:
             { page: 'users', icon: Users },
             { page: 'signin', icon: KeyRound },
             { page: 'mail', icon: Mail },
+            { page: 'notifications', icon: Bell },
         ],
     },
     {

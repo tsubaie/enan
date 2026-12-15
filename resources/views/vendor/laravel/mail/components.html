@@ -1,0 +1,77 @@
+{#-
+    The framework's mail components, copied for the app's colours and the reader's direction. Keep
+    every component: this copy replaces them all.
+
+    Each email renders twice: once as its HTML body, and once as markup that becomes its plain text
+    body. `mail_text` is true in the second render.
+-#}
+
+{% macro button(label, url, color="primary", align="start") -%}
+{%- if mail_text -%}
+<p>{{ label }}: <a href="{{ url }}">{{ url }}</a></p>
+{%- else -%}
+{%- set secondary = color == "secondary" -%}
+<table class="action" cellpadding="0" cellspacing="0" role="presentation" style="margin: 28px 0 32px;{% if align == 'center' %} margin-left: auto; margin-right: auto;{% endif %}">
+<tr>
+<td class="button-cell" align="center" bgcolor="{{ '#ffffff' if secondary else '#161a1f' }}" style="border-radius: 6px; background-color: {{ '#ffffff' if secondary else '#161a1f' }};{% if secondary %} border: 1px solid #d5dae0;{% endif %}">
+<a href="{{ url }}" class="button button-{{ color }}" target="_blank" rel="noopener" style="display: inline-block; padding: 14px 24px; border-radius: 6px; color: {{ '#161a1f' if secondary else '#ffffff' }}; font-size: 15px; font-weight: 600; line-height: 1.2; text-decoration: none;">{{ label }}</a>
+</td>
+</tr>
+</table>
+{%- endif -%}
+{%- endmacro %}
+
+{% macro panel() -%}
+{%- if mail_text -%}
+<blockquote>{{ caller() }}</blockquote>
+{%- else -%}
+<table class="panel" width="100%" cellpadding="0" cellspacing="0" role="presentation" style="margin: 0 0 24px;">
+<tr>
+<td class="panel-content rule" style="padding: 18px 0; border-top: 1px solid #e4e7eb; border-bottom: 1px solid #e4e7eb; color: #161a1f; font-size: 16px; line-height: 1.6;">{{ caller() }}</td>
+</tr>
+</table>
+{%- endif -%}
+{%- endmacro %}
+
+{% macro table() -%}
+<div class="table" style="margin: 0 0 24px;">{{ caller() }}</div>
+{%- endmacro %}
+
+{% macro subcopy() -%}
+<div class="subcopy" style="margin: 0 0 12px; color: #5b6470; font-size: 13px; line-height: 1.6; word-break: break-word;">{{ caller() }}</div>
+{%- endmacro %}
+
+{% macro header(name, url, logo=none) -%}
+<tr>
+<td class="header rule" style="padding: 0 0 18px; border-bottom: 1px solid #e4e7eb;">
+{%- if logo and not mail_text %}
+<a href="{{ url }}" class="brand" style="color: #161a1f; text-decoration: none;">
+<table cellpadding="0" cellspacing="0" role="presentation">
+<tr>
+<td style="vertical-align: middle;"><img src="{{ logo }}" alt="" width="32" height="32" style="display: block; width: 32px; height: 32px; border: 0; border-radius: 7px;"></td>
+<td width="10" style="font-size: 0; line-height: 0;">&nbsp;</td>
+<td class="brand" style="vertical-align: middle; color: #161a1f; font-size: 17px; font-weight: 700;">{{ name }}</td>
+</tr>
+</table>
+</a>
+{%- else %}
+<a href="{{ url }}" class="brand" style="color: #161a1f; font-size: 17px; font-weight: 700; text-decoration: none;">{{ name }}</a>
+{%- endif %}
+</td>
+</tr>
+{%- endmacro %}
+
+{% macro footer() -%}
+<div class="footer" style="margin-top: 4px; color: #8a929c; font-size: 12px; line-height: 1.6;">{{ caller() }}</div>
+{%- endmacro %}
+
+{#- A short line naming what kind of message this is, above the headline. `tone` is info, warning or danger. -#}
+{% macro eyebrow(label, tone="info", dir="ltr") -%}
+{%- if mail_text -%}
+<p>{{ label }}</p>
+{%- else -%}
+{%- set color = {"info": "#2e6b54", "warning": "#8a5a00", "danger": "#b42318"}[tone] | default("#2e6b54") -%}
+{#- Arabic letters must not be spaced apart: it breaks how they join. -#}
+<p style="margin: 0 0 10px; color: {{ color }}; font-size: 13px; font-weight: 700; line-height: 1.4;{% if dir != 'rtl' %} letter-spacing: 0.06em; text-transform: uppercase;{% endif %}">{{ label }}</p>
+{%- endif -%}
+{%- endmacro %}
