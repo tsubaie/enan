@@ -7,7 +7,7 @@ use crate::models::{Notification, NotificationPolicy, User};
 pub async fn store(user: Authenticated<User>, notification: Notification) -> laravel::Result<Redirect> {
     user.authorize(NotificationPolicy::read, &notification).await?;
 
-    actions::notifications::mark_read(&notification).await?;
+    actions::notifications::mark_read(&user, &notification).await?;
 
     Ok(Redirect::to(actions::notifications::record_url(
         notification.subject_type,

@@ -25,7 +25,7 @@ async fn nav(user: Option<User>) -> laravel::Result<Option<Nav>> {
     let viewer = user.viewer_scope().await?;
     let (tasks, notifications) = task::try_join!(
         actions::tasks::open_count(viewer),
-        actions::notifications::unread_count(user.id),
+        actions::notifications::unread_count(user.id, viewer),
     )?;
 
     Ok(Some(Nav { tasks, notifications }))
@@ -37,7 +37,6 @@ impl inertia::Middleware for HandleInertiaRequests {
         let user: Option<User> = request.user().await?;
 
         let nav_user = user.clone();
-        let user_id = user.as_ref().map(|user| user.id);
         let setting =
             |key: &str, otherwise: &str| context::get_hidden::<String>(key).unwrap_or_else(|| otherwise.to_owned());
         let numerals = match context::get_hidden::<String>(USER_NUMERALS).as_deref() {
@@ -55,7 +54,7 @@ impl inertia::Middleware for HandleInertiaRequests {
         Ok(props! {
             // ADMIN-B07: the workspace's name is a setting once an administrator saved one.
             name => setting(NAME, &laravel::config().app.name),
-            user => user.map(|user| serde_json::json!({
+            user => user.as_ref().map(|user| serde_json::json!({
                 "name": user.name, "email": user.email, "can_administer": can_administer,
                 // ADMIN-B58: an administrator sees in the sidebar that a new release waits.
                 "update_available": can_administer && actions::updater::announced(),
@@ -71,8 +70,8 @@ impl inertia::Middleware for HandleInertiaRequests {
             // TASKS-B17: counted when the page renders, after the handler's own writes...
             nav => inertia::lazy(async move || nav(nav_user).await),
             // NOTIF-B07: the bell's lines, read only when the bell is opened.
-            notices => inertia::optional(async move || match user_id {
-                Some(user) => actions::notifications::preview(user).await.map(Some),
+            notices => inertia::optional(async move || match user {
+                Some(user) => actions::notifications::preview(&user).await.map(Some),
                 None => Ok(None),
             }),
         })

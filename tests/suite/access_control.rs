@@ -195,6 +195,35 @@ async fn access_i08_member_without_linked_person_sees_only_created_items_without
 }
 
 #[laravel::test]
+async fn access_b07_committee_order_uses_only_visible_open_tasks(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let member = User::factory().scoped().create().await?;
+    let first = Committee::factory().named("Alpha").create().await?;
+    let second = Committee::factory().named("Beta").create().await?;
+
+    for committee in [&first, &second] {
+        create!(Task::factory() { created_by: member.id, committee_id: committee.id }).await?;
+    }
+    create!(Task::factory() { created_by: admin.id, committee_id: second.id }).await?;
+
+    let url = format!("{}?sort=open_tasks", route!(committees::index)?);
+    app.get(url.clone())
+        .acting_as(&member)
+        .await
+        .assert_inertia()
+        .equals("committees.data.0.name", "Alpha")
+        .equals("committees.data.1.stats.open", 1);
+    app.get(url)
+        .acting_as(&admin)
+        .await
+        .assert_inertia()
+        .equals("committees.data.0.name", "Beta")
+        .equals("committees.data.0.stats.open", 2);
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn access_i03_b04_task_and_note_rows_hide_private_links_and_counts(app: Application) -> laravel::Result<()> {
     let admin = User::factory().admin().create().await?;
     let member = User::factory().scoped().create().await?;
@@ -609,11 +638,13 @@ async fn access_b05_kpis_enforce_visibility_auto_ownership_and_creator_or_admin_
 
     let secret = create!(Kpi::factory() {
         name: "Board margin",
+        category: "Private",
         created_by: admin.id,
     })
     .await?;
     let owned = create!(Kpi::factory() {
         name: "Support SLA",
+        category: "Service",
         frequency: Frequency::Quarterly,
         created_by: admin.id,
         owner_id: owner_person.id,
@@ -626,6 +657,7 @@ async fn access_b05_kpis_enforce_visibility_auto_ownership_and_creator_or_admin_
         .await
         .assert_inertia()
         .has_count("kpis.data", 1)
+        .equals("categories", json!(["Service"]))
         .equals("counts.all", 1);
 
     // Hidden KPI returns 404 on readings, targets, update, delete, and comment.

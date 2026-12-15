@@ -337,9 +337,10 @@ pub async fn detail(mut kpi: Kpi, viewer: &User, can_comment: bool) -> laravel::
 }
 
 /// KPIS-B07: the categories in use on KPIs not in the trash.
-pub async fn categories() -> laravel::Result<Vec<String>> {
+pub async fn categories(viewer: Option<ViewerScope>) -> laravel::Result<Vec<String>> {
     let named = Kpi::query()
         .filter(Kpi::live() & Kpi::category.is_not_null())
+        .filter(Kpi::visible_to(viewer))
         .distinct()
         .order_by(Kpi::category)
         .pluck(Kpi::category)

@@ -198,7 +198,13 @@ pub async fn list_page(query: &CommitteeQuery, per_page: u64) -> laravel::Result
         Some(CommitteeSort::Status) => {
             rows.in_order_of(Committee::status, [CommitteeStatus::Active, CommitteeStatus::Archived])
         }
-        Some(CommitteeSort::OpenTasks) => rows.order_by(Committee::open_tasks.count().desc()),
+        Some(CommitteeSort::OpenTasks) => {
+            let count = match Task::directly_visible_to(query.viewer) {
+                Some(scope) => Committee::open_tasks.count_where(scope),
+                None => Committee::open_tasks.count(),
+            };
+            rows.order_by(count.desc())
+        }
         Some(CommitteeSort::Manual) => rows.order_by(Committee::sort_order),
         Some(CommitteeSort::Name) | None => rows,
     };

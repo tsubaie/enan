@@ -18,7 +18,7 @@ pub async fn index(user: Authenticated<User>, Query(query): Query<SearchQuery>) 
         query.q.as_deref().unwrap_or(""),
         query.limit.unwrap_or(DEFAULT_LIMIT),
     )
-    .await;
+    .await?;
 
     Ok(Json(result))
 }

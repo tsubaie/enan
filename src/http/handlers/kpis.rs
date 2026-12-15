@@ -105,7 +105,7 @@ pub async fn index(
             filters => applied,
             detail => inertia::lazy(async move || open_record(&user, filters.panel).await),
             objectives => inertia::lazy(actions::objectives::options),
-            categories => inertia::lazy(actions::kpis::categories),
+            categories => inertia::lazy(async move || actions::kpis::categories(viewer).await),
             assignees => inertia::lazy(actions::people::assignable),
             mentionable => inertia::defer(actions::people::directory),
             manages_objectives => manages_objectives,
