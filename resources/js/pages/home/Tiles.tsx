@@ -67,14 +67,12 @@ function Row({
     title,
     lead,
     above,
-    strong = false,
     children,
 }: {
     href: string;
     title: string;
     lead?: ReactNode;
     above?: ReactNode;
-    strong?: boolean;
     children?: ReactNode;
 }) {
     return (
@@ -87,12 +85,7 @@ function Row({
                         className="absolute end-0 top-1/2 size-4 -translate-y-1/2 text-accent opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100 rtl:-scale-x-100"
                     />
                     {above}
-                    <span
-                        className={cn(
-                            'home-title text-[17px] leading-relaxed text-text',
-                            strong ? 'font-medium' : 'font-normal',
-                        )}
-                    >
+                    <span className="home-title text-[17px] leading-relaxed font-bold text-text">
                         <bdi>{title}</bdi>
                     </span>
                     <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-text-muted rtl:leading-6">
@@ -206,7 +199,7 @@ export function Week({ home, today }: { home: HomeSummary; today: string }) {
                 <span className="text-sm text-text-muted">{t('weekDue', { count: due })}</span>
             </div>
             <ul className="@container mt-2 grid grid-cols-7 gap-1">
-                {home.week.map(({ date, count: amount }) => (
+                {home.week.map(({ date, count: amount }, index) => (
                     <li key={date} className="min-w-0">
                         <Link
                             href={links.day(date)}
@@ -219,10 +212,13 @@ export function Week({ home, today }: { home: HomeSummary; today: string }) {
                                 {amount > 0 && (
                                     <span
                                         className={cn(
-                                            'w-full rounded-sm',
+                                            'home-bar w-full rounded-sm',
                                             amount === peak ? 'bg-accent' : 'bg-accent/60 group-hover:bg-accent',
                                         )}
-                                        style={{ height: Math.max(4, (100 * amount) / peak) + '%' }}
+                                        style={{
+                                            animationDelay: `${250 + index * 40}ms`,
+                                            height: Math.max(4, (100 * amount) / peak) + '%',
+                                        }}
                                     />
                                 )}
                             </span>
@@ -317,7 +313,6 @@ function HolderRow({ holder, today }: { holder: Holder; today: string }) {
         <Row
             href={links.waiting(person?.id)}
             title={person?.name ?? t('unassigned')}
-            strong={true}
             lead={
                 person ? (
                     <Avatar name={person.full_name} hue={person.color_hue} letters={person.initials} size="xs" />
@@ -380,7 +375,7 @@ function KpiRow({ kpi, today }: { kpi: Kpi; today: string }) {
                 <Fact>{t('target', { value: labels.value(effective_target, kpi.unit) })}</Fact>
             )}
             <KpiChange kpi={kpi} />
-            {kpi.owner && <Fact>{kpi.owner.name}</Fact>}
+            {kpi.owner && <Fact className="font-bold">{kpi.owner.name}</Fact>}
         </Row>
     );
 }

@@ -31,9 +31,7 @@
     --color-status-bad-ink: var(--status-bad-ink);
     --color-background: var(--bg);
     --color-foreground: var(--text);
-    /* ADR 0030: the primary action is ink on the ground, not the accent. The accent is a marker --
-     the active view, the current row, a count -- and a filled button in it would be the loudest
-     thing on every page. Ink on night (or on paper) is the quietest way to be unmistakable. */
+    /* The base controls keep the ADR 0030 ink palette. Action buttons scope their tint locally. */
     --color-primary: var(--primary);
     --color-primary-foreground: var(--on-primary);
     --color-on-accent: var(--on-accent);
@@ -208,10 +206,8 @@
         transition: none;
     }
 }
-/* ADR 0031: every control in the list bar is a capsule, like every button: the search field, the
-   segmented groups and the sort trigger share the buttons' shape. */
 .entity-toolbar [data-slot='select-trigger'] {
-    border-radius: 9999px;
+    border-radius: var(--radius-xl);
 }
 /* The list's controls and every menu's choices are Light, the weight of the views menu beside them,
    so the page's titles and the record names carry the weight: the search field (its placeholder
@@ -1073,6 +1069,20 @@ mark.mention-typed button:hover {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
 }
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    .home-dunes {
+        transition:
+            translate 600ms ease-in-out,
+            opacity 600ms ease-in-out;
+    }
+    header:hover > .home-dunes {
+        opacity: 0.28;
+        translate: 8px 0;
+        &:dir(rtl) {
+            translate: -8px 0;
+        }
+    }
+}
 .home-headline {
     animation: home-headline var(--duration-enter) var(--ease-rise) backwards;
 }
@@ -1097,6 +1107,36 @@ mark.mention-typed button:hover {
     text-align: start;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
+}
+/* HOME-B07: the overview stays mounted while a filter replaces the briefing. */
+@media (prefers-reduced-motion: no-preference) {
+    .home-count,
+    .home-panels[data-cascade] > :not(.home-support),
+    .home-panels[data-cascade] > .home-support > section {
+        animation: home-rise 280ms var(--ease-rise) 250ms backwards;
+    }
+    .home-panels[data-cascade] > #briefing,
+    .home-panels[data-cascade] > .home-support > section:first-child {
+        animation-delay: 200ms;
+    }
+    .home-panels:not([data-cascade]) > #briefing > section {
+        animation: home-rise var(--duration-micro) var(--ease-rise);
+    }
+    .home-bar {
+        transform-origin: bottom;
+        animation: home-grow 280ms var(--ease-rise) backwards;
+    }
+}
+@keyframes home-rise {
+    from {
+        opacity: 0;
+        transform: translateY(6px);
+    }
+}
+@keyframes home-grow {
+    from {
+        transform: scaleY(0);
+    }
 }
 @keyframes home-headline {
     from {
@@ -1890,8 +1930,10 @@ progress::-moz-progress-bar {
 }
 .admin-page :is([data-slot='button']:not([data-size^='icon']), [data-slot='input'], [data-slot='select-trigger']) {
     min-height: 2.5rem;
-    border-radius: 0.625rem;
     font-size: var(--text-nav);
+}
+.admin-page :is([data-slot='input'], [data-slot='select-trigger']) {
+    border-radius: var(--radius-lg);
 }
 .admin-page [data-slot='button'][data-size^='icon'] {
     min-width: 2.5rem;
@@ -1988,71 +2030,52 @@ progress::-moz-progress-bar {
     background-color: var(--accent-soft);
 }
 
-.dark .create-action {
+.action-button {
     --action-color: var(--accent);
-    --icon-wash: var(--accent-soft);
-    --primary: color-mix(in srgb, var(--action-color) 9%, var(--surface));
+    --primary: color-mix(in srgb, var(--action-color) 7%, var(--surface));
     --on-primary: var(--action-color);
-    --primary-hover: color-mix(in srgb, var(--action-color) 15%, var(--surface));
-    --primary-active: color-mix(in srgb, var(--action-color) 6%, var(--surface));
+    --primary-hover: color-mix(in srgb, var(--action-color) 13%, var(--surface));
+    --primary-active: color-mix(in srgb, var(--action-color) 10%, var(--surface));
+    border-color: color-mix(in srgb, var(--action-color) 35%, transparent);
 }
-.task-complete {
+.dark .action-button:not(.task-complete, .destructive-action) {
+    border-color: color-mix(in srgb, var(--accent) 18%, transparent);
+    @media (hover: hover) {
+        &:hover:not(:disabled, [aria-disabled='true']) {
+            border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+        }
+    }
+}
+.action-button.task-complete {
     --action-color: var(--success);
-    --icon-wash: var(--success-soft);
-    --primary: #145741;
-    --on-primary: #c8f7df;
-    --primary-hover: #18684e;
-    --primary-active: #104935;
 }
-:is(.dark .create-action, .task-complete) {
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--action-color) 30%, transparent);
-    &:focus-visible {
-        outline: 2px solid var(--action-color);
-        outline-offset: 2px;
+.action-button.destructive-action {
+    --action-color: var(--danger);
+}
+.action-button > svg:not(.animate-spin) {
+    width: 1.125rem;
+    height: 1.125rem;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .app-button {
+        transition:
+            background-color var(--duration-micro),
+            border-color var(--duration-micro),
+            color var(--duration-micro),
+            translate var(--duration-micro),
+            scale var(--duration-micro);
     }
-    border-radius: 10px;
-    font-weight: 600;
-
-    & > svg {
-        width: 1.25rem;
-        height: 1.25rem;
-        stroke-width: 2.5;
+    .app-button:active:not(:disabled, [aria-disabled='true']) {
+        scale: 0.98;
     }
-    &:has(> span) {
-        position: relative;
-        isolation: isolate;
-        overflow: hidden;
-        border: 0;
-        padding-inline: 0.75rem 0;
-        gap: 0.75rem;
-    }
-    &:has(> span)::before {
-        content: '';
-        position: absolute;
-        inset-block: 0;
-        inset-inline-start: 0;
-        width: 2.75rem;
-        background: var(--icon-wash);
-        z-index: -1;
-    }
-    & > span {
-        flex: 1;
-        padding-inline: 1rem;
-        line-height: 1.5rem;
-        text-align: center;
-    }
-    @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-        transition-property: color, background-color, border-color, opacity, scale, translate;
-        &:not(:active) {
-            transition-duration: 180ms;
+    @media (hover: hover) and (pointer: fine) {
+        .action-button > .lucide-plus {
+            transition: rotate var(--duration-micro) ease-out;
         }
-        & > svg {
-            transition: scale 180ms var(--ease-rise);
-        }
-        &:hover:not(:active, :disabled) {
+        .action-button:hover:not(:disabled, [aria-disabled='true']) {
             translate: 0 -1px;
-            & > svg {
-                scale: 1.1;
+            & > .lucide-plus {
+                rotate: 90deg;
             }
         }
     }
@@ -2104,26 +2127,6 @@ progress::-moz-progress-bar {
 }
 .dark [data-module] .entity-rail .create-action {
     margin-bottom: 0.75rem;
-}
-.dark :is(.entity-rail, .admin-page) .create-action {
-    --primary: var(--raised);
-    --primary-hover: color-mix(in srgb, var(--text) 14%, var(--surface));
-    --primary-active: var(--elevated);
-    --on-primary: var(--muted-text);
-    min-height: 2.5rem;
-    --icon-wash: var(--raised);
-    padding-inline-start: 0.6875rem;
-    gap: 0.6875rem;
-    box-shadow: inset 0 0 0 1px var(--border);
-
-    &::before {
-        width: 2.5rem;
-    }
-    & > svg {
-        color: var(--accent);
-        width: 1.125rem;
-        height: 1.125rem;
-    }
 }
 .dark [data-module] .entity-rail p {
     color: var(--muted-text);

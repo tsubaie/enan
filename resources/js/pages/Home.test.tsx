@@ -136,6 +136,8 @@ it('HOME-B07: the Arabic briefing separates due and late tasks and restores both
         </IntlProvider>,
     );
     expect(screen.getByText('لديك مهمة مستحقة اليوم ومهمة متأخرة.')).toBeTruthy();
+    const panels = document.getElementById('briefing')?.parentElement;
+    expect(panels?.hasAttribute('data-cascade')).toBe(true);
     const due = screen.getByRole('button', { name: '1 مهام اليوم' });
     fireEvent.click(due);
     expect(screen.queryByText(late.title)).toBeNull();
@@ -147,6 +149,7 @@ it('HOME-B07: the Arabic briefing separates due and late tasks and restores both
     fireEvent.click(overdue);
     expect(screen.getByText(task.title)).toBeTruthy();
     expect(screen.getByText(late.title)).toBeTruthy();
+    expect(panels?.hasAttribute('data-cascade')).toBe(false);
 });
 
 it('HOME-B17: pending decisions link directly to the committee record and replace the all-clear message', () => {

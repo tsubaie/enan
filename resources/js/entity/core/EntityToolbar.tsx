@@ -55,7 +55,7 @@ export function EntityToolbar(props: Props) {
         <Button
             variant={count > 0 ? 'secondary' : 'outline'}
             // Below 1024 px Filter also holds the views and the sort, so it is always there.
-            className={cn('shrink-0 max-lg:rounded-full max-lg:px-2.5', !props.facets && 'lg:hidden')}
+            className={cn('shrink-0 max-lg:px-2.5', !props.facets && 'lg:hidden')}
             aria-label={count > 0 ? t('filtersActive', { count }) : t('filter')}
             onClick={openFilters}
         >
@@ -121,7 +121,7 @@ export function EntityToolbar(props: Props) {
                 title={props.createLabel}
                 onClick={create}
             >
-                <Plus className="size-5" strokeWidth={2.25} aria-hidden={true} />
+                <Plus aria-hidden={true} />
             </Button>
             {props.children}
         </div>
@@ -146,7 +146,7 @@ export function EntitySort({ state, sorts, change }: Pick<Props, 'state' | 'sort
 export function RailCreate({ create, label }: { create: () => void; label: string }) {
     return (
         <Button className="create-action mb-2 w-full" onClick={create}>
-            <Plus className="size-5" strokeWidth={2.25} aria-hidden={true} />
+            <Plus aria-hidden={true} />
             <span>{label}</span>
         </Button>
     );
