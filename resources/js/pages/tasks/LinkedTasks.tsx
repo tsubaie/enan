@@ -3,6 +3,7 @@ import { Flag, Plus } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
 
+import { checklist, duePill } from '@/pages/tasks/checklist';
 import { Avatar } from '@/components/Avatar';
 import { Input } from '@/components/Input';
 import { markListStale, recordFormOptions } from '@/entity/adapter/stale-list';
@@ -31,12 +32,6 @@ type Props = {
     /** Optional trailing control on the inline add row (such as Note's attach menu). */
     addAside?: ReactNode;
     emptyText?: string;
-};
-
-const duePill = {
-    danger: 'bg-danger/12 text-danger',
-    accent: 'bg-accent/14 text-accent',
-    muted: 'bg-text/[0.06] text-text-muted',
 };
 
 const priorityTone: Record<TaskPriority, string> = {
@@ -69,9 +64,9 @@ export function LinkedTasks({
     }
 
     return (
-        <div className="grid min-w-0 divide-y divide-text/[0.06] overflow-hidden rounded-2xl bg-text/[0.03] ring-1 ring-text/[0.08]">
+        <div className={checklist.surface}>
             {tasks.length > 0 && (
-                <ul className="record-lines grid min-w-0 divide-y divide-text/[0.06]">
+                <ul className={checklist.lines}>
                     {tasks.map((task) => {
                         const due =
                             today && task.due_date
@@ -79,22 +74,15 @@ export function LinkedTasks({
                                 : null;
 
                         return (
-                            <li
-                                key={task.id}
-                                className="group/linked flex min-h-10 min-w-0 items-center gap-1.5 px-1.5 py-1 text-sm transition-colors hover:bg-text/[0.04]"
-                            >
+                            <li key={task.id} className={cn(checklist.row, 'group/linked')}>
                                 <span className="flex w-11 shrink-0 justify-center">
                                     <TaskToggle task={task} />
                                 </span>
                                 <Link
                                     href={returnTo(`/tasks?view=all&panel=${task.id}`)}
-                                    className="min-w-0 flex-1 truncate rounded-md px-1.5 py-1 text-[0.8125rem] font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                                    className="min-w-0 flex-1 truncate rounded-md px-2 py-1 font-normal outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
                                 >
-                                    <bdi
-                                        className={cn(
-                                            task.status === 'completed' && 'font-normal text-text-muted line-through',
-                                        )}
-                                    >
+                                    <bdi className={cn(task.status === 'completed' && 'text-success line-through')}>
                                         {task.title}
                                     </bdi>
                                 </Link>
@@ -106,13 +94,7 @@ export function LinkedTasks({
                                         />
                                     )}
                                     {due && (
-                                        <span
-                                            title={due.absolute}
-                                            className={cn(
-                                                'rounded-full px-2 py-0.5 text-[0.6875rem] font-medium',
-                                                duePill[due.tone],
-                                            )}
-                                        >
+                                        <span title={due.absolute} className={cn(checklist.due, duePill[due.tone])}>
                                             {due.label}
                                         </span>
                                     )}
@@ -138,7 +120,7 @@ export function LinkedTasks({
                 <Form
                     action={add.action}
                     method="post"
-                    className="flex min-h-10 min-w-0 items-center gap-1 px-1.5 py-1 transition-colors hover:bg-text/[0.04]"
+                    className={checklist.add}
                     options={recordFormOptions(add.list)}
                     transform={(fields) => ({ title: String(fields.title).trim() })}
                     onBefore={() => Boolean(title.trim())}
@@ -160,7 +142,7 @@ export function LinkedTasks({
                                 enterKeyHint="enter"
                                 aria-label={addLabel}
                                 placeholder={addPlaceholder}
-                                className="plaintext h-8 min-w-0 flex-1 border-transparent bg-transparent px-1.5 text-[0.8125rem] placeholder:text-text-muted/50 dark:bg-transparent"
+                                className={checklist.input}
                                 onChange={(event) => setTitle(event.target.value)}
                             />
                             {addAside}

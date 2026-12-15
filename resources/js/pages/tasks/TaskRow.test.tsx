@@ -165,7 +165,7 @@ describe('TaskDetail', () => {
         deleted_subtasks: [],
     };
 
-    it('TASKS-B04: the open record shows all five properties immediately', () => {
+    it('TASKS-B04: the open record groups all six properties including the description', () => {
         renderWithMessages(
             <TaskDetail
                 people={[]}
@@ -189,9 +189,11 @@ describe('TaskDetail', () => {
         expect(screen.getByText('High')).toBeTruthy();
         // EP-B25: the accent on a date due today is said in a word as well.
         expect(screen.getByRole('button', { name: 'Due date' }).textContent).toMatch(/2026.*Today/);
-        expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Description' }).value).toBe(
-            'Slides and the minutes.',
-        );
+        const description = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Description' });
+        expect(description.value).toBe('Slides and the minutes.');
+        const sheet = description.closest('.property-sheet');
+        expect(sheet?.querySelectorAll('.property')).toHaveLength(6);
+        expect(sheet?.lastElementChild?.contains(description)).toBe(true);
     });
 
     it('EP-B25: leaving the title saves a trimmed, changed name and nothing else', () => {

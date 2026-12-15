@@ -1,6 +1,16 @@
+import { Property, PropertySheet } from '@/components/Property';
 import { Link } from '@inertiajs/react';
-import { CalendarDays, CircleDashed, Flag, Landmark, NotebookPen, RotateCcw, UserRound, XCircle } from 'lucide-react';
-import { useId } from 'react';
+import {
+    CalendarDays,
+    CircleDashed,
+    FileText,
+    Flag,
+    Landmark,
+    NotebookPen,
+    RotateCcw,
+    UserRound,
+    XCircle,
+} from 'lucide-react';
 import { useTranslations } from 'use-intl';
 
 import { MenuItem } from '@/components/Menu';
@@ -18,7 +28,7 @@ import { CommitteeSelect } from '@/pages/committees/CommitteePicker';
 import type { CommitteeChoice } from '@/pages/committees/types';
 
 import { Subtasks } from './Subtasks';
-import { DueDateField, OwnerSelect, PrioritySelect, StatusSelect, TaskProperty } from './TaskPickers';
+import { DueDateField, OwnerSelect, PrioritySelect, StatusSelect } from './TaskPickers';
 import { TaskSnoozeBanner } from './TaskSnooze';
 import { TaskToggle } from './TaskToggle';
 import { isReadOnly, type Assignee, type TaskPatch, type TaskRecord } from './types';
@@ -38,7 +48,6 @@ type Props = {
 // The record reads as a record (EP-B25): the title is its heading and the place it is edited, the
 // properties are facts that become controls on contact, and each change saves on its own.
 export function TaskDetail({ task, today, people, committees, api, me, mentionable }: Props) {
-    const fields = useId();
     const returnTo = useReturnTo(task.title);
     const t = useTranslations('tasks');
     const common = useTranslations('common');
@@ -66,7 +75,7 @@ export function TaskDetail({ task, today, people, committees, api, me, mentionab
             {completed && !deleted && <p className="-mb-3 px-2 text-xs text-text-muted">{t('completedHint')}</p>}
             {closed && !deleted && <p className="-mb-3 px-2 text-xs text-text-muted">{t('closedHint')}</p>}
             <TaskSnoozeBanner task={task} api={api} />
-            <div className="@container grid min-w-0 gap-4">
+            <div className="@container grid min-w-0 gap-7">
                 <div className="record-hero flex min-w-0 flex-col items-start gap-3 @min-[29rem]:flex-row @min-[29rem]:items-center">
                     <div className="min-w-0 w-full @min-[29rem]:flex-1">
                         {locked ? (
@@ -113,66 +122,63 @@ export function TaskDetail({ task, today, people, committees, api, me, mentionab
                     data-autosave={true}
                     className="grid min-w-0 gap-3"
                 >
-                    <div className="-mt-2 min-w-0 text-text-muted [&_textarea]:text-base [&_textarea]:leading-relaxed">
-                        <RecordTextField
-                            value={task.description ?? ''}
-                            label={t('description')}
-                            placeholder={t('descriptionPlaceholder')}
-                            save={(description) => api.save({ description })}
-                        />
-                    </div>
-                    <div className="task-fields grid min-w-0 gap-0.5 border-y border-border/70 py-2">
-                        <TaskProperty icon={UserRound} label={t('owner')} id={fields + '-owner'}>
+                    <PropertySheet className="task-fields">
+                        <Property quiet icon={UserRound} label={t('owner')}>
                             <OwnerSelect
-                                id={fields + '-owner'}
                                 value={task.owner?.id ?? ''}
                                 owner={task.owner}
                                 people={people}
                                 onChange={(owner) => api.save({ owner_id: owner || null })}
                             />
-                        </TaskProperty>
-                        <TaskProperty icon={CalendarDays} label={t('dueDate')} id={fields + '-dueDate'}>
+                        </Property>
+                        <Property quiet icon={CalendarDays} label={t('dueDate')}>
                             <DueDateField
-                                id={fields + '-dueDate'}
                                 value={task.due_date}
                                 today={today}
                                 onChange={(due_date) => api.save({ due_date })}
                             />
-                        </TaskProperty>
-                        <TaskProperty
-                            icon={CircleDashed}
-                            label={t('status')}
-                            id={fields + '-status'}
-                            tone={completed ? 'completed' : 'status'}
-                        >
-                            <StatusSelect
-                                id={fields + '-status'}
-                                value={task.status}
-                                onChange={(status) => status !== 'completed' && api.save({ status })}
-                            />
-                        </TaskProperty>
-                        <TaskProperty
-                            icon={Flag}
-                            label={t('priority')}
-                            id={fields + '-priority'}
-                            tone={task.priority === 'urgent' ? 'urgent' : task.priority === 'high' ? 'high' : undefined}
-                        >
-                            <PrioritySelect
-                                id={fields + '-priority'}
-                                value={task.priority ?? ''}
-                                onChange={(priority) => api.save({ priority: priority || null })}
-                            />
-                        </TaskProperty>
-                        <TaskProperty icon={Landmark} label={t('committeeColumn')} id={fields + '-committeeColumn'}>
+                        </Property>
+                        <Property quiet icon={CircleDashed} label={t('status')}>
+                            <div data-property-tone={completed ? 'completed' : 'status'}>
+                                <StatusSelect
+                                    value={task.status}
+                                    onChange={(status) => status !== 'completed' && api.save({ status })}
+                                />
+                            </div>
+                        </Property>
+                        <Property quiet icon={Flag} label={t('priority')}>
+                            <div
+                                data-property-tone={
+                                    task.priority === 'urgent'
+                                        ? 'urgent'
+                                        : task.priority === 'high'
+                                          ? 'high'
+                                          : undefined
+                                }
+                            >
+                                <PrioritySelect
+                                    value={task.priority ?? ''}
+                                    onChange={(priority) => api.save({ priority: priority || null })}
+                                />
+                            </div>
+                        </Property>
+                        <Property quiet icon={Landmark} label={t('committeeColumn')}>
                             <CommitteeSelect
-                                id={fields + '-committeeColumn'}
                                 value={task.committee?.id ?? ''}
                                 current={task.committee}
                                 committees={committees}
                                 onChange={(committee) => api.save({ committee_id: committee || null })}
                             />
-                        </TaskProperty>
-                    </div>
+                        </Property>
+                        <Property icon={FileText} label={t('description')} quiet empty={!task.description}>
+                            <RecordTextField
+                                value={task.description ?? ''}
+                                label={t('description')}
+                                placeholder={t('descriptionPlaceholder')}
+                                save={(description) => api.save({ description })}
+                            />
+                        </Property>
+                    </PropertySheet>
                 </fieldset>
             </div>
             <Subtasks task={task} today={today} people={people} />

@@ -131,7 +131,7 @@ export function TaskToggle({ task, panel, subtask = false, list = 'tasks' }: Pro
                 <Checkbox
                     ref={checkbox}
                     data-task-toggle={true}
-                    className={subtask ? 'entity-check entity-check-sm rounded-full' : 'entity-check rounded-full'}
+                    className="entity-check rounded-full"
                     // The box answers at once and settles when the server does.
                     checked={pending ? !completed : completed}
                     disabled={pending}

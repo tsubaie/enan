@@ -1,3 +1,4 @@
+import { Tooltip } from '@base-ui/react/tooltip';
 import { Link, router, usePage, usePoll } from '@inertiajs/react';
 import {
     ArrowRight,
@@ -94,7 +95,7 @@ export function ShellTitle({ children, after }: { children: ReactNode; after?: R
         ? createPortal(
               <>
                   {/* A phone's header has room for one of the two, and what follows says more. */}
-                  <h1 className={cn('min-w-0 shrink-0 truncate text-nav font-normal', after && 'max-sm:sr-only')}>
+                  <h1 className={cn('min-w-0 truncate text-nav font-semibold lg:text-lg', after && 'max-sm:sr-only')}>
                       {children}
                   </h1>
                   {after}
@@ -196,7 +197,7 @@ function DesktopNavigation() {
     return (
         <aside
             className={cn(
-                'app-sidebar hidden shrink-0 flex-col gap-5 overflow-y-auto border-e bg-bg p-3 lg:flex',
+                'app-sidebar hidden shrink-0 flex-col gap-5 overflow-x-hidden overflow-y-auto border-e bg-bg p-3 motion-safe:transition-[width] motion-safe:duration-200 motion-safe:ease-out lg:flex',
                 collapsed ? 'w-20' : 'w-56',
             )}
         >
@@ -204,7 +205,7 @@ function DesktopNavigation() {
                 <Link
                     href="/"
                     aria-label={t('brand')}
-                    className="flex min-h-11 items-center gap-3 px-2 text-2xl font-semibold"
+                    className="flex min-h-11 shrink-0 items-center gap-3 px-2 text-2xl font-semibold"
                 >
                     <Logo className="size-8 text-accent" />
                     {!collapsed && t('brand')}
@@ -216,34 +217,67 @@ function DesktopNavigation() {
                     aria-expanded={!collapsed}
                     aria-controls="desktop-links"
                     onClick={() => setCollapsed(!collapsed)}
-                    className="grid size-11 place-items-center rounded-xl text-text-muted hover:bg-surface-raised"
+                    className="grid size-11 shrink-0 place-items-center rounded-xl text-text-muted transition-colors duration-150 hover:bg-surface-raised hover:text-text focus-visible:outline-accent"
                 >
                     <Toggle className="size-5 rtl:rotate-180" aria-hidden />
                 </button>
             </div>
-            <nav id="desktop-links" className="grid gap-1">
+            <nav id="desktop-links" className="grid grid-cols-1 gap-1.5">
                 {[...primary, ...secondary].map(({ href, key, icon: Icon }) => {
                     const current = isPathActive(path, href);
                     const name = t(key === 'kpisShort' ? 'kpis' : key);
-                    return (
+                    const link = (
                         <Link
                             key={href}
                             href={href}
-                            title={collapsed ? name : undefined}
                             aria-current={current ? 'page' : undefined}
                             className={cn(
-                                'relative flex min-h-12 items-center gap-3 rounded-xl px-3 text-nav text-text-muted transition-colors hover:bg-[var(--nav-hover)] hover:text-text aria-[current=page]:bg-[var(--nav-selected)] aria-[current=page]:font-medium aria-[current=page]:text-accent rtl:text-base',
+                                'group/nav relative flex min-h-12 items-center gap-3.5 rounded-xl px-3.5 text-nav font-medium text-text-muted transition-colors duration-150 hover:bg-[var(--nav-hover)] hover:text-text aria-[current=page]:bg-accent/10 aria-[current=page]:font-semibold aria-[current=page]:text-accent rtl:text-base',
                                 collapsed && 'justify-center',
                             )}
                         >
-                            <Icon className="size-5 shrink-0" strokeWidth={1.75} aria-hidden />
-                            <span className={collapsed ? 'sr-only' : 'flex-1'}>{name}</span>
+                            <Icon
+                                className="size-[21px] shrink-0 motion-safe:transition-transform motion-safe:duration-150 motion-safe:group-hover/nav:scale-105"
+                                strokeWidth={1.8}
+                                aria-hidden
+                            />
+                            <span className={collapsed ? 'sr-only' : 'min-w-0 flex-1 truncate'}>{name}</span>
                             {key === 'tasks' && tasks > 0 && (
-                                <span className={collapsed ? 'absolute end-0 top-0' : undefined}>
-                                    <CountCircle current={current}>{count(tasks)}</CountCircle>
+                                <span className={collapsed ? 'absolute -end-1 -top-1 flex' : undefined}>
+                                    <CountCircle
+                                        current={current}
+                                        className={cn(
+                                            !current && 'bg-surface-raised',
+                                            collapsed &&
+                                                'h-4 min-w-4 bg-elevated px-1 text-[10px] leading-4 ring-1 ring-bg',
+                                        )}
+                                    >
+                                        {count(tasks)}
+                                    </CountCircle>
                                 </span>
                             )}
                         </Link>
+                    );
+                    if (!collapsed) return link;
+
+                    return (
+                        <Tooltip.Root key={href}>
+                            <Tooltip.Trigger render={link} delay={250} />
+                            <Tooltip.Portal>
+                                <Tooltip.Positioner
+                                    side={props.dir === 'rtl' ? 'left' : 'right'}
+                                    sideOffset={10}
+                                    className="z-50"
+                                >
+                                    <Tooltip.Popup
+                                        role="tooltip"
+                                        className="rounded-lg border bg-elevated px-3 py-1.5 text-sm font-medium text-text"
+                                    >
+                                        {name}
+                                    </Tooltip.Popup>
+                                </Tooltip.Positioner>
+                            </Tooltip.Portal>
+                        </Tooltip.Root>
                     );
                 })}
             </nav>
@@ -432,10 +466,10 @@ function Header({ title }: { title: (slot: HTMLElement | null) => void }) {
             <div ref={title} className="flex min-w-0 items-center gap-2 empty:hidden lg:me-5" />
             {user && (
                 <>
-                    <div className="ms-auto flex shrink-0 items-center gap-1 sm:gap-3">
+                    <div className="ms-auto flex shrink-0 items-center gap-1 sm:gap-2">
                         <SearchLauncher />
                         <NotificationBell />
-                        <span aria-hidden className="h-6 w-px bg-border" />
+                        <span aria-hidden className="mx-1 h-5 w-px bg-border" />
                         <AccountMenu user={user} />
                     </div>
                 </>
@@ -461,10 +495,10 @@ function SearchLauncher() {
             aria-label={t('search')}
             aria-keyshortcuts="Meta+K Control+K"
             title={t('search')}
-            className="press flex size-11 shrink-0 items-center justify-center gap-2.5 rounded-full text-sm text-text-muted transition-colors outline-none hover:bg-muted hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50 lg:h-10 lg:w-52 lg:border lg:border-border lg:bg-surface-raised/40 lg:ps-3.5 lg:pe-2 lg:hover:bg-surface-raised"
+            className="press flex size-11 shrink-0 items-center justify-center gap-2.5 rounded-xl text-sm text-text-muted transition-colors duration-150 outline-none hover:bg-muted hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50 lg:w-60 lg:border lg:border-border lg:bg-surface-raised/40 lg:ps-3.5 lg:pe-2.5 lg:hover:border-accent/30 lg:hover:bg-surface-raised"
             onClick={() => search?.open()}
         >
-            <Search aria-hidden={true} className="size-5 shrink-0 lg:size-[15px]" strokeWidth={1.9} />
+            <Search aria-hidden={true} className="size-5 shrink-0 lg:size-[17px]" strokeWidth={1.9} />
             <span className="hidden flex-1 text-start lg:inline">{t('search')}</span>
             <kbd
                 translate="no"
@@ -502,7 +536,7 @@ function NotificationBell() {
         <Popover open={open} onOpenChange={toggle}>
             <PopoverTrigger
                 aria-label={t('unread', { count: unread })}
-                className="relative inline-flex size-11 shrink-0 items-center justify-center rounded-full text-text-muted transition-colors outline-none hover:bg-muted hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50"
+                className="relative inline-flex size-11 shrink-0 items-center justify-center rounded-xl text-text-muted transition-colors duration-150 aria-expanded:bg-muted outline-none hover:bg-muted hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50"
             >
                 <Bell aria-hidden={true} className="size-[22px]" strokeWidth={1.75} />
                 {unread > 0 && (
@@ -576,7 +610,7 @@ function AccountMenu({ user }: { user: NonNullable<SharedProps['user']> }) {
         <Popover open={open} onOpenChange={setOpen}>
             <PopoverTrigger
                 aria-label={`${t('account')}, ${user.name}${user.update_available ? ', ' + t('updateAvailable') : ''}`}
-                className="relative inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-full sm:px-2 transition-colors outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
+                className="relative inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2.5 rounded-xl sm:px-2.5 transition-colors duration-150 aria-expanded:bg-muted outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
             >
                 <Avatar name={user.name} size="sm" />
                 <bdi className="hidden max-w-44 truncate text-sm font-medium sm:block rtl:text-nav">{user.name}</bdi>

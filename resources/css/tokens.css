@@ -958,10 +958,10 @@ mark.mention-typed button:hover {
     }
 }
 /* A checklist line's ring is a size down, so the record's own toggle leads. The 44px box stays. */
-.entity-check-sm[data-slot='checkbox']::before {
+.task-checklist .entity-check[data-slot='checkbox']::before {
     inset: 14px;
 }
-.entity-check-sm [data-slot='checkbox-indicator'] > svg {
+.task-checklist .entity-check [data-slot='checkbox-indicator'] > svg {
     width: 12px;
     height: 12px;
     translate: 0 0.25px;
@@ -1435,10 +1435,29 @@ mark.mention-typed button:hover {
     background: transparent;
     padding: 0.3125rem 0.5rem;
 }
+/* EP-B52: keep the same measure in each record and let long values grow vertically. */
+:is(.entity-detail, .task-dialog) .property-rows .property {
+    min-height: 2.75rem;
+    & > span:first-child,
+    & :is([data-slot='select-trigger'], [data-slot='popover-trigger'], [data-slot='input'], [data-slot='textarea']) {
+        font-size: 0.875rem;
+    }
+    &:has(textarea) {
+        padding-block: 0.25rem;
+    }
+    & :is([data-slot='select-trigger'], [data-slot='popover-trigger']) .truncate {
+        white-space: normal;
+        overflow-wrap: anywhere;
+        text-align: start;
+    }
+}
 .property-rows {
     container-type: inline-size;
 }
 @container (width < 28rem) {
+    .property-rows .property [data-slot='popover-trigger']:has([data-date-note]) > svg:first-child {
+        display: none;
+    }
     .property-rows .property-wide,
     .property-rows .property:has([role='radiogroup']) {
         grid-template-columns: minmax(0, 1fr);
@@ -1457,9 +1476,6 @@ mark.mention-typed button:hover {
     padding-inline: 0.625rem;
     font-size: 0.75rem;
 }
-/* A record's lines (a checklist): no rules between them, which would make a table of a list.
-   Lines this close bind by nearness, the way a written list does: 32px with a pointer, 44px by
-   touch. The line under the pointer or holding the caret takes a fill. */
 .record-lines > li,
 .record-line-new {
     transition: background-color var(--duration-micro) var(--ease-rise);
@@ -1473,10 +1489,10 @@ mark.mention-typed button:hover {
     }
 }
 @media (pointer: fine) {
-    .record-lines .entity-check-sm[data-slot='checkbox'] {
+    .task-checklist .record-lines .entity-check[data-slot='checkbox'] {
         height: 32px;
     }
-    .record-lines .entity-check-sm[data-slot='checkbox']::before {
+    .task-checklist .record-lines .entity-check[data-slot='checkbox']::before {
         inset: 8px 14px;
     }
 }
@@ -2132,7 +2148,10 @@ progress::-moz-progress-bar {
     color: var(--muted-text);
     font-size: 0.8125rem;
 }
-.dark [data-module] :is(.entity-rail, .entity-toolbar) button[aria-pressed='true'] {
+.dark [data-module] .entity-rail button[aria-pressed='true'] {
+    font-weight: 500;
+}
+.dark [data-module] .entity-toolbar button[aria-pressed='true'] {
     background-color: var(--accent-soft);
     color: var(--accent);
     font-weight: 500;
@@ -2162,24 +2181,6 @@ progress::-moz-progress-bar {
 }
 [data-module] .panel-scroll > div:has(.record-hero) {
     padding-top: 0.75rem;
-}
-.task-fields :is([data-slot='select-trigger'], [data-slot='popover-trigger']) {
-    min-height: 2.375rem;
-    height: auto;
-    padding-inline-start: 0.5rem;
-    border-radius: 0.625rem;
-    border-color: transparent;
-    background: transparent;
-    font-size: 0.9375rem;
-    font-weight: 500;
-}
-.task-fields
-    :is([data-slot='select-trigger'], [data-slot='popover-trigger']):enabled:is(
-        :hover,
-        :focus-visible,
-        [data-popup-open]
-    ) {
-    background: var(--raised);
 }
 .task-fields [data-slot='popover-trigger']:has([data-date-note]) {
     flex-wrap: wrap;
@@ -2215,17 +2216,9 @@ progress::-moz-progress-bar {
         opacity: 0;
     }
 }
-@media (pointer: coarse) {
-    .task-fields :is([data-slot='select-trigger'], [data-slot='popover-trigger']) {
-        min-height: 2.75rem;
-    }
-}
 section:has(> .task-checklist) > h3 {
     font-size: 1rem;
     color: var(--text);
-}
-.task-checklist .record-lines > li {
-    min-height: 3.25rem;
 }
 .task-checklist input::placeholder {
     color: var(--muted-text);
