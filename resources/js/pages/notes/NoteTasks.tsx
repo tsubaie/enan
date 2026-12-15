@@ -30,15 +30,7 @@ export function NoteTasks({ note, attachable }: Props) {
     const done = note.tasks.filter((task) => task.status === 'completed').length;
     const url = `/notes/${note.id}/tasks`;
 
-    const run = (method: 'post' | 'put' | 'delete', to: string, data?: Record<string, unknown>) =>
-        act(method, to, data).then(
-            () => true,
-            () => {
-                notice(common('error'));
-
-                return false;
-            },
-        );
+    const run = (method: 'put' | 'delete', to: string) => act(method, to).catch(() => notice(common('error')));
 
     if (locked && note.tasks.length === 0) {
         return null;
@@ -63,7 +55,7 @@ export function NoteTasks({ note, attachable }: Props) {
             <LinkedTasks
                 tasks={note.tasks}
                 from={note.title}
-                add={locked ? undefined : (title) => run('post', url, { title })}
+                add={locked ? undefined : { action: url, list: 'notes' }}
                 addLabel={t('taskTitle')}
                 addPlaceholder={t('addTask')}
                 rowAction={

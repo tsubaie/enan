@@ -1,4 +1,4 @@
-import { Link } from '@inertiajs/react';
+import { Form, Link } from '@inertiajs/react';
 import { Check, NotebookPen, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'use-intl';
@@ -13,6 +13,7 @@ import { Input } from '@/components/Input';
 import { RecordSection } from '@/components/RecordSection';
 import { Textarea } from '@/components/Textarea';
 import { useNotice } from '@/components/Toast';
+import { markListStale, recordFormOptions } from '@/entity/adapter/stale-list';
 import { SaveError, useAction } from '@/entity/adapter/useAction';
 import { cn } from '@/lib/cn';
 import { useCount, usePlainDate } from '@/lib/format';
@@ -88,16 +89,6 @@ export function CommitteeDecisions({ committee, today, readOnly, canAddTask }: P
         }
     };
 
-    const addFollowUpTask = async (decision: CommitteeDecision, title: string) => {
-        try {
-            await act('post', `/committees/${committee.id}/decisions/${decision.id}/tasks`, { title });
-            return true;
-        } catch {
-            notice(common('error'));
-            return false;
-        }
-    };
-
     return (
         <RecordSection
             ruled={true}
@@ -146,7 +137,7 @@ export function CommitteeDecisions({ committee, today, readOnly, canAddTask }: P
                             canAddTask={canAddTask}
                             onUpdate={(patch) => updateDecision(decision, patch)}
                             onRemove={() => removeDecision(decision)}
-                            onAddTask={(title) => addFollowUpTask(decision, title)}
+                            committeeId={committee.id}
                         />
                     ))}
                 </ul>
@@ -174,17 +165,12 @@ function LogDecisionForm({
 }) {
     const t = useTranslations('committees');
     const common = useTranslations('common');
-    const act = useAction('committees');
-    const notice = useNotice();
     const [referenceCode, setReferenceCode] = useState(committee.next_decision_code ?? '');
     const [decisionDate, setDecisionDate] = useState<string | null>(today);
     const [title, setTitle] = useState('');
     const [rationale, setRationale] = useState('');
     const [status, setStatus] = useState<DecisionStatus>('pending_implementation');
     const [sourceNoteId, setSourceNoteId] = useState('');
-    const [submitting, setSubmitting] = useState(false);
-    const [error, setError] = useState<string | null>(null);
-
     const statusItems = useMemo(
         () => decisionStatuses.map((value) => ({ value, text: t(statusKey[value]), label: t(statusKey[value]) })),
         [t],
@@ -197,122 +183,122 @@ function LogDecisionForm({
         [committee.notes, t],
     );
 
-    const submit = async (event: React.FormEvent) => {
-        event.preventDefault();
-        const trimmedTitle = title.trim();
-        if (!trimmedTitle || submitting) {
-            return;
-        }
-
-        setSubmitting(true);
-        setError(null);
-
-        try {
-            await act('post', `/committees/${committee.id}/decisions`, {
-                ...(referenceCode.trim() ? { reference_code: referenceCode.trim() } : {}),
-                ...(decisionDate ? { decision_date: decisionDate } : {}),
-                title: trimmedTitle,
-                ...(rationale.trim() ? { rationale: rationale.trim() } : {}),
-                status,
-                ...(sourceNoteId ? { source_note_id: sourceNoteId } : {}),
-            });
-            onClose();
-        } catch (caught) {
-            if (caught instanceof SaveError && caught.fields.reference_code === 'duplicate') {
-                setError(t('duplicateDecisionCode'));
-            } else {
-                notice(common('error'));
-            }
-        } finally {
-            setSubmitting(false);
-        }
-    };
-
     return (
-        <form onSubmit={submit} className="grid gap-4">
-            <div className="grid grid-cols-2 gap-3">
-                <Field label={t('decisionCode')} error={error ?? undefined}>
-                    {(control) => (
-                        <Input
-                            {...control}
-                            dir="ltr"
-                            value={referenceCode}
-                            onChange={(event) => setReferenceCode(event.target.value)}
-                            placeholder="RES-2026-01"
-                        />
-                    )}
-                </Field>
-                <Field label={t('decisionDate')}>
-                    {(control) => (
-                        <DatePicker
-                            id={control.id}
-                            label={t('decisionDate')}
-                            value={decisionDate}
-                            onChange={setDecisionDate}
-                            today={today}
-                        />
-                    )}
-                </Field>
-            </div>
-            <Field label={t('decisionStatement')}>
-                {(control) => (
-                    <Input
-                        {...control}
-                        dir="auto"
-                        value={title}
-                        onChange={(event) => setTitle(event.target.value)}
-                        placeholder={t('decisionStatementPlaceholder')}
-                        required
-                    />
-                )}
-            </Field>
-            <Field label={t('decisionRationale')}>
-                {(control) => (
-                    <Textarea
-                        {...control}
-                        dir="auto"
-                        rows={3}
-                        value={rationale}
-                        onChange={(event) => setRationale(event.target.value)}
-                        placeholder={t('decisionRationalePlaceholder')}
-                    />
-                )}
-            </Field>
-            <div className="grid grid-cols-2 gap-3">
-                <Field label={t('decisionStatus')}>
-                    {(control) => (
-                        <ChoiceSelect
-                            id={control.id}
-                            label={t('decisionStatus')}
-                            value={status}
-                            items={statusItems}
-                            onChange={setStatus}
-                        />
-                    )}
-                </Field>
-                {committee.notes.length > 0 && (
-                    <Field label={t('sourceNote')}>
+        <Form
+            action={`/committees/${committee.id}/decisions`}
+            method="post"
+            className="grid gap-4"
+            options={recordFormOptions('committees')}
+            onBefore={() => Boolean(title.trim())}
+            onSuccess={() => {
+                markListStale();
+                onClose();
+            }}
+        >
+            {({ errors, processing }) => (
+                <>
+                    <div className="grid grid-cols-2 gap-3">
+                        <Field
+                            label={t('decisionCode')}
+                            error={errors.reference_code === 'duplicate' ? t('duplicateDecisionCode') : undefined}
+                        >
+                            {(control) => (
+                                <Input
+                                    name="reference_code"
+                                    maxLength={64}
+                                    {...control}
+                                    dir="ltr"
+                                    value={referenceCode}
+                                    onChange={(event) => setReferenceCode(event.target.value)}
+                                    placeholder="RES-2026-01"
+                                />
+                            )}
+                        </Field>
+                        <Field label={t('decisionDate')}>
+                            {(control) => (
+                                <DatePicker
+                                    name="decision_date"
+                                    id={control.id}
+                                    label={t('decisionDate')}
+                                    value={decisionDate}
+                                    onChange={setDecisionDate}
+                                    today={today}
+                                />
+                            )}
+                        </Field>
+                    </div>
+                    <Field label={t('decisionStatement')}>
                         {(control) => (
-                            <ChoiceSelect
-                                id={control.id}
-                                label={t('sourceNote')}
-                                value={sourceNoteId}
-                                items={noteItems}
-                                onChange={setSourceNoteId}
+                            <Input
+                                name="title"
+                                maxLength={500}
+                                {...control}
+                                dir="auto"
+                                value={title}
+                                onChange={(event) => setTitle(event.target.value)}
+                                placeholder={t('decisionStatementPlaceholder')}
+                                required
                             />
                         )}
                     </Field>
-                )}
-            </div>
-            <div className="flex justify-end gap-2">
-                <Button type="button" variant="ghost" onClick={onClose}>
-                    {common('cancel')}
-                </Button>
-                <Button type="submit" disabled={!title.trim() || submitting}>
-                    {submitting ? common('saving') : t('logDecision')}
-                </Button>
-            </div>
-        </form>
+                    <Field label={t('decisionRationale')}>
+                        {(control) => (
+                            <Textarea
+                                name="rationale"
+                                maxLength={50000}
+                                {...control}
+                                dir="auto"
+                                rows={3}
+                                value={rationale}
+                                onChange={(event) => setRationale(event.target.value)}
+                                placeholder={t('decisionRationalePlaceholder')}
+                            />
+                        )}
+                    </Field>
+                    <div className="grid grid-cols-2 gap-3">
+                        <Field label={t('decisionStatus')}>
+                            {(control) => (
+                                <ChoiceSelect
+                                    name="status"
+                                    id={control.id}
+                                    label={t('decisionStatus')}
+                                    value={status}
+                                    items={statusItems}
+                                    onChange={setStatus}
+                                />
+                            )}
+                        </Field>
+                        {committee.notes.length > 0 && (
+                            <Field label={t('sourceNote')}>
+                                {(control) => (
+                                    <ChoiceSelect
+                                        name="source_note_id"
+                                        id={control.id}
+                                        label={t('sourceNote')}
+                                        value={sourceNoteId}
+                                        items={noteItems}
+                                        onChange={setSourceNoteId}
+                                    />
+                                )}
+                            </Field>
+                        )}
+                    </div>
+                    {Object.keys(errors).length > 0 && errors.reference_code !== 'duplicate' && (
+                        <p role="alert" className="text-xs text-danger">
+                            {common('error')}
+                        </p>
+                    )}
+                    <div className="flex justify-end gap-2">
+                        <Button type="button" variant="ghost" onClick={onClose}>
+                            {common('cancel')}
+                        </Button>
+                        <Button type="submit" disabled={!title.trim() || processing}>
+                            {processing ? common('saving') : t('logDecision')}
+                        </Button>
+                    </div>
+                </>
+            )}
+        </Form>
     );
 }
 
@@ -323,7 +309,7 @@ function DecisionRow({
     canAddTask,
     onUpdate,
     onRemove,
-    onAddTask,
+    committeeId,
 }: {
     decision: CommitteeDecision;
     /** EP-B57: the committee's name, which its source note's panel offers to go back to. */
@@ -332,7 +318,7 @@ function DecisionRow({
     canAddTask: boolean;
     onUpdate: (patch: Record<string, unknown>) => Promise<boolean>;
     onRemove: () => Promise<void>;
-    onAddTask: (title: string) => Promise<boolean>;
+    committeeId: string;
 }) {
     const t = useTranslations('committees');
     const common = useTranslations('common');
@@ -340,7 +326,6 @@ function DecisionRow({
     const returnTo = useReturnTo(from);
     const [addingTask, setAddingTask] = useState(false);
     const [taskTitle, setTaskTitle] = useState('');
-    const [savingTask, setSavingTask] = useState(false);
 
     const statusItems = useMemo(
         () => decisionStatuses.map((value) => ({ value, text: t(statusKey[value]), label: t(statusKey[value]) })),
@@ -362,21 +347,6 @@ function DecisionRow({
         decision.tasks_total > 0 &&
         decision.tasks_completed === decision.tasks_total &&
         decision.status === 'pending_implementation';
-
-    const submitTask = async (event: React.FormEvent) => {
-        event.preventDefault();
-        const trimmed = taskTitle.trim();
-        if (!trimmed || savingTask) {
-            return;
-        }
-        setSavingTask(true);
-        const ok = await onAddTask(trimmed);
-        setSavingTask(false);
-        if (ok) {
-            setTaskTitle('');
-            setAddingTask(false);
-        }
-    };
 
     return (
         <li
@@ -480,31 +450,53 @@ function DecisionRow({
                 )}
             </div>
             {addingTask && (
-                <form onSubmit={submitTask} className="mt-1 flex items-center gap-2">
-                    <Input
-                        aria-label={t('addFollowUpTask')}
-                        dir="auto"
-                        value={taskTitle}
-                        onChange={(event) => setTaskTitle(event.target.value)}
-                        placeholder={t('followUpTaskPlaceholder')}
-                        className="h-8 text-xs"
-                        autoFocus
-                    />
-                    <Button type="submit" size="sm" disabled={!taskTitle.trim() || savingTask}>
-                        {savingTask ? common('saving') : common('add')}
-                    </Button>
-                    <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => {
-                            setAddingTask(false);
-                            setTaskTitle('');
-                        }}
-                    >
-                        {common('cancel')}
-                    </Button>
-                </form>
+                <Form
+                    action={`/committees/${committeeId}/decisions/${decision.id}/tasks`}
+                    method="post"
+                    className="mt-1 flex items-center gap-2"
+                    options={recordFormOptions('committees')}
+                    onBefore={() => Boolean(taskTitle.trim())}
+                    onSuccess={() => {
+                        markListStale();
+                        setTaskTitle('');
+                        setAddingTask(false);
+                    }}
+                >
+                    {({ errors, processing }) => (
+                        <>
+                            <Input
+                                name="title"
+                                maxLength={500}
+                                aria-label={t('addFollowUpTask')}
+                                dir="auto"
+                                value={taskTitle}
+                                onChange={(event) => setTaskTitle(event.target.value)}
+                                placeholder={t('followUpTaskPlaceholder')}
+                                className="h-8 text-xs"
+                                autoFocus
+                            />
+                            {Object.keys(errors).length > 0 && (
+                                <span role="alert" className="text-xs text-danger">
+                                    {common('error')}
+                                </span>
+                            )}
+                            <Button type="submit" size="sm" disabled={!taskTitle.trim() || processing}>
+                                {processing ? common('saving') : common('add')}
+                            </Button>
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => {
+                                    setAddingTask(false);
+                                    setTaskTitle('');
+                                }}
+                            >
+                                {common('cancel')}
+                            </Button>
+                        </>
+                    )}
+                </Form>
             )}
         </li>
     );

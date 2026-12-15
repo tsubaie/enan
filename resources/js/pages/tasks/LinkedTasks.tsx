@@ -1,9 +1,11 @@
-import { Link } from '@inertiajs/react';
+import { Form, Link } from '@inertiajs/react';
 import { Flag, Plus } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
+import { useTranslations } from 'use-intl';
 
 import { Avatar } from '@/components/Avatar';
 import { Input } from '@/components/Input';
+import { markListStale, recordFormOptions } from '@/entity/adapter/stale-list';
 import { useReturnTo } from '@/entity/adapter/useReturnTo';
 import { cn } from '@/lib/cn';
 
@@ -21,7 +23,7 @@ type Props = {
     /** Today's ISO date for relative due pills; omit when tasks carry no due dates. */
     today?: string;
     /** Creates a task inline by title alone; omit when the parent record is read-only. */
-    add?: (title: string) => Promise<boolean>;
+    add?: { action: string; list: 'notes' | 'committees' };
     addLabel: string;
     addPlaceholder: string;
     /** Optional trailing control per row (such as Note's detach button). */
@@ -57,6 +59,7 @@ export function LinkedTasks({
     addAside,
     emptyText,
 }: Props) {
+    const common = useTranslations('common');
     const [title, setTitle] = useState('');
     const returnTo = useReturnTo(from);
     const dueLabel = useDueLabel(today ?? '');
@@ -132,32 +135,43 @@ export function LinkedTasks({
                 </ul>
             )}
             {add && (
-                <form
+                <Form
+                    action={add.action}
+                    method="post"
                     className="flex min-h-10 min-w-0 items-center gap-1 px-1.5 py-1 transition-colors hover:bg-text/[0.04]"
-                    onSubmit={(event) => {
-                        event.preventDefault();
-
-                        const next = title.trim();
-
-                        if (next) {
-                            void add(next).then((added) => added && setTitle(''));
-                        }
+                    options={recordFormOptions(add.list)}
+                    transform={(fields) => ({ title: String(fields.title).trim() })}
+                    onBefore={() => Boolean(title.trim())}
+                    onSuccess={() => {
+                        markListStale();
+                        setTitle('');
                     }}
                 >
-                    <span aria-hidden={true} className="flex w-11 shrink-0 justify-center text-text-muted/65">
-                        <Plus className="size-4" />
-                    </span>
-                    <Input
-                        value={title}
-                        maxLength={500}
-                        enterKeyHint="enter"
-                        aria-label={addLabel}
-                        placeholder={addPlaceholder}
-                        className="plaintext h-8 min-w-0 flex-1 border-transparent bg-transparent px-1.5 text-[0.8125rem] placeholder:text-text-muted/50 dark:bg-transparent"
-                        onChange={(event) => setTitle(event.target.value)}
-                    />
-                    {addAside}
-                </form>
+                    {({ errors, processing }) => (
+                        <>
+                            <span aria-hidden={true} className="flex w-11 shrink-0 justify-center text-text-muted/65">
+                                <Plus className="size-4" />
+                            </span>
+                            <Input
+                                name="title"
+                                readOnly={processing}
+                                value={title}
+                                maxLength={500}
+                                enterKeyHint="enter"
+                                aria-label={addLabel}
+                                placeholder={addPlaceholder}
+                                className="plaintext h-8 min-w-0 flex-1 border-transparent bg-transparent px-1.5 text-[0.8125rem] placeholder:text-text-muted/50 dark:bg-transparent"
+                                onChange={(event) => setTitle(event.target.value)}
+                            />
+                            {addAside}
+                            {Object.keys(errors).length > 0 && (
+                                <span role="alert" className="text-xs text-danger">
+                                    {common('error')}
+                                </span>
+                            )}
+                        </>
+                    )}
+                </Form>
             )}
         </div>
     );

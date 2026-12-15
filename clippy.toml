@@ -1,0 +1,5 @@
+disallowed-methods = [
+    { path = "std::env::var", reason = "Read settings through Laravel configuration sections in src/config." },
+    { path = "std::env::var_os", reason = "Read settings through Laravel configuration sections in src/config." },
+    { path = "std::time::SystemTime::now", reason = "Use laravel::now() so application time follows the test clock." },
+]

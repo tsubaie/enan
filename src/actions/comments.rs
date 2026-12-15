@@ -1,5 +1,5 @@
 use laravel::db::{self, Condition};
-use laravel::model::create;
+use laravel::model::{Relation, create};
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde::Serialize;
@@ -22,7 +22,7 @@ pub struct Posted {
     pub body: String,
     pub created_at: Timestamp,
     pub pinned: bool,
-    pub likes: usize,
+    pub likes: u64,
     pub liked: bool,
     /// EP-B55: the reader wrote it, or is an administrator.
     pub can_delete: bool,
@@ -153,14 +153,15 @@ pub async fn list(entity_type: &str, entity_id: Uuid, viewer: &User) -> laravel:
         .order_by(db::raw!("pinned_at is null"))
         .order_by(Comment::id.desc())
         .limit(100)
-        .with((Comment::likes, Comment::author))
+        .with(Comment::author)
+        .with_count(Comment::likes)
+        .with_exists(Comment::likes.query(|likes| likes.filter(CommentLike::user_id.eq(viewer.id))))
         .get()
         .await?;
 
     Ok(comments
         .into_iter()
         .map(|comment| {
-            let likes = comment.likes.try_loaded().unwrap_or_default();
             let author = comment.author.try_loaded().and_then(Option::as_ref).map(|user| Author {
                 id: user.id,
                 name: user.name.clone(),
@@ -173,8 +174,8 @@ pub async fn list(entity_type: &str, entity_id: Uuid, viewer: &User) -> laravel:
                 body: comment.body,
                 created_at: comment.created_at,
                 pinned: comment.pinned_at.is_some(),
-                likes: likes.len(),
-                liked: likes.iter().any(|like| like.user_id == viewer.id),
+                likes: comment.likes.count(),
+                liked: comment.likes.exists(),
             }
         })
         .collect())

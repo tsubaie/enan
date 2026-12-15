@@ -1,6 +1,6 @@
 use laravel::auth::Authorizable;
 use laravel::db::{self, Builder, Condition};
-use laravel::model::create;
+use laravel::model::{Relation, create};
 use laravel::pagination::Paginator;
 use laravel::prelude::Dates;
 use laravel::str::Uuid;
@@ -253,7 +253,8 @@ pub async fn list_page(query: &TaskQuery, per_page: u64) -> laravel::Result<Pagi
         .filter((query.view == TaskView::Completed).then(|| Task::completed_at.ge(completed_since(query))));
 
     let page = ordered(rows, query.view, query.sort)
-        .with((Task::owner, Task::committee, Task::source_note))
+        .with((Task::owner, Task::committee))
+        .with(Task::source_note.query(|notes| notes.filter(Note::visible_to(query.viewer))))
         .with_count((Task::subtasks, Task::done_subtasks))
         .paginate(per_page)
         .await?;
@@ -278,7 +279,8 @@ pub async fn of_committee(committee: Uuid, viewer: Option<ViewerScope>) -> larav
         .filter(Task::directly_visible_to(viewer));
 
     let tasks = ordered(rows, TaskView::All, None)
-        .with((Task::owner, Task::source_note))
+        .with(Task::owner)
+        .with(Task::source_note.query(|notes| notes.filter(Note::visible_to(viewer))))
         .with_count((Task::subtasks, Task::done_subtasks))
         .limit(PAGE)
         .get()

@@ -6,7 +6,8 @@ use app::http::handlers::{
     task_restorations, task_subtask_orders, tasks, users,
 };
 use app::models::{
-    AccessScope, Comment, Committee, Frequency, Kpi, Note, Person, Task, TaskPriority, TaskStatus, User,
+    AccessScope, Comment, Committee, CommitteeDecision, DecisionStatus, Frequency, Kpi, Note, Person, Task,
+    TaskPriority, TaskStatus, User,
 };
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -190,6 +191,136 @@ async fn access_i08_member_without_linked_person_sees_only_created_items_without
         .await;
     found.assert_ok();
     assert_eq!(found.json()["hits"].as_array().unwrap().len(), 0);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn access_b07_committee_order_uses_only_visible_open_tasks(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let member = User::factory().scoped().create().await?;
+    let first = Committee::factory().named("Alpha").create().await?;
+    let second = Committee::factory().named("Beta").create().await?;
+
+    for committee in [&first, &second] {
+        create!(Task::factory() { created_by: member.id, committee_id: committee.id }).await?;
+    }
+    create!(Task::factory() { created_by: admin.id, committee_id: second.id }).await?;
+
+    let url = format!("{}?sort=open_tasks", route!(committees::index)?);
+    app.get(url.clone())
+        .acting_as(&member)
+        .await
+        .assert_inertia()
+        .equals("committees.data.0.name", "Alpha")
+        .equals("committees.data.1.stats.open", 1);
+    app.get(url)
+        .acting_as(&admin)
+        .await
+        .assert_inertia()
+        .equals("committees.data.0.name", "Beta")
+        .equals("committees.data.0.stats.open", 2);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn access_b07_decision_task_counts_include_only_visible_tasks(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let member = User::factory().scoped().create().await?;
+    let committee = Committee::factory().named("Audit").create().await?;
+    let decision = create!(CommitteeDecision {
+        committee_id: committee.id,
+        reference_code: "RES-2026-01".to_owned(),
+        title: "Appoint an auditor".to_owned(),
+        decision_date: app::support::tasks::today()?,
+        status: DecisionStatus::PendingImplementation,
+        search_text: "res-2026-01\nappoint an auditor".to_owned(),
+    })
+    .await?;
+    create!(Task::factory().completed() {
+        created_by: member.id,
+        committee_id: committee.id,
+        decision_id: decision.id,
+    })
+    .await?;
+    create!(Task::factory() {
+        created_by: admin.id,
+        committee_id: committee.id,
+        decision_id: decision.id,
+    })
+    .await?;
+
+    let url = format!("{}?panel={}", route!(committees::index)?, committee.id);
+    app.get(url.clone())
+        .acting_as(&member)
+        .await
+        .assert_inertia()
+        .equals("detail.decisions.0.tasks_total", 1)
+        .equals("detail.decisions.0.tasks_completed", 1);
+    app.get(url)
+        .acting_as(&admin)
+        .await
+        .assert_inertia()
+        .equals("detail.decisions.0.tasks_total", 2)
+        .equals("detail.decisions.0.tasks_completed", 1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn access_i03_b04_task_and_note_rows_hide_private_links_and_counts(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let member = User::factory().scoped().create().await?;
+    let committee = Committee::factory().named("Planning").create().await?;
+    let private = create!(Note::factory() { created_by: admin.id }).await?;
+    let visible = create!(Note::factory() {
+        created_by: member.id,
+        committee_id: committee.id,
+    })
+    .await?;
+    create!(Task::factory() {
+        created_by: member.id,
+        committee_id: committee.id,
+        source_note_id: private.id,
+    })
+    .await?;
+    create!(Task::factory() {
+        created_by: admin.id,
+        source_note_id: visible.id,
+    })
+    .await?;
+
+    app.get(format!("{}?view=all", route!(tasks::index)?))
+        .acting_as(&member)
+        .await
+        .assert_inertia()
+        .has_count("tasks.data", 1)
+        .equals("tasks.data.0.source_note", serde_json::Value::Null);
+    app.get(format!("{}?panel={}", route!(notes::index)?, visible.id))
+        .acting_as(&member)
+        .await
+        .assert_inertia()
+        .equals("notes.data.0.open_tasks", 0)
+        .equals("notes.data.0.done_tasks", 0)
+        .equals("detail.open_tasks", 0)
+        .equals("detail.done_tasks", 0)
+        .has_count("detail.tasks", 0);
+    app.get(format!("{}?panel={}", route!(committees::index)?, committee.id))
+        .acting_as(&member)
+        .await
+        .assert_inertia()
+        .has_count("detail.tasks", 1)
+        .equals("detail.tasks.0.source_note", serde_json::Value::Null)
+        .equals("detail.notes.0.open_tasks", 0)
+        .equals("detail.notes.0.done_tasks", 0);
+
+    app.get(format!("{}?panel={}", route!(committees::index)?, committee.id))
+        .acting_as(&admin)
+        .await
+        .assert_inertia()
+        .equals("detail.tasks.0.source_note.id", private.id.to_string())
+        .equals("detail.notes.0.open_tasks", 1);
 
     Ok(())
 }
@@ -552,11 +683,13 @@ async fn access_b05_kpis_enforce_visibility_auto_ownership_and_creator_or_admin_
 
     let secret = create!(Kpi::factory() {
         name: "Board margin",
+        category: "Private",
         created_by: admin.id,
     })
     .await?;
     let owned = create!(Kpi::factory() {
         name: "Support SLA",
+        category: "Service",
         frequency: Frequency::Quarterly,
         created_by: admin.id,
         owner_id: owner_person.id,
@@ -569,6 +702,7 @@ async fn access_b05_kpis_enforce_visibility_auto_ownership_and_creator_or_admin_
         .await
         .assert_inertia()
         .has_count("kpis.data", 1)
+        .equals("categories", json!(["Service"]))
         .equals("counts.all", 1);
 
     // Hidden KPI returns 404 on readings, targets, update, delete, and comment.

@@ -53,7 +53,7 @@ async fn admin_b07_the_page_shows_each_key_with_its_default(app: Application) ->
         .assert_inertia()
         .component("admin/Settings")
         .equals("settings.0.key", "workspace.name")
-        // The name nobody saved is the server's own, and no APP_NAME is set here.
+        // An unsaved workspace name falls back to the test server’s APP_NAME.
         .equals("settings.0.value", "Laravel")
         .has("people")
         .equals("messages.admin.settings", "Workspace settings");

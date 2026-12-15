@@ -240,9 +240,9 @@ async fn admin_b12_a_staging_folder_left_by_a_stopped_backup_is_cleared_after_an
     for folder in [&old, &fresh, &other] {
         fs::create_dir_all(folder)?;
     }
+    let abandoned = fs::metadata(&fresh)?.modified()? - std::time::Duration::from_secs(2 * 3600);
     for folder in [&old, &other] {
-        fs::File::open(folder)?
-            .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 3600))?;
+        fs::File::open(folder)?.set_modified(abandoned)?;
     }
 
     backups::clear_abandoned(&dir);

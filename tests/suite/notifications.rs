@@ -180,6 +180,45 @@ async fn notif_b05_opening_a_line_reads_it_and_goes_to_its_record(app: Applicati
 }
 
 #[laravel::test]
+async fn notif_b06_reassignment_hides_the_old_notification_from_a_scoped_member(
+    app: Application,
+) -> laravel::Result<()> {
+    let actor = User::factory().admin().create().await?;
+    let user = User::factory().scoped().create().await?;
+    let person = create!(Person::factory().assignable() { user_id: user.id }).await?;
+    let (_, next) = member("Next owner").await?;
+    let task = Task::factory().create().await?;
+    assign(&app, &actor, &task, 1, &person).await;
+    let line = lines(&user).await?.remove(0);
+
+    app.get(route!(notifications::index)?)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("feed.items.0.title", task.title.clone());
+
+    assign(&app, &actor, &task, 2, &next).await;
+    app.get(route!(notifications::index)?)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .has_count("feed.items", 0)
+        .equals("feed.total", 0)
+        .equals("feed.unread", 0)
+        .equals("nav.notifications", 0)
+        .reload_only(&["notices"])
+        .await
+        .has_count("notices", 0);
+    app.post(route!(notification_reads::store, &line)?)
+        .acting_as(&user)
+        .await
+        .assert_not_found();
+    assert!(lines(&user).await?[0].read_at.is_none());
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn notif_b06_a_line_about_a_record_in_the_trash_is_neither_shown_nor_counted(
     app: Application,
 ) -> laravel::Result<()> {

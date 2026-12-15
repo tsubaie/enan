@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import { ToastHost } from '@/components/Toast';
+import { posted, server } from '@/testing/inertia';
 import { renderWithMessages } from '@/testing/render';
 
 import { CommitteeDetail } from './CommitteeDetail';
@@ -15,7 +16,11 @@ vi.mock('@/entity/adapter/useAction', async () => ({
 }));
 vi.mock('@inertiajs/react', () => import('@/testing/inertia'));
 
-beforeEach(() => act_.mockReset().mockResolvedValue());
+beforeEach(() => {
+    act_.mockReset().mockResolvedValue();
+    posted.mockClear();
+    server.errors = {};
+});
 afterEach(cleanup);
 
 const committee: CommitteeRecord = {
@@ -89,7 +94,7 @@ describe('CommitteeDetail', () => {
             fireEvent.submit(input);
         });
 
-        expect(act_.mock.calls).toEqual([['post', `/committees/${committee.id}/tasks`, { title: 'Prepare minutes' }]]);
+        expect(posted).toHaveBeenCalledWith(`/committees/${committee.id}/tasks`, { title: 'Prepare minutes' });
     });
 
     it('COMM-B03: an archived committee offers no new work', () => {
@@ -106,6 +111,41 @@ describe('CommitteeDetail', () => {
         expect(screen.getByRole('link', { name: 'New note' }).getAttribute('href')).toBe(
             `/notes?committee=${committee.id}&new=1`,
         );
+    });
+
+    it('COMM-B08: a duplicate member stays editable and posts the named role on retry', async () => {
+        mount();
+        fireEvent.click(screen.getByRole('button', { name: 'Add member' }));
+        const name = await screen.findByPlaceholderText('Enter member name…');
+        fireEvent.change(name, { target: { value: 'Sara' } });
+        server.errors = { name: 'duplicate' };
+        fireEvent.submit(name);
+        expect(screen.getByRole('alert').textContent).toContain('already on this committee');
+        server.errors = {};
+        fireEvent.change(name, { target: { value: 'Amal' } });
+        fireEvent.submit(name);
+        expect(posted).toHaveBeenLastCalledWith(`/committees/${committee.id}/members`, {
+            name: 'Amal',
+            role: 'member',
+        });
+    });
+
+    it('COMM-B09: a decision posts the suggested code, date and status and preserves a refused title', async () => {
+        mount({ ...committee, next_decision_code: 'RES-2026-02' });
+        fireEvent.click(screen.getByRole('button', { name: 'Log decision' }));
+        const title = await screen.findByPlaceholderText('What did the committee decide?');
+        fireEvent.change(title, { target: { value: 'Approve minutes' } });
+        server.errors = { reference_code: 'duplicate' };
+        fireEvent.submit(title);
+        expect(screen.getByRole('alert').textContent).toContain('already exists');
+        expect(screen.getByDisplayValue('Approve minutes')).toBeTruthy();
+        expect(posted).toHaveBeenCalledWith(`/committees/${committee.id}/decisions`, {
+            reference_code: 'RES-2026-02',
+            decision_date: '2026-12-05',
+            title: 'Approve minutes',
+            rationale: '',
+            status: 'pending_implementation',
+        });
     });
 
     it('COMM-B08 COMM-B09: renders free-text members without people links and logs/manages decisions', async () => {
@@ -147,6 +187,15 @@ describe('CommitteeDetail', () => {
         // Members are plain text, not links to /people.
         expect(screen.queryByRole('link', { name: /Noura Al-Mansoor/u })).toBeNull();
         expect(screen.getAllByText('Noura Al-Mansoor').length).toBeGreaterThan(0);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Follow-up task' }));
+        const title = screen.getByRole('textbox', { name: 'Follow-up task' });
+        fireEvent.change(title, { target: { value: 'Send minutes' } });
+        fireEvent.submit(title);
+        expect(posted).toHaveBeenCalledWith(`/committees/${committee.id}/decisions/d1/tasks`, {
+            title: 'Send minutes',
+        });
+        expect(screen.queryByRole('textbox', { name: 'Follow-up task' })).toBeNull();
 
         // Decision card shows reference code, statement, and mark-implemented button when all tasks are done.
         expect(screen.getByText('RES-2026-01')).toBeTruthy();

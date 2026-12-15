@@ -1,3 +1,5 @@
+#![deny(clippy::disallowed_methods)]
+
 pub mod actions;
 mod app;
 pub mod config;

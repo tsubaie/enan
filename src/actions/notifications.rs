@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::actions::{mail_settings, settings};
 use crate::http::handlers::{kpis, notes, people, tasks};
-use crate::models::{Kpi, Note, Notification, NotificationKind, NotificationSubject, Person, Task, User};
+use crate::models::{Kpi, Note, Notification, NotificationKind, NotificationSubject, Person, Task, User, ViewerScope};
 use crate::notifications::Notified;
 use crate::support::locale::Locale;
 
@@ -119,13 +119,11 @@ pub async fn emit(
     subject: (NotificationSubject, Uuid),
     people: &[Uuid],
 ) -> laravel::Result<()> {
-    let linked: Vec<Uuid> = Person::query()
+    let linked: Vec<Option<Uuid>> = Person::query()
         .filter(Person::live() & Person::id.is_in(people) & Person::user_id.is_not_null())
-        .get()
-        .await?
-        .into_iter()
-        .filter_map(|person| person.user_id)
-        .collect();
+        .pluck(Person::user_id)
+        .await?;
+    let linked: Vec<_> = linked.into_iter().flatten().collect();
 
     emit_to_users(actor, kind, subject, &linked).await
 }
@@ -211,6 +209,15 @@ async fn email(
     let url = record_url(subject_type, subject_id)?;
 
     for user in users {
+        if let Some(viewer) = user.viewer_scope().await?
+            && !shown(user.id, Some(viewer))
+                .filter(Notification::subject_type.eq(subject_type) & Notification::subject_id.eq(subject_id))
+                .exists()
+                .await?
+        {
+            continue;
+        }
+
         let locale = settings::preferences(user)
             .await?
             .into_iter()
@@ -297,16 +304,10 @@ pub async fn feed(user: &User, query: FeedQuery) -> laravel::Result<Feed> {
         .into_iter()
         .filter(|kind| query.group.kinds().contains(kind))
         .collect();
-    let lines = || {
-        let lines = shown(user.id, &kinds);
-
-        match query.unread {
-            true => lines.filter(Notification::read_at.is_null()),
-            false => lines,
-        }
-    };
-
-    let rows = lines()
+    let viewer = user.viewer_scope().await?;
+    let rows = shown(user.id, viewer)
+        .filter(Notification::kind.is_in(&kinds))
+        .filter(query.unread.then(|| Notification::read_at.is_null()))
         .order_by(Notification::created_at.desc())
         .order_by(Notification::id.desc())
         .limit(FEED)
@@ -315,14 +316,15 @@ pub async fn feed(user: &User, query: FeedQuery) -> laravel::Result<Feed> {
         .await?;
 
     Ok(Feed {
+        total: rows.len() as u64,
         items: notices(rows).await?,
-        unread: unread_count(user.id).await?,
-        total: lines().count().await?.min(FEED),
+        unread: unread_count(user.id, viewer).await?,
     })
 }
 
-pub async fn preview(user: Uuid) -> laravel::Result<Vec<Notice>> {
-    let rows = shown(user, &in_app_kinds().await?)
+pub async fn preview(user: &User) -> laravel::Result<Vec<Notice>> {
+    let rows = shown(user.id, user.viewer_scope().await?)
+        .filter(Notification::kind.is_in(&in_app_kinds().await?))
         .order_by(db::raw!("read_at is not null"))
         .order_by(Notification::created_at.desc())
         .order_by(Notification::id.desc())
@@ -334,14 +336,21 @@ pub async fn preview(user: Uuid) -> laravel::Result<Vec<Notice>> {
     notices(rows).await
 }
 
-pub async fn unread_count(user: Uuid) -> laravel::Result<u64> {
-    shown(user, &in_app_kinds().await?)
+pub async fn unread_count(user: Uuid, viewer: Option<ViewerScope>) -> laravel::Result<u64> {
+    shown(user, viewer)
+        .filter(Notification::kind.is_in(&in_app_kinds().await?))
         .filter(Notification::read_at.is_null())
         .count()
         .await
 }
 
-pub async fn mark_read(notification: &Notification) -> laravel::Result<()> {
+pub async fn mark_read(user: &User, notification: &Notification) -> laravel::Result<()> {
+    shown(user.id, user.viewer_scope().await?)
+        .filter(Notification::kind.is_in(&in_app_kinds().await?))
+        .filter(Notification::id.eq(notification.id))
+        .first_or_fail()
+        .await?;
+
     Notification::query()
         .filter(Notification::id.eq(notification.id) & Notification::read_at.is_null())
         .update()
@@ -393,28 +402,34 @@ pub async fn purge_expired() -> laravel::Result<u64> {
 
 /// NOTIF-B01: only a member that can still sign in is told, and never of their own doing.
 async fn active_users(users: &[Uuid], actor: Option<Uuid>) -> laravel::Result<Vec<User>> {
-    Ok(User::query()
+    User::query()
         .filter(User::id.is_in(users) & User::is_active.eq(true))
+        .filter(actor.map(|id| User::id.ne(id)))
         .get()
-        .await?
-        .into_iter()
-        .filter(|user| Some(user.id) != actor)
-        .collect())
+        .await
 }
 
 /// NOTIF-B06: a line about a record in the trash is neither shown nor counted; it returns with the record.
-/// NOTIF-B32: nor is a line of a kind the workspace keeps out of the app.
-fn shown(user: Uuid, kinds: &[NotificationKind]) -> Builder<Notification> {
-    Notification::query()
-        .filter(Notification::user_id.eq(user) & Notification::kind.is_in(kinds))
-        .filter(db::raw!(
-            "case subject_type \
-             when 'task' then exists (select 1 from tasks where tasks.id = subject_id and tasks.deleted_at is null) \
-             when 'note' then exists (select 1 from notes where notes.id = subject_id and notes.deleted_at is null) \
-             when 'kpi' then exists (select 1 from kpis where kpis.id = subject_id and kpis.deleted_at is null) \
-             when 'person' then exists (select 1 from people where people.id = subject_id and people.deleted_at is null) \
-             else false end"
-        ))
+fn shown(user: Uuid, viewer: Option<ViewerScope>) -> Builder<Notification> {
+    let related = |table, id| db::table(table).filter(db::col(id).eq(db::col("notifications.subject_id")));
+    let tasks = related("tasks", "tasks.id")
+        .filter(Task::live())
+        .filter(Task::directly_visible_to(viewer));
+    let notes = related("notes", "notes.id")
+        .filter(Note::live())
+        .filter(Note::visible_to(viewer));
+    let kpis = related("kpis", "kpis.id")
+        .filter(Kpi::live())
+        .filter(Kpi::visible_to(viewer));
+    let people = related("people", "people.id").filter(Person::live());
+    let subject = |kind| Notification::subject_type.eq(kind);
+
+    Notification::query().filter(Notification::user_id.eq(user)).filter(
+        (subject(NotificationSubject::Task) & db::exists(tasks))
+            | (subject(NotificationSubject::Note) & db::exists(notes))
+            | (subject(NotificationSubject::Kpi) & db::exists(kpis))
+            | (subject(NotificationSubject::Person) & db::exists(people)),
+    )
 }
 
 async fn notices(rows: Vec<Notification>) -> laravel::Result<Vec<Notice>> {

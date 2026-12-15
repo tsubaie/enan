@@ -133,6 +133,28 @@ async fn notif_b31_each_kind_names_both_channels_or_nothing_is_saved(app: Applic
 }
 
 #[laravel::test]
+async fn notif_b33_email_only_mentions_require_access_to_the_record(_app: Application) -> laravel::Result<()> {
+    let notifications = notification::fake();
+    let creator = User::factory().scoped().create().await?;
+    let other = User::factory().scoped().create().await?;
+    let task = create!(Task::factory() { created_by: creator.id }).await?;
+    choose(&["comment.mentioned"], &["comment.mentioned"]).await?;
+
+    app::actions::notifications::emit_to_users(
+        None,
+        NotificationKind::CommentMentioned,
+        (NotificationSubject::Task, task.id),
+        &[creator.id, other.id],
+    )
+    .await?;
+
+    notifications.assert_sent_to::<Notified>(&creator);
+    notifications.assert_not_sent_to::<Notified>(&other);
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn notif_b33_a_new_line_of_an_emailed_kind_is_emailed_once(app: Application) -> laravel::Result<()> {
     let notifications = notification::fake();
     let actor = create!(User::factory() { name: "Noura" }).await?;

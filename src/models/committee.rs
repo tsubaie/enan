@@ -192,6 +192,10 @@ pub struct CommitteeDecision {
     pub committee: BelongsTo<Committee>,
     #[belongs_to(foreign_key = "source_note_id")]
     pub source_note: BelongsTo<Option<Note>>,
+    #[has_many(foreign_key = "decision_id", filter = Task::deleted_at.is_null())]
+    pub tasks: HasMany<Task>,
+    #[has_many(foreign_key = "decision_id", filter = Task::deleted_at.is_null() & (Task::status.eq(TaskStatus::Completed) | Task::status.eq(TaskStatus::Closed)))]
+    pub completed_tasks: HasMany<Task>,
 }
 
 impl CommitteeDecision {

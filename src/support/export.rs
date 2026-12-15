@@ -17,6 +17,7 @@ use typst_as_lib::{TypstEngine, TypstTemplateMainFile};
 use typst_layout::PagedDocument;
 
 use super::markdown::options;
+use crate::config::services::Operations;
 
 /// The kinds of file a note is offered as, named as their routes name them.
 #[derive(Clone, Copy, Debug, serde::Deserialize)]
@@ -84,7 +85,8 @@ static BUNDLED_FONTS: [&[u8]; 2] = [
 
 fn pdf_fonts() -> Vec<Vec<u8>> {
     let mut fonts: Vec<Vec<u8>> = BUNDLED_FONTS.iter().map(|bytes| bytes.to_vec()).collect();
-    let dir = std::env::var("FONTS_DIR").unwrap_or_else(|_| "storage/app/fonts".to_owned());
+    let config = laravel::config();
+    let dir = &config.section::<Operations>().fonts_dir;
 
     // Load optional runtime .ttf/.otf fonts (such as Sakkal Majalla) from FONTS_DIR when present.
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {

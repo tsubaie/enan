@@ -32,20 +32,20 @@ pub struct SearchResult {
 }
 
 /// SEARCH-B01..B06: fans out concurrently across all five modules, interleaving hits round-robin.
-pub async fn search(user: &User, query: &str, limit: usize) -> SearchResult {
+pub async fn search(user: &User, query: &str, limit: usize) -> laravel::Result<SearchResult> {
     let normalized = normalize(query);
     let phrase = normalized.trim();
 
     if phrase.chars().count() < MIN_QUERY_LENGTH || limit == 0 {
-        return SearchResult::default();
+        return Ok(SearchResult::default());
     }
 
-    let viewer = user.viewer_scope().await.ok().flatten();
+    let viewer = user.viewer_scope().await?;
     let (tasks, notes, people, committees, kpis) = task::join!(
         search_tasks(user, viewer, phrase),
         search_notes(user, viewer, phrase),
         search_people(user, phrase),
-        search_committees(user, phrase),
+        search_committees(user, viewer, phrase),
         search_kpis(user, viewer, phrase),
     );
 
@@ -70,10 +70,10 @@ pub async fn search(user: &User, query: &str, limit: usize) -> SearchResult {
         }
     }
 
-    SearchResult {
+    Ok(SearchResult {
         hits: merge_hits(groups, limit.min(DEFAULT_LIMIT)),
         unavailable,
-    }
+    })
 }
 
 /// SEARCH-B03: sorts each module's hits by prefix-first rank, then interleaves round-robin across
@@ -218,12 +218,11 @@ async fn search_people(user: &User, phrase: &str) -> laravel::Result<Vec<Hit>> {
         .collect())
 }
 
-async fn search_committees(user: &User, phrase: &str) -> laravel::Result<Vec<Hit>> {
+async fn search_committees(user: &User, viewer: Option<ViewerScope>, phrase: &str) -> laravel::Result<Vec<Hit>> {
     if !user.can(CommitteePolicy::view_any, ()).await? {
         return Ok(Vec::new());
     }
 
-    let viewer = user.viewer_scope().await?;
     let rows = Committee::query()
         .filter(Committee::live() & Committee::search_text.contains(phrase))
         .filter(Committee::visible_to(viewer))

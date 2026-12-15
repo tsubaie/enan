@@ -6,6 +6,15 @@ import { useEffect } from 'react';
 // path lives outside any component.
 let stalePath: string | null = null;
 
+export function recordFormOptions(listProp: string) {
+    return {
+        preserveScroll: true,
+        replace: true,
+        only: ['detail', 'counts', 'nav', listProp],
+        reset: [listProp],
+    };
+}
+
 export function markListStale() {
     stalePath = window.location.pathname;
 }

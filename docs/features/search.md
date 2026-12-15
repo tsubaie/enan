@@ -37,7 +37,7 @@ or name.
 - **SEARCH-B04** If one module's query fails, its module name is reported in `unavailable` and the
   other modules' hits are still returned.
 - **SEARCH-B05** Each module enforces its own `view_any` policy and list visibility: soft-deleted
-  records in the trash are excluded.
+  records in the trash are excluded. If the viewer’s scope cannot be resolved, the request fails before any module runs.
 - **SEARCH-B06** Responses return only `{ hits, unavailable }` — never total counts across tables.
 - **SEARCH-B07** Opening a hit navigates to the module's list route with `?panel={id}` so the
   record opens in the entity detail panel.

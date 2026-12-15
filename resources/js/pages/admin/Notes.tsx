@@ -318,6 +318,7 @@ export function AddEntryForm({
     const valid = /^[a-z][a-z0-9_]{0,49}$/u.test(id) && !taken.includes(id) && labelEn.trim() && labelAr.trim();
 
     return (
+        // oxlint-disable-next-line react/forbid-elements -- This only adds an entry to the local settings draft.
         <form
             className="flex flex-wrap items-end gap-2 rounded-2xl border border-dashed border-border/60 bg-text/[0.02] p-3"
             onSubmit={(event) => {
