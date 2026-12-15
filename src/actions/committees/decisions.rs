@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use laravel::auth::Authorizable;
 use laravel::db;
 use laravel::model::{Relation, create};
@@ -381,41 +379,23 @@ pub(super) async fn decisions_of(
         _ => CommitteeDecision::committee_id.eq(committee.id) & CommitteeDecision::live(),
     };
 
+    let visible = Task::directly_visible_to(scope);
     let rows = CommitteeDecision::query()
         .filter(filter)
         .order_by(CommitteeDecision::decision_date.desc())
         .order_by(CommitteeDecision::created_at.desc())
         .order_by(CommitteeDecision::id.desc())
-        // ACCESS-B04: filter source_note visibility once in the eager load instead of per decision.
+        .with_count((
+            CommitteeDecision::tasks.query(|tasks| tasks.filter(visible.clone())),
+            CommitteeDecision::completed_tasks.query(|tasks| tasks.filter(visible.clone())),
+        ))
         .with(CommitteeDecision::source_note.query(|notes| notes.filter(Note::live()).filter(Note::visible_to(scope))))
         .get()
         .await?;
 
-    let decision_ids: Vec<Uuid> = rows.iter().map(|decision| decision.id).collect();
-    let mut task_counts: HashMap<Uuid, (u64, u64)> = HashMap::new();
-
-    if !decision_ids.is_empty() {
-        let linked_tasks = Task::query()
-            .filter(Task::live() & Task::decision_id.is_in(&decision_ids))
-            .filter(Task::directly_visible_to(scope))
-            .get()
-            .await?;
-
-        for task in linked_tasks {
-            if let Some(decision_id) = task.decision_id {
-                let entry = task_counts.entry(decision_id).or_insert((0, 0));
-                entry.0 += 1;
-                if matches!(task.status, TaskStatus::Completed | TaskStatus::Closed) {
-                    entry.1 += 1;
-                }
-            }
-        }
-    }
-
     Ok(rows
         .into_iter()
         .map(|decision| {
-            let (tasks_total, tasks_completed) = task_counts.get(&decision.id).copied().unwrap_or((0, 0));
             let source_note = decision.source_note.as_ref().map(|note| DecisionSourceNote {
                 id: note.id,
                 title: note.title.clone(),
@@ -430,8 +410,8 @@ pub(super) async fn decisions_of(
                 decision_date: decision.decision_date,
                 status: decision.status,
                 source_note,
-                tasks_total,
-                tasks_completed,
+                tasks_total: decision.tasks.count(),
+                tasks_completed: decision.completed_tasks.count(),
             }
         })
         .collect())
