@@ -106,18 +106,18 @@ export default function Home({ today, home: summary }: Props) {
                                 aria-controls="briefing"
                                 aria-label={count(total) + ' ' + t(key)}
                                 onClick={() => select(selected === key ? null : key)}
-                                className="flex min-w-0 items-center justify-center gap-3 rounded-2xl border bg-surface px-2 py-2.5 sm:py-4 text-start transition-colors hover:border-accent/60 aria-pressed:bg-accent-soft aria-pressed:ring-1 aria-pressed:ring-accent aria-pressed:ring-inset sm:gap-4 sm:px-3"
+                                className="flex min-w-0 items-center justify-between gap-2 rounded-2xl border bg-surface px-3 py-2.5 sm:py-4 text-start transition-colors hover:border-accent/60 hover:bg-surface-raised aria-pressed:bg-accent-soft aria-pressed:ring-1 aria-pressed:ring-accent aria-pressed:ring-inset xl:px-5"
                             >
-                                <span className="flex min-w-0 items-center gap-2 text-sm font-medium text-text-muted rtl:text-base">
+                                <span className="flex min-w-0 items-center gap-2 text-sm font-medium text-text-muted sm:rtl:text-base">
                                     <Icon
-                                        className={cn('hidden size-5 shrink-0 lg:block', total > 0 && tone)}
+                                        className={cn('hidden size-5 shrink-0 xl:block', total > 0 && tone)}
                                         aria-hidden
                                     />
                                     {t(key)}
                                 </span>
                                 <span
                                     className={cn(
-                                        'order-first text-2xl font-semibold tabular-nums sm:text-3xl',
+                                        'text-2xl font-semibold tabular-nums sm:text-3xl',
                                         total ? tone : 'text-text-muted',
                                     )}
                                 >

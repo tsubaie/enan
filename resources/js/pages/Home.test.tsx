@@ -42,6 +42,13 @@ it('HOME-B07: starts with follow-ups when only waiting work remains and switches
     expect(screen.getByText('every KPI on track')).toBeTruthy();
 });
 
+it('HOME-B15: the briefing identifies each section link', () => {
+    mount({ waiting: { count: 1, holders: [{ person: null, count: 1, earliest: null, late: 0 }] } });
+    expect(screen.getByRole('link', { name: /View all · Follow-ups/ }).getAttribute('href')).toBe(
+        '/tasks?view=waiting',
+    );
+});
+
 it('HOME-B01: counts a task only once after the daily cutoff', () => {
     const task: Task = {
         id: '1',
