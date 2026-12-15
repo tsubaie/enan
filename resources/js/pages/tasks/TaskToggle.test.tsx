@@ -69,6 +69,27 @@ describe('TaskToggle', () => {
         }
     });
 
+    it('TASKS-B02a: the completion receipt waits while the toast stack is hovered', async () => {
+        vi.useFakeTimers();
+        try {
+            mount();
+            await click('Complete Send the board pack', 'checkbox');
+            const stack = document.querySelector<HTMLElement>('[data-slot="toast-viewport"]')!;
+            await act(async () => {
+                fireEvent.mouseEnter(stack);
+                await vi.advanceTimersByTimeAsync(10_000);
+            });
+            expect(screen.getByText('Task completed')).toBeTruthy();
+            await act(async () => {
+                fireEvent.mouseLeave(stack);
+                await vi.advanceTimersByTimeAsync(9_000);
+            });
+            expect(screen.queryByText('Task completed')).toBeNull();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('a task list refreshes its own rows by default', () => {
         mount();
 
