@@ -1,6 +1,6 @@
 import { Toast as ToastPrimitive } from '@base-ui/react/toast';
-import { Undo2, X } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { CircleCheck, Undo2, X } from 'lucide-react';
+import { useEffect, useRef, type ReactNode } from 'react';
 
 import { Button } from './Button';
 
@@ -30,6 +30,24 @@ export function ToastHost({ children, label, closeLabel }: HostProps) {
     );
 }
 
+// Completion receipts expire even if the browser loses focus. Keep the remaining
+// Undo time while the reader is interacting with the stack.
+function CompletionIcon({ id, paused }: { id: string; paused: boolean }) {
+    const { close } = ToastPrimitive.useToastManager();
+    const remaining = useRef(TOAST_TIMEOUT);
+    useEffect(() => {
+        if (paused) return;
+        const start = Date.now();
+        const timer = window.setTimeout(() => close(id), remaining.current);
+        return () => {
+            window.clearTimeout(timer);
+            remaining.current = Math.max(0, remaining.current - (Date.now() - start));
+        };
+    }, [close, id, paused]);
+
+    return <CircleCheck aria-hidden className="size-5 shrink-0 text-success" />;
+}
+
 function ToastList({ closeLabel }: { closeLabel: string }) {
     const { toasts } = ToastPrimitive.useToastManager();
 
@@ -44,6 +62,14 @@ function ToastList({ closeLabel }: { closeLabel: string }) {
         >
             <ToastPrimitive.Content
                 data-slot="toast-content"
+                render={(props, { expanded }) => (
+                    <div {...props}>
+                        {toast.type === 'completion' && (
+                            <CompletionIcon id={toast.id} paused={expanded || Boolean(toast.actionProps?.disabled)} />
+                        )}
+                        {props.children}
+                    </div>
+                )}
                 className="flex items-center gap-3 overflow-hidden p-2 ps-4"
             >
                 <span className="grid min-w-0 flex-1 gap-1 py-1.5">
@@ -73,6 +99,7 @@ function ToastList({ closeLabel }: { closeLabel: string }) {
 type UndoToast = {
     /** The sentence the toast reads. It names the kind of record, not its title. */
     message: string;
+    completion?: boolean;
     labels: { undo: string; failed: string };
     /** The module's real restore. The toast only needs to know whether it landed. */
     undo: () => Promise<void>;
@@ -83,7 +110,7 @@ type UndoToast = {
 export function useUndoToast() {
     const manager = ToastPrimitive.useToastManager();
 
-    return ({ message, labels, undo }: UndoToast) => {
+    return ({ message, labels, undo, completion }: UndoToast) => {
         const action = (
             <>
                 <Undo2 aria-hidden className="size-4 rtl:-scale-x-100" />
@@ -92,6 +119,7 @@ export function useUndoToast() {
         );
         const id = manager.add({
             title: message,
+            ...(completion && { type: 'completion', timeout: 0 }),
             actionProps: {
                 children: action,
                 onClick: () => {
@@ -101,6 +129,7 @@ export function useUndoToast() {
                         () =>
                             manager.update(id, {
                                 title: labels.failed,
+                                type: 'error',
                                 priority: 'high',
                                 timeout: 0,
                                 actionProps: { children: undefined },

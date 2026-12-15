@@ -35,6 +35,15 @@ describe('NoteRow', () => {
         expect(screen.queryByText('Archived')).toBeNull();
     });
 
+    it('NOTES-B06: the committee sits below the title without a body excerpt', () => {
+        row({
+            committee: { id: 'c1', name: 'Finance', status: 'active', deleted: false },
+        });
+        const summary = screen.getByText('Board prep').closest('[data-card-title]')?.parentElement?.parentElement;
+        expect(summary?.textContent).toBe('Board prepFinance');
+        expect(summary?.contains(screen.getByText('Finance'))).toBe(true);
+    });
+
     it('NOTES-B02: an archived note found by a search is flagged, and an older date is written out', () => {
         row({ note_type: null, archived_at: '2026-12-01T00:00:00Z', note_date: '2026-11-01' });
 
@@ -46,6 +55,8 @@ describe('NoteRow', () => {
         row({ open_tasks: 2, done_tasks: 1, tags: ['a', 'b', 'c'] });
 
         expect(screen.getByText('2 open, 1 done')).toBeTruthy();
+        const pill = screen.getByRole('progressbar').parentElement;
+        expect(pill?.parentElement?.lastElementChild).toBe(pill);
         // The card has room for two tags; the rest are in the record.
         expect(screen.getByText('b')).toBeTruthy();
         expect(screen.queryByText('c')).toBeNull();

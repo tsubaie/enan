@@ -422,7 +422,7 @@ function AssignedTasks({ person, today }: { person: PersonRecord; today: string 
                                     <span className="size-4 rounded-full border border-text-muted" />
                                 </span>
                                 <span className="grid min-w-0 flex-1 px-2 py-1">
-                                    <bdi className="truncate">{task.title}</bdi>
+                                    <bdi className="truncate font-normal">{task.title}</bdi>
                                     {/* A subtask says so, and names the task it is part of. */}
                                     {task.parent && (
                                         <span className="flex min-w-0 items-center gap-1 text-xs font-light text-text-muted/70">

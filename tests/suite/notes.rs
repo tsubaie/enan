@@ -125,6 +125,22 @@ async fn notes_b09_the_record_carries_the_task_wording_its_task_list_uses(app: A
 }
 
 #[laravel::test]
+async fn notes_b06_list_omits_the_note_body_and_excerpt(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    Note::factory().written("Review **the budget**").create().await?;
+
+    app.get(list("")?)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .has("notes.data.0.title")
+        .missing("notes.data.0.excerpt")
+        .missing("notes.data.0.content");
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn notes_b06_a_note_is_banded_by_how_long_ago_it_was(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
     let today = laravel::time::today();

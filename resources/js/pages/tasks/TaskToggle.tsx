@@ -78,6 +78,7 @@ export function TaskToggle({ task, panel, subtask = false, list = 'tasks' }: Pro
         // The panel goes first, so the receipt lands on the list.
         panel?.close();
         offerUndo({
+            completion: true,
             message:
                 force && open
                     ? t('completedWithSubtasksToast', { count: open })

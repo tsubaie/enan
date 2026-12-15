@@ -77,7 +77,7 @@ Comments use the shared routes in [entity-pages.md](entity-pages.md) (EP-B53) wi
 
 ## UI
 
-- **Row:** the initials circle (the first letter of the first two words, PEOPLE-A06), the name, the role title as the light line, then the open tasks ("No open tasks" when none) and the late ones in the danger ink. The first two tags (from 640 px) and the kind close the card as chips.
+- **Row:** the initials circle (the first letter of the first two words, PEOPLE-A06), the name, the role title as a muted fact under the name (free-text notes stay in the record), then the open tasks ("No open tasks" when none) and the late ones in the danger ink. The first two tags (from 640 px) and the kind close the card as chips.
 - **Order:** the directory has one order, by name, so the list offers no sort control.
 - **Table:** name with initials, organization, role, kind, open tasks.
 - **Record:** as PEOPLE-B03. An empty property shows a faint "Add…". An address and a phone number run left to right in either language.

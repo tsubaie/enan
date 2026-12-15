@@ -50,6 +50,25 @@ describe('TaskToggle', () => {
         expect(act_.mock.calls[0]?.slice(0, 2)).toEqual(['post', '/tasks/a/completion']);
     });
 
+    it('TASKS-B02a: the completion check and Undo expire after eight seconds', async () => {
+        vi.useFakeTimers();
+        try {
+            mount();
+            await click('Complete Send the board pack', 'checkbox');
+            expect(document.querySelector('[data-slot="toast-content"] > .lucide-circle-check')).toBeTruthy();
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(7900);
+            });
+            expect(screen.getByText('Task completed')).toBeTruthy();
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(600);
+            });
+            expect(screen.queryByText('Task completed')).toBeNull();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('a task list refreshes its own rows by default', () => {
         mount();
 
