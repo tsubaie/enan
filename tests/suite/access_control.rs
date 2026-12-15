@@ -6,7 +6,8 @@ use app::http::handlers::{
     task_restorations, task_subtask_orders, tasks, users,
 };
 use app::models::{
-    AccessScope, Comment, Committee, Frequency, Kpi, Note, Person, Task, TaskPriority, TaskStatus, User,
+    AccessScope, Comment, Committee, CommitteeDecision, DecisionStatus, Frequency, Kpi, Note, Person, Task,
+    TaskPriority, TaskStatus, User,
 };
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -219,6 +220,51 @@ async fn access_b07_committee_order_uses_only_visible_open_tasks(app: Applicatio
         .assert_inertia()
         .equals("committees.data.0.name", "Beta")
         .equals("committees.data.0.stats.open", 2);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn access_b07_decision_task_counts_include_only_visible_tasks(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let member = User::factory().scoped().create().await?;
+    let committee = Committee::factory().named("Audit").create().await?;
+    let decision = create!(CommitteeDecision {
+        committee_id: committee.id,
+        reference_code: "RES-2026-01".to_owned(),
+        title: "Appoint an auditor".to_owned(),
+        decision_date: app::support::tasks::today()?,
+        status: DecisionStatus::PendingImplementation,
+        search_text: "res-2026-01\nappoint an auditor".to_owned(),
+    })
+    .await?;
+    create!(Task::factory() {
+        created_by: member.id,
+        committee_id: committee.id,
+        decision_id: decision.id,
+        status: TaskStatus::Completed,
+    })
+    .await?;
+    create!(Task::factory() {
+        created_by: admin.id,
+        committee_id: committee.id,
+        decision_id: decision.id,
+    })
+    .await?;
+
+    let url = format!("{}?panel={}", route!(committees::index)?, committee.id);
+    app.get(url.clone())
+        .acting_as(&member)
+        .await
+        .assert_inertia()
+        .equals("detail.decisions.0.tasks_total", 1)
+        .equals("detail.decisions.0.tasks_completed", 1);
+    app.get(url)
+        .acting_as(&admin)
+        .await
+        .assert_inertia()
+        .equals("detail.decisions.0.tasks_total", 2)
+        .equals("detail.decisions.0.tasks_completed", 1);
 
     Ok(())
 }
