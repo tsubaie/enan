@@ -238,11 +238,10 @@ async fn access_b07_decision_task_counts_include_only_visible_tasks(app: Applica
         search_text: "res-2026-01\nappoint an auditor".to_owned(),
     })
     .await?;
-    create!(Task::factory() {
+    create!(Task::factory().completed() {
         created_by: member.id,
         committee_id: committee.id,
         decision_id: decision.id,
-        status: TaskStatus::Completed,
     })
     .await?;
     create!(Task::factory() {
