@@ -209,6 +209,15 @@ async fn email(
     let url = record_url(subject_type, subject_id)?;
 
     for user in users {
+        if let Some(viewer) = user.viewer_scope().await?
+            && !shown(user.id, Some(viewer))
+                .filter(Notification::subject_type.eq(subject_type) & Notification::subject_id.eq(subject_id))
+                .exists()
+                .await?
+        {
+            continue;
+        }
+
         let locale = settings::preferences(user)
             .await?
             .into_iter()
