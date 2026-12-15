@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { ToastHost } from '@/components/Toast';
 import { renderWithMessages } from '@/testing/render';
 
-vi.mock('@inertiajs/react', () => ({
+vi.mock('@inertiajs/react', async () => ({
+    Form: (await import('@/testing/inertia')).Form,
     Link: ({ href, children, ...rest }: { href: string; children?: React.ReactNode }) => (
         <a href={href} {...rest}>
             {children}

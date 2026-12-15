@@ -1,3 +1,4 @@
+import { Form } from '@inertiajs/react';
 import { Plus, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useTranslations } from 'use-intl';
@@ -9,6 +10,7 @@ import { Input } from '@/components/Input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/Popover';
 import { RecordSection } from '@/components/RecordSection';
 import { useNotice } from '@/components/Toast';
+import { markListStale, recordFormOptions } from '@/entity/adapter/stale-list';
 import { SaveError, useAction } from '@/entity/adapter/useAction';
 import { useCount } from '@/lib/format';
 
@@ -101,46 +103,13 @@ export function CommitteeMembers({ committee, readOnly }: Props) {
 function AddMemberPopover({ committeeId }: { committeeId: string }) {
     const t = useTranslations('committees');
     const common = useTranslations('common');
-    const act = useAction('committees');
-    const notice = useNotice();
     const [open, setOpen] = useState(false);
     const [name, setName] = useState('');
     const [role, setRole] = useState<CommitteeMemberRole>('member');
-    const [submitting, setSubmitting] = useState(false);
-    const [error, setError] = useState<string | null>(null);
 
     const reset = () => {
         setName('');
         setRole('member');
-        setError(null);
-    };
-
-    const submit = async (event: React.FormEvent) => {
-        event.preventDefault();
-        const trimmed = name.trim();
-        if (!trimmed || submitting) {
-            return;
-        }
-
-        setSubmitting(true);
-        setError(null);
-
-        try {
-            await act('post', `/committees/${committeeId}/members`, {
-                name: trimmed,
-                role,
-            });
-            reset();
-            setOpen(false);
-        } catch (caught) {
-            if (caught instanceof SaveError && caught.fields.name === 'duplicate') {
-                setError(t('duplicateMember'));
-            } else {
-                notice(common('error'));
-            }
-        } finally {
-            setSubmitting(false);
-        }
     };
 
     const roleItems = useMemo(
@@ -170,43 +139,69 @@ function AddMemberPopover({ committeeId }: { committeeId: string }) {
                 {t('addMember')}
             </PopoverTrigger>
             <PopoverContent className="w-72">
-                <form onSubmit={submit} className="grid gap-3">
-                    <p className="text-xs font-semibold text-text-muted">{t('addMember')}</p>
-                    <div className="grid gap-1.5">
-                        <span className="text-xs text-text-muted">{t('memberName')}</span>
-                        <Input
-                            aria-label={t('memberName')}
-                            dir="auto"
-                            value={name}
-                            onChange={(event) => setName(event.target.value)}
-                            placeholder={t('memberNamePlaceholder')}
-                            required
-                        />
-                    </div>
-                    <div className="grid gap-1.5">
-                        <span className="text-xs text-text-muted">{t('memberRole')}</span>
-                        <ChoiceSelect
-                            label={t('memberRole')}
-                            value={role}
-                            items={roleItems}
-                            onChange={setRole}
-                            size="sm"
-                        />
-                    </div>
-                    {error && (
-                        <p role="alert" className="text-xs text-danger">
-                            {error}
-                        </p>
+                <Form
+                    action={`/committees/${committeeId}/members`}
+                    method="post"
+                    className="grid gap-3"
+                    options={recordFormOptions('committees')}
+                    onBefore={() => Boolean(name.trim())}
+                    onSuccess={() => {
+                        markListStale();
+                        reset();
+                        setOpen(false);
+                    }}
+                >
+                    {({ errors, processing }) => (
+                        <>
+                            <p className="text-xs font-semibold text-text-muted">{t('addMember')}</p>
+                            <div className="grid gap-1.5">
+                                <span className="text-xs text-text-muted">{t('memberName')}</span>
+                                <Input
+                                    name="name"
+                                    maxLength={500}
+                                    aria-label={t('memberName')}
+                                    dir="auto"
+                                    value={name}
+                                    onChange={(event) => setName(event.target.value)}
+                                    placeholder={t('memberNamePlaceholder')}
+                                    required
+                                />
+                            </div>
+                            <div className="grid gap-1.5">
+                                <span className="text-xs text-text-muted">{t('memberRole')}</span>
+                                <ChoiceSelect
+                                    name="role"
+                                    label={t('memberRole')}
+                                    value={role}
+                                    items={roleItems}
+                                    onChange={setRole}
+                                    size="sm"
+                                />
+                            </div>
+                            {Object.keys(errors).length > 0 && (
+                                <p role="alert" className="text-xs text-danger">
+                                    {errors.name === 'duplicate' ? t('duplicateMember') : common('error')}
+                                </p>
+                            )}
+                            <div className="flex justify-end gap-2">
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() => {
+                                        reset();
+                                        setOpen(false);
+                                    }}
+                                >
+                                    {common('cancel')}
+                                </Button>
+                                <Button type="submit" size="sm" disabled={!name.trim() || processing}>
+                                    {processing ? common('saving') : t('addMember')}
+                                </Button>
+                            </div>
+                        </>
                     )}
-                    <div className="flex justify-end gap-2">
-                        <Button type="button" size="sm" variant="ghost" onClick={() => setOpen(false)}>
-                            {common('cancel')}
-                        </Button>
-                        <Button type="submit" size="sm" disabled={!name.trim() || submitting}>
-                            {submitting ? common('saving') : t('addMember')}
-                        </Button>
-                    </div>
-                </form>
+                </Form>
             </PopoverContent>
         </Popover>
     );

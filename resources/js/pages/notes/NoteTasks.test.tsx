@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import { ToastHost } from '@/components/Toast';
+import { posted } from '@/testing/inertia';
 import { renderWithMessages } from '@/testing/render';
 
 import { NoteTasks } from './NoteTasks';
@@ -13,7 +14,8 @@ vi.mock('@/entity/adapter/useAction', async () => ({
     SaveError: (await import('@/entity/core/save-queue')).SaveError,
     useAction: () => act_,
 }));
-vi.mock('@inertiajs/react', () => ({
+vi.mock('@inertiajs/react', async () => ({
+    Form: (await import('@/testing/inertia')).Form,
     Link: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a>,
     router: { reload: vi.fn<() => void>() },
     usePage: () => ({ url: '/notes?panel=n', props: {} }),
@@ -63,10 +65,8 @@ describe('NoteTasks', () => {
             fireEvent.click(screen.getByRole('button', { name: 'Detach Call the bank' }));
         });
 
-        expect(act_.mock.calls).toEqual([
-            ['post', '/notes/n/tasks', { title: 'Book the room' }],
-            ['delete', '/notes/n/tasks/a', undefined],
-        ]);
+        expect(posted).toHaveBeenCalledWith('/notes/n/tasks', { title: 'Book the room' });
+        expect(act_.mock.calls).toEqual([['delete', '/notes/n/tasks/a']]);
     });
 
     it('NOTES-I06: a note in the trash shows its tasks and takes no more', () => {

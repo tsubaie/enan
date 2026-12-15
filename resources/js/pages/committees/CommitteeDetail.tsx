@@ -9,8 +9,6 @@ import { RecordSection } from '@/components/RecordSection';
 import { RecordTextField } from '@/components/RecordTextField';
 import { RecordTitleField, recordTitle } from '@/components/RecordTitleField';
 import { TextValue } from '@/components/TextValue';
-import { useNotice } from '@/components/Toast';
-import { useAction } from '@/entity/adapter/useAction';
 import { useReturnTo } from '@/entity/adapter/useReturnTo';
 import type { RecordApi } from '@/entity/core/types';
 import { cn } from '@/lib/cn';
@@ -39,8 +37,6 @@ export function CommitteeDetail({ committee, today, api }: Props) {
     const errors = useTranslations('errors');
     const tasks = useTranslations('tasks');
     const notes = useTranslations('notes');
-    const act = useAction('committees');
-    const notice = useNotice();
     const date = usePlainDate();
     const deleted = committee.deleted_at !== null;
     const readOnly = deleted || committee.can_edit === false;
@@ -49,16 +45,6 @@ export function CommitteeDetail({ committee, today, api }: Props) {
     const members = committee.members ?? [];
     const chair = members.find((member) => member.role === 'chair') ?? null;
     const secretary = members.find((member) => member.role === 'secretary') ?? null;
-
-    const addTask = (title: string) =>
-        act('post', `/committees/${committee.id}/tasks`, { title }).then(
-            () => true,
-            () => {
-                notice(common('error'));
-
-                return false;
-            },
-        );
 
     return (
         <div className="grid min-w-0 gap-7">
@@ -177,7 +163,7 @@ export function CommitteeDetail({ committee, today, api }: Props) {
                     tasks={committee.tasks}
                     from={committee.name}
                     today={today}
-                    add={open ? addTask : undefined}
+                    add={open ? { action: `/committees/${committee.id}/tasks`, list: 'committees' } : undefined}
                     addLabel={tasks('title')}
                     addPlaceholder={notes('addTask')}
                     emptyText={common('noMatches')}
