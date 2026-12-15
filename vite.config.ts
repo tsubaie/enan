@@ -8,9 +8,23 @@ export default defineConfig({
     lint: {
         ignorePatterns: ['public/**', 'bootstrap/ssr/**', 'storage/**', 'target/**'],
         options: { denyWarnings: true, typeAware: true, typeCheck: true },
-        // Leaf components render from their properties alone (ADR 0085): only pages, layouts, the
-        // language hooks and entity/adapter may reach Inertia.
         overrides: [
+            {
+                files: ['resources/js/pages/**/*.tsx', 'resources/js/entity/adapter/**/*.tsx'],
+                plugins: ['react', 'typescript', 'unicorn', 'oxc'],
+                rules: {
+                    'react/forbid-elements': [
+                        'error',
+                        {
+                            forbid: [
+                                { element: 'form', message: 'Use Inertia <Form> with named fields for submissions.' },
+                            ],
+                        },
+                    ],
+                },
+            },
+            // Leaf components render from their properties alone (ADR 0085): only pages, layouts, the
+            // language hooks and entity/adapter may reach Inertia.
             {
                 files: ['resources/js/components/**', 'resources/js/entity/core/**'],
                 rules: {
