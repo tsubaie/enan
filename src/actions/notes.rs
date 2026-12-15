@@ -13,7 +13,7 @@ use crate::actions::audit;
 use crate::actions::committees::CommitteeChoice;
 use crate::actions::people::{Assignee, TagCount, distinct};
 use crate::events::NoteMentioned;
-use crate::models::{Committee, Note, NotePolicy, NoteType, Person, User, ViewerScope};
+use crate::models::{Committee, Note, NotePolicy, NoteType, Person, Task, User, ViewerScope};
 use crate::support::export::{Document, Format};
 use crate::support::markdown;
 use crate::support::notes::{Band, MentionTarget, NoteSort, NoteView, band_of, mentioned, search_text};
@@ -181,10 +181,9 @@ pub async fn list_page(query: &NoteQuery, per_page: u64) -> laravel::Result<Pagi
         (None, NoteView::Trash) => notes.order_by(Note::deleted_at.desc()),
         (None, _) => notes.order_by(Note::note_date.desc()).order_by(Note::created_at.desc()),
     };
-    let page = notes
+    let page = counted(notes, query.viewer)
         .order_by(Note::id.desc())
         .with(Note::committee)
-        .with_count((Note::tasks, Note::open_tasks))
         .paginate(per_page)
         .await?;
 
@@ -194,18 +193,25 @@ pub async fn list_page(query: &NoteQuery, per_page: u64) -> laravel::Result<Pagi
 /// COMM-B03: the latest notes of a committee that are not archived, as the notes list shows them.
 pub async fn of_committee(committee: Uuid, viewer: Option<ViewerScope>) -> laravel::Result<Vec<NoteRow>> {
     let today = today()?;
-    let notes = Note::query()
+    let notes = counted(Note::query(), viewer)
         .filter(Note::committee_id.eq(committee) & Note::live() & !Note::archived())
         .filter(Note::visible_to(viewer))
         .order_by(Note::note_date.desc())
         .order_by(Note::created_at.desc())
         .order_by(Note::id.desc())
-        .with_count((Note::tasks, Note::open_tasks))
         .limit(PAGE)
         .get()
         .await?;
 
     Ok(notes.into_iter().map(|note| NoteRow::of(note, today)).collect())
+}
+
+fn counted(notes: Builder<Note>, viewer: Option<ViewerScope>) -> Builder<Note> {
+    let scope = Task::directly_visible_to(viewer);
+    notes.with_count((
+        Note::tasks.query(|tasks| tasks.filter(scope.clone())),
+        Note::open_tasks.query(|tasks| tasks.filter(scope.clone())),
+    ))
 }
 
 /// NOTES-B02: each view counted under the search and facets the list is under.
@@ -281,7 +287,12 @@ pub async fn detail(mut note: Note, viewer: &User) -> laravel::Result<NoteDetail
     let can_delete = viewer.can(NotePolicy::delete, &note).await?;
     let scope = viewer.viewer_scope().await?;
     note.load(Note::committee).await?;
-    note.load_count((Note::tasks, Note::open_tasks)).await?;
+    let task_scope = Task::directly_visible_to(scope);
+    note.load_count((
+        Note::tasks.query(|tasks| tasks.filter(task_scope.clone())),
+        Note::open_tasks.query(|tasks| tasks.filter(task_scope.clone())),
+    ))
+    .await?;
 
     let participants = note
         .participants()

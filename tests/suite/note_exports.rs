@@ -53,8 +53,8 @@ async fn notes_b29_only_the_two_kinds_of_file_are_offered(app: Application) -> l
 }
 
 // NOTES-A09: a note's words reach the page as words. Typst that could read a file is never run.
-#[test]
-fn notes_b29_a_notes_text_is_never_run_as_typst() {
+#[laravel::test]
+async fn notes_b29_a_notes_text_is_never_run_as_typst(_app: Application) {
     let hostile =
         "#read(\"/etc/passwd\") #panic(\"run\") $x$ <label> @ref\n\n[`#panic()`](https://enan.test \"#panic()\")";
     let document = Document {

@@ -195,6 +195,63 @@ async fn access_i08_member_without_linked_person_sees_only_created_items_without
 }
 
 #[laravel::test]
+async fn access_i03_b04_task_and_note_rows_hide_private_links_and_counts(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let member = User::factory().scoped().create().await?;
+    let committee = Committee::factory().named("Planning").create().await?;
+    let private = create!(Note::factory() { created_by: admin.id }).await?;
+    let visible = create!(Note::factory() {
+        created_by: member.id,
+        committee_id: committee.id,
+    })
+    .await?;
+    create!(Task::factory() {
+        created_by: member.id,
+        committee_id: committee.id,
+        source_note_id: private.id,
+    })
+    .await?;
+    create!(Task::factory() {
+        created_by: admin.id,
+        source_note_id: visible.id,
+    })
+    .await?;
+
+    app.get(format!("{}?view=all", route!(tasks::index)?))
+        .acting_as(&member)
+        .await
+        .assert_inertia()
+        .has_count("tasks.data", 1)
+        .equals("tasks.data.0.source_note", serde_json::Value::Null);
+    app.get(format!("{}?panel={}", route!(notes::index)?, visible.id))
+        .acting_as(&member)
+        .await
+        .assert_inertia()
+        .equals("notes.data.0.open_tasks", 0)
+        .equals("notes.data.0.done_tasks", 0)
+        .equals("detail.open_tasks", 0)
+        .equals("detail.done_tasks", 0)
+        .has_count("detail.tasks", 0);
+    app.get(format!("{}?panel={}", route!(committees::index)?, committee.id))
+        .acting_as(&member)
+        .await
+        .assert_inertia()
+        .has_count("detail.tasks", 1)
+        .equals("detail.tasks.0.source_note", serde_json::Value::Null)
+        .equals("detail.notes.0.open_tasks", 0)
+        .equals("detail.notes.0.done_tasks", 0);
+
+    app.get(format!("{}?panel={}", route!(committees::index)?, committee.id))
+        .acting_as(&admin)
+        .await
+        .assert_inertia()
+        .equals("detail.tasks.0.source_note.id", private.id.to_string())
+        .equals("detail.notes.0.open_tasks", 1);
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn access_i01_b02_b04_tasks_enforce_created_assigned_hidden_and_source_note_redaction(
     app: Application,
 ) -> laravel::Result<()> {
