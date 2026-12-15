@@ -34,7 +34,7 @@ describe('PersonRow', () => {
 
         expect(screen.getByText('Amal Hassan')).toBeTruthy();
         expect(screen.getByText('AH')).toBeTruthy();
-        expect(screen.getByText('Chief of staff')).toBeTruthy();
+        expect(screen.getByText('Chief of staff').closest('[data-card-facts]')).toBeTruthy();
         expect(screen.getByText('3 open tasks')).toBeTruthy();
         expect(screen.getByText('1 late').className).toContain('text-danger');
         expect(screen.getByText('2 notes')).toBeTruthy();

@@ -283,6 +283,7 @@ function GroupHeading({ group, size }: { group: Group; size: number | null | und
         <h2
             className={cn(
                 'flex items-center gap-2.5 px-4 pt-6 pb-2.5 font-display text-heading leading-none @lg:ps-1',
+                'after:h-px after:flex-1 after:bg-border',
                 tone === 'danger' && 'text-danger',
                 tone === 'accent' && 'text-accent',
                 !tone && 'text-text',

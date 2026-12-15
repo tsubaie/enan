@@ -38,6 +38,27 @@ const renderWithMessages = (ui: ReactElement) =>
 afterEach(cleanup);
 
 describe('TaskRow', () => {
+    it('TASKS-B04: keeps the source note with the title and the deadline with the task state', () => {
+        const source_note = { id: 'n1', title: 'Board meeting', deleted: false };
+        renderWithMessages(
+            <TaskRow
+                task={{ ...task, source_note, priority: 'urgent', due_date: today, band: 'today' }}
+                today={today}
+            />,
+        );
+        expect(screen.getByText(source_note.title).closest('[data-card-facts]')).toBeTruthy();
+        expect(screen.getByText('Today').closest('time')?.parentElement?.contains(screen.getByText('Urgent'))).toBe(
+            true,
+        );
+    });
+
+    it('TASKS-B04: collapses a multiline description into a single excerpt', () => {
+        renderWithMessages(
+            <TaskRow task={{ ...task, description: '  Check the\n  final figures.  ' }} today={today} />,
+        );
+        expect(screen.getByText('Check the final figures.', { normalizer: (text) => text })).toBeTruthy();
+    });
+
     it('TASKS-B03: says how late a task is, in the same words as the record', () => {
         renderWithMessages(<TaskRow task={{ ...task, due_date: '2026-12-02', band: 'overdue' }} today={today} />);
 
@@ -88,6 +109,28 @@ describe('TaskRow', () => {
 });
 
 describe('TaskRow progress', () => {
+    it('TASKS-B04: checklist progress, state and priority share a line above the deadline', () => {
+        renderWithMessages(
+            <TaskRow
+                task={{
+                    ...task,
+                    subtasks: { done: 1, total: 4 },
+                    priority: 'urgent',
+                    status: 'waiting_on',
+                    due_date: today,
+                    band: 'today',
+                }}
+                today={today}
+            />,
+        );
+        const pill = screen.getByRole('progressbar').parentElement;
+        const line = pill?.parentElement;
+        expect(line?.lastElementChild).toBe(pill);
+        expect(line?.contains(screen.getByText('Waiting on'))).toBe(true);
+        expect(line?.contains(screen.getByText('Urgent'))).toBe(true);
+        expect(line?.contains(screen.getByText('Today'))).toBe(false);
+    });
+
     it('TASKS-B08: a task with a checklist says how far it is', () => {
         renderWithMessages(<TaskRow task={{ ...task, subtasks: { done: 1, total: 3 } }} today={today} />);
 
@@ -122,7 +165,7 @@ describe('TaskDetail', () => {
         deleted_subtasks: [],
     };
 
-    it('TASKS-B04: the open record shows all five properties immediately', () => {
+    it('TASKS-B04: the open record groups all six properties including the description', () => {
         renderWithMessages(
             <TaskDetail
                 people={[]}
@@ -146,9 +189,11 @@ describe('TaskDetail', () => {
         expect(screen.getByText('High')).toBeTruthy();
         // EP-B25: the accent on a date due today is said in a word as well.
         expect(screen.getByRole('button', { name: 'Due date' }).textContent).toMatch(/2026.*Today/);
-        expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Description' }).value).toBe(
-            'Slides and the minutes.',
-        );
+        const description = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Description' });
+        expect(description.value).toBe('Slides and the minutes.');
+        const sheet = description.closest('.property-sheet');
+        expect(sheet?.querySelectorAll('.property')).toHaveLength(6);
+        expect(sheet?.lastElementChild?.contains(description)).toBe(true);
     });
 
     it('EP-B25: leaving the title saves a trimmed, changed name and nothing else', () => {

@@ -11,10 +11,13 @@ import {
     Mail,
     Phone,
     Badge,
+    Tags,
+    FileText,
 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslations } from 'use-intl';
 
+import { checklist, duePill } from '@/pages/tasks/checklist';
 import { Avatar, HUES, hueOf, initials, tintOf } from '@/components/Avatar';
 import { useReturnTo } from '@/entity/adapter/useReturnTo';
 import { Button } from '@/components/Button';
@@ -53,7 +56,7 @@ type Props = {
     mentionable?: Mentionable[] | undefined;
 };
 
-// Two strips of four: who they are to the workspace, then how they are addressed and reached.
+// Identity fields precede the assignment controls, followed by contact details.
 const standing = ['organization', 'role_title'] as const;
 const contact = ['display_name', 'honorific', 'email', 'phone'] as const;
 
@@ -112,8 +115,7 @@ export function PersonDetail({ person, today, tags, api, me, mentionable }: Prop
                 </div>
             </div>
             <fieldset disabled={readOnly} data-autosave={true} className="grid min-w-0 gap-7">
-                {/* The same strip of facts a task's record leads with, so the two records read as one family. */}
-                <PropertySheet layout="strip">
+                <PropertySheet>
                     {standing.map((field) => (
                         <Property
                             icon={icons[field]}
@@ -154,8 +156,7 @@ export function PersonDetail({ person, today, tags, api, me, mentionable }: Prop
                             {t('assignableValue')}
                         </span>
                     </Property>
-                </PropertySheet>
-                <PropertySheet layout="strip">
+
                     {contact.map((field) => (
                         <Property
                             icon={icons[field]}
@@ -174,21 +175,20 @@ export function PersonDetail({ person, today, tags, api, me, mentionable }: Prop
                             />
                         </Property>
                     ))}
+                    <Property icon={Tags} label={t('tags')} quiet empty={!person.tags.length}>
+                        <div className="px-2">
+                            <TagField tags={person.tags} suggestions={tags} save={(next) => api.save({ tags: next })} />
+                        </div>
+                    </Property>
+                    <Property icon={FileText} label={t('notes')} quiet empty={!person.notes}>
+                        <RecordTextField
+                            value={person.notes ?? ''}
+                            label={t('notes')}
+                            placeholder={t('notesPlaceholder')}
+                            save={(notes) => api.save({ notes })}
+                        />
+                    </Property>
                 </PropertySheet>
-                {/* Outside the sheet, which clips at its rounded edge: the list of tags opens under the input. */}
-                <RecordSection title={t('tags')}>
-                    <div className="px-2">
-                        <TagField tags={person.tags} suggestions={tags} save={(next) => api.save({ tags: next })} />
-                    </div>
-                </RecordSection>
-                <RecordSection title={t('notes')} ruled={true}>
-                    <RecordTextField
-                        value={person.notes ?? ''}
-                        label={t('notes')}
-                        placeholder={t('notesPlaceholder')}
-                        save={(notes) => api.save({ notes })}
-                    />
-                </RecordSection>
             </fieldset>
             {(person.account !== null || person.can_grant_access) && <WorkspaceAccess person={person} />}
             {(person.tasks.length > 0 || person.completed_tasks > 0) && <AssignedTasks person={person} today={today} />}
@@ -406,58 +406,62 @@ function AssignedTasks({ person, today }: { person: PersonRecord; today: string 
 
     return (
         <RecordSection title={t('assignedTasks')} ruled={true}>
-            {/* The lines a task's own checklist uses, so tasks read the same wherever they are listed. */}
-            <ul className="record-lines grid min-w-0">
-                {person.tasks.map((task) => {
-                    const label = due(task);
+            {person.tasks.length > 0 && (
+                <div className={checklist.surface}>
+                    <ul className={checklist.lines}>
+                        {person.tasks.map((task) => {
+                            const label = due(task);
 
-                    return (
-                        <li key={task.id} className="rounded-lg">
-                            <Link
-                                // A subtask has no record of its own: it opens the task it belongs to.
-                                href={returnTo(`/tasks?view=all&panel=${task.parent?.id ?? task.id}`)}
-                                className="group flex min-h-8 min-w-0 items-center rounded-lg pe-2 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:min-h-11"
-                            >
-                                <span aria-hidden={true} className="flex w-11 shrink-0 justify-center">
-                                    <span className="size-4 rounded-full border border-text-muted" />
-                                </span>
-                                <span className="grid min-w-0 flex-1 px-2 py-1">
-                                    <bdi className="truncate">{task.title}</bdi>
-                                    {/* A subtask says so, and names the task it is part of. */}
-                                    {task.parent && (
-                                        <span className="flex min-w-0 items-center gap-1 text-xs font-light text-text-muted/70">
-                                            <CornerDownRight
-                                                aria-hidden={true}
-                                                className="size-3 shrink-0 rtl:-scale-x-100"
-                                            />
-                                            <span className="shrink-0">{t('subtaskOf')}</span>
-                                            <bdi className="truncate">{task.parent.title}</bdi>
-                                        </span>
-                                    )}
-                                </span>
-                                {label && task.due_date && (
-                                    <time
-                                        dateTime={task.due_date}
-                                        title={label.absolute}
+                            return (
+                                <li key={task.id}>
+                                    <Link
+                                        // A subtask has no record of its own: it opens the task it belongs to.
+                                        href={returnTo(`/tasks?view=all&panel=${task.parent?.id ?? task.id}`)}
                                         className={cn(
-                                            'shrink-0 px-2 text-xs text-text-muted tabular-nums',
-                                            label.tone === 'danger' && 'font-medium text-danger',
-                                            label.tone === 'accent' && 'font-medium text-accent',
+                                            checklist.row,
+                                            'group rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring/50',
                                         )}
                                     >
-                                        {label.tone === 'danger' ? `${t('overdue')} · ${label.label}` : label.label}
-                                    </time>
-                                )}
-                                {/* Says the line goes somewhere: it opens the task. */}
-                                <ChevronRight
-                                    aria-hidden={true}
-                                    className="size-4 shrink-0 text-text-muted/60 transition-colors group-hover:text-text group-focus-visible:text-text rtl:rotate-180"
-                                />
-                            </Link>
-                        </li>
-                    );
-                })}
-            </ul>
+                                        <span aria-hidden={true} className="flex w-11 shrink-0 justify-center">
+                                            <span className="size-4 rounded-full border border-text-muted" />
+                                        </span>
+                                        <span className="grid min-w-0 flex-1 px-2 py-1">
+                                            <bdi className="truncate font-normal">{task.title}</bdi>
+                                            {/* A subtask says so, and names the task it is part of. */}
+                                            {task.parent && (
+                                                <span className="flex min-w-0 items-center gap-1 text-xs font-light text-text-muted/70">
+                                                    <CornerDownRight
+                                                        aria-hidden={true}
+                                                        className="size-3 shrink-0 rtl:-scale-x-100"
+                                                    />
+                                                    <span className="shrink-0">{t('subtaskOf')}</span>
+                                                    <bdi className="truncate">{task.parent.title}</bdi>
+                                                </span>
+                                            )}
+                                        </span>
+                                        {label && task.due_date && (
+                                            <time
+                                                dateTime={task.due_date}
+                                                title={label.absolute}
+                                                className={cn(checklist.due, duePill[label.tone])}
+                                            >
+                                                {label.tone === 'danger'
+                                                    ? `${t('overdue')} · ${label.label}`
+                                                    : label.label}
+                                            </time>
+                                        )}
+                                        {/* Says the line goes somewhere: it opens the task. */}
+                                        <ChevronRight
+                                            aria-hidden={true}
+                                            className="size-4 shrink-0 text-text-muted/60 transition-colors group-hover:text-text group-focus-visible:text-text rtl:rotate-180"
+                                        />
+                                    </Link>
+                                </li>
+                            );
+                        })}
+                    </ul>
+                </div>
+            )}
             <span className="ms-11 flex flex-wrap gap-1">
                 {person.open_tasks > 0 && (
                     <Link href={returnTo(`/tasks?view=all&owner=${person.id}`)} className={moreLink}>

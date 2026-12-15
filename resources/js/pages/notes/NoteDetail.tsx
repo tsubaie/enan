@@ -1,5 +1,5 @@
 import { Link, router } from '@inertiajs/react';
-import { Archive, ArchiveRestore, Download, FileText, CalendarDays, Users, Tags } from 'lucide-react';
+import { Archive, ArchiveRestore, Download, FileText, CalendarDays, Landmark, Tags } from 'lucide-react';
 import { useRef } from 'react';
 import { useTranslations, useLocale } from 'use-intl';
 
@@ -103,6 +103,38 @@ export function NoteDetail({ note, today, tags, people, committees, attachable, 
                     />
                 )}
             </div>
+            <fieldset disabled={lockedMeta} data-autosave={true} className="grid min-w-0 gap-7">
+                <PropertySheet>
+                    <Property icon={FileText} label={t('type')} quiet={true} empty={!note.note_type}>
+                        <TypeSelect
+                            value={note.note_type ?? ''}
+                            onChange={(note_type) => api.save({ note_type: note_type || null })}
+                        />
+                    </Property>
+                    <Property icon={CalendarDays} label={t('date')} quiet={true}>
+                        <DatePicker
+                            value={note.note_date}
+                            // A note always has a date: clearing the picker leaves it as it was.
+                            onChange={(note_date) => note_date && api.save({ note_date })}
+                            today={today}
+                            label={t('date')}
+                        />
+                    </Property>
+                    <Property icon={Landmark} label={t('committeeColumn')} quiet={true} empty={!note.committee}>
+                        <CommitteeSelect
+                            value={note.committee?.id ?? ''}
+                            current={note.committee}
+                            committees={committees}
+                            onChange={(committee) => api.save({ committee_id: committee || null })}
+                        />
+                    </Property>
+                    <Property icon={Tags} label={t('tags')} quiet={true} empty={note.tags.length === 0}>
+                        <div className="px-2">
+                            <TagField tags={note.tags} suggestions={tags} save={(next) => api.save({ tags: next })} />
+                        </div>
+                    </Property>
+                </PropertySheet>
+            </fieldset>
             <RecordSection
                 title={t('content')}
                 // NOTES-B27: an empty note can still start from a template.
@@ -180,38 +212,6 @@ export function NoteDetail({ note, today, tags, people, committees, attachable, 
                     )}
                 </NoteWindow>
             </RecordSection>
-            <fieldset disabled={lockedMeta} data-autosave={true} className="grid min-w-0 gap-7">
-                <PropertySheet>
-                    <Property icon={FileText} label={t('type')} quiet={true} empty={!note.note_type}>
-                        <TypeSelect
-                            value={note.note_type ?? ''}
-                            onChange={(note_type) => api.save({ note_type: note_type || null })}
-                        />
-                    </Property>
-                    <Property icon={CalendarDays} label={t('date')} quiet={true}>
-                        <DatePicker
-                            value={note.note_date}
-                            // A note always has a date: clearing the picker leaves it as it was.
-                            onChange={(note_date) => note_date && api.save({ note_date })}
-                            today={today}
-                            label={t('date')}
-                        />
-                    </Property>
-                    <Property icon={Users} label={t('committeeColumn')} quiet={true} empty={!note.committee}>
-                        <CommitteeSelect
-                            value={note.committee?.id ?? ''}
-                            current={note.committee}
-                            committees={committees}
-                            onChange={(committee) => api.save({ committee_id: committee || null })}
-                        />
-                    </Property>
-                    <Property icon={Tags} label={t('tags')} quiet={true} empty={note.tags.length === 0}>
-                        <div className="px-2 py-1">
-                            <TagField tags={note.tags} suggestions={tags} save={(next) => api.save({ tags: next })} />
-                        </div>
-                    </Property>
-                </PropertySheet>
-            </fieldset>
             <NoteTasks note={note} attachable={attachable} />
             {note.participants.length > 0 && (
                 <RecordSection title={t('participants')} ruled={true}>

@@ -25,11 +25,12 @@ describe('CommitteeRow', () => {
         renderWithMessages(<CommitteeRow committee={committee} today="2026-12-14" />);
 
         expect(screen.getByText('Audit Committee')).toBeTruthy();
-        expect(screen.getByText('Board of directors')).toBeTruthy();
+        expect(screen.getByText('Board of directors').closest('[data-card-facts]')).toBeTruthy();
         expect(screen.queryByText('3 open tasks')).toBeNull();
         expect(screen.getByText('2 late').className).toContain('text-danger');
         expect(screen.getByText('1 due today').className).toContain('text-accent');
-        expect(screen.getByRole('progressbar', { name: '1 of 4 tasks completed' })).toBeTruthy();
+        const pill = screen.getByRole('progressbar', { name: '1 of 4 tasks completed' }).parentElement;
+        expect(pill?.parentElement?.lastElementChild).toBe(pill);
         expect(screen.getByText('Last note: Nov 30, 2026')).toBeTruthy();
         // The view and the group heading already say these.
         expect(screen.queryByText('Internal')).toBeNull();

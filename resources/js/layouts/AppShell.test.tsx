@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { useCallback, type ReactNode } from 'react';
+import { useCallback, type ComponentPropsWithRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import en from '../../lang/en.json';
@@ -16,7 +16,7 @@ const poll = vi.hoisted(() => ({
 vi.mock('@/entity/adapter/useBreakpoint', () => ({ useBreakpoint: () => true }));
 
 vi.mock('@inertiajs/react', () => ({
-    Link: ({ children, href }: { children: ReactNode; href: string }) => <a href={href}>{children}</a>,
+    Link: (props: ComponentPropsWithRef<'a'>) => <a {...props} />,
     router: {
         on: () => () => {},
         reload: vi.fn(),
@@ -109,6 +109,7 @@ it('HOME-B15: collapsing navigation keeps all six destinations available', () =>
     const sidebar = within(screen.getByRole('complementary'));
     fireEvent.click(sidebar.getByRole('button', { name: 'Collapse navigation' }));
     expect(within(sidebar.getByRole('navigation')).getAllByRole('link')).toHaveLength(6);
+    expect(sidebar.getByRole('link', { name: /Tasks/ }).getAttribute('aria-current')).toBe('page');
     expect(sidebar.getByRole('link', { name: 'People' }).getAttribute('href')).toBe('/people');
     fireEvent.click(sidebar.getByRole('button', { name: 'Expand navigation' }));
     expect(sidebar.getByRole('button', { name: 'Collapse navigation' }).getAttribute('aria-expanded')).toBe('true');

@@ -312,7 +312,7 @@ export function BackupRow({ backup, highlighted = false }: { backup: Backup; hig
                             {t('backupKeep')}
                         </Button>
                         <Button
-                            className="bg-danger text-white hover:bg-danger/90"
+                            className="destructive-action"
                             disabled={pending}
                             onClick={() =>
                                 send({

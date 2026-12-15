@@ -39,7 +39,7 @@ export function EntitySearch({ query, label, search }: Props) {
     }, [value, query, search]);
 
     return (
-        <div className="flex min-w-0 flex-1 items-center gap-2 rounded-full border border-input ps-3 focus-within:border-ring focus-within:inset-ring-2 focus-within:inset-ring-ring/50">
+        <div className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-input ps-3 dark:bg-input/30 focus-within:border-ring focus-within:inset-ring-2 focus-within:inset-ring-ring/50">
             <Search aria-hidden={true} className="pointer-events-none size-4 shrink-0 text-text-muted" />
             <Input
                 type="search"

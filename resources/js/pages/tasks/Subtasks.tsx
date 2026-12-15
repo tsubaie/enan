@@ -1,3 +1,4 @@
+import { Property, PropertySheet } from '@/components/Property';
 import {
     ArrowDown,
     ArrowUp,
@@ -11,9 +12,10 @@ import {
     Trash2,
     UserRound,
 } from 'lucide-react';
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import { useTranslations } from 'use-intl';
 
+import { checklist, duePill } from '@/pages/tasks/checklist';
 import { Avatar } from '@/components/Avatar';
 import { Button } from '@/components/Button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/Dialog';
@@ -27,15 +29,9 @@ import { useDragOrder } from '@/entity/core/use-drag-order';
 import { cn } from '@/lib/cn';
 
 import { useDueLabel } from './due-label';
-import { DueDateField, OwnerSelect, TaskProperty } from './TaskPickers';
+import { DueDateField, OwnerSelect } from './TaskPickers';
 import { TaskToggle } from './TaskToggle';
 import type { Assignee, Subtask, TaskPatch, TaskRecord } from './types';
-
-const duePill = {
-    danger: 'bg-danger/12 text-danger',
-    accent: 'bg-accent/14 text-accent',
-    muted: 'bg-text/[0.06] text-text-muted',
-};
 
 // TASKS-B08: the record's checklist. Each line is a task of its own, so its toggle, its title, its
 // place, "Make a task" and the trash each write that one subtask, and the record is asked for
@@ -136,7 +132,8 @@ export function Subtasks({ task, today, people }: { task: TaskRecord; today: str
                 ref={place === null ? undefined : drag.row(subtask.id)}
                 style={place === null ? undefined : drag.style(subtask.id)}
                 className={cn(
-                    'group/subtask flex max-sm:flex-wrap min-h-10 min-w-0 items-center gap-1 px-1.5 py-1 transition-colors hover:bg-text/[0.04]',
+                    checklist.row,
+                    'group/subtask relative max-sm:flex-wrap',
                     drag.dragging === subtask.id &&
                         'relative z-10 rounded-xl bg-surface-raised shadow-lg ring-1 ring-border',
                 )}
@@ -147,7 +144,7 @@ export function Subtasks({ task, today, people }: { task: TaskRecord; today: str
                         aria-hidden={true}
                         title={place !== null ? common('dragToReorder') : undefined}
                         className={cn(
-                            'flex w-5 shrink-0 items-center justify-center text-text-muted/60 transition-opacity pointer-coarse:hidden',
+                            'absolute start-0 z-10 flex h-8 w-4 items-center justify-center text-text-muted/60 transition-opacity pointer-coarse:hidden',
                             place !== null
                                 ? 'cursor-grab touch-none opacity-0 group-focus-within/subtask:opacity-100 group-hover/subtask:opacity-100 hover:text-text active:cursor-grabbing'
                                 : 'pointer-events-none opacity-0',
@@ -263,17 +260,14 @@ export function Subtasks({ task, today, people }: { task: TaskRecord; today: str
                 )
             }
         >
-            <div className="task-checklist grid min-w-0 divide-y divide-border overflow-hidden rounded-2xl border bg-surface">
+            <div className={checklist.surface}>
                 {lines.length > 0 && (
-                    <ul className="record-lines grid min-w-0 divide-y divide-text/[0.06]">
-                        {lines.map((subtask) => line(subtask, open.indexOf(subtask)))}
-                    </ul>
+                    <ul className={checklist.lines}>{lines.map((subtask) => line(subtask, open.indexOf(subtask)))}</ul>
                 )}
                 {!lockedParent && (
                     <AddSubtask
                         label={t('subtaskTitle')}
                         placeholder={t('addSubtask')}
-                        indent={draggable}
                         add={(title) => run(() => act('post', '/tasks', { title, parent_id: task.id }))}
                     />
                 )}
@@ -281,7 +275,7 @@ export function Subtasks({ task, today, people }: { task: TaskRecord; today: str
                     picture of itself, inside the button that opens the rest (FoldMore). */}
                 {completed.length > 0 && (
                     <div className="grid min-w-0 bg-text/[0.015]">
-                        <ul className="record-lines grid min-w-0 divide-y divide-text/[0.05]">
+                        <ul className={checklist.lines}>
                             {(showDone || !folds ? completed : completed.slice(0, 1)).map((subtask) =>
                                 line(subtask, null),
                             )}
@@ -367,10 +361,7 @@ function SubtaskFacts({ subtask, due }: { subtask: Subtask; due: ReturnType<Retu
     return (
         <span className="flex shrink-0 items-center gap-1.5 pe-1 max-sm:order-last max-sm:basis-full max-sm:ps-12 max-sm:pb-1">
             {due && (
-                <span
-                    title={due.absolute}
-                    className={cn('rounded-full px-2 py-0.5 text-[0.6875rem] font-medium', duePill[due.tone])}
-                >
+                <span title={due.absolute} className={cn(checklist.due, duePill[due.tone])}>
                     {due.label}
                 </span>
             )}
@@ -401,7 +392,6 @@ type DetailsProps = {
 };
 
 function SubtaskDetails({ subtask, today, people, pending, save, convert, trash, close }: DetailsProps) {
-    const fields = useId();
     const t = useTranslations('tasks');
     const common = useTranslations('common');
 
@@ -418,27 +408,24 @@ function SubtaskDetails({ subtask, today, people, pending, save, convert, trash,
                     </DialogTitle>
                     <DialogDescription className="sr-only">{t('subtaskDetailsDescription')}</DialogDescription>
                 </div>
-                <fieldset
-                    disabled={pending}
-                    className="task-fields grid min-w-0 gap-0.5 border-y border-border/70 py-2"
-                >
-                    <TaskProperty icon={UserRound} label={t('owner')} id={fields + '-owner'}>
-                        <OwnerSelect
-                            id={fields + '-owner'}
-                            value={subtask.owner?.id ?? ''}
-                            owner={subtask.owner}
-                            people={people}
-                            onChange={(owner) => void save({ owner_id: owner || null })}
-                        />
-                    </TaskProperty>
-                    <TaskProperty icon={CalendarDays} label={t('dueDate')} id={fields + '-dueDate'}>
-                        <DueDateField
-                            id={fields + '-dueDate'}
-                            value={subtask.due_date}
-                            today={today}
-                            onChange={(due_date) => void save({ due_date })}
-                        />
-                    </TaskProperty>
+                <fieldset disabled={pending} className="min-w-0">
+                    <PropertySheet className="task-fields">
+                        <Property quiet icon={UserRound} label={t('owner')}>
+                            <OwnerSelect
+                                value={subtask.owner?.id ?? ''}
+                                owner={subtask.owner}
+                                people={people}
+                                onChange={(owner) => void save({ owner_id: owner || null })}
+                            />
+                        </Property>
+                        <Property quiet icon={CalendarDays} label={t('dueDate')}>
+                            <DueDateField
+                                value={subtask.due_date}
+                                today={today}
+                                onChange={(due_date) => void save({ due_date })}
+                            />
+                        </Property>
+                    </PropertySheet>
                 </fieldset>
                 {/* The × closes the dialog; the foot holds only what acts on the subtask, the trash apart at the far end. */}
                 <div className="flex flex-wrap items-center justify-between gap-2 max-sm:[&>button]:w-full">
@@ -488,7 +475,7 @@ function SubtaskTitle({ subtask, readOnly, save }: TitleProps) {
             defaultValue={subtask.title}
             maxLength={500}
             aria-label={`${t('subtaskTitle')}: ${subtask.title}`}
-            className="plaintext h-8 min-w-0 flex-1 border-transparent bg-transparent px-2 dark:bg-transparent"
+            className={checklist.input}
             onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()}
             onBlur={(event) => {
                 const next = event.target.value.trim();
@@ -506,20 +493,18 @@ function SubtaskTitle({ subtask, readOnly, save }: TitleProps) {
 type AddProps = {
     label: string;
     placeholder: string | undefined;
-    indent: boolean;
     add: (title: string) => Promise<void>;
 };
 
 // Enter adds the line and keeps the field, so a checklist is typed one line after another. It is
 // a write on the open record like the lines above it, not a form that is filled in and then sent.
-function AddSubtask({ label, placeholder, indent, add }: AddProps) {
+function AddSubtask({ label, placeholder, add }: AddProps) {
     const [title, setTitle] = useState('');
 
     // The checklist's next line, already there: a quiet plus and a place to type. Enter adds it
     // and keeps the caret, so several are typed in a row.
     return (
-        <div className="record-line-new flex min-h-10 min-w-0 items-center gap-1 px-1.5 py-1 transition-colors hover:bg-text/[0.04]">
-            {indent && <span aria-hidden={true} className="w-5 shrink-0 pointer-coarse:hidden" />}
+        <div className={checklist.add}>
             <span aria-hidden={true} className="flex w-11 shrink-0 justify-center text-text-muted/65">
                 <Plus className="size-4" />
             </span>
@@ -529,7 +514,7 @@ function AddSubtask({ label, placeholder, indent, add }: AddProps) {
                 enterKeyHint="enter"
                 aria-label={label}
                 placeholder={placeholder}
-                className="plaintext h-8 min-w-0 flex-1 border-transparent bg-transparent px-2 text-[0.8125rem] placeholder:text-text-muted/50 dark:bg-transparent"
+                className={checklist.input}
                 onChange={(event) => setTitle(event.target.value)}
                 onKeyDown={(event) => {
                     const next = title.trim();

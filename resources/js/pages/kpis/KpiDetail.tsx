@@ -64,7 +64,7 @@ export function KpiDetail({ kpi, today, people, objectives, api, me, mentionable
 
     return (
         <div className="@container grid min-w-0 gap-7">
-            <div className="grid min-w-0 gap-1">
+            <div className="record-hero grid min-w-0 gap-1">
                 {readOnly ? (
                     <h2 tabIndex={-1} dir="auto" className={cn(recordTitle, 'plaintext px-2 outline-none')}>
                         {kpi.name}
@@ -83,7 +83,7 @@ export function KpiDetail({ kpi, today, people, objectives, api, me, mentionable
                 <KpiHeadline kpi={kpi} />
                 <LatestNote kpi={kpi} />
                 <fieldset disabled={readOnly} data-autosave={true} className="grid min-w-0">
-                    <PropertySheet layout="strip">
+                    <PropertySheet>
                         <Property icon={UserRound} label={t('owner')} quiet={true} empty={!kpi.owner}>
                             <OwnerSelect
                                 value={kpi.owner?.id ?? ''}

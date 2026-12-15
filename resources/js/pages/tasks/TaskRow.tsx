@@ -1,15 +1,13 @@
-import { AlarmClock, CalendarDays, Landmark, NotebookPen } from 'lucide-react';
+import { AlarmClock, CalendarDays, NotebookPen } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 
 import { Avatar } from '@/components/Avatar';
 import {
     CardBody,
-    CardExcerpt,
-    CardProgress,
+    CardMetadata,
+    CardSummary,
     CardRow,
     CardTitle,
-    CardTrail,
-    CardTrailLine,
     Chip,
     cardFact,
     cardFactIcon,
@@ -21,17 +19,14 @@ import { useCommitteeLabel } from '@/pages/committees/CommitteePicker';
 import { useDueLabel } from './due-label';
 import { progressOf, type Task } from './types';
 
-// Uniform single-row task card: title + quiet inline excerpt at the start, balanced metadata
-// cluster (context, subtasks, status, priority, due pill, owner avatar) at the trailing end.
 export function TaskRow({ task, today }: { task: Task; today: string }) {
     const t = useTranslations('tasks');
-    const excerpt = task.description?.replace(/\s+/gu, ' ').trim();
     const due = useDueLabel(today)(task);
     const progress = progressOf(task);
+    const checklist = Boolean(progress?.total);
     const committee = useCommitteeLabel();
     const plainDate = usePlainDate();
     const status = task.status !== 'next_action' && task.status !== 'completed' && task.status !== 'closed';
-    // What the task belongs to sits on its own line, under what needs attention.
     if (task.subtask_only) {
         return (
             <CardRow>
@@ -44,89 +39,81 @@ export function TaskRow({ task, today }: { task: Task; today: string }) {
 
     return (
         <CardRow>
-            <CardBody>
-                <CardTitle done={task.status === 'completed'}>{task.title}</CardTitle>
-                {excerpt && <CardExcerpt>{excerpt}</CardExcerpt>}
-            </CardBody>
-            <CardTrail stacked>
-                <CardTrailLine>
-                    {progress && (
-                        <CardProgress done={progress.done} total={progress.total} label={t('progress', progress)} />
-                    )}
-                    {status && (
-                        <Chip className="max-sm:h-auto max-sm:bg-transparent max-sm:px-0 max-sm:text-text-muted/80 max-sm:ring-0">
-                            {t(task.status)}
-                        </Chip>
-                    )}
-                    <TaskPriorityMark priority={task.priority} />
-                </CardTrailLine>
-                <CardTrailLine>
-                    {task.snoozed_until && (
-                        <time
-                            dateTime={task.snoozed_until}
-                            className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-accent/12 px-2.5 text-xs font-medium text-accent tabular-nums max-sm:h-auto max-sm:bg-transparent max-sm:px-0"
-                        >
-                            <AlarmClock className={cardFactIcon} aria-hidden={true} />
-                            {t('snoozedUntil', { date: plainDate(task.snoozed_until) })}
-                        </time>
-                    )}
-                    {due && task.due_date && (
-                        <time
-                            dateTime={task.due_date}
-                            title={due.absolute}
-                            className={cn(
-                                'inline-flex h-6 shrink-0 items-center gap-1 rounded-full px-2.5 text-xs tabular-nums max-sm:h-auto max-sm:bg-transparent max-sm:px-0 max-sm:ring-0',
-                                due.tone === 'danger' && 'bg-danger/12 font-medium text-danger max-sm:bg-transparent',
-                                due.tone === 'accent' && 'bg-accent/12 font-medium text-accent max-sm:bg-transparent',
-                                !due.tone && 'bg-text/[0.06] text-text-muted ring-1 ring-text/[0.06] ring-inset',
-                            )}
-                        >
-                            <CalendarDays className={cardFactIcon} aria-hidden={true} />
-                            {due.label}
-                        </time>
-                    )}
-                    {task.committee && (
-                        <span
-                            className={cn(cardFact, 'max-w-36 text-accent max-lg:hidden')}
-                            title={committee(task.committee)}
-                        >
-                            <Landmark className={cardFactIcon} aria-hidden={true} />
-                            <bdi className="truncate">{committee(task.committee)}</bdi>
-                        </span>
-                    )}
-                    {task.source_note && (
-                        <span className={cn(cardFact, 'max-w-32 max-lg:hidden')}>
-                            <NotebookPen className={cardFactIcon} aria-hidden={true} />
-                            <bdi className="truncate">
-                                {task.source_note.deleted ? t('noteTrashed') : task.source_note.title}
-                            </bdi>
-                        </span>
-                    )}
-                    {task.owner && (
-                        <span
-                            className="inline-flex shrink-0 items-center max-sm:ms-auto @max-3xl:order-last"
-                            title={
-                                task.owner.deleted ? t('ownerInTrash', { name: task.owner.name }) : task.owner.full_name
-                            }
-                        >
-                            {/* PEOPLE-B15: the owner's own mark, so whose task it is reads by colour down the list. */}
-                            <Avatar
-                                name={task.owner.full_name}
-                                hue={task.owner.color_hue}
-                                letters={task.owner.initials}
-                                size="xs"
-                            />
-                        </span>
-                    )}
-                </CardTrailLine>
-            </CardTrail>
+            <CardSummary
+                title={task.title}
+                done={task.status === 'completed'}
+                description={task.description}
+                committee={task.committee ? committee(task.committee) : undefined}
+            >
+                {task.source_note && (
+                    <span className={cn(cardFact, 'max-w-full shrink')}>
+                        <NotebookPen className={cardFactIcon} aria-hidden={true} />
+                        <bdi className="truncate">
+                            {task.source_note.deleted ? t('noteTrashed') : task.source_note.title}
+                        </bdi>
+                    </span>
+                )}
+            </CardSummary>
+            <CardMetadata
+                progress={progress && { ...progress, label: t('progress', progress) }}
+                state={
+                    <>
+                        {status &&
+                            (checklist ? (
+                                <Chip>{t(task.status)}</Chip>
+                            ) : (
+                                <span className="text-xs text-text-muted">{t(task.status)}</span>
+                            ))}
+                        <TaskPriorityMark priority={task.priority} checklist={checklist} />
+                    </>
+                }
+            >
+                {task.snoozed_until && (
+                    <time
+                        dateTime={task.snoozed_until}
+                        className="inline-flex max-w-full items-center gap-1 rounded-lg bg-accent/12 px-2.5 text-xs font-medium text-accent tabular-nums max-sm:h-auto max-sm:bg-transparent max-sm:px-0"
+                    >
+                        <AlarmClock className={cardFactIcon} aria-hidden={true} />
+                        {t('snoozedUntil', { date: plainDate(task.snoozed_until) })}
+                    </time>
+                )}
+                {due && task.due_date && (
+                    <time
+                        dateTime={task.due_date}
+                        title={due.absolute}
+                        className={cn(
+                            '@3xl:order-last inline-flex h-6 shrink-0 items-center justify-center gap-1 rounded-lg px-2.5 text-xs tabular-nums @3xl:min-w-24 max-sm:h-auto max-sm:bg-transparent max-sm:px-0 max-sm:ring-0',
+                            due.tone === 'danger' && 'bg-danger/12 font-medium text-danger max-sm:bg-transparent',
+                            due.tone === 'accent' && 'bg-accent/12 font-medium text-accent max-sm:bg-transparent',
+                            due.tone === 'muted' && 'text-text-muted',
+                        )}
+                    >
+                        <CalendarDays className={cardFactIcon} aria-hidden={true} />
+                        {due.label}
+                    </time>
+                )}
+                {task.owner && (
+                    <span
+                        className="inline-flex shrink-0 items-center max-sm:ms-auto @max-3xl:order-last"
+                        title={task.owner.deleted ? t('ownerInTrash', { name: task.owner.name }) : task.owner.full_name}
+                    >
+                        {/* PEOPLE-B15: the owner's own mark, so whose task it is reads by colour down the list. */}
+                        <Avatar
+                            name={task.owner.full_name}
+                            hue={task.owner.color_hue}
+                            letters={task.owner.initials}
+                            size="xs"
+                        />
+                    </span>
+                )}
+            </CardMetadata>
         </CardRow>
     );
 }
 
 // Only urgent and high are marked, so the eye lands on what needs it; medium and low live in the
 // record and leave the card quiet.
-function TaskPriorityMark({ priority }: { priority: Task['priority'] }) {
+function TaskPriorityMark({ priority, checklist }: { priority: Task['priority']; checklist: boolean }) {
     const t = useTranslations('tasks');
 
     if (priority !== 'urgent' && priority !== 'high') {
@@ -136,10 +123,10 @@ function TaskPriorityMark({ priority }: { priority: Task['priority'] }) {
     return (
         <span
             className={cn(
-                'inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium max-sm:h-auto max-sm:bg-transparent max-sm:px-0',
-                priority === 'urgent'
-                    ? 'bg-danger/12 text-danger max-sm:bg-transparent'
-                    : 'bg-warning/12 text-warning max-sm:bg-transparent',
+                'inline-flex shrink-0 items-center gap-1.5 text-xs font-medium',
+                checklist && 'h-6 rounded-full px-2.5',
+                checklist && (priority === 'urgent' ? 'bg-danger/12' : 'bg-warning/12'),
+                priority === 'urgent' ? 'text-danger' : 'text-warning',
             )}
         >
             <span aria-hidden={true} className="size-1.5 rounded-full bg-current" />

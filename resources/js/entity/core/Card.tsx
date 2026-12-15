@@ -1,5 +1,5 @@
-import { AlarmClock, CalendarClock, ListChecks, ListTodo } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { AlarmClock, CalendarClock, Landmark, ListChecks, ListTodo } from 'lucide-react';
+import { Fragment, type ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { useCount } from '@/lib/format';
@@ -17,28 +17,92 @@ export function CardRow({ children }: { children: ReactNode }) {
     );
 }
 
-export function CardBody({ children }: { children: ReactNode }) {
-    return <span className="flex min-w-0 flex-1 items-baseline gap-2.5 overflow-hidden">{children}</span>;
+export function CardSummary({
+    title,
+    done,
+    description,
+    committee,
+    children,
+}: {
+    title: string;
+    done?: boolean;
+    description?: string | null | undefined;
+    committee?: string | undefined;
+    children?: ReactNode;
+}) {
+    const excerpt = description?.replace(/\s+/gu, ' ').trim();
+    return (
+        <span className="flex min-w-0 flex-1 flex-col gap-1 [&_[data-card-title]]:font-semibold">
+            <CardTitle done={done ?? false}>{title}</CardTitle>
+            {excerpt && (
+                <span
+                    dir="auto"
+                    className="w-fit max-w-[min(52ch,100%)] truncate text-[13px] font-normal text-text-muted/85"
+                >
+                    {excerpt}
+                </span>
+            )}
+            {(committee || children) && (
+                <CardFacts>
+                    {committee && (
+                        <span className={cn(cardFact, 'max-w-full shrink')} title={committee}>
+                            <Landmark className={cardFactIcon} aria-hidden={true} />
+                            <bdi className="truncate">{committee}</bdi>
+                        </span>
+                    )}
+                    {children}
+                </CardFacts>
+            )}
+        </span>
+    );
 }
 
-/** `stacked`: on a wide card the trail is two lines of `CardTrailLine`, one beside the title and one beside the excerpt. */
-export function CardTrail({ children, stacked = false }: { children: ReactNode; stacked?: boolean }) {
+export function CardMetadata({
+    state,
+    stacked = false,
+    progress,
+    children,
+}: {
+    state: ReactNode;
+    stacked?: boolean;
+    progress?: { done: number; total: number; label: string } | undefined;
+    children: ReactNode;
+}) {
+    const checklist = Boolean(progress?.total);
+    const FactLine = checklist || stacked ? CardTrailLine : Fragment;
+    const StateLine = checklist ? ChecklistState : FactLine;
     return (
         <span
             className={cn(
-                'flex w-full shrink-0 flex-wrap items-center justify-start gap-x-2 gap-y-1.5 empty:hidden max-sm:gap-x-3 max-sm:gap-y-1 @3xl:w-auto @3xl:flex-nowrap @3xl:justify-end @3xl:gap-2',
-                stacked && '@3xl:flex-col @3xl:items-end @3xl:gap-1.5',
+                'flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 empty:hidden @3xl:max-w-[48%] @3xl:justify-end',
+                (checklist || stacked) && '@3xl:flex-col @3xl:items-end',
             )}
         >
+            <StateLine>
+                {state}
+                {progress && <CardProgress {...progress} />}
+            </StateLine>
+            <FactLine>{children}</FactLine>
+        </span>
+    );
+}
+
+function ChecklistState({ children }: { children: ReactNode }) {
+    return (
+        <span className="flex w-full flex-wrap items-center gap-2 [&>span:last-child]:ms-auto @3xl:w-auto @3xl:justify-end">
             {children}
         </span>
     );
 }
 
+export function CardBody({ children }: { children: ReactNode }) {
+    return <span className="flex min-w-0 flex-1 items-baseline gap-2.5 overflow-hidden">{children}</span>;
+}
+
 /** One line of a stacked trail; on a narrow card its facts flow into the trail's single wrapping row. */
 export function CardTrailLine({ children }: { children: ReactNode }) {
     return (
-        <span className="contents empty:hidden @3xl:flex @3xl:items-center @3xl:justify-end @3xl:gap-2">
+        <span className="contents empty:hidden @3xl:flex @3xl:flex-wrap @3xl:items-center @3xl:justify-end @3xl:gap-2">
             {children}
         </span>
     );
@@ -67,18 +131,6 @@ export function CardTitle({
                 {children}
             </span>
             {after}
-        </span>
-    );
-}
-
-export function CardExcerpt({ children }: { children: ReactNode }) {
-    return (
-        <span
-            dir="auto"
-            data-card-excerpt={true}
-            className="plaintext hidden min-w-0 flex-1 truncate text-xs font-normal text-text-muted/70 @3xl:inline"
-        >
-            {children}
         </span>
     );
 }

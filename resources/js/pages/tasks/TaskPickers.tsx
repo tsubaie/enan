@@ -188,32 +188,3 @@ export function DueDateField({
         />
     );
 }
-
-export function TaskProperty({
-    icon: Icon,
-    label,
-    id,
-    tone,
-    children,
-}: {
-    icon: LucideIcon;
-    label: string;
-    id: string;
-    tone?: 'completed' | 'status' | 'urgent' | 'high' | undefined;
-    children: ReactNode;
-}) {
-    return (
-        <div className="grid min-w-0 grid-cols-[34%_minmax(0,1fr)] items-center gap-1 @min-[25rem]:grid-cols-[9.5rem_minmax(0,1fr)]">
-            <label
-                className="flex cursor-pointer items-center gap-2 px-1 text-sm text-text-muted @min-[25rem]:px-2"
-                htmlFor={id}
-            >
-                <Icon aria-hidden className="size-4 shrink-0 max-[365px]:hidden" />
-                {label}
-            </label>
-            <div className="min-w-0" data-property-tone={tone}>
-                {children}
-            </div>
-        </div>
-    );
-}

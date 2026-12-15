@@ -49,10 +49,12 @@ function TileHead({ title, count, href }: { title: string; count: number; href?:
             </div>
             {href && (
                 <Link
-                    className="home-hit shrink-0 text-sm font-medium text-accent transition-colors duration-150 hover:text-accent hover:underline focus-visible:text-accent dark:text-accent"
+                    aria-label={`${t('viewAll')} · ${title}`}
+                    className="home-hit inline-flex items-center gap-1 shrink-0 text-sm font-medium text-accent transition-colors duration-150 hover:text-accent hover:underline focus-visible:text-accent dark:text-accent"
                     href={href}
                 >
                     {t('viewAll')}
+                    <ChevronRight className="size-4 rtl:-scale-x-100" aria-hidden />
                 </Link>
             )}
         </div>
@@ -65,28 +67,25 @@ function Row({
     title,
     lead,
     above,
-    strong = false,
     children,
 }: {
     href: string;
     title: string;
     lead?: ReactNode;
     above?: ReactNode;
-    strong?: boolean;
     children?: ReactNode;
 }) {
     return (
         <li>
-            <div className="-mx-2 flex items-start gap-3 rounded-lg px-2 py-2.5 transition-colors duration-150 hover:bg-[var(--nav-hover)]">
+            <div className="group/row -mx-2 flex items-start gap-3 rounded-lg px-2 py-2.5 transition-colors duration-150 hover:bg-[var(--nav-hover)]">
                 {lead !== undefined && <span className="grid size-7 shrink-0 place-items-center">{lead}</span>}
-                <Link href={href} title={title} className="min-w-0 flex-1">
+                <Link href={href} title={title} className="relative min-w-0 flex-1 pe-4">
+                    <ChevronRight
+                        aria-hidden
+                        className="absolute end-0 top-1/2 size-4 -translate-y-1/2 text-accent opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100 rtl:-scale-x-100"
+                    />
                     {above}
-                    <span
-                        className={cn(
-                            'home-title text-[17px] leading-relaxed text-text',
-                            strong ? 'font-medium' : 'font-normal',
-                        )}
-                    >
+                    <span className="home-title text-[17px] leading-relaxed font-bold text-text">
                         <bdi>{title}</bdi>
                     </span>
                     <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-text-muted rtl:leading-6">
@@ -155,7 +154,7 @@ export function Actions({
                     <div key={key} className="mt-2">
                         <p
                             className={cn(
-                                'flex flex-wrap items-center gap-2 py-1 text-sm font-medium rtl:text-nav text-text-muted',
+                                'flex flex-wrap items-center gap-2 py-1 text-sm font-medium rtl:text-nav text-text-muted after:h-px after:flex-1 after:bg-border',
                                 key === 'overdue' && 'text-danger',
                             )}
                         >
@@ -199,40 +198,39 @@ export function Week({ home, today }: { home: HomeSummary; today: string }) {
                 <h2 className="text-xl font-semibold">{t('week')}</h2>
                 <span className="text-sm text-text-muted">{t('weekDue', { count: due })}</span>
             </div>
-            {due > 0 && (
-                <ul className="@container mt-2 grid grid-cols-7 gap-1">
-                    {home.week.map(({ date, count: amount }) => (
-                        <li key={date} className="min-w-0">
-                            <Link
-                                href={links.day(date)}
-                                aria-current={date === today ? 'date' : undefined}
-                                aria-label={datePart(date, { dateStyle: 'full' }) + ' · ' + t('due', { count: amount })}
-                                className="group flex flex-col items-center rounded-xl py-2 text-xs rtl:leading-6 text-text-muted hover:bg-surface-raised aria-[current=date]:bg-accent-soft aria-[current=date]:text-accent"
-                            >
-                                <span className="text-sm font-medium tabular-nums">{count(amount)}</span>
-                                <span className="my-1 flex h-11 w-3 items-end" aria-hidden>
-                                    {amount > 0 && (
-                                        <span
-                                            className={cn(
-                                                'w-full rounded-md',
-                                                amount === peak
-                                                    ? 'bg-accent'
-                                                    : 'bg-text-muted/70 group-hover:bg-accent',
-                                            )}
-                                            style={{ height: Math.max(4, (100 * amount) / peak) + '%' }}
-                                        />
-                                    )}
-                                </span>
-                                <span className="rtl:@max-[22rem]:hidden">{datePart(date, { weekday: 'short' })}</span>
-                                <span className="hidden rtl:@max-[22rem]:inline">
-                                    {datePart(date, { weekday: 'narrow' })}
-                                </span>
-                                <span className="text-sm text-text">{datePart(date, { day: 'numeric' })}</span>
-                            </Link>
-                        </li>
-                    ))}
-                </ul>
-            )}
+            <ul className="@container mt-2 grid grid-cols-7 gap-1">
+                {home.week.map(({ date, count: amount }, index) => (
+                    <li key={date} className="min-w-0">
+                        <Link
+                            href={links.day(date)}
+                            aria-current={date === today ? 'date' : undefined}
+                            aria-label={datePart(date, { dateStyle: 'full' }) + ' · ' + t('due', { count: amount })}
+                            className="group flex flex-col items-center rounded-xl py-2 text-xs rtl:leading-6 text-text-muted hover:bg-surface-raised aria-[current=date]:bg-accent-soft aria-[current=date]:text-accent"
+                        >
+                            <span className="text-sm font-medium tabular-nums">{count(amount)}</span>
+                            <span className="my-1 flex h-12 w-3 items-end rounded bg-text/[0.045] sm:w-4" aria-hidden>
+                                {amount > 0 && (
+                                    <span
+                                        className={cn(
+                                            'home-bar w-full rounded-sm',
+                                            amount === peak ? 'bg-accent' : 'bg-accent/60 group-hover:bg-accent',
+                                        )}
+                                        style={{
+                                            animationDelay: `${250 + index * 40}ms`,
+                                            height: Math.max(4, (100 * amount) / peak) + '%',
+                                        }}
+                                    />
+                                )}
+                            </span>
+                            <span className="rtl:@max-[22rem]:hidden">{datePart(date, { weekday: 'short' })}</span>
+                            <span className="hidden rtl:@max-[22rem]:inline">
+                                {datePart(date, { weekday: 'narrow' })}
+                            </span>
+                            <span className="text-sm text-text">{datePart(date, { day: 'numeric' })}</span>
+                        </Link>
+                    </li>
+                ))}
+            </ul>
         </Tile>
     );
 }
@@ -261,7 +259,15 @@ export function Stream({
                 count={home[section].count}
                 href={section === 'waiting' ? links.waiting() : links.kpis}
             />
-            <ul className="mt-2 divide-y divide-border/70">
+            <ul
+                className={cn(
+                    'mt-2 divide-y divide-border/70',
+                    compact &&
+                        section === 'kpis' &&
+                        home.kpis.items.length > 1 &&
+                        'lg:grid lg:grid-cols-2 lg:gap-x-6 lg:divide-y-0 lg:[&>li:nth-child(n+3)]:border-t lg:[&>li:last-child:nth-child(odd)]:col-span-full',
+                )}
+            >
                 {section === 'waiting'
                     ? shownHolders(home.waiting.holders, limit).map((holder) => (
                           <HolderRow key={holder.person?.id ?? 'unassigned'} holder={holder} today={today} />
@@ -307,7 +313,6 @@ function HolderRow({ holder, today }: { holder: Holder; today: string }) {
         <Row
             href={links.waiting(person?.id)}
             title={person?.name ?? t('unassigned')}
-            strong={true}
             lead={
                 person ? (
                     <Avatar name={person.full_name} hue={person.color_hue} letters={person.initials} size="xs" />
@@ -370,7 +375,7 @@ function KpiRow({ kpi, today }: { kpi: Kpi; today: string }) {
                 <Fact>{t('target', { value: labels.value(effective_target, kpi.unit) })}</Fact>
             )}
             <KpiChange kpi={kpi} />
-            {kpi.owner && <Fact>{kpi.owner.name}</Fact>}
+            {kpi.owner && <Fact className="font-bold">{kpi.owner.name}</Fact>}
         </Row>
     );
 }
