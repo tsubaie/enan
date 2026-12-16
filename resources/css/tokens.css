@@ -434,14 +434,14 @@ main:has(.home-page)::-webkit-scrollbar {
 .dark .note-window-sheet:has(textarea:focus) .editor-toolbar {
     background: #2c2d34;
 }
-/* EP-B45 for a note's window wherever it is drawn: maximized it leaves the record, and its text
-   still starts on the interface's side whatever language a line is in, so empty new lines begin on
-   the interface's side while each filled line keeps its own direction. */
-.note-window:dir(rtl) :is([data-slot='textarea'], [dir='auto']) {
-    text-align: right;
-}
-.note-window:dir(ltr) :is([data-slot='textarea'], [dir='auto']) {
-    text-align: left;
+/* NOTES-B07: a note's content, written or read, wherever its window is drawn, runs in the
+   interface's direction and starts on its side; no line turns around for the script typed on it.
+   This overrides the per-line direction every other field takes (EP-B45). A mention's pill still
+   keeps its name's direction to itself. */
+.note-window-body :is([data-slot='textarea'], .plaintext, .markdown [dir='auto']:not(mark)) {
+    direction: inherit;
+    unicode-bidi: isolate;
+    text-align: start;
 }
 /* Maximized, the window is the same sheet it is in the record, solid because here it lies over
    the page and not over the record. Its edge is a real
