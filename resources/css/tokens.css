@@ -434,21 +434,14 @@ main:has(.home-page)::-webkit-scrollbar {
 .dark .note-window-sheet:has(textarea:focus) .editor-toolbar {
     background: #2c2d34;
 }
-/* NOTES-B07: a note's content, written or read, wherever its window is drawn, sits on the
-   interface's side, and each line runs in the direction of its first letter, so the caret stays
-   beside the last word typed. A line with no letters yet, such as a new empty one, takes the
-   interface's direction, and so do a list's bullets when it is read. The side is set
-   physically: with per-line direction, `start` would follow each line. A mention's pill still
-   keeps its name's direction to itself. */
+/* NOTES-B07: a note's content, written or read, wherever its window is drawn, runs in the
+   interface's direction and starts on its side; no line turns around for the script typed on it, so
+   what is typed looks as it will read. This overrides the per-line direction every other field
+   takes (EP-B45). A mention's pill still keeps its name's direction to itself. */
 .note-window-body :is([data-slot='textarea'], .plaintext, .markdown :is([dir='auto']:not(mark), li)) {
     direction: inherit;
-    unicode-bidi: plaintext;
-}
-.note-window-body:dir(rtl) :is([data-slot='textarea'], .plaintext, .markdown :is([dir='auto']:not(mark), li)) {
-    text-align: right;
-}
-.note-window-body:dir(ltr) :is([data-slot='textarea'], .plaintext, .markdown :is([dir='auto']:not(mark), li)) {
-    text-align: left;
+    unicode-bidi: isolate;
+    text-align: start;
 }
 /* Maximized, the window is the same sheet it is in the record, solid because here it lies over
    the page and not over the record. Its edge is a real
