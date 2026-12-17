@@ -33,7 +33,13 @@ pub async fn run_updater(console: &mut Console) -> laravel::Result<u8> {
 /// Write a backup now, as the nightly schedule does, and print its ID as JSON.
 #[command("backup:create")]
 pub async fn create_backup(console: &mut Console) -> laravel::Result<u8> {
-    if let Err(error) = (CreateBackup { requested_by: None }).handle().await {
+    // ADMIN-B12: never alongside a backup that is already queued or running.
+    if !backups::claim().await? {
+        console.error("A backup is already in progress.");
+        return Ok(1);
+    }
+
+    if let Err(error) = (CreateBackup { requested_by: None }).run().await {
         console.error(error.to_string());
         return Ok(1);
     }

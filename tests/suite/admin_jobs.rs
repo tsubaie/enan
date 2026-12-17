@@ -1,5 +1,5 @@
 use app::http::handlers::{admin_overview, audit_entries, job_retries, jobs, sessions};
-use app::jobs::CreateBackup;
+use app::jobs::PurgeTrash;
 use app::models::{AuditEntry, FailedJob, User};
 use laravel::model::create;
 use laravel::process;
@@ -51,11 +51,9 @@ fn app_on_the_database_queue() -> Application {
 async fn admin_b15_the_page_counts_the_queue_and_lists_what_failed(app: Application) -> laravel::Result<()> {
     let admin = User::factory().admin().create().await?;
 
-    CreateBackup { requested_by: None }.dispatch().await?;
-    CreateBackup { requested_by: None }
-        .dispatch()
-        .delay(10.minutes())
-        .await?;
+    // Any job but a unique one, whose second dispatch would be dropped (CreateBackup is).
+    PurgeTrash.dispatch().await?;
+    PurgeTrash.dispatch().delay(10.minutes()).await?;
     failed("job-1").await?;
 
     app.get(route!(jobs::index)?)

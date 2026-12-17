@@ -83,7 +83,7 @@ pub struct NewTask {
     #[validate(max_length(50000))]
     pub description: Option<String>,
     #[serde(default)]
-    #[validate(not_one_of("completed", "closed"))]
+    #[validate(not_one_of([TaskStatus::Completed, TaskStatus::Closed]))]
     pub status: TaskStatus,
     pub priority: Option<TaskPriority>,
     pub due_date: Option<Date>,
