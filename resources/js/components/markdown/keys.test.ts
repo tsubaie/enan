@@ -6,6 +6,7 @@ import {
     insertDivider,
     linkSelection,
     pasteLink,
+    settle,
     shiftList,
     toggleHeading,
     toggleLines,
@@ -22,6 +23,17 @@ describe('writing keys', () => {
         expect(continueList('- one\n- ', 8, 8)).toEqual({ text: '- one\n', start: 6, end: 6 });
         expect(continueList('plain', 5, 5)).toBeNull();
         expect(editForKey('- one', 5, 5, key('Enter', false, true))).toBeNull();
+    });
+
+    it('NOTES-B23: a note saved on an empty item keeps the gap that makes it one, and loses only the spaces around it', () => {
+        expect(settle('Agenda\n- ')).toBe('Agenda\n- ');
+        expect(settle('Agenda\n- [ ]   \n\n')).toBe('Agenda\n- [ ] ');
+        expect(settle('  1. \t')).toBe('1. ');
+        // Typed without its gap, a lone "-" is what was written.
+        expect(settle('Agenda\n-')).toBe('Agenda\n-');
+        expect(settle('\n\n- one  \n\n')).toBe('- one');
+        expect(settle('  \n ')).toBe('');
+        expect(settle('مرحبا\n- ')).toBe('مرحبا\n- ');
     });
 
     it('NOTES-B23: Tab nests a list line, Shift+Tab takes it back, and off a list Tab keeps its meaning', () => {

@@ -170,7 +170,8 @@ describe('MarkdownField', () => {
         expect(outer).toHaveBeenCalledTimes(1);
         // The keyboard is left on the field, not on the page: inside a dialog the next Esc is the dialog's.
         expect(document.activeElement?.contains(screen.getByText(/- one/))).toBe(true);
-        expect(save).toHaveBeenCalledWith('- one\n-');
+        // The empty item keeps its gap, so it is still an item when the note is written again.
+        expect(save).toHaveBeenCalledWith('- one\n- ');
     });
 
     it('NOTES-B28: the formatting row is there in the expanded view, and works only while writing', () => {

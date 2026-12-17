@@ -1,4 +1,5 @@
 use laravel::foundation::ApplicationBuilder;
+use laravel::http::middleware::TrimStrings;
 use laravel::{Application, inertia, model};
 
 use crate::config::mail::WORKSPACE_MAILER;
@@ -25,6 +26,9 @@ pub fn configure() -> ApplicationBuilder {
         .with_middleware(|middleware, _| {
             // Production is reached through one reverse proxy on the same host, on a port bound to loopback...
             middleware.trust_proxies(["*"]);
+            // NOTES-B23: a note's content is settled by its action, which keeps the gap after a list
+            // marker that ends it; trimming here would take that gap.
+            middleware.replace(TrimStrings::except(["content"]));
             middleware.web(|web| {
                 web.append(apply_workspace_settings);
                 web.append(inertia::middleware(HandleInertiaRequests));

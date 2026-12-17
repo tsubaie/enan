@@ -356,6 +356,10 @@ fn file_stem(title: &str) -> String {
 }
 
 pub async fn create(user: &User, input: NewNote) -> laravel::Result<Note> {
+    let input = NewNote {
+        content: input.content.as_deref().and_then(markdown::settle),
+        ..input
+    };
     let note_date = match input.note_date {
         Some(date) => date,
         None => today()?,
@@ -418,7 +422,10 @@ pub fn over_tagged(note: &Note, input: &EditNote) -> bool {
 }
 
 /// Whether the edit was saved: `false` means the note has changed since the reader loaded it.
-pub async fn update(user: &User, note: &Note, input: EditNote) -> laravel::Result<bool> {
+pub async fn update(user: &User, note: &Note, mut input: EditNote) -> laravel::Result<bool> {
+    if let Sometimes::Present(content) = &mut input.content {
+        *content = content.as_deref().and_then(markdown::settle);
+    }
     let tags = input.tags.present().map(|tags| distinct(tags));
     let content = match input.content.present() {
         Some(content) => content.as_deref(),

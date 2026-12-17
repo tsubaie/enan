@@ -7,6 +7,17 @@ export type Key = { key: string; code?: string; mod: boolean; shift: boolean };
 // A list marker: indent, bullet or number, the gap after it, and an optional checkbox.
 const LIST = /^([ \t]*)([-*+]|\d+[.)])([ \t]+)(\[[ xX]\][ \t]+)?/u;
 const URL = /^https?:\/\/\S+$/u;
+// A last line that is a list marker and nothing more, perhaps with a checkbox: "-", "1.", "- [ ]".
+const BARE_ITEM = /(?:^|\n)[ \t]*(?:[-*+]|\d+[.)])(?:[ \t]+\[[ xX]\])?$/u;
+// NOTES-B23: the text as it is saved: without the blank lines and spaces around it, except the gap
+// after a list marker that ends it. "- " is an item still to be written, and without the gap Enter
+// and typing no longer treat it as one when the note is written again. The server settles it the
+// same way.
+export function settle(text: string): string {
+    const end = text.trimEnd();
+    const gap = /^[ \t]/u.test(text.slice(end.length)) && BARE_ITEM.test(end);
+    return text.slice(0, end.length + (gap ? 1 : 0)).trimStart();
+}
 function lineAt(text: string, at: number) {
     const start = text.lastIndexOf('\n', at - 1) + 1;
     const stop = text.indexOf('\n', at);

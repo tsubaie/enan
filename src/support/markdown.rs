@@ -4,6 +4,40 @@ use std::sync::LazyLock;
 use comrak::nodes::{Ast, AstNode, Node, NodeValue};
 use comrak::{Arena, Options, format_html, parse_document};
 
+/// NOTES-B23: a note's content as it is kept: without the blank lines and spaces around it, except
+/// the gap after a list marker that ends it. "- " and "- [ ] " are an item still to be written, and
+/// without the gap the editor no longer sees them as one. `None` when nothing is left.
+pub fn settle(content: &str) -> Option<String> {
+    let end = content.trim_end();
+    let gap = content[end.len()..].starts_with([' ', '\t']) && ends_in_marker(end);
+    let kept = content[..end.len() + usize::from(gap)].trim_start();
+
+    (!kept.is_empty()).then(|| kept.to_owned())
+}
+
+/// Whether the last line is a list marker and nothing more: `-`, `*`, `+`, `1.` or `1)`, perhaps
+/// followed by a checkbox.
+fn ends_in_marker(text: &str) -> bool {
+    let line = text
+        .rsplit('\n')
+        .next()
+        .unwrap_or_default()
+        .trim_start_matches([' ', '\t']);
+    let digits = line.len() - line.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    let rest = match digits {
+        0 => line.strip_prefix(['-', '*', '+']),
+        _ => line[digits..].strip_prefix(['.', ')']),
+    };
+
+    match rest {
+        Some("") => true,
+        Some(rest) => {
+            rest.starts_with([' ', '\t']) && matches!(rest.trim_start_matches([' ', '\t']), "[ ]" | "[x]" | "[X]")
+        }
+        None => false,
+    }
+}
+
 /// NOTES-B07: a note's Markdown as HTML that is safe to put in a page. Blocks follow the direction of
 /// their own text and carry their place in the source, so a click on one can open the editor there.
 pub fn render(markdown: &str, mentioned: &[&str]) -> String {
