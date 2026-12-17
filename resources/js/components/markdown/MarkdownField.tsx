@@ -6,7 +6,7 @@ import { cn } from '@/lib/cn';
 import { recordField } from '../RecordTitleField';
 import { Textarea } from '../Textarea';
 import { EditorToolbar } from './EditorToolbar';
-import { applyEdit, editForKey, pasteLink } from './keys';
+import { applyEdit, editForKey, pasteLink, settle } from './keys';
 import { MarkdownView } from './MarkdownView';
 import { roomed, unroomed } from './mentions';
 import { useMentions, type Mentions } from './useMentions';
@@ -55,7 +55,7 @@ export function MarkdownField({
     const names = mentions?.people.map((person) => person.full_name) ?? [];
     // The text as the field holds it: the note's, with room after each mention for its × (`ROOM`).
     const [draft, setDraft] = useState(() => roomed(value, names));
-    const written = unroomed(draft).trim();
+    const written = settle(unroomed(draft));
     const [seen, setSeen] = useState(value);
     const [editing, setEditing] = useState(false);
     // What this field has sent. A saved value that comes back equal to one of them leaves the draft,

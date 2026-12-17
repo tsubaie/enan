@@ -3,6 +3,7 @@ use app::http::handlers::{
     sessions,
 };
 use app::models::{AuditEntry, Note, NoteType, User};
+use app::support::markdown;
 use laravel::str::Uuid;
 use laravel::testing::prelude::*;
 
@@ -115,6 +116,50 @@ async fn notes_b07_a_save_writes_only_the_fields_it_carries_and_history_names_th
         ]
     );
     let _ = NoteType::Other;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn notes_b23_a_note_saved_on_an_empty_item_keeps_the_gap_that_makes_it_one(
+    app: Application,
+) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let note = Note::factory().titled("Agenda").create().await?;
+    let save = |revision: i64, content: serde_json::Value| {
+        app.patch(route!(notes::update, &note).unwrap())
+            .acting_as(&user)
+            .json(json!({"revision": revision, "content": content}))
+    };
+
+    save(1, json!("- one\n- ")).await.assert_redirect();
+    let saved = reloaded(&note).await?.content;
+    assert_eq!(saved.as_deref(), Some("- one\n- "));
+    // Still an item of the list when it is read.
+    assert_eq!(
+        markdown::render(saved.as_deref().unwrap_or_default(), &[])
+            .matches("<li")
+            .count(),
+        2
+    );
+
+    save(2, json!("\n\nBudget\n- [ ]   \n\n")).await.assert_redirect();
+    assert_eq!(reloaded(&note).await?.content.as_deref(), Some("Budget\n- [ ] "));
+
+    // The spaces around anything else still go, and a note of nothing but spaces is empty.
+    save(3, json!("  Budget  \n")).await.assert_redirect();
+    assert_eq!(reloaded(&note).await?.content.as_deref(), Some("Budget"));
+    save(4, json!(" \n ")).await.assert_redirect();
+    assert_eq!(reloaded(&note).await?.content, None);
+
+    let created = app
+        .post(route!(notes::store)?)
+        .acting_as(&user)
+        .json(json!({"title": "New", "content": "- "}))
+        .await;
+    created.assert_redirect();
+    let new = Note::query().filter(Note::title.eq("New")).first_or_fail().await?;
+    assert_eq!(new.content.as_deref(), Some("- "));
 
     Ok(())
 }
