@@ -120,10 +120,52 @@ async fn admin_b12_a_backup_in_progress_is_not_started_twice(app: Application) -
     queue.assert_pushed_times::<CreateBackup>(1);
     in_progress(true).await?;
 
-    // A run clears the flag even when it fails: here `pg_dump` is missing and so is docker.
+    // The queued run clears the flag even when it fails: here `pg_dump` is missing and so is docker.
     let _processes = process::fake().with("*", process::result().failed_to_start(std::io::ErrorKind::NotFound));
-    app.job(CreateBackup { requested_by: None }).await.assert_failed();
+    app.job(CreateBackup {
+        requested_by: Some(admin.id),
+    })
+    .await
+    .assert_failed();
     in_progress(false).await?;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b12_the_nightly_backup_stands_aside_while_another_is_in_progress(
+    app: Application,
+) -> laravel::Result<()> {
+    assert!(backups::claim().await?, "a backup asked for from the page");
+    let processes = process::fake();
+
+    app.job(CreateBackup { requested_by: None }).await.assert_succeeded();
+
+    processes.assert_nothing_ran();
+    assert!(backups::in_progress().await?, "the other backup still holds its claim");
+    assert_eq!(
+        AuditEntry::query()
+            .filter(AuditEntry::action.eq("backup.created"))
+            .count()
+            .await?,
+        0
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b12_backup_create_refuses_while_a_backup_is_in_progress(app: Application) -> laravel::Result<()> {
+    assert!(backups::claim().await?, "a backup asked for from the page");
+    let processes = process::fake();
+
+    app.command("backup:create")
+        .await
+        .assert_exit_code(1)
+        .assert_error_output_contains("already in progress");
+
+    processes.assert_nothing_ran();
+    assert!(backups::in_progress().await?, "the other backup still holds its claim");
 
     Ok(())
 }

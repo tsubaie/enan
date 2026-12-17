@@ -13,10 +13,21 @@ pub struct CreateBackup {
     pub requested_by: Option<Uuid>,
 }
 
-#[job]
+/// ADMIN-B12: one backup at a time. A nightly run isn't queued while a backup is queued or running.
+#[job(unique_for = 1.hours())]
 impl CreateBackup {
     pub async fn handle(self) -> laravel::Result<()> {
-        backups::claim().await?;
+        // "Create backup" claims the run before it queues the job. The nightly run claims its own
+        // and stands aside while another backup holds the claim.
+        if self.requested_by.is_none() && !backups::claim().await? {
+            return Ok(());
+        }
+
+        self.run().await
+    }
+
+    /// Writes the backup for a run already claimed, and releases the claim even when it fails.
+    pub async fn run(self) -> laravel::Result<()> {
         let written = self.write().await;
 
         written.and(backups::finished().await)
