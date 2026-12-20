@@ -18,18 +18,12 @@ pub struct MailServer {
     pub allow_private: bool,
 }
 
-/// ADMIN-B02 and ADMIN-B12: what only the operator of the server sets.
+/// ADMIN-B02 and ADMIN-B54: what only the operator of the server sets.
 #[derive(Clone, Section)]
 pub struct Operations {
     /// `/recovery` exists only while this is set.
     #[env("RECOVERY_TOKEN")]
     pub recovery_token: Option<String>,
-    /// Where backups are written, beside the database by default.
-    #[env("BACKUP_DIR", default = "storage/app/backups")]
-    pub backup_dir: String,
-    /// ADMIN-B51: the install's own Arabic faces. Empty or missing means Noto Sans Arabic.
-    #[env("FONTS_DIR", default = "storage/app/fonts")]
-    pub fonts_dir: String,
     /// ADMIN-B54: the release and the commit the image was built from; the image's build sets both.
     #[env("ENAN_VERSION")]
     pub version: Option<String>,

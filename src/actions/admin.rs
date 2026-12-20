@@ -39,7 +39,7 @@ pub struct Overview {
 pub async fn overview() -> laravel::Result<Overview> {
     let today = crate::support::tasks::today()?;
     let overdue_before = crate::support::tasks::overdue_before(today, crate::support::tasks::past_cutoff()?);
-    let backup_rows = backups::rows(&backups::dir());
+    let backup_rows = backups::rows(&backups::dir()?);
 
     let (active_members, admin_members, mail, open_tasks, overdue_tasks, live_notes) = task::try_join!(
         User::query().filter(User::is_active.eq(true)).count(),

@@ -1,5 +1,7 @@
+use app::config::filesystems::FONTS_DISK;
 use app::http::handlers::fonts;
 use app::support::fonts::{css, face};
+use laravel::storage;
 use laravel::testing::prelude::*;
 
 #[test]
@@ -40,10 +42,21 @@ fn admin_b51_the_stylesheet_puts_the_faces_in_front_of_noto() {
 
 #[laravel::test]
 async fn admin_b51_fonts_are_public_and_nothing_else_is_served(app: Application) -> laravel::Result<()> {
+    let disk = storage::fake(FONTS_DISK)?;
+    disk.put("text-400.woff2", b"fake-woff2-bytes".as_slice()).await?;
+    disk.put("secret.txt", "do not serve").await?;
+
     app.get(route!(fonts::show, "faces.css")?)
         .await
         .assert_ok()
-        .assert_header("content-type", "text/css; charset=utf-8");
+        .assert_header("content-type", "text/css; charset=utf-8")
+        .assert_see("/fonts/text-400.woff2");
+    app.get(route!(fonts::show, "text-400.woff2")?)
+        .await
+        .assert_ok()
+        .assert_header("content-type", "font/woff2")
+        .assert_header("cache-control", "public, max-age=86400");
+    app.get(route!(fonts::show, "text-700.woff2")?).await.assert_status(404);
     app.get(route!(fonts::show, "secret.txt")?).await.assert_status(404);
     app.get(route!(fonts::show, "text-150.woff2")?).await.assert_status(404);
 

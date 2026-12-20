@@ -11,11 +11,12 @@ pub async fn index(user: Authenticated<User>, request: Request) -> laravel::Resu
     user.authorize(BackupPolicy::view_any, ()).await?;
 
     let in_progress = backups::in_progress().await?;
+    let rows = backups::rows(&backups::dir()?);
 
     Ok(inertia::render(
         "admin/Backups",
         props! {
-            backups => backups::rows(&backups::dir()),
+            backups => rows,
             in_progress => in_progress,
             messages => Locale::of(&request).messages(&["common", "admin", "errors"]),
         },
@@ -45,7 +46,7 @@ pub async fn store(user: Authenticated<User>) -> laravel::Result<Redirect> {
 pub async fn destroy(user: Authenticated<User>, Params(backup): Params<String>) -> laravel::Result<Redirect> {
     user.authorize(BackupPolicy::delete, ()).await?;
 
-    if !backups::delete(&user, &backups::dir(), &backup).await? {
+    if !backups::delete(&user, &backups::dir()?, &backup).await? {
         laravel::abort!(404);
     }
 

@@ -8,7 +8,7 @@ use crate::models::{BackupPolicy, User};
 pub async fn show(user: Authenticated<User>, Params(backup): Params<String>) -> laravel::Result<Download> {
     user.authorize(BackupPolicy::download, ()).await?;
 
-    let Some(bytes) = backups::archive(&user, &backups::dir(), &backup).await? else {
+    let Some(bytes) = backups::archive(&user, &backups::dir()?, &backup).await? else {
         laravel::abort!(404);
     };
 
