@@ -24,14 +24,15 @@ Put reusable components in `resources/js/components/`, layouts in `resources/js/
 - Pass only the props the page needs—avoid dumping sensitive columns (like password hashes or tokens) into serialized props.
 - Use `HandleInertiaRequests::share` for shared props, such as an authenticated user summary or the app name.
 - For a one-time message after a form submission, call `inertia::flash` before returning the redirect. Read the message from `usePage().flash` and check its type before rendering it, for example with `typeof toast === 'string'`.
-- The starter's `props.status` comes from session flash, such as a notice set with `Redirect::with` before Inertia middleware runs. See `inertia.md#expired-pages` in the installed docs for that pattern.
+- CSRF mismatches return `403` with `laravel::http::middleware::TokenMismatch` and header `X-CSRF-Error: token-mismatch` (not `419`). Handle expired pages either by listening for `httpException` on the client when `headers['x-csrf-error'] === 'token-mismatch'` or by rendering `TokenMismatch` on the server; see `inertia.md#expired-pages` in the installed docs.
+- The starter's `props.status` comes from session flash, such as a notice set with `Redirect::with` before Inertia middleware runs.
 - Return `redirect!(...)` or `Redirect::to(...)` after `POST`/`PUT`/`PATCH`/`DELETE` handlers so Inertia follows the redirect cleanly. Validation errors automatically redirect back with errors attached to the form.
 
 ## React, Inertia v3 & Tailwind v4 Conventions
 
 - Type every page component's props explicitly to match the Rust `props! { ... }` payload.
 - Always use Inertia's `<Link>` component (not `<a>` tags) for internal links so navigation stays client-side.
-- Prefer Inertia's `<Form>` component from `@inertiajs/react` for form submissions (it handles CSRF, validation errors, `processing`, and resets cleanly). Use `useForm` only when you need programmatic control, and never submit raw `<form>` elements without Inertia.
+- Prefer Inertia's `<Form>` component from `@inertiajs/react` for form submissions (it handles CSRF, validation errors, `processing`, and resets cleanly). Use `useForm` only when you need programmatic control (or live field validation with Laravel Precognition routes marked `.precognitive()`), and never submit raw `<form>` elements without Inertia.
 - Always handle the initial `undefined` state with a loading or skeleton state when rendering deferred props.
 - Configure Tailwind CSS v4 theme tokens in `resources/css/app.css` with `@import "tailwindcss";` and `@theme` (do not create a `tailwind.config.js`). Avoid deprecated v3 utilities (`bg-opacity-*` → `bg-blue-500/50`, `flex-shrink-*` → `shrink-*`, `flex-grow-*` → `grow-*`), prefer `gap-*` over margins for spacing between siblings, and match existing `dark:` variants if the app supports dark mode.
 - If SSR is enabled, keep initial server and client renders identical—pass timestamps, locale, or random values from Rust props, or initialize browser-only state inside `useEffect`.

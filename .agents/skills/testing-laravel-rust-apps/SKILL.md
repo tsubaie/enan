@@ -30,6 +30,7 @@ Put feature tests in `tests/` organized by resource (e.g., `tests/posts.rs`, `te
 Each test gets an isolated `Application` and (with `refresh_database()` in `src/testing.rs`) an isolated database that rolls back automatically.
 
 ```rust
+use app::http::handlers::posts;
 use app::jobs::ProcessPost;
 use app::mail::PostPublished;
 use app::models::{Post, User};
@@ -42,7 +43,7 @@ async fn users_can_create_a_post(app: Application) -> laravel::Result<()> {
     let queue = queue::fake();
     let mail = mail::fake();
 
-    app.post("/posts")
+    app.post(route!(posts::store)?)
         .acting_as(&user)
         .form([
             ("title", "Hello World"),
@@ -58,7 +59,7 @@ async fn users_can_create_a_post(app: Application) -> laravel::Result<()> {
     .await;
 
     queue.assert_pushed_where::<ProcessPost>(|job| job.post.title == "Hello World");
-    mail.assert_queued_where::<PostPublished>(|m| m.has_to(&user.email));
+    mail.assert_queued_to::<PostPublished>(&user);
 
     Ok(())
 }
@@ -66,11 +67,12 @@ async fn users_can_create_a_post(app: Application) -> laravel::Result<()> {
 
 ### Request Helpers
 
-- Route URLs: `route!(posts::show, &post)?` and `.assert_redirect_to(route!(posts::index)?)` (available via `laravel::testing::prelude::*`, avoiding hardcoded path strings).
-- Web / Inertia forms: `.form([("key", "value")])` (validation failures redirect back with session errors).
+- Route URLs & redirects: `route!(posts::show, &post)?`, `.assert_redirect_to(route!(posts::index)?)`, or `.assert_redirect_to_route(posts::index, ())` (available via `laravel::testing::prelude::*`, avoiding hardcoded path strings).
+- Web / Inertia forms: `.form([("key", "value")])` (validation failures redirect back with session errors). For Precognition live-validation routes, send the `Precognition-Validate-Only` header and assert with `.assert_successful_precognition()`.
 - JSON APIs: `.json(json!({ ... }))` (sets `Accept: application/json`).
 - Auth: `.acting_as(&user)` for session auth; `.token("...")` for bearer tokens.
-- Inertia assertions: `.assert_inertia().component("Posts/Index").has("posts")` (see `docs/inertia.md#testing-pages`).
+- HTML & text assertions: `.assert_see_text(...)`, `.assert_dont_see_text(...)`, `.assert_see_text_in_order(&[..])` (ignoring tags and decoding entities), and `.assert_see_html(...)` / `.assert_dont_see_html(...)` for verbatim markup.
+- Inertia assertions: `.assert_inertia().component("Posts/Index").has("posts")` (see `docs/inertia.md#testing-pages`, including `.flash(...)`, `.has_flash(...)`, and `.page().flash`).
 - Database assertions: `app.assert_database_has`, `assert_database_missing`, `assert_database_count`, `assert_model_exists`, `assert_model_missing`, or query the model directly and use `assert_eq!`.
 
 ## 2. Database, Factories & Seeders
@@ -86,8 +88,8 @@ Always bind the fake handle to a named variable—never `let _ = mail::fake();`,
 
 | Subsystem | Fake |
 | --- | --- |
-| Queues | `let queue = queue::fake();` |
-| Mail | `let mail = mail::fake();` |
+| Queues | `let queue = queue::fake();` (`assert_pushed*`, `assert_batched`, `assert_batched_job*`) |
+| Mail | `let mail = mail::fake();` (`assert_sent_to`, `assert_queued_to`, `assert_sent_where`, `assert_queued_where`) |
 | Notifications | `let notifications = notification::fake();` |
 | Events | `let events = event::fake();` |
 | HTTP client | `let http = client::fake();` |

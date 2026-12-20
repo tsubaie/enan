@@ -456,21 +456,25 @@ async fn access_i01_b02_b04_tasks_enforce_created_assigned_hidden_and_source_not
 
     // ACCESS-B04 & ACCESS-I07: private source_note is redacted (`null`), visible source_note is shown;
     // assigned task has can_edit=false & can_delete=false; own task has can_edit=true & can_delete=true.
-    app.get(format!("/tasks?panel={}", assigned_private_source.id))
-        .acting_as(&member)
-        .await
-        .assert_inertia()
-        .equals("detail.can_edit", false)
-        .equals("detail.can_delete", false)
-        .equals("detail.source_note", serde_json::Value::Null)
-        .equals("detail.subtasks.0.can_edit", true)
-        .equals("detail.subtasks.0.can_delete", true);
-    app.get(format!("/tasks?panel={}", assigned_shared_source.id))
+    app.get(format!(
+        "{}?panel={}",
+        route!(tasks::index)?,
+        assigned_private_source.id
+    ))
+    .acting_as(&member)
+    .await
+    .assert_inertia()
+    .equals("detail.can_edit", false)
+    .equals("detail.can_delete", false)
+    .equals("detail.source_note", serde_json::Value::Null)
+    .equals("detail.subtasks.0.can_edit", true)
+    .equals("detail.subtasks.0.can_delete", true);
+    app.get(format!("{}?panel={}", route!(tasks::index)?, assigned_shared_source.id))
         .acting_as(&member)
         .await
         .assert_inertia()
         .equals("detail.source_note.title", "Team Sync");
-    app.get(format!("/tasks?panel={}", own.id))
+    app.get(format!("{}?panel={}", route!(tasks::index)?, own.id))
         .acting_as(&member)
         .await
         .assert_inertia()
@@ -766,7 +770,7 @@ async fn access_b05_kpis_enforce_visibility_auto_ownership_and_creator_or_admin_
         .assert_forbidden();
 
     // Assigned KPI detail marks definition and targets read-only and hides delete.
-    app.get(format!("/kpis?panel={}", owned.id))
+    app.get(format!("{}?panel={}", route!(kpis::index)?, owned.id))
         .acting_as(&owner_user)
         .await
         .assert_inertia()
@@ -775,7 +779,7 @@ async fn access_b05_kpis_enforce_visibility_auto_ownership_and_creator_or_admin_
         .equals("detail.can_set_targets", false);
 
     // Non-owner member (even with `all` scope) CANNOT set targets on someone else's owned KPI.
-    app.get(format!("/kpis?panel={}", owned.id))
+    app.get(format!("{}?panel={}", route!(kpis::index)?, owned.id))
         .acting_as(&all_member)
         .await
         .assert_inertia()
@@ -804,7 +808,7 @@ async fn access_b05_kpis_enforce_visibility_auto_ownership_and_creator_or_admin_
         .first_or_fail()
         .await?;
     assert_eq!(mine.owner_id, Some(owner_person.id));
-    app.get(format!("/kpis?panel={}", mine.id))
+    app.get(format!("{}?panel={}", route!(kpis::index)?, mine.id))
         .acting_as(&owner_user)
         .await
         .assert_inertia()
@@ -880,7 +884,7 @@ async fn access_b06_notes_restrict_participants_to_content_and_hide_unrelated_no
         .assert_not_found();
 
     // Mentioned participant CAN export, toggle checklist items, and edit content ONLY.
-    app.get(format!("/notes?panel={}", shared.id))
+    app.get(format!("{}?panel={}", route!(notes::index)?, shared.id))
         .acting_as(&member)
         .await
         .assert_inertia()
@@ -1281,7 +1285,7 @@ async fn access_i01_hidden_records_are_not_found_before_input_is_validated(app: 
         ("DELETE", route!(note_archives::destroy, &note)?),
         ("POST", route!(note_restorations::store, &note)?),
         ("POST", route!(note_tasks::store, &note)?),
-        ("PATCH", format!("/notes/{}/checklist-items/0", note.id)),
+        ("PATCH", route!(note_checklist_items::update, &note, 0)?),
         ("PATCH", route!(kpis::update, &kpi)?),
         ("DELETE", route!(kpis::destroy, &kpi)?),
         ("POST", route!(kpi_restorations::store, &kpi)?),

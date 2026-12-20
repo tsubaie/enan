@@ -181,4 +181,4 @@ Keep scheduled task callbacks thin: point the scheduler at a job or a plain asyn
 - Pass readable duration helpers like `5.minutes()`, `30.seconds()`, `24.hours()`.
 - Optional framework capabilities (`database-postgres`, `database-sqlite`, `database-mysql`, `redis`, `sqs`, `s3`, `ses`, `opentelemetry`) are Cargo features on `laravel-rust` in `Cargo.toml`. Check `Cargo.toml` before using an optional driver.
 - Keep `[lib] name = "app"` in `Cargo.toml`; tests import application types from `app::*`.
-- Register routes, middleware, auth guards, migrations, scheduled tasks, and providers in `src/app.rs`.
+- Register routes, middleware, auth guards, migrations, and providers in `src/app.rs` (scheduled tasks are auto-discovered via `#[schedule::tasks]` in `src/console/mod.rs`).

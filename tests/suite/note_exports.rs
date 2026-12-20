@@ -33,11 +33,11 @@ async fn notes_b29_a_note_downloads_as_a_pdf_and_as_a_word_file_named_after_it(
     pdf.assert_ok()
         .assert_header("content-type", "application/pdf")
         .assert_download("محضر  المجلس الربع الرابع.pdf");
-    assert!(pdf.text().starts_with("%PDF-"));
+    assert!(pdf.bytes().starts_with(b"%PDF-"));
 
     let word = app.get(export(&note, "docx")?).acting_as(&user).await;
     word.assert_ok().assert_download("محضر  المجلس الربع الرابع.docx");
-    assert!(word.text().starts_with("PK"));
+    assert!(word.bytes().starts_with(b"PK"));
 
     Ok(())
 }

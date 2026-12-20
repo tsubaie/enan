@@ -1,5 +1,6 @@
 use app::http::handlers::{
-    committee_decisions, committee_members, committee_restorations, committees, search, sessions,
+    committee_decision_tasks, committee_decisions, committee_members, committee_restorations, committees, search,
+    sessions,
 };
 use app::models::{
     AuditEntry, Committee, CommitteeDecision, CommitteeMember, CommitteeMemberRole, DecisionStatus, Note, Task,
@@ -47,25 +48,25 @@ async fn comm_b08_a_guest_is_sent_to_sign_in(app: Application) -> laravel::Resul
         .form([("name", "Tariq")])
         .await
         .assert_redirect_to(route!(sessions::create)?);
-    app.patch(format!("/committees/{}/members/{}", committee.id, member.id))
+    app.patch(route!(committee_members::update, &committee, &member)?)
         .form([("revision", "1"), ("role", "secretary")])
         .await
         .assert_redirect_to(route!(sessions::create)?);
-    app.delete(format!("/committees/{}/members/{}", committee.id, member.id))
+    app.delete(route!(committee_members::destroy, &committee, &member)?)
         .await
         .assert_redirect_to(route!(sessions::create)?);
     app.post(route!(committee_decisions::store, &committee)?)
         .form([("title", "Adopt charter")])
         .await
         .assert_redirect_to(route!(sessions::create)?);
-    app.patch(format!("/committees/{}/decisions/{}", committee.id, decision.id))
+    app.patch(route!(committee_decisions::update, &committee, &decision)?)
         .form([("revision", "1"), ("status", "implemented")])
         .await
         .assert_redirect_to(route!(sessions::create)?);
-    app.delete(format!("/committees/{}/decisions/{}", committee.id, decision.id))
+    app.delete(route!(committee_decisions::destroy, &committee, &decision)?)
         .await
         .assert_redirect_to(route!(sessions::create)?);
-    app.post(format!("/committees/{}/decisions/{}/tasks", committee.id, decision.id))
+    app.post(route!(committee_decision_tasks::store, &committee, &decision)?)
         .form([("title", "Execute budget")])
         .await
         .assert_redirect_to(route!(sessions::create)?);
@@ -115,14 +116,14 @@ async fn comm_b08_free_text_members_add_update_remove_and_duplicate_check(app: A
         .await?;
 
     // Update role inline.
-    app.patch(format!("/committees/{}/members/{}", committee.id, advisor.id))
+    app.patch(route!(committee_members::update, &committee, &advisor)?)
         .acting_as(&admin)
         .json(json!({ "revision": advisor.revision, "role": "secretary" }))
         .await
         .assert_redirect();
 
     // Stale revision is refused.
-    app.patch(format!("/committees/{}/members/{}", committee.id, advisor.id))
+    app.patch(route!(committee_members::update, &committee, &advisor)?)
         .acting_as(&admin)
         .json(json!({ "revision": 99, "role": "member" }))
         .await
@@ -144,7 +145,7 @@ async fn comm_b08_free_text_members_add_update_remove_and_duplicate_check(app: A
     assert_eq!(inertia.prop("detail.members.1.role"), Some(&json!("secretary")));
 
     // Remove and re-add cleanly.
-    app.delete(format!("/committees/{}/members/{}", committee.id, advisor.id))
+    app.delete(route!(committee_members::destroy, &committee, &advisor)?)
         .acting_as(&admin)
         .await
         .assert_redirect();
@@ -220,7 +221,7 @@ async fn comm_b09_decisions_log_auto_code_tasks_search_and_status(app: Applicati
         .assert_redirect();
 
     // Spawn a follow-up task linked to the first decision.
-    app.post(format!("/committees/{}/decisions/{}/tasks", committee.id, first.id))
+    app.post(route!(committee_decision_tasks::store, &committee, &first)?)
         .acting_as(&admin)
         .form([("title", "Complete legal review")])
         .await
@@ -276,7 +277,7 @@ async fn comm_b09_decisions_log_auto_code_tasks_search_and_status(app: Applicati
     );
 
     // Update decision status to implemented.
-    app.patch(format!("/committees/{}/decisions/{}", committee.id, first.id))
+    app.patch(route!(committee_decisions::update, &committee, &first)?)
         .acting_as(&admin)
         .json(json!({ "revision": first.revision, "status": "implemented" }))
         .await
@@ -286,7 +287,7 @@ async fn comm_b09_decisions_log_auto_code_tasks_search_and_status(app: Applicati
     assert_eq!(updated.status, DecisionStatus::Implemented);
 
     // Delete decision (soft-delete).
-    app.delete(format!("/committees/{}/decisions/{}", committee.id, updated.id))
+    app.delete(route!(committee_decisions::destroy, &committee, &updated)?)
         .acting_as(&admin)
         .await
         .assert_redirect();
@@ -464,7 +465,7 @@ async fn comm_b09_private_source_note_is_redacted_cross_committee_note_refused_a
     );
 
     // Scoped viewer spawning a follow-up task does NOT inherit the hidden source_note_id (Finding 2).
-    app.post(format!("/committees/{}/decisions/{}/tasks", committee.id, decision.id))
+    app.post(route!(committee_decision_tasks::store, &committee, &decision)?)
         .acting_as(&scoped)
         .form([("title", "Scoped follow-up")])
         .await
@@ -477,7 +478,7 @@ async fn comm_b09_private_source_note_is_redacted_cross_committee_note_refused_a
     assert_eq!(task.source_note_id, None);
 
     // Soft-delete the decision and travel past retention: trash purge must wait while `task` links to it (Finding 3).
-    app.delete(format!("/committees/{}/decisions/{}", committee.id, decision.id))
+    app.delete(route!(committee_decisions::destroy, &committee, &decision)?)
         .acting_as(&admin)
         .await
         .assert_redirect();
