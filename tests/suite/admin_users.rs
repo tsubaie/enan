@@ -13,13 +13,11 @@ async fn session_elsewhere(owner: &User) -> laravel::Result<()> {
 
 /// The temporary password the Members page was handed after a write, as the page reads it.
 fn temporary_password(page: &TestResponse) -> String {
-    let html = page.text();
-    let (_, rest) = html.split_once(r#"type="application/json">"#).expect("an Inertia page");
-    let (data, _) = rest.split_once("</script>").expect("the page's data");
-    let data: serde_json::Value = serde_json::from_str(data).expect("the page's data as JSON");
-
-    data["flash"]["temporary_password"]
-        .as_str()
+    page.assert_inertia()
+        .page()
+        .flash
+        .get("temporary_password")
+        .and_then(|value| value.as_str())
         .expect("the page was handed a temporary password")
         .to_owned()
 }

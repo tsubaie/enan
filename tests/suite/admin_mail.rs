@@ -178,7 +178,7 @@ async fn admin_b61_the_test_message_goes_to_the_administrator_who_asked(app: App
         .await
         .assert_redirect_back_without_errors();
 
-    mail.assert_sent_where::<TestMessage>(|sent| sent.has_to(&admin.email));
+    mail.assert_sent_to::<TestMessage>(&admin.email);
 
     Ok(())
 }
