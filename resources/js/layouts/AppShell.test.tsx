@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useCallback, type ComponentPropsWithRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
@@ -7,6 +7,15 @@ import en from '../../lang/en.json';
 import { AppShell, useShellPoll } from './AppShell';
 
 type PollOptions = { only: string[]; reset?: string[] };
+
+type HttpExceptionEvent = {
+    detail: { response: { status: number; headers: Record<string, string> } };
+    preventDefault: () => void;
+};
+
+const listeners = vi.hoisted(() => ({
+    httpException: new Set<(event: HttpExceptionEvent) => void>(),
+}));
 
 const poll = vi.hoisted(() => ({
     interval: 0,
@@ -18,7 +27,13 @@ vi.mock('@/entity/adapter/useBreakpoint', () => ({ useBreakpoint: () => true }))
 vi.mock('@inertiajs/react', () => ({
     Link: (props: ComponentPropsWithRef<'a'>) => <a {...props} />,
     router: {
-        on: () => () => {},
+        on: (name: string, listener: (event: HttpExceptionEvent) => void) => {
+            if (name === 'httpException') {
+                listeners.httpException.add(listener);
+                return () => listeners.httpException.delete(listener);
+            }
+            return () => {};
+        },
         reload: vi.fn(),
         visit: vi.fn(),
     },
@@ -46,6 +61,7 @@ afterEach(() => {
     cleanup();
     poll.interval = 0;
     poll.options = null;
+    listeners.httpException.clear();
 });
 
 function PollingPage({ listProp, firstPageOnly }: { listProp: string; firstPageOnly: boolean }) {
@@ -125,4 +141,33 @@ it('NOTIF-B04: the top bar keeps unread notifications and the named account avai
     const bar = within(screen.getByRole('banner'));
     expect(bar.getByRole('button', { name: 'Notifications, one unread' })).toBeTruthy();
     expect(bar.getByRole('button', { name: 'Account, Ali' }).textContent).toContain('Ali');
+});
+
+it('shows a toast notice and cancels Inertia modal on CSRF token mismatch, ignoring other 403s', () => {
+    render(
+        <AppShell>
+            <p>Home</p>
+        </AppShell>,
+    );
+
+    const otherPrevent = vi.fn();
+    act(() => {
+        for (const listener of listeners.httpException) {
+            listener({ detail: { response: { status: 403, headers: {} } }, preventDefault: otherPrevent });
+        }
+    });
+    expect(otherPrevent).not.toHaveBeenCalled();
+
+    const csrfPrevent = vi.fn();
+    act(() => {
+        for (const listener of listeners.httpException) {
+            listener({
+                detail: { response: { status: 403, headers: { 'x-csrf-error': 'token-mismatch' } } },
+                preventDefault: csrfPrevent,
+            });
+        }
+    });
+    expect(csrfPrevent).toHaveBeenCalledTimes(1);
+    const notices = screen.getByRole('region', { name: en.common.notices });
+    expect(within(notices).getByText(en.errors.expired)).toBeTruthy();
 });

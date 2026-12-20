@@ -11,11 +11,14 @@ use crate::support::settings::{ARABIC_NUMERALS, NAME, TASKS_VIEW, THEME, TIMEZON
 /// ADMIN-B07: what every page needs of the settings is read once a request, in one query, so
 /// "today" follows the workspace's time zone at once wherever it is asked for.
 #[middleware]
-pub async fn apply_workspace_settings(auth: Auth<User>, request: Request, next: Next) -> laravel::Result<Response> {
-    let member = auth.user().await?;
+pub async fn apply_workspace_settings(
+    member: Option<Authenticated<User>>,
+    request: Request,
+    next: Next,
+) -> laravel::Result<Response> {
     let keys = [TIMEZONE, NAME, WALLPAPER, TASKS_VIEW, ARABIC_NUMERALS];
 
-    for (key, value) in settings::for_request(&keys, member.as_ref()).await? {
+    for (key, value) in settings::for_request(&keys, member.as_deref()).await? {
         // A null is "not chosen" (the tasks view is then worked out), which is the same as no value.
         if !value.is_null()
             && let Some(key) = keys.iter().chain(&[THEME, USER_NUMERALS]).find(|known| **known == key)

@@ -8,7 +8,7 @@ use crate::actions::tasks::Write;
 use crate::models::{Task, TaskPolicy, User};
 
 #[laravel::input]
-#[validate(authenticated)]
+#[validate(authorize(TaskPolicy::view, route))]
 pub struct SnoozeTask {
     #[validate(required)]
     pub revision: i64,
@@ -17,7 +17,7 @@ pub struct SnoozeTask {
 }
 
 #[laravel::input]
-#[validate(authenticated)]
+#[validate(authorize(TaskPolicy::view, route))]
 pub struct UnsnoozeTask {
     #[validate(required)]
     pub revision: i64,

@@ -37,7 +37,7 @@ pub struct NewUser {
 }
 
 #[laravel::input]
-#[validate(authenticated)]
+#[validate(authorize(UserPolicy::update, route))]
 pub struct EditUser {
     #[validate(required)]
     pub revision: i64,
@@ -95,8 +95,6 @@ pub async fn update(
     member: User,
     Valid(input): Valid<EditUser>,
 ) -> laravel::Result<Redirect> {
-    user.authorize(UserPolicy::update, &member).await?;
-
     refused(
         actions::users::update(
             &user,

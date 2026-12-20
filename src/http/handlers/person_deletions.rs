@@ -5,7 +5,7 @@ use crate::actions;
 use crate::models::{PersonPolicy, User};
 
 #[laravel::input]
-#[validate(authenticated)]
+#[validate(authorize(PersonPolicy::delete_any))]
 pub struct DeletePeople {
     #[validate(required)]
     pub op: Uuid,
@@ -14,8 +14,6 @@ pub struct DeletePeople {
 }
 
 pub async fn store(user: Authenticated<User>, Valid(input): Valid<DeletePeople>) -> laravel::Result<Redirect> {
-    user.authorize(PersonPolicy::delete_any, ()).await?;
-
     actions::people::delete_many(&user, input.op, &input.ids).await?;
 
     Ok(Redirect::back())

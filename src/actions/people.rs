@@ -55,7 +55,7 @@ pub struct NewPerson {
 }
 
 #[laravel::input(fills = Person)]
-#[validate(authenticated)]
+#[validate(authorize(PersonPolicy::update, route))]
 pub struct EditPerson {
     #[fill(skip)]
     #[validate(required)]

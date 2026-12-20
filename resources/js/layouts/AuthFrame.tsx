@@ -1,6 +1,6 @@
-import { Link, usePage } from '@inertiajs/react';
+import { Link, router, usePage } from '@inertiajs/react';
 import { ShieldCheck } from 'lucide-react';
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { IntlProvider, useTranslations } from 'use-intl';
 
 import { LanguageToggle } from '@/components/LanguageToggle';
@@ -9,6 +9,7 @@ import { forgetReturnNames } from '@/entity/adapter/useReturnTo';
 import { intlLocale } from '@/lib/format';
 import { useDocumentLanguage } from '@/lib/useDocumentLanguage';
 import { useLanguageChoice } from '@/lib/useLanguageChoice';
+import { useTokenExpired } from '@/lib/useTokenExpired';
 import type { SharedProps } from '@/types/shared';
 
 // Ported from Enan's AuthFrame: the sign-in pages sit on the canvas, with a
@@ -30,8 +31,13 @@ export function AuthFrame({ children }: { children: ReactNode }) {
 function Frame({ children }: { children: ReactNode }) {
     const t = useTranslations('auth');
     const common = useTranslations('common');
+    const errors = useTranslations('errors');
     const { locale } = usePage<SharedProps>().props;
     const { pending, choose } = useLanguageChoice();
+    const [expired, setExpired] = useState(false);
+
+    useTokenExpired(() => setExpired(true));
+    useEffect(() => router.on('navigate', () => setExpired(false)), []);
 
     return (
         <div className="auth-page relative grid min-h-dvh place-items-center px-4 pt-[calc(env(safe-area-inset-top)+5rem)] pb-[calc(env(safe-area-inset-bottom)+2.5rem)] sm:py-16">
@@ -58,6 +64,11 @@ function Frame({ children }: { children: ReactNode }) {
                             <span className="text-xs font-normal text-text-muted">{common('tagline')}</span>
                         </span>
                     </Link>
+                    {expired && (
+                        <p role="status" className="mb-4 text-sm text-danger">
+                            {errors('expired')}
+                        </p>
+                    )}
                     {children}
                     <p className="mt-6 flex items-center justify-center gap-2 text-center text-xs text-text-muted">
                         <ShieldCheck className="size-4 shrink-0" aria-hidden={true} />

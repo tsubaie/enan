@@ -5,7 +5,7 @@ use crate::actions;
 use crate::models::{NotePolicy, User};
 
 #[laravel::input]
-#[validate(authenticated)]
+#[validate(authorize(NotePolicy::delete_any))]
 pub struct DeleteNotes {
     #[validate(required)]
     pub op: Uuid,
@@ -14,8 +14,6 @@ pub struct DeleteNotes {
 }
 
 pub async fn store(user: Authenticated<User>, Valid(input): Valid<DeleteNotes>) -> laravel::Result<Redirect> {
-    user.authorize(NotePolicy::delete_any, ()).await?;
-
     actions::notes::delete_many(&user, input.op, &input.ids).await?;
 
     Ok(Redirect::back())

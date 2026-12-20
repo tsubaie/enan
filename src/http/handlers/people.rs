@@ -12,7 +12,7 @@ use crate::support::people::PersonView;
 use crate::support::tasks::today;
 
 #[laravel::input]
-#[validate(authenticated)]
+#[validate(authorize(PersonPolicy::delete, route))]
 pub struct DeletePerson {
     #[validate(required)]
     pub revision: i64,
@@ -111,8 +111,6 @@ pub async fn update(
     person: Person,
     Valid(input): Valid<EditPerson>,
 ) -> laravel::Result<Redirect> {
-    user.authorize(PersonPolicy::update, &person).await?;
-
     saved(actions::people::update(&user, &person, input).await?)
 }
 
@@ -121,8 +119,6 @@ pub async fn destroy(
     person: Person,
     Valid(input): Valid<DeletePerson>,
 ) -> laravel::Result<Redirect> {
-    user.authorize(PersonPolicy::delete, &person).await?;
-
     saved(actions::people::delete(&user, &person, input.revision, input.op).await?)
 }
 

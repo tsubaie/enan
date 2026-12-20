@@ -9,7 +9,7 @@ use crate::actions::tasks::Grouping;
 use crate::models::{TaskPolicy, User};
 
 #[laravel::input]
-#[validate(authenticated)]
+#[validate(authorize(TaskPolicy::create))]
 pub struct GroupTasks {
     #[validate(required, max_length(500))]
     pub title: String,
@@ -18,8 +18,6 @@ pub struct GroupTasks {
 }
 
 pub async fn store(user: Authenticated<User>, Valid(input): Valid<GroupTasks>) -> laravel::Result<Redirect> {
-    user.authorize(TaskPolicy::create, ()).await?;
-
     match actions::tasks::group(&user, input.title, &input.ids).await? {
         Grouping::Done(parent) => {
             Ok(redirect!(tasks::index).with_query([("view", "all".to_owned()), ("panel", parent.to_string())]))

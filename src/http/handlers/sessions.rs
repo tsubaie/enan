@@ -72,7 +72,7 @@ pub async fn store(auth: Auth<User>, login: ValidRequest<Login>) -> laravel::Res
 }
 
 pub async fn destroy(auth: Auth<User>, inertia: Inertia) -> laravel::Result<Response> {
-    auth.logout().await?;
+    auth.logout_current_device().await?;
 
     inertia.clear_history();
 
