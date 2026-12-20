@@ -1,4 +1,4 @@
-use laravel::db::IntoExpr;
+use laravel::db::{self, IntoExpr};
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::task;
@@ -118,7 +118,7 @@ async fn search_tasks(user: &User, viewer: Option<ViewerScope>, phrase: &str) ->
     let rows = Task::query()
         .filter(Task::live() & Task::search_text.contains(phrase))
         .filter(Task::directly_visible_to(viewer))
-        .with(Task::committee)
+        .with_where(Task::committee, Committee::live())
         .order_by((!Task::search_text.starts_with(phrase)).into_expr())
         .order_by(Task::updated_at.desc())
         .order_by(Task::id.desc())
@@ -133,7 +133,6 @@ async fn search_tasks(user: &User, viewer: Option<ViewerScope>, phrase: &str) ->
                 .committee
                 .try_loaded()
                 .and_then(Option::as_ref)
-                .filter(|committee| committee.deleted_at.is_none())
                 .map(|committee| committee.name.clone())
                 .or_else(|| task.due_date.map(|date| date.to_string()));
             let panel = task.parent_id.unwrap_or(task.id);
@@ -245,17 +244,12 @@ async fn search_committees(user: &User, viewer: Option<ViewerScope>, phrase: &st
         })
         .collect();
 
-    let visible_committees = Committee::query()
-        .select_column(Committee::id)
-        .filter(Committee::live())
-        .filter(Committee::visible_to(viewer));
     let decisions = CommitteeDecision::query()
-        .filter(
-            CommitteeDecision::live()
-                & CommitteeDecision::search_text.contains(phrase)
-                & CommitteeDecision::committee_id.is_in(visible_committees),
+        .filter(CommitteeDecision::live() & CommitteeDecision::search_text.contains(phrase))
+        .with_required_where(
+            CommitteeDecision::committee,
+            db::all([Some(Committee::live()), Committee::visible_to(viewer)]),
         )
-        .with(CommitteeDecision::committee)
         .order_by((!CommitteeDecision::search_text.starts_with(phrase)).into_expr())
         .order_by(CommitteeDecision::decision_date.desc())
         .order_by(CommitteeDecision::id.desc())

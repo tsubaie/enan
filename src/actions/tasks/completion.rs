@@ -1,5 +1,5 @@
 use laravel::db::{self, Builder};
-use laravel::model::create;
+use laravel::model::{Relation, create};
 use laravel::str::Uuid;
 use laravel::time::{Timestamp, civil::Date};
 
@@ -16,10 +16,7 @@ async fn complete_row(user: &User, task: &Task, revision: i64, alone: bool) -> l
 
     if alone {
         // TASKS-A03 in the write itself, so a subtask added a moment ago still refuses it.
-        row = row.filter(db::raw!(
-            "not exists (select 1 from tasks subtask where subtask.parent_id = tasks.id \
-             and subtask.deleted_at is null and subtask.status <> 'completed')"
-        ));
+        row = row.filter(!Task::subtasks.exists_where(Task::open()));
     }
 
     let completed = row

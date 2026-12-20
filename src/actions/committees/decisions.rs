@@ -1,6 +1,6 @@
 use laravel::auth::Authorizable;
 use laravel::db;
-use laravel::model::{Relation, create};
+use laravel::model::create;
 use laravel::str::Uuid;
 use laravel::time::civil::Date;
 use laravel::validation::Sometimes;
@@ -385,11 +385,12 @@ pub(super) async fn decisions_of(
         .order_by(CommitteeDecision::decision_date.desc())
         .order_by(CommitteeDecision::created_at.desc())
         .order_by(CommitteeDecision::id.desc())
-        .with_count((
-            CommitteeDecision::tasks.query(|tasks| tasks.filter(visible.clone())),
-            CommitteeDecision::completed_tasks.query(|tasks| tasks.filter(visible.clone())),
-        ))
-        .with(CommitteeDecision::source_note.query(|notes| notes.filter(Note::live()).filter(Note::visible_to(scope))))
+        .with_count_where(CommitteeDecision::tasks, visible.clone())
+        .with_count_where(CommitteeDecision::completed_tasks, visible)
+        .with_where(
+            CommitteeDecision::source_note,
+            db::all([Some(Note::live()), Note::visible_to(scope)]),
+        )
         .get()
         .await?;
 

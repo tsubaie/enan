@@ -1,3 +1,4 @@
+use laravel::db;
 use laravel::pagination::Paginator;
 use laravel::str::Uuid;
 use laravel::task;
@@ -63,15 +64,13 @@ pub async fn summary(viewer: Option<ViewerScope>) -> laravel::Result<Home> {
 
 /// HOME-B17: scope the parent before counting and limiting decisions.
 async fn pending_decisions(viewer: Option<ViewerScope>) -> laravel::Result<Section<PendingDecision>> {
-    let visible = Committee::query()
-        .filter(Committee::active())
-        .filter(Committee::visible_to(viewer))
-        .select_column(Committee::id);
     let page = CommitteeDecision::query()
         .filter(CommitteeDecision::live())
         .filter(CommitteeDecision::status.eq(DecisionStatus::PendingImplementation))
-        .filter(CommitteeDecision::committee_id.is_in(visible))
-        .with(CommitteeDecision::committee)
+        .with_required_where(
+            CommitteeDecision::committee,
+            db::all([Some(Committee::active()), Committee::visible_to(viewer)]),
+        )
         .order_by(CommitteeDecision::decision_date)
         .order_by(CommitteeDecision::id)
         .paginate(SHOWN as u64)

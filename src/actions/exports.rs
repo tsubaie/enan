@@ -30,10 +30,13 @@ pub async fn build(actor: &User) -> laravel::Result<Vec<u8>> {
 
 /// Builds a consistent workspace snapshot zip (one JSON file per table + manifest, no secrets).
 pub async fn snapshot_bytes() -> laravel::Result<Vec<u8>> {
+    let nested = db::in_transaction()?;
+
     db::transaction(async |tx| {
-        // In production/local, pin all 14 reads to one REPEATABLE READ snapshot so concurrent writes
-        // cannot break cross-table references. Tests already run inside a single refresh_database transaction.
-        if laravel::config().app.env != laravel::config::app::Environment::Testing {
+        // Pin all reads to one REPEATABLE READ snapshot when opening a fresh transaction so
+        // concurrent writes cannot break cross-table references. Skip inside nested transactions
+        // and under `refresh_database()` (which holds a transparent connection-level transaction).
+        if !nested && laravel::config().app.env != laravel::config::app::Environment::Testing {
             db::query!(tx, "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
                 .statement()
                 .await?;
@@ -42,10 +45,10 @@ pub async fn snapshot_bytes() -> laravel::Result<Vec<u8>> {
         let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
         let mut counts = serde_json::Map::new();
 
-        add_chunked(&mut zip, &mut counts, "users", User::query().order_by(User::id)).await?;
-        add_chunked(&mut zip, &mut counts, "people", Person::query().order_by(Person::id)).await?;
-        add_chunked(&mut zip, &mut counts, "tasks", Task::query().order_by(Task::id)).await?;
-        add_chunked(&mut zip, &mut counts, "notes", Note::query().order_by(Note::id)).await?;
+        add_chunked(&mut zip, &mut counts, "users", User::query()).await?;
+        add_chunked(&mut zip, &mut counts, "people", Person::query()).await?;
+        add_chunked(&mut zip, &mut counts, "tasks", Task::query()).await?;
+        add_chunked(&mut zip, &mut counts, "notes", Note::query()).await?;
         add(
             &mut zip,
             &mut counts,
@@ -54,78 +57,18 @@ pub async fn snapshot_bytes() -> laravel::Result<Vec<u8>> {
                 .select_as::<NotePerson>()
                 .await?,
         )?;
-        add_chunked(
-            &mut zip,
-            &mut counts,
-            "comments",
-            Comment::query().order_by(Comment::id),
-        )
-        .await?;
-        add_chunked(
-            &mut zip,
-            &mut counts,
-            "comment_likes",
-            CommentLike::query().order_by(CommentLike::id),
-        )
-        .await?;
-        add_chunked(
-            &mut zip,
-            &mut counts,
-            "committees",
-            Committee::query().order_by(Committee::id),
-        )
-        .await?;
-        add_chunked(
-            &mut zip,
-            &mut counts,
-            "committee_members",
-            CommitteeMember::query().order_by(CommitteeMember::id),
-        )
-        .await?;
-        add_chunked(
-            &mut zip,
-            &mut counts,
-            "committee_decisions",
-            CommitteeDecision::query().order_by(CommitteeDecision::id),
-        )
-        .await?;
-        add_chunked(
-            &mut zip,
-            &mut counts,
-            "objectives",
-            Objective::query().order_by(Objective::id),
-        )
-        .await?;
-        add_chunked(&mut zip, &mut counts, "kpis", Kpi::query().order_by(Kpi::id)).await?;
-        add_chunked(
-            &mut zip,
-            &mut counts,
-            "kpi_readings",
-            KpiReading::query().order_by(KpiReading::id),
-        )
-        .await?;
-        add_chunked(
-            &mut zip,
-            &mut counts,
-            "kpi_targets",
-            KpiTarget::query().order_by(KpiTarget::id),
-        )
-        .await?;
-        add_chunked(
-            &mut zip,
-            &mut counts,
-            "audit_log",
-            AuditEntry::query().order_by(AuditEntry::id),
-        )
-        .await?;
+        add_chunked(&mut zip, &mut counts, "comments", Comment::query()).await?;
+        add_chunked(&mut zip, &mut counts, "comment_likes", CommentLike::query()).await?;
+        add_chunked(&mut zip, &mut counts, "committees", Committee::query()).await?;
+        add_chunked(&mut zip, &mut counts, "committee_members", CommitteeMember::query()).await?;
+        add_chunked(&mut zip, &mut counts, "committee_decisions", CommitteeDecision::query()).await?;
+        add_chunked(&mut zip, &mut counts, "objectives", Objective::query()).await?;
+        add_chunked(&mut zip, &mut counts, "kpis", Kpi::query()).await?;
+        add_chunked(&mut zip, &mut counts, "kpi_readings", KpiReading::query()).await?;
+        add_chunked(&mut zip, &mut counts, "kpi_targets", KpiTarget::query()).await?;
+        add_chunked(&mut zip, &mut counts, "audit_log", AuditEntry::query()).await?;
         // The workspace's settings and each member's own preferences: `owner` says whose.
-        add_chunked(
-            &mut zip,
-            &mut counts,
-            "settings",
-            Setting::query().order_by(Setting::id),
-        )
-        .await?;
+        add_chunked(&mut zip, &mut counts, "settings", Setting::query()).await?;
 
         let manifest = json!({ "created_at": laravel::now(), "tables": counts });
 
@@ -161,7 +104,7 @@ where
     zip.write_all(b"[")?;
 
     let mut total: usize = 0;
-    let mut pages = query.chunk(CHUNK_SIZE);
+    let mut pages = query.chunk_by_id(CHUNK_SIZE);
 
     while let Some(rows) = pages.try_next().await? {
         for row in rows {
