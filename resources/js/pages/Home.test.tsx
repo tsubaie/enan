@@ -7,8 +7,7 @@ import { ToastHost } from '@/components/Toast';
 import { renderWithMessages } from '@/testing/render';
 
 import Home from './Home';
-import { shownHolders } from './home/Tiles';
-import type { Holder, HomeSummary } from './home/types';
+import type { HomeSummary } from './home/types';
 import type { Task } from './tasks/types';
 
 vi.mock('@inertiajs/react', async () => ({ ...(await import('@/testing/inertia')), Head: () => null }));
@@ -20,11 +19,26 @@ const today = '2026-12-14';
 const empty: HomeSummary = {
     today: { items: [], count: 0, stale: 0 },
     overdue: { items: [], count: 0, stale: 0 },
-    waiting: { holders: [], count: 0 },
+    waiting: { items: [], count: 0 },
     kpis: { items: [], count: 0 },
     decisions: { items: [], count: 0 },
     week: [{ date: today, count: 0 }],
 };
+
+function waitingTask(changes: Partial<Task> = {}): Task {
+    return {
+        id: 'w1',
+        revision: 1,
+        title: 'Await vendor quote',
+        description: null,
+        status: 'waiting_on',
+        priority: null,
+        due_date: null,
+        band: 'nodate',
+        owner: null,
+        ...changes,
+    };
+}
 
 function mount(changes: Partial<HomeSummary> = {}) {
     renderWithMessages(
@@ -52,23 +66,25 @@ it('HOME-B14: all seven dates stay available in an empty week', () => {
 });
 
 it('HOME-B07: starts with follow-ups when only waiting work remains and switches in place', () => {
-    mount({ waiting: { count: 2, holders: [{ person: null, count: 2, earliest: null, late: 0 }] } });
+    mount({ waiting: { count: 2, items: [waitingTask({ id: 'w1', title: 'Await vendor quote' })] } });
     expect(screen.queryByText('Quick actions')).toBeNull();
-    expect(screen.getByRole('link', { name: /No one assigned/ }).getAttribute('href')).toBe('/tasks?view=waiting');
+    expect(screen.getByRole('link', { name: /Await vendor quote/ }).getAttribute('href')).toBe(
+        '/tasks?view=all&panel=w1',
+    );
     fireEvent.click(screen.getByRole('button', { name: /KPIs to review/ }));
-    expect(screen.getAllByText('No one assigned')).toHaveLength(1);
+    expect(screen.getAllByText('Await vendor quote')).toHaveLength(1);
     expect(screen.getByText('No KPIs need review')).toBeTruthy();
 });
 
 it('HOME-B15: the briefing identifies each section link', () => {
-    mount({ waiting: { count: 1, holders: [{ person: null, count: 1, earliest: null, late: 0 }] } });
+    mount({ waiting: { count: 1, items: [waitingTask()] } });
     expect(screen.getByRole('link', { name: /View all · Follow-ups/ }).getAttribute('href')).toBe(
         '/tasks?view=waiting',
     );
 });
 
 it('HOME-B15: follow-ups move between the briefing and supporting panels without duplication', () => {
-    mount({ waiting: { count: 1, holders: [{ person: null, count: 1, earliest: null, late: 0 }] } });
+    mount({ waiting: { count: 1, items: [waitingTask()] } });
     const followUps = () => screen.getByRole('link', { name: /View all · Follow-ups/ });
     expect(followUps().closest('#briefing')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /KPIs to review/ }));
@@ -123,10 +139,12 @@ it('HOME-B07: the Arabic briefing separates due and late tasks and restores both
         owner: null,
     };
     const late: Task = { ...task, id: '2', title: 'مراجعة التقرير', due_date: '2026-12-11', band: 'overdue' };
+    const waitingDueToday = waitingTask({ id: '3', title: 'متابعة العرض', due_date: today, band: 'today' });
     const home = {
         ...empty,
         today: { items: [task], count: 1, stale: 0 },
         overdue: { items: [late], count: 1, stale: 0 },
+        waiting: { items: [waitingDueToday], count: 1 },
     };
     render(
         <IntlProvider locale="ar-u-nu-latn" messages={ar} timeZone="UTC">
@@ -136,6 +154,7 @@ it('HOME-B07: the Arabic briefing separates due and late tasks and restores both
         </IntlProvider>,
     );
     expect(screen.getByText('لديك مهمة مستحقة اليوم ومهمة متأخرة.')).toBeTruthy();
+    expect(screen.getByText('مستحقة اليوم')).toBeTruthy();
     const panels = document.getElementById('briefing')?.parentElement;
     expect(panels?.hasAttribute('data-cascade')).toBe(true);
     const due = screen.getByRole('button', { name: '1 مهام اليوم' });
@@ -188,12 +207,12 @@ it('HOME-B18: key follow-ups stay visible beside priorities and move to focus wi
     };
     mount({
         today: { items: [task], count: 1, stale: 0 },
-        waiting: { count: 1, holders: [{ person: null, count: 1, earliest: null, late: 0 }] },
+        waiting: { count: 1, items: [waitingTask({ title: 'Follow up with legal' })] },
     });
     expect(screen.getByText(task.title)).toBeTruthy();
-    expect(screen.getByText('No one assigned')).toBeTruthy();
+    expect(screen.getByText('Follow up with legal')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Follow-ups/ }));
-    expect(screen.getAllByText('No one assigned')).toHaveLength(1);
+    expect(screen.getAllByText('Follow up with legal')).toHaveLength(1);
     expect(screen.queryByText(task.title)).toBeNull();
 });
 
@@ -239,17 +258,63 @@ it('HOME-B18: an old KPI reading stays distinct from a current result', () => {
     expect(screen.getAllByRole('link', { name: /Revenue/ })).toHaveLength(1);
 });
 
-it('HOME-B10: a shortened follow-up list keeps the "No one assigned" row last', () => {
-    const named = (id: string): Holder => ({
-        person: { id, name: id } as Holder['person'],
-        count: 1,
-        earliest: null,
-        late: 0,
+it('HOME-B10: waiting rows show task title, owner or unassigned fallback, lateness/due date, and completion check', () => {
+    mount({
+        waiting: {
+            count: 3,
+            items: [
+                waitingTask({
+                    id: 'w-late',
+                    title: 'Review contract draft',
+                    due_date: '2026-12-11',
+                    band: 'overdue',
+                    owner: {
+                        id: 'p1',
+                        name: 'Wajd',
+                        full_name: 'Wajd Al-Ammar',
+                        color_hue: 210,
+                        initials: 'WA',
+                        deleted: false,
+                    },
+                }),
+                waitingTask({
+                    id: 'w-soon',
+                    title: 'Confirm Q1 budget',
+                    due_date: '2026-12-21',
+                    band: 'later',
+                    owner: {
+                        id: 'p2',
+                        name: 'Talal',
+                        full_name: 'Talal Al-Subaie',
+                        color_hue: 300,
+                        initials: 'TA',
+                        deleted: false,
+                    },
+                    committee: { id: 'c1', name: 'Finance', status: 'active', deleted: false },
+                }),
+                waitingTask({
+                    id: 'w-trashed',
+                    title: 'Clarify vendor scope',
+                    owner: {
+                        id: 'p3',
+                        name: 'Former',
+                        full_name: 'Former Member',
+                        color_hue: null,
+                        initials: null,
+                        deleted: true,
+                    },
+                }),
+            ],
+        },
     });
-    const unassigned: Holder = { person: null, count: 2, earliest: null, late: 0 };
-    const holders = [named('a'), named('b'), named('c'), named('d'), unassigned];
 
-    expect(shownHolders(holders, 3)).toEqual([named('a'), named('b'), unassigned]);
-    expect(shownHolders(holders, 5)).toEqual(holders);
-    expect(shownHolders([named('a'), named('b'), named('c'), named('d')], 3)).toHaveLength(3);
+    expect(screen.getByRole('link', { name: /Review contract draft/ }).getAttribute('href')).toBe(
+        '/tasks?view=all&panel=w-late',
+    );
+    expect(screen.getByText('Wajd')).toBeTruthy();
+    expect(screen.getByText(/3 days/)).toBeTruthy();
+    expect(screen.getByText('Talal')).toBeTruthy();
+    expect(screen.getByText('Finance')).toBeTruthy();
+    expect(screen.getByText('No one assigned')).toBeTruthy();
+    expect(screen.queryByText('Former')).toBeNull();
 });

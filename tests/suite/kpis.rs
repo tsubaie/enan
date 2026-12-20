@@ -127,7 +127,7 @@ async fn kpis_b01_each_kpi_carries_the_status_worked_out_today(app: Application)
         .equals("kpis.data.1.meta.value", 90.0)
         .equals("kpis.data.2.meta.status", "off_target")
         .equals("kpis.data.3.meta.status", "stale")
-        .equals("kpis.data.3.meta.value", None::<f64>)
+        .equals("kpis.data.3.meta.value", 90.0)
         .equals("kpis.data.3.meta.current", 90.0)
         .equals("kpis.data.4.meta.status", "no_data")
         .equals("kpis.data.5.meta.status", "no_target")
@@ -263,6 +263,31 @@ async fn kpis_b26_the_page_can_be_read_against_the_previous_period(app: Applicat
 }
 
 #[laravel::test]
+async fn kpis_b26_previous_period_carries_forward_readings_older_than_last_year(
+    app: Application,
+) -> laravel::Result<()> {
+    app.travel_to(date(2026, 2, 15).at(12, 0, 0, 0).in_tz("UTC")?);
+    let user = User::factory().create().await?;
+    let kpi = Kpi::factory().named("Annual NPS").create().await?;
+
+    // Readings skip 2025 completely: 2024 is before `since` (2025-01-01), while 2026 is after Q4 2025.
+    read(&kpi, date(2024, 11, 10), "72").await?;
+    read(&kpi, date(2026, 1, 20), "85").await?;
+    aim(&kpi, 2025, 4, "80").await?;
+
+    app.get(list("period=previous")?)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("kpis.data.0.meta.status", "near_target")
+        .equals("kpis.data.0.meta.value", 72.0)
+        .equals("counts.near_target", 1)
+        .equals("counts.no_data", 0);
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn kpis_b03_the_record_carries_its_readings_targets_and_three_periods(app: Application) -> laravel::Result<()> {
     in_august(&app)?;
     let user = User::factory().create().await?;
@@ -290,7 +315,8 @@ async fn kpis_b03_the_record_carries_its_readings_targets_and_three_periods(app:
         .has_count("detail.periods", 3)
         .equals("detail.periods.0.status", "off_target")
         .equals("detail.periods.1.status", "near_target")
-        .equals("detail.periods.2.status", "no_data")
+        .equals("detail.periods.2.status", "no_target")
+        .equals("detail.periods.2.value", 90.0)
         // KPIS-B05: each period that holds a reading up to today, against its own target.
         .has_count("detail.history", 2)
         .equals("detail.history.0.status", "off_target")

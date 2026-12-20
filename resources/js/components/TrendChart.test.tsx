@@ -114,6 +114,62 @@ describe('TrendChart', () => {
         expect(svgTexts.filter((text) => text === '5M')).toHaveLength(2);
     });
 
+    it('KPIS-B05: places earliest period on the right and latest on the left in RTL', () => {
+        const { container } = render(
+            <TrendChart
+                series={[
+                    { key: '1', label: 'Q1 2026', value: 40, target: 50 },
+                    { key: '2', label: 'Q4 2026', value: 70, target: 80 },
+                ]}
+                rtl={true}
+                labels={labels}
+                format={(value) => `${value}%`}
+            />,
+        );
+        const xOf = (text: string) =>
+            Number(
+                [...container.querySelectorAll('svg[viewBox] text')]
+                    .find((node) => node.textContent === text)
+                    ?.closest('g[data-x]')
+                    ?.getAttribute('data-x'),
+            );
+
+        expect(xOf('Q1 2026')).toBeGreaterThan(xOf('Q4 2026'));
+    });
+
+    it('KPIS-B05: focuses the current period by dimming past bars and targets, highlighting its label, and allowing click selection', () => {
+        const selected: string[] = [];
+        const { container } = render(
+            <TrendChart
+                series={[
+                    { key: '2026-3', label: 'Q3 2026', value: 17.2, target: 18, tone: 'caution' },
+                    { key: '2026-4', label: 'Q4 2026', value: 16.8, target: 18, tone: 'caution' },
+                ]}
+                currentKey="2026-4"
+                selectableKeys={['2026-3', '2026-4']}
+                onSelect={(key) => selected.push(key)}
+                labels={labels}
+                format={(value) => `${value}%`}
+            />,
+        );
+
+        expect(container.querySelectorAll('[data-current-dot]')).toHaveLength(1);
+        expect(container.querySelectorAll('[data-dimmed]')).toHaveLength(1);
+
+        const bars = [...container.querySelectorAll('svg[viewBox] path[data-bar]')];
+        // Past period group (bar + target) is dimmed while current period stays at full brightness.
+        expect(bars[0]?.parentElement?.getAttribute('class')).toContain('opacity-45');
+        expect(bars[1]?.parentElement?.getAttribute('class')).not.toContain('opacity-45');
+
+        // Screen-reader table marks the current period row.
+        expect(screen.getByRole('rowheader', { name: 'Q4 2026' }).getAttribute('aria-current')).toBe('true');
+        expect(screen.getByRole('rowheader', { name: 'Q3 2026' }).getAttribute('aria-current')).toBeNull();
+
+        // Clicking a selectable past period triggers onSelect.
+        fireEvent.click(bars[0]!);
+        expect(selected).toEqual(['2026-3']);
+    });
+
     it('leaves the target out when no period has one', () => {
         render(
             <TrendChart
@@ -157,13 +213,28 @@ describe('Meter', () => {
         expect(container.querySelector('circle.' + stroke)).toBeTruthy();
     });
 
-    it('KPIS-B03: the gauge says in words what it draws', () => {
-        render(
-            <Gauge achievement={0.5} tone="caution" label="50% of target · Partially achieved">
-                50%
-            </Gauge>,
+    it('KPIS-B03: both the card arc and detail gauge mirror in RTL to match reading direction', () => {
+        const { container } = render(
+            <>
+                <MeterArc ratio={0.5} tone="caution" />
+                <Gauge
+                    achievement={0.5}
+                    tone="caution"
+                    label="50% of target · Partially achieved"
+                    start="Current"
+                    end="Target"
+                >
+                    50%
+                </Gauge>
+            </>,
         );
 
+        const svgs = [...container.querySelectorAll('svg')];
+        expect(svgs).toHaveLength(2);
+        for (const svg of svgs) {
+            expect(svg.getAttribute('class') ?? '').toContain('rtl:-scale-x-100');
+        }
         expect(screen.getByRole('img', { name: '50% of target · Partially achieved' })).toBeTruthy();
+        expect(container.querySelector('[dir="ltr"]')).toBeNull();
     });
 });

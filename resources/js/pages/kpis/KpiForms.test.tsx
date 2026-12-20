@@ -2,10 +2,12 @@ import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
+import { ToastHost } from '@/components/Toast';
 import { posted, server } from '@/testing/inertia';
 import { renderWithMessages } from '@/testing/render';
 
 import { CreateKpi } from './CreateKpi';
+import { KpiDetail } from './KpiDetail';
 import { KpiReadings } from './KpiReadings';
 import { KpiTargets } from './KpiTargets';
 import type { KpiRecord } from './types';
@@ -169,5 +171,225 @@ describe('KpiReadings', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Overwrite it' }));
 
         expect(posted.mock.calls[1]?.[1]).toMatchObject({ value: '12', overwrite: 'true' });
+    });
+});
+
+describe('KpiDetail', () => {
+    it('KPIS-B03: selecting a period with no target shows a hint and opens Targets for that year', () => {
+        const detail = {
+            ...kpi,
+            revision: 1,
+            category: null,
+            objective_id: null,
+            objective_name: null,
+            objective_deleted: false,
+            owner: null,
+            sort_order: 0,
+            reminders_enabled: true,
+            updated_at: '2026-12-20T00:00:00Z',
+            deleted_op_id: null,
+            notes: null,
+            created_at: '2026-01-01T00:00:00Z',
+            meta: {
+                current: 16.8,
+                current_date: '2026-12-20',
+                value: 16.8,
+                percent_change: null,
+                effective_target: 18,
+                effective_target_period: { year: 2026, period: 4 },
+                status: 'near_target',
+                achievement: 0.93,
+            },
+            targets: [
+                { id: 't1', year: 2026, period: 1, target_value: 18 },
+                { id: 't2', year: 2026, period: 2, target_value: 18 },
+                { id: 't3', year: 2026, period: 3, target_value: 18 },
+                { id: 't4', year: 2026, period: 4, target_value: 18 },
+            ],
+            readings: [
+                { id: 'r4', revision: 1, reading_date: '2026-12-20', value: 16.8, note: null, future: false },
+                { id: 'r3', revision: 1, reading_date: '2026-08-20', value: 17.2, note: null, future: false },
+                { id: 'r2', revision: 1, reading_date: '2026-05-20', value: 17.0, note: null, future: false },
+                { id: 'r1', revision: 1, reading_date: '2026-02-20', value: 16.5, note: null, future: false },
+            ],
+            periods: [
+                { year: 2026, period: 3, value: 17.2, target: 18, achievement: 0.96, status: 'near_target' },
+                { year: 2026, period: 4, value: 16.8, target: 18, achievement: 0.93, status: 'near_target' },
+                { year: 2027, period: 1, value: 16.8, target: null, achievement: null, status: 'no_target' },
+            ],
+            history: [
+                { year: 2026, period: 1, value: 16.5, target: 18, achievement: 0.92, status: 'near_target' },
+                { year: 2026, period: 2, value: 17.0, target: 18, achievement: 0.94, status: 'near_target' },
+                { year: 2026, period: 3, value: 17.2, target: 18, achievement: 0.96, status: 'near_target' },
+                { year: 2026, period: 4, value: 16.8, target: 18, achievement: 0.93, status: 'near_target' },
+            ],
+            activity: [],
+            comments: [],
+            can_comment: false,
+            can_edit: true,
+            can_delete: true,
+            can_set_targets: true,
+            max_pinned_comments: 1,
+        } as unknown as KpiRecord;
+
+        const { container } = renderWithMessages(
+            <ToastHost label="Notifications" closeLabel="Close">
+                <KpiDetail
+                    kpi={detail}
+                    today="2026-12-20"
+                    people={[]}
+                    objectives={[]}
+                    api={{ save: () => {}, remove: () => {}, restore: () => {}, state: 'idle' } as never}
+                />
+            </ToastHost>,
+        );
+
+        fireEvent.click(screen.getByRole('radio', { name: 'Q1 2027' }));
+
+        expect(container.querySelector('[data-dashed-track="true"]')).toBeTruthy();
+        expect(screen.getByText('N/A')).toBeTruthy();
+        expect(screen.getByText('Set a target for Q1 2027 to measure progress.')).toBeTruthy();
+        // Trend window slides forward to show the last 4 quarters including Q1 2027.
+        expect(screen.getByRole('rowheader', { name: 'Q1 2027' }).getAttribute('aria-current')).toBe('true');
+        expect(screen.queryByRole('rowheader', { name: 'Q1 2026' })).toBeNull();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Set target' }));
+
+        const targetsFold = screen.getByText('Targets').closest('details');
+        expect(targetsFold?.open).toBe(true);
+        expect(screen.getByText('2027')).toBeTruthy();
+        expect(document.activeElement).toBe(screen.getByLabelText('Q1'));
+    });
+
+    it('KPIS-B03: hides the set-target action for viewers who cannot set targets', () => {
+        const detail = {
+            ...kpi,
+            revision: 1,
+            category: null,
+            objective_id: null,
+            objective_name: null,
+            objective_deleted: false,
+            owner: null,
+            sort_order: 0,
+            reminders_enabled: true,
+            updated_at: '2026-12-20T00:00:00Z',
+            deleted_op_id: null,
+            notes: null,
+            created_at: '2026-01-01T00:00:00Z',
+            meta: {
+                current: 16.8,
+                current_date: '2026-12-20',
+                value: 16.8,
+                percent_change: null,
+                effective_target: 18,
+                effective_target_period: { year: 2026, period: 4 },
+                status: 'near_target',
+                achievement: 0.93,
+            },
+            targets: [{ id: 't4', year: 2026, period: 4, target_value: 18 }],
+            readings: [{ id: 'r4', revision: 1, reading_date: '2026-12-20', value: 16.8, note: null, future: false }],
+            periods: [
+                { year: 2026, period: 3, value: null, target: null, achievement: null, status: 'no_data' },
+                { year: 2026, period: 4, value: 16.8, target: 18, achievement: 0.93, status: 'near_target' },
+                { year: 2027, period: 1, value: 16.8, target: null, achievement: null, status: 'no_target' },
+            ],
+            history: [{ year: 2026, period: 4, value: 16.8, target: 18, achievement: 0.93, status: 'near_target' }],
+            activity: [],
+            comments: [],
+            can_comment: false,
+            can_edit: false,
+            can_delete: false,
+            can_set_targets: false,
+            max_pinned_comments: 1,
+        } as unknown as KpiRecord;
+
+        renderWithMessages(
+            <ToastHost label="Notifications" closeLabel="Close">
+                <KpiDetail
+                    kpi={detail}
+                    today="2026-12-20"
+                    people={[]}
+                    objectives={[]}
+                    api={{ save: () => {}, remove: () => {}, restore: () => {}, state: 'idle' } as never}
+                />
+            </ToastHost>,
+        );
+
+        fireEvent.click(screen.getByRole('radio', { name: 'Q1 2027' }));
+
+        expect(screen.queryByRole('button', { name: 'Set target' })).toBeNull();
+        expect(screen.getAllByText('Not set').length).toBeGreaterThan(0);
+        expect(screen.getByText('No target is set for Q1 2027 yet.')).toBeTruthy();
+    });
+
+    it('KPIS-B05: carries forward the last reading into gap quarters before a far-future target', () => {
+        const detail = {
+            ...kpi,
+            revision: 1,
+            category: null,
+            objective_id: null,
+            objective_name: null,
+            objective_deleted: false,
+            owner: null,
+            sort_order: 0,
+            reminders_enabled: true,
+            updated_at: '2026-08-10T00:00:00Z',
+            deleted_op_id: null,
+            notes: null,
+            created_at: '2026-01-01T00:00:00Z',
+            meta: {
+                current: 16.8,
+                current_date: '2026-08-10',
+                value: 16.8,
+                percent_change: null,
+                effective_target: 20,
+                effective_target_period: { year: 2027, period: 4 },
+                status: 'near_target',
+                achievement: 0.84,
+            },
+            targets: [{ id: 't4', year: 2027, period: 4, target_value: 20 }],
+            readings: [
+                { id: 'r3', revision: 1, reading_date: '2026-08-10', value: 16.8, note: null, future: false },
+                { id: 'r2', revision: 1, reading_date: '2026-05-10', value: 17.0, note: null, future: false },
+                { id: 'r1', revision: 1, reading_date: '2026-02-10', value: 16.5, note: null, future: false },
+            ],
+            periods: [
+                { year: 2027, period: 3, value: 16.8, target: null, achievement: null, status: 'no_target' },
+                { year: 2027, period: 4, value: 16.8, target: 20, achievement: 0.84, status: 'off_target' },
+                { year: 2028, period: 1, value: 16.8, target: null, achievement: null, status: 'no_target' },
+            ],
+            history: [
+                { year: 2026, period: 1, value: 16.5, target: null, achievement: null, status: 'no_target' },
+                { year: 2026, period: 2, value: 17.0, target: null, achievement: null, status: 'no_target' },
+                { year: 2026, period: 3, value: 16.8, target: null, achievement: null, status: 'no_target' },
+                { year: 2026, period: 4, value: 16.8, target: null, achievement: null, status: 'no_target' },
+            ],
+            activity: [],
+            comments: [],
+            can_comment: false,
+            can_edit: true,
+            can_delete: true,
+            can_set_targets: true,
+            max_pinned_comments: 1,
+        } as unknown as KpiRecord;
+
+        renderWithMessages(
+            <ToastHost label="Notifications" closeLabel="Close">
+                <KpiDetail
+                    kpi={detail}
+                    today="2026-08-10"
+                    people={[]}
+                    objectives={[]}
+                    api={{ save: () => {}, remove: () => {}, restore: () => {}, state: 'idle' } as never}
+                />
+            </ToastHost>,
+        );
+
+        // Q1 2027 and Q2 2027 fall between history (ends Q4 2026) and periods (starts Q3 2027),
+        // and still carry forward 16.8% rather than showing blank cells.
+        const q1Row = screen.getByRole('rowheader', { name: 'Q1 2027' }).closest('tr');
+        const q2Row = screen.getByRole('rowheader', { name: 'Q2 2027' }).closest('tr');
+        expect(q1Row?.textContent).toContain('16.8%');
+        expect(q2Row?.textContent).toContain('16.8%');
     });
 });

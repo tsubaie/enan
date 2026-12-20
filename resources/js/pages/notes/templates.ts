@@ -55,5 +55,5 @@ export const templates = [
 export function templateBody(id: string, locale: string): string {
     const template = templates.find((other) => other.id === id);
 
-    return template ? template.body[locale === 'ar' ? 'ar' : 'en'] : '';
+    return template ? template.body[locale.startsWith('ar') ? 'ar' : 'en'] : '';
 }

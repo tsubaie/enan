@@ -26,7 +26,7 @@ export function CountCircle({
     return (
         <span
             className={cn(
-                'count-tick inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-xs leading-5 font-normal tabular-nums',
+                'count-tick inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-xs leading-none font-normal tabular-nums [text-box:trim-both_cap_alphabetic]',
                 tone
                     ? tones[tone]
                     : current

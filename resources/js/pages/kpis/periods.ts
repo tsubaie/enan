@@ -29,9 +29,17 @@ const HISTORY = 8;
 
 /**
  * KPIS-B05: the periods a trend draws: back to the oldest reading or target, at most eight, and
- * forward to the last planned one, never past the end of this year.
+ * forward to the last planned one, never past the end of this year. When `focus` names a period
+ * outside that span (for example next year's Q1 from the record's toggle), the window slides to
+ * include it while keeping its size.
  */
-export function trendSpan(today: string, frequency: Frequency, readingDays: string[], targets: Period[]): Period[] {
+export function trendSpan(
+    today: string,
+    frequency: Frequency,
+    readingDays: string[],
+    targets: Period[],
+    focus?: Period,
+): Period[] {
     const current = periodOf(today, frequency);
     const now = periodIndex(current, frequency);
     const yearEnd = periodIndex({ year: current.year, period: periodsPerYear(frequency) }, frequency);
@@ -39,8 +47,21 @@ export function trendSpan(today: string, frequency: Frequency, readingDays: stri
         ...readingDays.filter((day) => day <= today).map((day) => periodIndex(periodOf(day, frequency), frequency)),
         ...targets.map((target) => periodIndex(target, frequency)),
     ];
-    const last = Math.min(Math.max(now, ...marks), yearEnd);
-    const from = Math.max(Math.min(now, ...marks), last - (HISTORY - 1));
+    let last = Math.min(Math.max(now, ...marks), yearEnd);
+    let from = Math.max(Math.min(now, ...marks), last - (HISTORY - 1));
+
+    if (focus) {
+        const target = periodIndex(focus, frequency);
+        const count = last - from + 1;
+
+        if (target > last) {
+            last = target;
+            from = count >= 4 ? last - count + 1 : Math.max(from, last - (HISTORY - 1));
+        } else if (target < from) {
+            from = target;
+            last = count >= 4 ? from + count - 1 : Math.min(last, from + (HISTORY - 1));
+        }
+    }
 
     return Array.from({ length: last - from + 1 }, (_, index) => shiftPeriod(current, from + index - now, frequency));
 }

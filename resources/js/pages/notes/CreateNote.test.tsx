@@ -44,6 +44,7 @@ describe('CreateNote', () => {
     it('NOTES-B27: a template is its sections in the reader’s language, falling back to English', () => {
         expect(templateBody('meeting', 'en')).toContain('## Attendees\n@\n\n## Agenda\n- ');
         expect(templateBody('one_on_one', 'ar')).toContain('## نقاط الحديث\n- [ ] ');
+        expect(templateBody('one_on_one', 'ar-u-nu-latn')).toContain('## نقاط الحديث\n- [ ] ');
         expect(templateBody('meeting', 'fr')).toBe(templateBody('meeting', 'en'));
         expect(templateBody('', 'en')).toBe('');
     });

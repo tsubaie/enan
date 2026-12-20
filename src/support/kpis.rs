@@ -174,7 +174,7 @@ pub struct Meta {
     /// The last reading taken, whichever period it falls in.
     pub current: Option<f64>,
     pub current_date: Option<Date>,
-    /// KPIS-B31: the period's own figure; none when nothing is dated inside it.
+    /// KPIS-B31: the period's figure, falling back to the last reading on or before it.
     pub value: Option<f64>,
     /// The period before today's; the change is measured against it.
     #[serde(skip)]
@@ -211,13 +211,9 @@ pub fn status(
     };
     let behind = Period::of(today, frequency).index(frequency) - Period::of(current.date, frequency).index(frequency);
 
-    // One missed report is lag; more than one is nobody maintaining the measure.
+    // One missed period carries forward the last reading; more than one is nobody maintaining the measure.
     if behind > 1 {
         return Status::Stale;
-    }
-    // KPIS-B31: a reading from the period before is not this period's figure, so it is not scored.
-    if behind > 0 {
-        return Status::NoData;
     }
 
     let Some(target) = target else {
@@ -302,11 +298,24 @@ impl Facts {
             .max_by_key(|point| point.date)
     }
 
-    /// KPIS-B31: a period's figure is the last reading dated inside it, never an older one carried forward.
+    /// The last reading dated inside `period` up to `today`, for period-over-period change.
     pub fn value_in(&self, period: Period, today: Date) -> Option<&Decimal> {
         self.readings
             .iter()
             .filter(|point| point.date <= today && Period::of(point.date, self.frequency) == period)
+            .max_by_key(|point| point.date)
+            .map(|point| &point.value)
+    }
+
+    /// KPIS-B31: a period's figure is the last reading dated inside it, or the last reading taken before it.
+    pub fn latest_by(&self, period: Period, today: Date) -> Option<&Decimal> {
+        let limit = period.index(self.frequency);
+
+        self.readings
+            .iter()
+            .filter(|point| {
+                point.date <= today && Period::of(point.date, self.frequency).index(self.frequency) <= limit
+            })
             .max_by_key(|point| point.date)
             .map(|point| &point.value)
     }
@@ -318,14 +327,14 @@ impl Facts {
             .map(|target| &target.value)
     }
 
-    /// A period other than the effective one: read at its own figure, against its own target, without freshness.
+    /// A period other than the effective one: read at its last logged reading up to that period, against its own target, without freshness.
     fn neighbour(
         &self,
         at: &MeasuredAt,
         period: Period,
         target: Option<&Decimal>,
     ) -> (Option<f64>, Option<f64>, Status) {
-        let Some(value) = self.value_in(period, at.today) else {
+        let Some(value) = self.latest_by(period, at.today) else {
             return (None, None, Status::NoData);
         };
         let read_today = Point {
@@ -362,22 +371,18 @@ impl Facts {
         let goal = target.map(|target| &target.value);
         let previous = self.value_in(now.shift(-1, self.frequency), at.today);
 
-        let (value_dec, value, achieved, status) = if at.offset == 0 {
+        let (value, achieved, status) = if at.offset == 0 {
             let status = status(current, goal, self.direction, self.frequency, &at.thresholds, at.today);
-            // KPIS-B31: a reading from an earlier period is not this period's figure.
-            let counts = !matches!(status, Status::Stale | Status::NoData);
-            let value_dec = current.filter(|_| counts).map(|point| &point.value);
+            // KPIS-B31: always show the last logged reading (even when stale); only empty KPIs have no figure.
+            let value_dec = current.map(|point| &point.value);
 
             (
-                value_dec,
                 value_dec.map(to_f64),
                 achievement(value_dec, goal, self.direction),
                 status,
             )
         } else {
-            let (value, achieved, status) = self.neighbour(at, period, goal);
-
-            (None, value, achieved, status)
+            self.neighbour(at, period, goal)
         };
 
         Meta {
@@ -385,11 +390,12 @@ impl Facts {
             current_date: current.map(|point| point.date),
             value,
             previous: previous.map(to_f64),
-            // KPIS-B04: a period with no figure of its own has no movement to report either. Under a
-            // compared period the move stays the latest reading's against last period, as in the original.
+            // KPIS-B04: a period with no reading of its own has no new movement to report (avoiding
+            // a false 0% when carrying forward). Under a compared period the move stays the latest
+            // reading's against last period, as in the original.
             percent_change: percent_change(
                 if at.offset == 0 {
-                    value_dec
+                    self.value_in(now, at.today)
                 } else {
                     current.map(|point| &point.value)
                 },
@@ -431,21 +437,51 @@ impl Facts {
             .collect()
     }
 
-    /// KPIS-B05: every period that holds a reading up to today, oldest first, each read against its own target.
+    /// KPIS-B05: every period from the earliest reading through the trend's end (at most eight),
+    /// carrying forward the last logged reading into periods without one, each against its own target.
     pub fn history(&self, at: &MeasuredAt) -> Vec<PeriodView> {
-        let mut slots: Vec<Period> = self
+        let reading_periods: Vec<Period> = self
             .readings
             .iter()
             .filter(|point| point.date <= at.today)
             .map(|point| Period::of(point.date, self.frequency))
             .collect();
 
-        slots.sort_by_key(|slot| slot.index(self.frequency));
-        slots.dedup();
+        let Some(first) = reading_periods
+            .iter()
+            .copied()
+            .min_by_key(|slot| slot.index(self.frequency))
+        else {
+            return Vec::new();
+        };
 
-        slots
-            .into_iter()
-            .map(|slot| {
+        let now = Period::of(at.today, self.frequency);
+        let year_end = Period {
+            year: now.year,
+            period: self.frequency.periods_per_year(),
+        };
+        let last_mark = reading_periods
+            .iter()
+            .copied()
+            .chain(
+                self.targets
+                    .iter()
+                    .filter(|target| target.period <= self.frequency.periods_per_year())
+                    .map(Target::at),
+            )
+            .map(|slot| slot.index(self.frequency))
+            .max()
+            .unwrap_or_else(|| now.index(self.frequency));
+
+        let last_idx = last_mark
+            .max(now.index(self.frequency))
+            .min(year_end.index(self.frequency));
+        let first_idx = first.index(self.frequency).max(last_idx - 7);
+        let now_idx = now.index(self.frequency);
+
+        (first_idx..=last_idx)
+            .map(|index| {
+                let slot = now.shift(index - now_idx, self.frequency);
                 let target = self.target_in(slot);
                 let (value, achievement, status) = self.neighbour(at, slot, target);
 

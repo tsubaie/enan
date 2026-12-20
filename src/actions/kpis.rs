@@ -21,8 +21,8 @@ use crate::models::{
     Direction, Frequency, Kpi, KpiPolicy, KpiReading, KpiTarget, Objective, Person, Unit, User, ViewerScope,
 };
 use crate::support::kpis::{
-    Compare, Facts, KpiSort, KpiView, MeasuredAt, Meta, PeriodView, Point, Status, Target, Thresholds, needs_attention,
-    search_text, severity,
+    Compare, Facts, KpiSort, KpiView, MeasuredAt, Meta, Period, PeriodView, Point, Status, Target, Thresholds,
+    needs_attention, search_text, severity,
 };
 use crate::support::search::normalize;
 use crate::support::tasks::today;
@@ -828,7 +828,7 @@ async fn measured(key: MeasuredKey) -> laravel::Result<Arc<Vec<Ranked>>> {
         .collect();
 
     let mut readings: HashMap<Uuid, Vec<Point>> = HashMap::new();
-    for reading in status_readings(&kpi_ids, &hidden, at.today).await? {
+    for reading in status_readings(&kpis, &hidden, &at).await? {
         readings.entry(reading.kpi_id).or_default().push(point(&reading));
     }
 
@@ -878,11 +878,12 @@ async fn measured(key: MeasuredKey) -> laravel::Result<Arc<Vec<Ranked>>> {
 }
 
 /// The readings a status is worked out from (`Facts::meta`): everything since the start of last
-/// year, which holds this period and the one before at every cadence, and each KPI's latest
-/// reading when it is older than that. Reading only these keeps a list's cost flat as years of
-/// readings pile up.
-async fn status_readings(kpi_ids: &[Uuid], hidden: &[Uuid], today: Date) -> laravel::Result<Vec<KpiReading>> {
-    let since = Date::new(today.year() - 1, 1, 1).expect("1 January is a date");
+/// year, which holds this period and the one before at every cadence, plus the latest older reading
+/// for any KPI that has none covering the evaluated period (for example unread KPIs, or a KPI with
+/// a new reading this year viewed under `period=previous` across a year gap).
+async fn status_readings(kpis: &[Kpi], hidden: &[Uuid], at: &MeasuredAt) -> laravel::Result<Vec<KpiReading>> {
+    let since = Date::new(at.today.year() - 1, 1, 1).expect("1 January is a date");
+    let kpi_ids: Vec<Uuid> = kpis.iter().map(|kpi| kpi.id).collect();
     let visible = |table: &str| {
         let live = db::col(format!("{table}.deleted_at")).is_null();
         match hidden.is_empty() {
@@ -890,26 +891,43 @@ async fn status_readings(kpi_ids: &[Uuid], hidden: &[Uuid], today: Date) -> lara
             false => live | db::col(format!("{table}.deleted_op_id")).is_in(hidden),
         }
     };
-    let of = |kpi_ids: &[Uuid]| {
+    let of = |ids: &[Uuid]| {
         KpiReading::query()
-            .filter(KpiReading::kpi_id.is_in(kpi_ids) & KpiReading::reading_date.le(today))
+            .filter(KpiReading::kpi_id.is_in(ids) & KpiReading::reading_date.le(at.today))
             .filter(visible("kpi_readings"))
     };
 
-    let mut readings = of(kpi_ids).filter(KpiReading::reading_date.ge(since)).get().await?;
+    let mut readings = of(&kpi_ids).filter(KpiReading::reading_date.ge(since)).get().await?;
 
-    // Only a KPI unread since then needs its latest older reading, and the search for it is
-    // costly, so the others are left out of it.
-    let read: HashSet<Uuid> = readings.iter().map(|reading| reading.kpi_id).collect();
-    let unread: Vec<Uuid> = kpi_ids.iter().copied().filter(|id| !read.contains(id)).collect();
-    if !unread.is_empty() {
+    // A KPI needs its latest reading before `since` when none of the loaded readings falls on or
+    // before the evaluated period (today's period for current/next, or the previous period when
+    // comparing against `period=previous`).
+    let frequency: HashMap<Uuid, Frequency> = kpis.iter().map(|kpi| (kpi.id, kpi.frequency)).collect();
+    let shift = at.offset.min(0);
+    let mut covered: HashSet<Uuid> = HashSet::new();
+    for reading in &readings {
+        if let Some(&freq) = frequency.get(&reading.kpi_id) {
+            let cutoff = Period::of(at.today, freq).shift(shift, freq).index(freq);
+            if Period::of(reading.reading_date, freq).index(freq) <= cutoff {
+                covered.insert(reading.kpi_id);
+            }
+        }
+    }
+
+    let need_older: Vec<Uuid> = kpi_ids.into_iter().filter(|id| !covered.contains(id)).collect();
+    if !need_older.is_empty() {
         let newer = db::table("kpi_readings as newer")
             .filter(db::col("newer.kpi_id").eq(db::col("kpi_readings.kpi_id")))
             .filter(db::col("newer.reading_date").gt(db::col("kpi_readings.reading_date")))
-            .filter(db::col("newer.reading_date").le(today))
+            .filter(db::col("newer.reading_date").lt(since))
             .filter(visible("newer"));
 
-        readings.extend(of(&unread).filter(!db::exists(newer)).get().await?);
+        readings.extend(
+            of(&need_older)
+                .filter(KpiReading::reading_date.lt(since) & !db::exists(newer))
+                .get()
+                .await?,
+        );
     }
 
     Ok(readings)

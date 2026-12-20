@@ -1,5 +1,5 @@
-import { ChevronRight, UserRound, Bell, Target } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { ChevronRight, Plus, UserRound, Bell, Target } from 'lucide-react';
+import { useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useLocale, useTranslations } from 'use-intl';
 
 import { Checkbox } from '@/components/Checkbox';
@@ -21,9 +21,9 @@ import { OwnerSelect } from '@/pages/tasks/TaskPickers';
 import type { Assignee } from '@/pages/tasks/types';
 
 import { KpiReadings } from './KpiReadings';
-import { KpiTargets } from './KpiTargets';
+import { KpiTargets, type TargetFocus } from './KpiTargets';
 import { unitIcons, useKpiLabels } from './labels';
-import { periodOf, trendSpan } from './periods';
+import { periodIndex, trendSpan } from './periods';
 import {
     frequencies,
     units,
@@ -61,6 +61,23 @@ export function KpiDetail({ kpi, today, people, objectives, api, me, mentionable
     const readOnly = deleted || kpi.can_edit === false;
     const canSetTargets = !deleted && kpi.can_set_targets !== false;
     const comments = useComments('kpi', kpi.id, 'kpis');
+    const [chosenPeriod, setChosenPeriod] = useState('1');
+    const targetsFold = useRef<HTMLDetailsElement>(null);
+    const [targetFocus, setTargetFocus] = useState<TargetFocus | null>(null);
+    const activeView = kpi.periods[Number(chosenPeriod)] ?? kpi.periods[1];
+    const activePeriodKey = activeView ? `${activeView.year}-${activeView.period}` : undefined;
+    const periodKeys = kpi.periods.map((period) => `${period.year}-${period.period}`);
+    const selectPeriodKey = (periodKey: string) => {
+        const index = periodKeys.indexOf(periodKey);
+        if (index >= 0) setChosenPeriod(String(index));
+    };
+    const openTargetsFor = (view: PeriodView) => {
+        if (targetsFold.current) {
+            targetsFold.current.open = true;
+            targetsFold.current.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+        }
+        setTargetFocus((prev) => ({ year: view.year, period: view.period, seq: (prev?.seq ?? 0) + 1 }));
+    };
 
     return (
         <div className="@container grid min-w-0 gap-7">
@@ -80,7 +97,12 @@ export function KpiDetail({ kpi, today, people, objectives, api, me, mentionable
                 <KpiSummary kpi={kpi} today={today} />
             </div>
             <div className="grid min-w-0 gap-6">
-                <KpiHeadline kpi={kpi} />
+                <KpiHeadline
+                    kpi={kpi}
+                    chosen={chosenPeriod}
+                    onChoose={setChosenPeriod}
+                    onSetTarget={canSetTargets ? openTargetsFor : undefined}
+                />
                 <LatestNote kpi={kpi} />
                 <fieldset disabled={readOnly} data-autosave={true} className="grid min-w-0">
                     <PropertySheet>
@@ -103,11 +125,18 @@ export function KpiDetail({ kpi, today, people, objectives, api, me, mentionable
             </div>
             {/* The chart says what it is; its name is kept for a screen reader. */}
             <section aria-label={t('trend')} className="min-w-0">
-                <KpiTrend kpi={kpi} today={today} />
+                <KpiTrend
+                    kpi={kpi}
+                    today={today}
+                    focus={activeView}
+                    currentKey={activePeriodKey}
+                    selectableKeys={periodKeys}
+                    onSelect={selectPeriodKey}
+                />
             </section>
             <KpiReadings kpi={kpi} today={today} editable={!deleted} />
-            <Fold title={t('targets')}>
-                <KpiTargets kpi={kpi} today={today} editable={canSetTargets} />
+            <Fold title={t('targets')} detailsRef={targetsFold}>
+                <KpiTargets kpi={kpi} today={today} editable={canSetTargets} focusTarget={targetFocus} />
             </Fold>
             <Fold title={t('definition')}>
                 <fieldset disabled={readOnly} data-autosave={true} className="grid min-w-0">
@@ -137,18 +166,10 @@ function KpiSummary({ kpi, today }: { kpi: KpiRecord; today: string }) {
     }
 
     const period = labels.period(view, kpi.frequency);
-    const { current, current_date: read } = kpi.meta;
-    // KPIS-B31: with nothing dated in the period, the sentence says so; the last reading taken is
-    // named with its age, as a last reading and not as the period's figure.
+    const { current_date: read } = kpi.meta;
     const sentence =
         view.value === null || read === null
-            ? current === null || read === null
-                ? t('summaryNoReading', { period })
-                : t('summaryNoReadingLast', {
-                      period,
-                      last: labels.value(current, kpi.unit),
-                      age: labels.ago(read, today),
-                  })
+            ? t('summaryNoReading', { period })
             : view.target === null
               ? t('summaryNoTarget', {
                     value: labels.value(view.value, kpi.unit),
@@ -169,10 +190,19 @@ function KpiSummary({ kpi, today }: { kpi: KpiRecord; today: string }) {
 // KPIS-B03: the arc spans the two figures it compares, and the period it compares them in is a
 // choice: the toggle moves the comparison a period either way. It opens on the effective period,
 // the answer the tile the reader came from was showing.
-function KpiHeadline({ kpi }: { kpi: KpiRecord }) {
+function KpiHeadline({
+    kpi,
+    chosen,
+    onChoose,
+    onSetTarget,
+}: {
+    kpi: KpiRecord;
+    chosen: string;
+    onChoose: (value: string) => void;
+    onSetTarget?: (view: PeriodView) => void;
+}) {
     const t = useTranslations('kpis');
     const labels = useKpiLabels();
-    const [chosen, setChosen] = useState('1');
     const view = kpi.periods[Number(chosen)] ?? kpi.periods[1];
 
     if (!view) {
@@ -188,15 +218,23 @@ function KpiHeadline({ kpi }: { kpi: KpiRecord }) {
                     value: String(index),
                     label: labels.period(period, kpi.frequency),
                 }))}
-                onChange={setChosen}
+                onChange={onChoose}
                 className="max-w-full justify-self-center [&>label]:h-auto [&>label]:min-h-8 [&>label]:whitespace-normal [&>label]:text-center"
             />
-            <PeriodReading kpi={kpi} view={view} />
+            <PeriodReading kpi={kpi} view={view} onSetTarget={onSetTarget} />
         </div>
     );
 }
 
-function PeriodReading({ kpi, view }: { kpi: KpiRecord; view: PeriodView }) {
+function PeriodReading({
+    kpi,
+    view,
+    onSetTarget,
+}: {
+    kpi: KpiRecord;
+    view: PeriodView;
+    onSetTarget?: (view: PeriodView) => void;
+}) {
     const t = useTranslations('kpis');
     const labels = useKpiLabels();
     const spoken =
@@ -204,11 +242,14 @@ function PeriodReading({ kpi, view }: { kpi: KpiRecord; view: PeriodView }) {
             ? labels.status(view.status)
             : t('achievementOf', { percent: labels.percent(view.achievement), status: labels.status(view.status) });
 
+    const missingTarget = view.target === null;
+
     return (
         <>
             <Gauge
                 achievement={view.achievement}
                 tone={labels.tone(view.status)}
+                dashed={missingTarget}
                 label={spoken}
                 start={
                     <Foot
@@ -218,11 +259,25 @@ function PeriodReading({ kpi, view }: { kpi: KpiRecord; view: PeriodView }) {
                     />
                 }
                 end={
-                    <Foot
-                        label={t('effectiveTarget')}
-                        value={view.target === null ? null : labels.value(view.target, kpi.unit)}
-                        empty={t('unset')}
-                    />
+                    missingTarget && onSetTarget ? (
+                        <span className="grid justify-items-center gap-0.5 text-center">
+                            <span className="text-text-muted">{t('effectiveTarget')}</span>
+                            <button
+                                type="button"
+                                className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap text-sm font-medium text-accent underline-offset-4 outline-none hover:underline focus-visible:rounded focus-visible:ring-3 focus-visible:ring-ring/50"
+                                onClick={() => onSetTarget(view)}
+                            >
+                                <Plus className="size-3.5 shrink-0" aria-hidden={true} />
+                                {t('setTarget')}
+                            </button>
+                        </span>
+                    ) : (
+                        <Foot
+                            label={t('effectiveTarget')}
+                            value={view.target === null ? null : labels.value(view.target, kpi.unit)}
+                            empty={t('unset')}
+                        />
+                    )
                 }
             >
                 {view.achievement === null ? (
@@ -240,6 +295,13 @@ function PeriodReading({ kpi, view }: { kpi: KpiRecord; view: PeriodView }) {
             <span className={cn('rounded-full px-2.5 py-0.5 text-xs font-medium', labels.chip(view.status))}>
                 {labels.status(view.status)}
             </span>
+            {missingTarget && (
+                <p className="m-0 text-center text-xs text-text-muted">
+                    {t(onSetTarget ? 'noTargetHintAction' : 'noTargetHint', {
+                        period: labels.period(view, kpi.frequency),
+                    })}
+                </p>
+            )}
         </>
     );
 }
@@ -325,27 +387,39 @@ function ObjectiveSelect({ kpi, objectives, save }: { kpi: KpiRecord; objectives
 }
 
 // KPIS-B05: a bar a period for the reading, with the targets as a line over them.
-function KpiTrend({ kpi, today }: { kpi: KpiRecord; today: string }) {
+function KpiTrend({
+    kpi,
+    today,
+    focus,
+    currentKey,
+    selectableKeys,
+    onSelect,
+}: {
+    kpi: KpiRecord;
+    today: string;
+    focus?: PeriodView;
+    currentKey?: string;
+    selectableKeys?: string[];
+    onSelect?: (key: string) => void;
+}) {
     const t = useTranslations('kpis');
     const labels = useKpiLabels();
     const locale = useLocale();
     const key = (period: { year: number; period: number }) => `${period.year}-${period.period}`;
     const targets = new Map(kpi.targets.map((row) => [key(row), row.target_value]));
-    const tones = new Map(kpi.history.map((period) => [key(period), labels.tone(period.status)]));
-    const readings = new Map<string, number>();
-
-    // Newest first, so the first reading met in a period is the one it closed on.
-    for (const reading of kpi.readings) {
-        const at = key(periodOf(reading.reading_date, kpi.frequency));
-
-        if (reading.reading_date <= today && !readings.has(at)) {
-            readings.set(at, reading.value);
+    const historyByPeriod = new Map(kpi.history.map((period) => [key(period), period]));
+    // Include toggled periods (such as next year's Q1) so the chart can slide to show them.
+    for (const period of kpi.periods) {
+        if (!historyByPeriod.has(key(period))) {
+            historyByPeriod.set(key(period), period);
         }
     }
 
-    if (readings.size === 0) {
+    if (kpi.history.length === 0) {
         return <p className="px-2 text-sm text-text-muted">{t('notEnoughReadings')}</p>;
     }
+
+    const earliestReadingIndex = periodIndex(kpi.history[0]!, kpi.frequency);
 
     return (
         <TrendChart
@@ -354,14 +428,27 @@ function KpiTrend({ kpi, today }: { kpi: KpiRecord; today: string }) {
                 kpi.frequency,
                 kpi.readings.map((reading) => reading.reading_date),
                 kpi.targets,
-            ).map((at) => ({
-                key: key(at),
-                label: labels.period(at, kpi.frequency),
-                value: readings.get(key(at)) ?? null,
-                target: targets.get(key(at)) ?? null,
-                tone: tones.get(key(at)),
-            }))}
-            rtl={locale === 'ar'}
+                focus ? { year: focus.year, period: focus.period } : undefined,
+            ).map((at) => {
+                const entry = historyByPeriod.get(key(at));
+                // Periods between history's year-end cap and a far-future effective target have no
+                // target by KPIS-B02, so carrying forward `meta.current` in neutral tone keeps the
+                // trend free of blank gaps.
+                const carried =
+                    !entry && periodIndex(at, kpi.frequency) > earliestReadingIndex && kpi.meta.current !== null;
+
+                return {
+                    key: key(at),
+                    label: labels.period(at, kpi.frequency),
+                    value: entry ? entry.value : carried ? kpi.meta.current : null,
+                    target: targets.get(key(at)) ?? null,
+                    tone: entry ? labels.tone(entry.status) : carried ? 'neutral' : undefined,
+                };
+            })}
+            rtl={locale.startsWith('ar')}
+            currentKey={currentKey}
+            selectableKeys={selectableKeys}
+            onSelect={onSelect}
             labels={{
                 period: t('period'),
                 value: t('reading'),
@@ -376,9 +463,17 @@ function KpiTrend({ kpi, today }: { kpi: KpiRecord; today: string }) {
 
 // The two things a KPI is maintained from, each saying on its face how much sits behind it.
 // Native disclosure: keyboard-operable, and no state of its own. The chevron turns with it.
-function Fold({ title, children }: { title: string; children: ReactNode }) {
+function Fold({
+    title,
+    children,
+    detailsRef,
+}: {
+    title: string;
+    children: ReactNode;
+    detailsRef?: RefObject<HTMLDetailsElement | null>;
+}) {
     return (
-        <details className="kpi-fold">
+        <details ref={detailsRef} className="kpi-fold">
             <summary className="flex min-h-8 cursor-pointer list-none items-center gap-1.5 px-2 text-sm font-medium">
                 <ChevronRight className="size-3.5 shrink-0 rtl:rotate-180" aria-hidden={true} />
                 {title}

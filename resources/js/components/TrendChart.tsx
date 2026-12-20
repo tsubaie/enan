@@ -27,6 +27,11 @@ type Props = {
     formatCompact?: (value: number) => string;
     /** The periods run from the right, the way the page is read. */
     rtl?: boolean;
+    /** Highlights the active/current period column while gently softening historical bars. */
+    currentKey?: string;
+    /** Keys the user may click to focus in the record's period view. */
+    selectableKeys?: string[];
+    onSelect?: (key: string) => void;
 };
 
 const barInk: Record<Tone, string> = {
@@ -36,7 +41,7 @@ const barInk: Record<Tone, string> = {
     neutral: 'text-surface',
 };
 
-const VIEW = { width: 560, height: 188, top: 22, bottom: 26, side: 14 };
+const VIEW = { width: 560, height: 194, top: 22, bottom: 32, side: 14 };
 const BAR = { widest: 54, cap: 8 };
 const GRID_STEPS = [0.25, 0.5, 0.75];
 const readingInk = 'fill-current text-[12.5px] font-semibold tabular-nums';
@@ -45,10 +50,21 @@ const readingAbove = 'fill-text text-[12.5px] font-semibold tabular-nums';
 const CHARACTER = 6.8;
 
 // KPIS-B05: compare readings on one scale. Each period has its own target tick.
-export function TrendChart({ series, labels, format, formatCompact, rtl = false }: Props) {
+export function TrendChart({
+    series,
+    labels,
+    format,
+    formatCompact,
+    rtl = false,
+    currentKey,
+    selectableKeys,
+    onSelect,
+}: Props) {
     const [active, setActive] = useState<string | null>(null);
     const compact = formatCompact ?? format;
     const hasTarget = series.some((point) => point.target !== null);
+    const hasCurrent = currentKey !== undefined && series.some((point) => point.key === currentKey);
+    const selectable = selectableKeys ? new Set(selectableKeys) : null;
     const top =
         Math.max(1, ...series.flatMap((point) => [Math.abs(point.value ?? 0), Math.abs(point.target ?? 0)])) * 1.12;
     const viewWidth = Math.min(VIEW.width, Math.max(360, series.length * 100));
@@ -82,6 +98,7 @@ export function TrendChart({ series, labels, format, formatCompact, rtl = false 
     const room = Math.min(slot - reach * 2 - 22, VIEW.side + slot / 2 - reach - 8);
     const beside = marks.every(({ aim }) => aim === null || aim.short.length * CHARACTER <= room);
     const hovered = marks.find((mark) => mark.point.key === active);
+    const currentMark = hasCurrent ? marks.find((mark) => mark.point.key === currentKey) : undefined;
 
     return (
         <figure className="m-0 grid gap-1">
@@ -135,7 +152,7 @@ export function TrendChart({ series, labels, format, formatCompact, rtl = false 
             <svg
                 viewBox={`0 0 ${viewWidth} ${VIEW.height}`}
                 aria-hidden={true}
-                className="h-52 w-full select-none"
+                className="trend-chart h-52 w-full select-none"
                 onMouseLeave={() => setActive(null)}
             >
                 {GRID_STEPS.map((ratio) => {
@@ -155,87 +172,102 @@ export function TrendChart({ series, labels, format, formatCompact, rtl = false 
                 })}
                 <line x1={plotStart} x2={plotEnd} y1={floor} y2={floor} className="stroke-border/60" />
                 {marks.map(({ point, x, tall, readingShort, set, aim }) => {
-                    const barX = x - bar / 2;
+                    const barX = -bar / 2;
                     const barY = floor - tall;
                     const radius = Math.min(BAR.cap, bar / 2, tall);
                     const avoidY = aim?.y ?? null;
+                    const isCurrent = hasCurrent && point.key === currentKey;
+                    const isHovered = active === point.key;
+                    const muted = hasCurrent && !isCurrent && !isHovered;
+                    const canSelect = Boolean(onSelect && (!selectable || selectable.has(point.key)));
 
                     return (
                         <g
                             key={point.key}
-                            className={barInk[point.tone ?? 'neutral']}
+                            style={{ transform: `translateX(${x}px)` }}
+                            className={cn('trend-col trend-col-enter', canSelect && 'cursor-pointer')}
+                            data-x={x}
+                            data-current={isCurrent || undefined}
                             onMouseEnter={() => setActive(point.key)}
+                            onClick={canSelect ? () => onSelect?.(point.key) : undefined}
                         >
                             {/* Transparent column hit zone so hovering anywhere in the period focuses it smoothly. */}
-                            <rect
-                                x={x - slot / 2}
-                                y={0}
-                                width={slot}
-                                height={VIEW.height}
-                                className="fill-transparent"
-                            />
-                            {point.value !== null && tall > 0 && (
-                                <path
-                                    d={roundedTopBar(barX, barY, bar, tall, radius)}
-                                    className={barFill[point.tone ?? 'neutral']}
-                                    data-bar={true}
-                                />
-                            )}
-                            {readingShort !== null && (
-                                <Reading
-                                    text={readingShort}
-                                    set={set}
-                                    x={x}
-                                    floor={floor}
-                                    tall={tall}
-                                    avoidY={avoidY}
-                                />
-                            )}
-                            {aim !== null && (
-                                <>
-                                    <line
-                                        x1={x - reach}
-                                        x2={x + reach}
-                                        y1={aim.y}
-                                        y2={aim.y}
-                                        strokeWidth={1.5}
-                                        strokeDasharray="3 3"
-                                        strokeLinecap="round"
-                                        className={aim.y > barY ? 'stroke-current/85' : 'stroke-text/75'}
-                                        data-target={true}
+                            <rect x={-slot / 2} y={0} width={slot} height={VIEW.height} className="fill-transparent" />
+                            <g
+                                className={cn(
+                                    barInk[point.tone ?? 'neutral'],
+                                    hasCurrent && 'transition-opacity duration-200',
+                                    muted && 'opacity-45',
+                                )}
+                                data-dimmed={muted || undefined}
+                            >
+                                {point.value !== null && tall > 0 && (
+                                    <path
+                                        d={roundedTopBar(barX, barY, bar, tall, radius)}
+                                        className={barFill[point.tone ?? 'neutral']}
+                                        data-bar={true}
                                     />
-                                    <circle cx={x - reach} cy={aim.y} r={1.75} className="fill-text/80" />
-                                    <circle cx={x + reach} cy={aim.y} r={1.75} className="fill-text/80" />
-                                    {beside ? (
-                                        <text
-                                            x={x - reach - 6}
-                                            y={aim.y}
-                                            direction="ltr"
-                                            textAnchor="end"
-                                            dominantBaseline="central"
-                                            className="fill-text-muted/90 text-[11.5px] font-medium tabular-nums"
-                                        >
-                                            {aim.short}
-                                        </text>
-                                    ) : (
-                                        <text
-                                            x={x}
-                                            y={Math.min(aim.y - 8, floor - tall - (set === 'above' ? 22 : 8))}
-                                            textAnchor="middle"
-                                            className="fill-text-muted/90 text-[11.5px] font-medium tabular-nums"
-                                        >
-                                            {aim.short}
-                                        </text>
-                                    )}
-                                </>
-                            )}
+                                )}
+                                {readingShort !== null && (
+                                    <Reading
+                                        text={readingShort}
+                                        set={set}
+                                        x={0}
+                                        floor={floor}
+                                        tall={tall}
+                                        avoidY={avoidY}
+                                    />
+                                )}
+                                {aim !== null && (
+                                    <g style={{ transform: `translateY(${aim.y}px)` }} className="trend-target">
+                                        <line
+                                            x1={-reach}
+                                            x2={reach}
+                                            y1={0}
+                                            y2={0}
+                                            strokeWidth={1.5}
+                                            strokeDasharray="3 3"
+                                            strokeLinecap="round"
+                                            className={aim.y > barY ? 'stroke-current/85' : 'stroke-text/75'}
+                                            data-target={true}
+                                        />
+                                        <circle cx={-reach} cy={0} r={1.75} className="fill-text/80" />
+                                        <circle cx={reach} cy={0} r={1.75} className="fill-text/80" />
+                                        {beside ? (
+                                            <text
+                                                x={-reach - 6}
+                                                y={0}
+                                                direction="ltr"
+                                                textAnchor="end"
+                                                dominantBaseline="central"
+                                                className="fill-text-muted/90 text-[11.5px] font-medium tabular-nums"
+                                            >
+                                                {aim.short}
+                                            </text>
+                                        ) : (
+                                            <text
+                                                x={0}
+                                                y={Math.min(-8, floor - tall - (set === 'above' ? 22 : 8) - aim.y)}
+                                                textAnchor="middle"
+                                                className="fill-text-muted/90 text-[11.5px] font-medium tabular-nums"
+                                            >
+                                                {aim.short}
+                                            </text>
+                                        )}
+                                    </g>
+                                )}
+                            </g>
                             <text
-                                x={x}
-                                y={VIEW.height - 8}
+                                x={0}
+                                y={floor + 18}
                                 textAnchor="middle"
                                 className={cn(
-                                    'text-[11.5px] tabular-nums transition-colors',
-                                    active === point.key ? 'fill-text font-medium' : 'fill-text-muted',
+                                    'text-[11.5px] tabular-nums transition-colors duration-200',
+                                    isCurrent
+                                        ? 'fill-accent font-semibold'
+                                        : isHovered
+                                          ? 'fill-text font-medium'
+                                          : 'fill-text-muted',
                                 )}
                             >
                                 {point.label}
@@ -243,6 +275,16 @@ export function TrendChart({ series, labels, format, formatCompact, rtl = false 
                         </g>
                     );
                 })}
+                {currentMark && (
+                    <circle
+                        cx={0}
+                        cy={VIEW.height - 5}
+                        r={2}
+                        style={{ transform: `translateX(${currentMark.x}px)` }}
+                        className="trend-dot fill-accent"
+                        data-current-dot={true}
+                    />
+                )}
             </svg>
             {/* The same figures as a table, for a reader who is not shown the drawing. */}
             <div className="sr-only">
@@ -258,7 +300,12 @@ export function TrendChart({ series, labels, format, formatCompact, rtl = false 
                     <tbody>
                         {series.map((point) => (
                             <tr key={point.key}>
-                                <th scope="row">{point.label}</th>
+                                <th
+                                    scope="row"
+                                    aria-current={hasCurrent && point.key === currentKey ? 'true' : undefined}
+                                >
+                                    {point.label}
+                                </th>
                                 <td>{point.value === null ? '' : format(point.value)}</td>
                                 {hasTarget && <td>{point.target === null ? '' : format(point.target)}</td>}
                             </tr>

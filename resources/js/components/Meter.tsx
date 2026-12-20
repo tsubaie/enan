@@ -32,13 +32,13 @@ function arcPath(portion: number) {
 const portionOf = (ratio: number | null) => (ratio === null ? 0 : Math.min(Math.max(ratio, 0), 1));
 
 // Ported from Enan's MeterArc (KPIS-B07): a proportion bent into an arc, for a scorecard tile. It
-// is hidden from assistive technology, so the figure it paces is always printed beside it. It does
-// not mirror in RTL: a gauge fills clockwise in every language.
+// is hidden from assistive technology, so the figure it paces is always printed beside it. It
+// mirrors in RTL so every KPI chart fills in the page's reading direction.
 export function MeterArc({ ratio, tone, className }: { ratio: number | null; tone: Tone; className?: string }) {
     const portion = portionOf(ratio);
 
     return (
-        <svg viewBox="0 0 100 100" aria-hidden={true} className={cn('size-full', className)}>
+        <svg viewBox="0 0 100 100" aria-hidden={true} className={cn('size-full rtl:-scale-x-100', className)}>
             <path d={arcPath(1)} fill="none" strokeWidth={ARC.width} strokeLinecap="round" className="stroke-border" />
             {portion > 0 && (
                 <path
@@ -58,6 +58,8 @@ type GaugeProps = {
     /** The proportion of the target reached, or null when there is none to draw. */
     achievement: number | null;
     tone: Tone;
+    /** Renders a ghosted dashed track to signal an unconfigured target instead of an empty bar. */
+    dashed?: boolean;
     /** What the arc says, in words. */
     label: string;
     /** The figures under the arc's two feet. */
@@ -80,8 +82,8 @@ function gaugePath(portion: number) {
     return `M ${GAUGE.cx - GAUGE.radius} ${GAUGE.cy} A ${GAUGE.radius} ${GAUGE.radius} 0 0 1 ${x.toFixed(2)} ${y.toFixed(2)}`;
 }
 
-// KPIS-B03: fill the arc from the reading edge in either direction.
-export function Gauge({ achievement, tone, label, start, end, children }: GaugeProps) {
+// KPIS-B03: fill the arc from the reading edge in either direction, matching MeterArc and TrendChart.
+export function Gauge({ achievement, tone, dashed = false, label, start, end, children }: GaugeProps) {
     const portion = portionOf(achievement);
     const [tipX, tipY] = gaugePoint(portion);
 
@@ -101,8 +103,19 @@ export function Gauge({ achievement, tone, label, start, end, children }: GaugeP
                         fill="none"
                         strokeWidth={GAUGE.width}
                         strokeLinecap="round"
-                        className="stroke-text/[0.08]"
+                        className={dashed ? 'stroke-text/[0.05]' : 'stroke-text/[0.08]'}
                     />
+                    {dashed && portion === 0 && (
+                        <path
+                            d={gaugePath(1)}
+                            fill="none"
+                            strokeWidth={2}
+                            strokeLinecap="round"
+                            strokeDasharray="4 6"
+                            data-dashed-track="true"
+                            className="stroke-text/20"
+                        />
+                    )}
                     {portion > 0 && (
                         <>
                             <path
