@@ -1113,7 +1113,6 @@
         "summary": "{value} مقابل مستهدف {target} في {period} — {status}، آخر قراءة {age}.",
         "summaryNoTarget": "{value} في {period} — بلا مستهدف، آخر قراءة {age}.",
         "summaryNoReading": "لا توجد قراءة مسجّلة في {period}.",
-        "summaryNoReadingLast": "لا توجد قراءة مسجّلة في {period} — آخر قراءة {last}، {age}.",
         "lastReading": "آخر قراءة {value} · {age}",
         "definition": "التعريف",
         "latestNote": "أحدث ملاحظة",
@@ -1140,7 +1139,10 @@
         "reminderNoOwner": "عيّن مسؤولًا عن المؤشر لتصل التذكيرات إلى أحد.",
         "reminderNoLogin": "لا يملك {name} حسابًا في مساحة العمل، فلن يصله أي تذكير.",
         "trailingPeriods": "الفترات الثلاث السابقة لهذه الفترة",
-        "targetDelta": "{delta} مقابل المستهدف {target}"
+        "targetDelta": "{delta} مقابل المستهدف {target}",
+        "noTargetHint": "لم يُحدَّد مستهدف لفترة {period} بعد.",
+        "noTargetHintAction": "حدّد مستهدف {period} لقياس نسبة الإنجاز.",
+        "setTarget": "تحديد مستهدف"
     },
     "account": {
         "title": "الحساب",

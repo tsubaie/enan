@@ -1113,7 +1113,6 @@
         "summary": "{value} against a {target} target for {period} — {status}, last read {age}.",
         "summaryNoTarget": "{value} for {period} — no target set, last read {age}.",
         "summaryNoReading": "No reading recorded for {period}.",
-        "summaryNoReadingLast": "No reading recorded for {period} — last read {last}, {age}.",
         "lastReading": "Last reading {value} · {age}",
         "definition": "Definition",
         "latestNote": "Latest note",
@@ -1140,7 +1139,10 @@
         "reminderNoOwner": "Give the measure an owner for reminders to reach anyone.",
         "reminderNoLogin": "{name} has no workspace login, so no reminder can reach them.",
         "trailingPeriods": "The three periods before this one",
-        "targetDelta": "{delta} against the {target} target"
+        "targetDelta": "{delta} against the {target} target",
+        "noTargetHint": "No target is set for {period} yet.",
+        "noTargetHintAction": "Set a target for {period} to measure progress.",
+        "setTarget": "Set target"
     },
     "account": {
         "title": "Account",

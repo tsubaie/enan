@@ -90,15 +90,23 @@ fn kpis_a02_no_reading_a_late_one_and_no_target_are_three_answers() {
     let unplanned = facts(Direction::Higher, &[(date(2026, 7, 1), "90")], &[(2026, 2, "100")]);
 
     assert_eq!(none.meta(&at(today)).status, Status::NoData);
-    assert_eq!(abandoned.meta(&at(today)).status, Status::Stale);
+    assert_eq!(none.meta(&at(today)).value, None);
+
+    // More than one period behind stays stale, while still carrying forward the last logged reading.
+    let stale = abandoned.meta(&at(today));
+    assert_eq!(stale.status, Status::Stale);
+    assert_eq!(stale.value, Some(90.0));
+    assert_eq!(stale.achievement, Some(0.9));
+
     assert_eq!(unplanned.meta(&at(today)).status, Status::NoTarget);
 
-    // KPIS-B31: exactly one period behind is lag: no figure, no achievement, but the last reading is kept.
+    // KPIS-B31: one period behind carries forward the last reading and scores it against the target,
+    // without reporting a fake 0% period-over-period change.
     let meta = lagging.meta(&at(today));
 
-    assert_eq!(meta.status, Status::NoData);
-    assert_eq!(meta.value, None);
-    assert_eq!(meta.achievement, None);
+    assert_eq!(meta.status, Status::NearTarget);
+    assert_eq!(meta.value, Some(90.0));
+    assert_eq!(meta.achievement, Some(0.9));
     assert_eq!(meta.percent_change, None);
     assert_eq!(meta.current, Some(90.0));
     assert_eq!(meta.current_date, Some(date(2026, 5, 1)));
@@ -218,13 +226,16 @@ fn kpis_b26_a_shifted_reading_names_its_own_period_and_never_goes_stale() {
     assert_eq!(previous.status, Status::NearTarget);
     assert_eq!(previous.value, Some(95.0));
     assert_eq!(previous.effective_target, Some(100.0));
-    assert_eq!(next.status, Status::NoData);
+    // KPIS-B31: next period carries forward the last logged reading (95) against its own target (120).
+    assert_eq!(next.status, Status::OffTarget);
+    assert_eq!(next.value, Some(95.0));
     assert_eq!(next.effective_target, Some(120.0));
-    // Today's own reading rolls forward to the next plan, and has nothing dated in this period.
+    // Today's own reading rolls forward to the next plan and scores the carried-forward reading against it.
     let now = kpi.meta(&at(today));
 
     assert_eq!(now.effective_target_period, Some(Period { year: 2026, period: 4 }));
-    assert_eq!(now.status, Status::NoData);
+    assert_eq!(now.status, Status::OffTarget);
+    assert_eq!(now.value, Some(95.0));
 }
 
 #[test]
@@ -244,8 +255,39 @@ fn kpis_b03_the_record_reads_the_period_either_side_at_its_own_reading() {
     assert_eq!(periods[0].achievement, Some(0.5));
     assert_eq!(periods[1].status, Status::NearTarget);
     assert_eq!(periods[1].value, Some(90.0));
-    assert_eq!(periods[2].status, Status::NoData);
+    // KPIS-B31: Q4 has no reading of its own and no target, so it carries forward Q3's reading as no_target.
+    assert_eq!(periods[2].status, Status::NoTarget);
+    assert_eq!(periods[2].value, Some(90.0));
     assert_eq!(periods[2].target, None);
+}
+
+#[test]
+fn kpis_b05_history_carries_forward_readings_into_periods_without_one() {
+    let today = date(2026, 12, 20);
+    let kpi = facts(
+        Direction::Higher,
+        &[(date(2026, 2, 10), "100"), (date(2026, 8, 1), "80")],
+        &[(2026, 1, "100"), (2026, 2, "100"), (2026, 3, "100"), (2026, 4, "100")],
+    );
+    let history = kpi.history(&at(today));
+
+    assert_eq!(history.len(), 4);
+    assert_eq!(
+        (history[0].period, history[0].value, history[0].status),
+        (1, Some(100.0), Status::OnTarget)
+    );
+    assert_eq!(
+        (history[1].period, history[1].value, history[1].status),
+        (2, Some(100.0), Status::OnTarget)
+    );
+    assert_eq!(
+        (history[2].period, history[2].value, history[2].status),
+        (3, Some(80.0), Status::OffTarget)
+    );
+    assert_eq!(
+        (history[3].period, history[3].value, history[3].status),
+        (4, Some(80.0), Status::OffTarget)
+    );
 }
 
 #[test]

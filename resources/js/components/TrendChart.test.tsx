@@ -130,10 +130,44 @@ describe('TrendChart', () => {
             Number(
                 [...container.querySelectorAll('svg[viewBox] text')]
                     .find((node) => node.textContent === text)
-                    ?.getAttribute('x'),
+                    ?.closest('g[data-x]')
+                    ?.getAttribute('data-x'),
             );
 
         expect(xOf('Q1 2026')).toBeGreaterThan(xOf('Q4 2026'));
+    });
+
+    it('KPIS-B05: focuses the current period by dimming past bars and targets, highlighting its label, and allowing click selection', () => {
+        const selected: string[] = [];
+        const { container } = render(
+            <TrendChart
+                series={[
+                    { key: '2026-3', label: 'Q3 2026', value: 17.2, target: 18, tone: 'caution' },
+                    { key: '2026-4', label: 'Q4 2026', value: 16.8, target: 18, tone: 'caution' },
+                ]}
+                currentKey="2026-4"
+                selectableKeys={['2026-3', '2026-4']}
+                onSelect={(key) => selected.push(key)}
+                labels={labels}
+                format={(value) => `${value}%`}
+            />,
+        );
+
+        expect(container.querySelectorAll('[data-current-dot]')).toHaveLength(1);
+        expect(container.querySelectorAll('[data-dimmed]')).toHaveLength(1);
+
+        const bars = [...container.querySelectorAll('svg[viewBox] path[data-bar]')];
+        // Past period group (bar + target) is dimmed while current period stays at full brightness.
+        expect(bars[0]?.parentElement?.getAttribute('class')).toContain('opacity-45');
+        expect(bars[1]?.parentElement?.getAttribute('class')).not.toContain('opacity-45');
+
+        // Screen-reader table marks the current period row.
+        expect(screen.getByRole('rowheader', { name: 'Q4 2026' }).getAttribute('aria-current')).toBe('true');
+        expect(screen.getByRole('rowheader', { name: 'Q3 2026' }).getAttribute('aria-current')).toBeNull();
+
+        // Clicking a selectable past period triggers onSelect.
+        fireEvent.click(bars[0]!);
+        expect(selected).toEqual(['2026-3']);
     });
 
     it('leaves the target out when no period has one', () => {

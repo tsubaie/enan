@@ -38,4 +38,21 @@ describe('periods', () => {
         expect(span[0]).toEqual({ year: 2026, period: 1 });
         expect(span.at(-1)).toEqual({ year: 2026, period: 8 });
     });
+
+    it('KPIS-B05: focusing a period past year-end slides a 4-quarter window forward to include it', () => {
+        const span = trendSpan(
+            '2026-12-20',
+            'quarterly',
+            ['2026-02-01', '2026-05-01', '2026-08-01', '2026-11-01'],
+            [{ year: 2027, period: 1 }],
+            { year: 2027, period: 1 },
+        );
+
+        expect(span).toEqual([
+            { year: 2026, period: 2 },
+            { year: 2026, period: 3 },
+            { year: 2026, period: 4 },
+            { year: 2027, period: 1 },
+        ]);
+    });
 });

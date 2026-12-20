@@ -58,6 +58,8 @@ type GaugeProps = {
     /** The proportion of the target reached, or null when there is none to draw. */
     achievement: number | null;
     tone: Tone;
+    /** Renders a ghosted dashed track to signal an unconfigured target instead of an empty bar. */
+    dashed?: boolean;
     /** What the arc says, in words. */
     label: string;
     /** The figures under the arc's two feet. */
@@ -81,7 +83,7 @@ function gaugePath(portion: number) {
 }
 
 // KPIS-B03: fill the arc from the reading edge in either direction, matching MeterArc and TrendChart.
-export function Gauge({ achievement, tone, label, start, end, children }: GaugeProps) {
+export function Gauge({ achievement, tone, dashed = false, label, start, end, children }: GaugeProps) {
     const portion = portionOf(achievement);
     const [tipX, tipY] = gaugePoint(portion);
 
@@ -101,8 +103,19 @@ export function Gauge({ achievement, tone, label, start, end, children }: GaugeP
                         fill="none"
                         strokeWidth={GAUGE.width}
                         strokeLinecap="round"
-                        className="stroke-text/[0.08]"
+                        className={dashed ? 'stroke-text/[0.05]' : 'stroke-text/[0.08]'}
                     />
+                    {dashed && portion === 0 && (
+                        <path
+                            d={gaugePath(1)}
+                            fill="none"
+                            strokeWidth={2}
+                            strokeLinecap="round"
+                            strokeDasharray="4 6"
+                            data-dashed-track="true"
+                            className="stroke-text/20"
+                        />
+                    )}
                     {portion > 0 && (
                         <>
                             <path

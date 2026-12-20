@@ -5,13 +5,14 @@ import { flushSync } from 'react-dom';
 import { useTranslations } from 'use-intl';
 
 import { Button } from '@/components/Button';
+import { CountCircle } from '@/components/CountCircle';
 import { DatePicker } from '@/components/DatePicker';
 import { ErrorPanel } from '@/components/ErrorPanel';
 import { Field } from '@/components/Field';
 import { Input } from '@/components/Input';
 import { useAction } from '@/entity/adapter/useAction';
 import { cn } from '@/lib/cn';
-import { usePlainDate } from '@/lib/format';
+import { useCount, usePlainDate } from '@/lib/format';
 
 import { useKpiLabels } from './labels';
 import type { KpiRecord, Reading, Unit } from './types';
@@ -24,6 +25,7 @@ type Props = { kpi: KpiRecord; today: string; editable: boolean };
 export function KpiReadings({ kpi, today, editable }: Props) {
     const t = useTranslations('kpis');
     const common = useTranslations('common');
+    const count = useCount();
     const act = useAction('kpis');
     const heading = useId();
     const [open, setOpen] = useState(false);
@@ -53,9 +55,9 @@ export function KpiReadings({ kpi, today, editable }: Props) {
                         />
                         {t('readings')}
                         {kpi.readings.length > 0 && (
-                            <span className="rounded-full bg-text/8 px-1.5 py-px text-[0.6875rem] font-medium text-text-muted tabular-nums">
-                                {kpi.readings.length}
-                            </span>
+                            <CountCircle className="bg-text/8 text-[0.6875rem] font-medium">
+                                {count(kpi.readings.length)}
+                            </CountCircle>
                         )}
                     </button>
                 </h3>

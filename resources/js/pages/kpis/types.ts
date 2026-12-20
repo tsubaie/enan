@@ -16,7 +16,7 @@ export type KpiMeta = {
     /** The last reading taken, whichever period it falls in. */
     current: number | null;
     current_date: string | null;
-    /** KPIS-B31: the period's own figure; null when nothing is dated inside it. */
+    /** KPIS-B31: the period's figure, falling back to the last reading taken on or before it. */
     value: number | null;
     percent_change: number | null;
     effective_target: number | null;
