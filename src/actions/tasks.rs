@@ -1,6 +1,6 @@
 use laravel::auth::Authorizable;
 use laravel::db::{self, Builder, Condition};
-use laravel::model::{Relation, create};
+use laravel::model::create;
 use laravel::pagination::Paginator;
 use laravel::prelude::Dates;
 use laravel::str::Uuid;
@@ -13,9 +13,7 @@ use serde::Serialize;
 use crate::actions::committees::CommitteeChoice;
 use crate::actions::{audit, comments};
 use crate::events::TaskAssigned;
-use crate::models::{
-    Committee, Note, NotePolicy, Person, Task, TaskPolicy, TaskPriority, TaskStatus, User, ViewerScope,
-};
+use crate::models::{Committee, Note, Person, Task, TaskPolicy, TaskPriority, TaskStatus, User, ViewerScope};
 use crate::support::tasks::{
     Band, TaskSort, TaskView, band_of, normalize, overdue_before, past_cutoff, search_text, today,
 };
@@ -254,7 +252,7 @@ pub async fn list_page(query: &TaskQuery, per_page: u64) -> laravel::Result<Pagi
 
     let page = ordered(rows, query.view, query.sort)
         .with((Task::owner, Task::committee))
-        .with(Task::source_note.query(|notes| notes.filter(Note::visible_to(query.viewer))))
+        .with_where(Task::source_note, Note::visible_to(query.viewer))
         .with_count((Task::subtasks, Task::done_subtasks))
         .paginate(per_page)
         .await?;
@@ -280,7 +278,7 @@ pub async fn of_committee(committee: Uuid, viewer: Option<ViewerScope>) -> larav
 
     let tasks = ordered(rows, TaskView::All, None)
         .with(Task::owner)
-        .with(Task::source_note.query(|notes| notes.filter(Note::visible_to(viewer))))
+        .with_where(Task::source_note, Note::visible_to(viewer))
         .with_count((Task::subtasks, Task::done_subtasks))
         .limit(PAGE)
         .get()
@@ -448,11 +446,8 @@ pub async fn detail(mut task: Task, viewer: &User, can_comment: bool) -> laravel
 
     let can_edit = viewer.can(TaskPolicy::update, &task).await?;
     let can_delete = viewer.can(TaskPolicy::delete, &task).await?;
-    task.load((Task::owner, Task::committee, Task::source_note)).await?;
-    let hide_source_note = match task.source_note.try_loaded().and_then(Option::as_ref) {
-        Some(note) => !viewer.can(NotePolicy::view, note).await?,
-        None => false,
-    };
+    task.load((Task::owner, Task::committee)).await?;
+    task.load_where(Task::source_note, Note::visible_to(scope)).await?;
     let (subtasks, deleted_subtasks) = subtasks::checklist(viewer, &task, today).await?;
     // The trashed ones too: when a subtask went to the trash is part of the record's history.
     let parts = Task::query()
@@ -472,10 +467,7 @@ pub async fn detail(mut task: Task, viewer: &User, can_comment: bool) -> laravel
     let updated_at = task.updated_at;
     let deleted_at = task.deleted_at;
     let deleted_op_id = task.deleted_op_id;
-    let mut row = TaskRow::of(task, today, past_cutoff()?);
-    if hide_source_note {
-        row.source_note = None;
-    }
+    let row = TaskRow::of(task, today, past_cutoff()?);
 
     Ok(TaskDetail {
         subtasks,

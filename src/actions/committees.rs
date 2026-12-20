@@ -215,14 +215,25 @@ pub async fn list_page(query: &CommitteeQuery, per_page: u64) -> laravel::Result
         late_before,
         query.viewer,
     )
+    .with_count(Committee::members)
+    .with(Committee::members.query(|members| {
+        members
+            .filter(CommitteeMember::role.eq(CommitteeMemberRole::Chair))
+            .order_by(CommitteeMember::sort_order)
+            .order_by(CommitteeMember::created_at)
+            .order_by(CommitteeMember::id)
+            .limit(1)
+    }))
     .paginate(per_page)
     .await?;
 
-    let committee_ids: Vec<Uuid> = page.items().iter().map(|committee| committee.id).collect();
-    let roster_summaries = members::roster_summaries(&committee_ids).await?;
-
     Ok(page.map(|committee| {
-        let (chair, member_count) = roster_summaries.get(&committee.id).cloned().unwrap_or((None, 0));
+        let chair = committee
+            .members
+            .try_loaded()
+            .and_then(|rows| rows.first())
+            .map(|member| member.name.clone());
+        let member_count = committee.members.count();
 
         CommitteeRow::of(committee, chair, member_count)
     }))
@@ -649,17 +660,20 @@ fn counted(
     let note_scope = Note::visible_to(viewer);
 
     query
-        .with_count((
-            Committee::open_tasks.query(|tasks| tasks.filter(task_scope.clone())),
-            Committee::completed_tasks.query(|tasks| tasks.filter(task_scope.clone())),
-            Committee::overdue_tasks
-                .query(|tasks| tasks.filter(Task::due_date.lt(late_before)).filter(task_scope.clone())),
-            Committee::today_tasks.query(|tasks| tasks.filter(Task::due_date.eq(today)).filter(task_scope.clone())),
-            // The notes its tab and the Notes list show: an archived one is in neither.
-            Committee::notes.query(|notes| notes.filter(!Note::archived()).filter(note_scope.clone())),
-        ))
+        .with_count_where(Committee::open_tasks, task_scope.clone())
+        .with_count_where(Committee::completed_tasks, task_scope.clone())
+        .with_count_where(
+            Committee::overdue_tasks,
+            db::all([Some(Task::due_date.lt(late_before)), task_scope.clone()]),
+        )
+        .with_count_where(
+            Committee::today_tasks,
+            db::all([Some(Task::due_date.eq(today)), task_scope]),
+        )
+        // The notes its tab and the Notes list show: an archived one is in neither.
+        .with_count_where(Committee::notes, db::all([Some(!Note::archived()), note_scope.clone()]))
         .with_max(
-            Committee::notes.query(|notes| notes.filter(note_scope.clone())),
+            Committee::notes.query(|notes| notes.filter(note_scope)),
             Note::note_date,
         )
 }

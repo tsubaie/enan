@@ -1,6 +1,6 @@
 use laravel::auth::Authorizable;
 use laravel::db::{self, Builder, Condition, Json};
-use laravel::model::{Relation, create};
+use laravel::model::create;
 use laravel::pagination::Paginator;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
@@ -231,11 +231,12 @@ pub async fn list(query: &PersonQuery) -> laravel::Result<Paginator<PersonRow>> 
         .filter(in_view(query.view))
         .order_by(db::raw!("lower(full_name)"))
         .order_by(Person::id)
-        .with_count((
-            Person::open_tasks.query(|tasks| tasks.filter(task_scope.clone())),
-            Person::late_tasks.query(|tasks| tasks.filter(Task::due_date.lt(late_before)).filter(task_scope.clone())),
-            Person::mentioned_in.query(|notes| notes.filter(note_scope.clone())),
-        ))
+        .with_count_where(Person::open_tasks, task_scope.clone())
+        .with_count_where(
+            Person::late_tasks,
+            db::all([Some(Task::due_date.lt(late_before)), task_scope]),
+        )
+        .with_count_where(Person::mentioned_in, note_scope)
         .paginate(PAGE)
         .await?;
 

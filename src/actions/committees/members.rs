@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use laravel::db;
 use laravel::model::create;
 use laravel::str::Uuid;
@@ -216,33 +214,6 @@ pub(super) async fn roster_of(committee: &Committee) -> laravel::Result<Vec<Comm
     });
 
     Ok(members)
-}
-
-pub(super) async fn roster_summaries(committee_ids: &[Uuid]) -> laravel::Result<HashMap<Uuid, (Option<String>, u64)>> {
-    if committee_ids.is_empty() {
-        return Ok(HashMap::new());
-    }
-
-    let rows = CommitteeMember::query()
-        .filter(CommitteeMember::committee_id.is_in(committee_ids) & CommitteeMember::live())
-        .order_by(CommitteeMember::sort_order)
-        .order_by(CommitteeMember::created_at)
-        .order_by(CommitteeMember::id)
-        .get()
-        .await?;
-
-    let mut summaries: HashMap<Uuid, (Option<String>, u64)> = HashMap::new();
-
-    for member in rows {
-        let entry = summaries.entry(member.committee_id).or_insert((None, 0));
-        entry.1 += 1;
-
-        if entry.0.is_none() && member.role == CommitteeMemberRole::Chair {
-            entry.0 = Some(member.name);
-        }
-    }
-
-    Ok(summaries)
 }
 
 async fn is_member_taken(committee_id: Uuid, name: &str, except: Option<Uuid>) -> laravel::Result<bool> {

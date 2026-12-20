@@ -3,12 +3,12 @@ use laravel::time::Timestamp;
 use serde::Serialize;
 
 use crate::actions::{self, audit, backups};
-use crate::models::{Committee, CommitteeStatus, Kpi, Note, Objective, Person, Role, Task};
+use crate::models::{Committee, CommitteeStatus, Kpi, Note, Objective, Person, Task, User};
 
 #[derive(Serialize)]
 pub struct MemberCounts {
-    pub active: usize,
-    pub admins: usize,
+    pub active: u64,
+    pub admins: u64,
 }
 
 #[derive(Serialize)]
@@ -41,8 +41,9 @@ pub async fn overview() -> laravel::Result<Overview> {
     let overdue_before = crate::support::tasks::overdue_before(today, crate::support::tasks::past_cutoff()?);
     let backup_rows = backups::rows(&backups::dir());
 
-    let (members, mail, open_tasks, overdue_tasks, live_notes) = task::try_join!(
-        actions::users::list(),
+    let (active_members, admin_members, mail, open_tasks, overdue_tasks, live_notes) = task::try_join!(
+        User::query().filter(User::is_active.eq(true)).count(),
+        User::query().filter(User::active_admins()).count(),
         actions::mail_settings::status(),
         Task::query().filter(Task::open() & Task::top_level()).count(),
         Task::query()
@@ -73,11 +74,8 @@ pub async fn overview() -> laravel::Result<Overview> {
 
     Ok(Overview {
         members: MemberCounts {
-            active: members.iter().filter(|member| member.is_active).count(),
-            admins: members
-                .iter()
-                .filter(|member| member.is_active && member.role == Role::Admin)
-                .count(),
+            active: active_members,
+            admins: admin_members,
         },
         stats: WorkspaceStats {
             open_tasks,

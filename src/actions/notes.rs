@@ -208,10 +208,9 @@ pub async fn of_committee(committee: Uuid, viewer: Option<ViewerScope>) -> larav
 
 fn counted(notes: Builder<Note>, viewer: Option<ViewerScope>) -> Builder<Note> {
     let scope = Task::directly_visible_to(viewer);
-    notes.with_count((
-        Note::tasks.query(|tasks| tasks.filter(scope.clone())),
-        Note::open_tasks.query(|tasks| tasks.filter(scope.clone())),
-    ))
+    notes
+        .with_count_where(Note::tasks, scope.clone())
+        .with_count_where(Note::open_tasks, scope)
 }
 
 /// NOTES-B02: each view counted under the search and facets the list is under.
