@@ -21,7 +21,7 @@ pub async fn show(user: Authenticated<User>, request: Request) -> laravel::Resul
         "admin/SignIn",
         props! {
             methods => actions::sign_in_methods::status().await?,
-            google => actions::sign_in_methods::google_client_id(),
+            google => actions::sign_in_methods::google_status().await?,
             google_redirect => laravel::url::route(super::google_sign_ins::show, ())?,
             messages => Locale::of(&request).messages(&["common", "admin", "errors"]),
         },

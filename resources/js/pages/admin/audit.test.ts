@@ -13,6 +13,14 @@ test('ADMIN-B73: a span names its first and last day', () => {
 test("ADMIN-B43: an action is said in the catalog's words", () => {
     expect(wordsOf('task.completion_undone')).toMatchObject({ actionKey: 'undo_complete', entityKey: 'task' });
     expect(wordsOf('mail_settings.saved')).toMatchObject({ actionKey: 'mail_settings_save' });
+    expect(wordsOf('google_settings.saved')).toMatchObject({
+        actionKey: 'google_settings_save',
+        entityKey: 'google_settings',
+    });
+    expect(wordsOf('google_settings.removed')).toMatchObject({
+        actionKey: 'google_settings_remove',
+        entityKey: 'google_settings',
+    });
     expect(wordsOf('job.retried')).toMatchObject({ actionKey: 'retry', entityKey: 'jobs' });
     expect(wordsOf('task.promoted')).toMatchObject({ actionKey: null, verb: 'promoted' });
 });
