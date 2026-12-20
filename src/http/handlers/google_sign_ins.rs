@@ -9,20 +9,20 @@ use crate::models::User;
 
 /// ADMIN-B65: leaves for Google's sign-in page, while Google is one of the workspace's ways in.
 pub async fn create() -> laravel::Result<Redirect> {
-    if !sign_in_methods::is_enabled("google").await? {
+    let Some(credentials) = sign_in_methods::active_google_credentials().await? else {
         laravel::abort!(404);
-    }
+    };
 
-    social::redirect(Provider::GOOGLE)
+    social::provider(Provider::GOOGLE).client(credentials).redirect()
 }
 
 /// ADMIN-B65: Google signs in an existing, active member only; it never makes an account.
 pub async fn show(auth: Auth<User>) -> laravel::Result<Redirect> {
-    if !sign_in_methods::is_enabled("google").await? {
+    let Some(credentials) = sign_in_methods::active_google_credentials().await? else {
         laravel::abort!(404);
-    }
+    };
 
-    let profile = match social::user(Provider::GOOGLE).await {
+    let profile = match social::provider(Provider::GOOGLE).client(credentials).user().await {
         Ok(profile) => profile,
         Err(social::Error::Denied) => return Ok(redirect!(sessions::create)),
         Err(error) => return Err(error.into()),

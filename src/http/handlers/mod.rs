@@ -62,6 +62,7 @@ pub mod backup_downloads;
 pub mod backups;
 pub mod exports;
 pub mod fonts;
+pub mod google_settings;
 pub mod google_sign_ins;
 pub mod health;
 pub mod job_retries;

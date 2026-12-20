@@ -11,6 +11,7 @@ mod task_completion;
 mod user;
 
 mod backup;
+mod google_settings;
 mod job;
 mod mail_settings;
 mod session;
@@ -35,6 +36,7 @@ pub use update::UpdatePolicy;
 pub use user::{AccessScope, Role, User, UserFactory, UserPolicy, ViewerScope};
 
 pub use backup::{Backup, BackupFile, BackupPolicy};
+pub use google_settings::GoogleSettings;
 pub use job::{FailedJob, JobPolicy};
 pub use mail_settings::{MailSettings, MailSettingsPolicy};
 pub use session::{LoginSession, LoginSessionFactory};
