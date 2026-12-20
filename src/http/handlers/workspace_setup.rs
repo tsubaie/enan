@@ -19,7 +19,7 @@ pub struct SetupForm {
     pub name: String,
     #[validate(required, max_length(200))]
     pub workspace_name: String,
-    #[validate(required, max_length(64))]
+    #[validate(required, max_length(64), timezone.message("timezone_invalid"))]
     pub timezone: String,
     pub locale: Locale,
     #[validate(max_length(200))]

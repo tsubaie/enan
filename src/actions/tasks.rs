@@ -98,7 +98,7 @@ pub struct NewTask {
 }
 
 #[laravel::input]
-#[validate(authorize(TaskPolicy::view, route("task")))]
+#[validate(authorize(TaskPolicy::view, route))]
 pub struct EditTask {
     #[validate(required)]
     pub revision: i64,
@@ -145,7 +145,7 @@ pub struct SourceNote {
     pub deleted: bool,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Owner {
     pub id: Uuid,
     pub name: String,
@@ -988,10 +988,10 @@ fn narrowed(query: &TaskQuery, view: TaskView) -> Builder<Task> {
     Task::query()
         .filter(visibility)
         .filter(matching(query.search.as_deref()))
-        .filter(query.priority.map(|priority| Task::priority.eq(priority)))
-        .filter(query.due.map(|day| Task::due_date.eq(day)))
+        .filter(Task::priority.eq_if_some(query.priority))
+        .filter(Task::due_date.eq_if_some(query.due))
         .filter(query.owner.map(of_owner))
-        .filter(query.committee.map(|committee| Task::committee_id.eq(committee)))
+        .filter(Task::committee_id.eq_if_some(query.committee))
 }
 
 /// TASKS-B05: what a person has: the tasks given to them, and the tasks holding an open subtask of theirs.

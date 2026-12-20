@@ -354,10 +354,6 @@ pub const CHANGES: &[(&str, &[&str])] = &[
     ),
 ];
 
-fn any_of(conditions: impl Iterator<Item = laravel::db::Condition>) -> Option<laravel::db::Condition> {
-    conditions.reduce(|all, one| all | one)
-}
-
 /// How many entries the log sends at first, and how many more each "Show more" adds.
 pub const PAGE: u64 = 100;
 
@@ -371,7 +367,7 @@ pub async fn entries(filter: &EntryFilter, zone: &str) -> laravel::Result<(Vec<E
     let prefixes = KINDS.iter().find(|(kind, _)| Some(*kind) == filter.kind.as_deref());
 
     query = match prefixes.and_then(|(_, prefixes)| {
-        any_of(
+        laravel::db::any_present(
             prefixes
                 .iter()
                 .map(|prefix| AuditEntry::action.like(format!("{prefix}.%"))),
@@ -384,9 +380,10 @@ pub async fn entries(filter: &EntryFilter, zone: &str) -> laravel::Result<(Vec<E
     if let Some(words) = CHANGES
         .iter()
         .find(|(change, _)| Some(*change) == filter.change.as_deref())
-        && let Some(did) = any_of(words.1.iter().map(|word| AuditEntry::action.like(format!("%{word}"))))
     {
-        query = query.filter(did);
+        query = query.filter(laravel::db::any_present(
+            words.1.iter().map(|word| AuditEntry::action.like(format!("%{word}"))),
+        ));
     }
     // ADMIN-B73: both days included, counted in the workspace's time zone.
     if let Some(from) = filter.from {

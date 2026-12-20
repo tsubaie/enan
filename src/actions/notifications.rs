@@ -42,7 +42,7 @@ impl KindGroup {
         };
 
         match self {
-            Self::All => &NotificationKind::ALL,
+            Self::All => NotificationKind::VARIANTS,
             Self::Tasks => &[TaskAssigned, TaskDueToday, TaskOverdue, TaskSnoozeEnded],
             Self::Notes => &[NoteMentioned],
             Self::Kpis => &[KpiOffTarget, KpiReadingDue],
@@ -97,8 +97,9 @@ impl Default for Channels {
 pub async fn channels() -> laravel::Result<Vec<(NotificationKind, Channels)>> {
     let saved = settings::get("notifications.channels").await?;
 
-    Ok(NotificationKind::ALL
-        .into_iter()
+    Ok(NotificationKind::VARIANTS
+        .iter()
+        .copied()
         .map(|kind| {
             let chosen = serde_json::to_value(kind)
                 .ok()

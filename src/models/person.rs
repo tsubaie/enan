@@ -161,7 +161,7 @@ impl PersonFactory {
     }
 
     pub fn tagged(self, tags: &'static [&'static str]) -> Self {
-        self.state(move |person, _| person.tags(Json(tags.iter().map(|tag| (*tag).to_owned()).collect())))
+        self.state(move |person, _| person.tags(tags.iter().map(|tag| (*tag).to_owned()).collect::<Vec<String>>()))
     }
 
     pub fn trashed(self) -> Self {

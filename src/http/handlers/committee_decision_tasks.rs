@@ -12,7 +12,7 @@ pub struct DecisionParams {
 }
 
 #[laravel::input]
-#[validate(authorize(CommitteePolicy::view, route("committee")))]
+#[validate(authorize(CommitteePolicy::view, route))]
 pub struct NewDecisionTask {
     #[validate(required, max_length(500))]
     pub title: String,

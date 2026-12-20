@@ -12,7 +12,7 @@ use crate::support::locale::Locale;
 use crate::support::tasks::today;
 
 #[laravel::input]
-#[validate(authorize(KpiPolicy::view, route("kpi")))]
+#[validate(authorize(KpiPolicy::view, route))]
 pub struct DeleteKpi {
     #[validate(required)]
     pub revision: i64,
@@ -79,29 +79,13 @@ pub async fn index(
         default_view: KpiView::default(),
     };
     let manages_objectives = user.can(ObjectivePolicy::manage, ()).await?;
-    let share_measurement = needs_both_list_and_counts(&request);
-
-    // Whenever both `kpis` and `counts` are rendered (full load or partial reload asking for both),
-    // share one `measured()` pass instead of loading all KPIs, readings, and targets twice.
-    let (kpis, counts) = if share_measurement {
-        let (page, counts) = actions::kpis::list_and_counts(&query).await?;
-        (
-            inertia::scroll_with(async move || page),
-            inertia::lazy(async move || counts),
-        )
-    } else {
-        let counted = query.clone();
-        (
-            inertia::scroll_with(async move || actions::kpis::list(&query).await),
-            inertia::lazy(async move || actions::kpis::counts(&counted).await),
-        )
-    };
+    let counted = query.clone();
 
     Ok(inertia::render(
         "kpis/Index",
         props! {
-            kpis => kpis,
-            counts => counts,
+            kpis => inertia::scroll_with(async move || actions::kpis::list(&query).await),
+            counts => inertia::lazy(async move || actions::kpis::counts(&counted).await),
             filters => applied,
             detail => inertia::lazy(async move || open_record(&user, filters.panel).await),
             objectives => inertia::lazy(actions::objectives::options),
@@ -113,21 +97,6 @@ pub async fn index(
             messages => Locale::of(&request).messages(&["common", "kpis", "tasks", "errors"]),
         },
     ))
-}
-
-fn needs_both_list_and_counts(request: &Request) -> bool {
-    let header_contains = |name: &str, prop: &str| {
-        request
-            .header(name)
-            .is_some_and(|value| value.split(',').any(|item| item.trim() == prop))
-    };
-
-    let included = request.header("x-inertia-partial-data").is_none()
-        || (header_contains("x-inertia-partial-data", "kpis") && header_contains("x-inertia-partial-data", "counts"));
-    let excluded =
-        header_contains("x-inertia-partial-except", "kpis") || header_contains("x-inertia-partial-except", "counts");
-
-    included && !excluded
 }
 
 async fn open_record(user: &User, panel: Option<Uuid>) -> laravel::Result<Option<KpiDetail>> {

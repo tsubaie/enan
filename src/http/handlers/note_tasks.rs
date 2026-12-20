@@ -5,7 +5,7 @@ use crate::actions;
 use crate::models::{Note, NotePolicy, Task, TaskPolicy, User};
 
 #[laravel::input]
-#[validate(authorize(NotePolicy::view, route("note")))]
+#[validate(authorize(NotePolicy::view, route))]
 pub struct NewNoteTask {
     #[validate(required, max_length(500))]
     pub title: String,

@@ -33,6 +33,7 @@ pub struct NewUser {
     pub access_scope: AccessScope,
     #[serde(default)]
     pub directory: DirectoryChoice,
+    #[validate(required_if(directory, DirectoryChoice::Link).message("person_taken"))]
     pub person_id: Option<Uuid>,
 }
 

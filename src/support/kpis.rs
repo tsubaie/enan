@@ -44,7 +44,7 @@ pub enum KpiSort {
 }
 
 /// KPIS-B26: the period the whole page is read against, when it is not the effective one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
 pub enum Compare {
     Previous,
