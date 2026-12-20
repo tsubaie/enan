@@ -1,6 +1,8 @@
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
+use laravel::Enum;
 use laravel::auth::Authorizable;
 use laravel::db::{self, Builder};
 use laravel::model::create;
@@ -43,7 +45,7 @@ const CANDIDATES: u64 = 500;
 const READINGS_SHOWN: u64 = 200;
 
 /// A facet that names one record, or the records that name none.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Named {
     Nobody,
     Id(Uuid),
@@ -97,7 +99,7 @@ pub struct NewKpi {
 }
 
 #[laravel::input(fills = Kpi)]
-#[validate(authorize(KpiPolicy::view, route("kpi")))]
+#[validate(authorize(KpiPolicy::view, route))]
 pub struct EditKpi {
     #[fill(skip)]
     #[validate(required)]
@@ -125,7 +127,7 @@ pub struct TargetChange {
 }
 
 /// A KPI as a tile and a table row show it. The answers in `meta` are worked out on every read.
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct KpiRow {
     pub id: Uuid,
     pub revision: i64,
@@ -212,32 +214,20 @@ pub enum TargetsWrite {
 }
 
 pub async fn list(query: &KpiQuery) -> laravel::Result<Paginator<KpiRow>> {
-    let rows = measured(query).await?;
+    let rows = measured(MeasuredKey::from(query)).await?;
 
-    Ok(paginate_measured(rows, query))
+    Ok(paginate_measured(&rows, query))
 }
 
 /// How many KPIs each view holds under the current search, facets and compared period.
 pub async fn counts(query: &KpiQuery) -> laravel::Result<HashMap<KpiView, usize>> {
-    let rows = measured(query).await?;
+    let rows = measured(MeasuredKey::from(query)).await?;
 
     Ok(count_measured(&rows))
 }
 
-/// Computes both the paginated list and view counts from a single `measured()` pass on full page loads.
-pub async fn list_and_counts(query: &KpiQuery) -> laravel::Result<(Paginator<KpiRow>, HashMap<KpiView, usize>)> {
-    let rows = measured(query).await?;
-    let counts = count_measured(&rows);
-    let page = paginate_measured(rows, query);
-
-    Ok((page, counts))
-}
-
-fn paginate_measured(rows: Vec<Ranked>, query: &KpiQuery) -> Paginator<KpiRow> {
-    let mut rows: Vec<Ranked> = rows
-        .into_iter()
-        .filter(|ranked| in_view(&ranked.row, query.view))
-        .collect();
+fn paginate_measured(rows: &[Ranked], query: &KpiQuery) -> Paginator<KpiRow> {
+    let mut rows: Vec<&Ranked> = rows.iter().filter(|ranked| in_view(&ranked.row, query.view)).collect();
 
     rows.sort_by(|left, right| in_order(query.sort, left, right));
 
@@ -248,15 +238,16 @@ fn paginate_measured(rows: Vec<Ranked>, query: &KpiQuery) -> Paginator<KpiRow> {
         .into_iter()
         .skip(start)
         .take(PAGE as usize)
-        .map(|ranked| ranked.row)
+        .map(|ranked| ranked.row.clone())
         .collect();
 
     Paginator::new(shown, total, PAGE, page)
 }
 
 fn count_measured(rows: &[Ranked]) -> HashMap<KpiView, usize> {
-    VIEWS
-        .into_iter()
+    KpiView::VARIANTS
+        .iter()
+        .copied()
         .map(|view| (view, rows.iter().filter(|ranked| in_view(&ranked.row, view)).count()))
         .collect()
 }
@@ -696,18 +687,6 @@ pub async fn set_targets(user: &User, kpi: &Kpi, items: Vec<TargetChange>) -> la
     .await
 }
 
-const VIEWS: [KpiView; 9] = [
-    KpiView::All,
-    KpiView::Attention,
-    KpiView::OnTarget,
-    KpiView::NearTarget,
-    KpiView::OffTarget,
-    KpiView::NoData,
-    KpiView::Stale,
-    KpiView::NoTarget,
-    KpiView::Trash,
-];
-
 /// A row with its severity as of today's own reading, which the "needs attention first" order holds
 /// to so that comparing against another period never reshuffles it (KPIS-B26).
 struct Ranked {
@@ -795,12 +774,36 @@ async fn measured_at(period: Option<Compare>) -> laravel::Result<MeasuredAt> {
     })
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct MeasuredKey {
+    search: Option<String>,
+    objective: Option<Named>,
+    category: Option<String>,
+    owner: Option<Named>,
+    period: Option<Compare>,
+    viewer: Option<ViewerScope>,
+}
+
+impl From<&KpiQuery> for MeasuredKey {
+    fn from(query: &KpiQuery) -> Self {
+        Self {
+            search: query.search.clone(),
+            objective: query.objective,
+            category: query.category.clone(),
+            owner: query.owner,
+            period: query.period,
+            viewer: query.viewer,
+        }
+    }
+}
+
 /// KPIS-B26: a status is a function of today's date and the thresholds, not of a column, so the
-/// candidates are read once and every status, count and order is worked out from them here.
-async fn measured(query: &KpiQuery) -> laravel::Result<Vec<Ranked>> {
-    let at = measured_at(query.period).await?;
+/// candidates are read once per request and every status, count and order is worked out from them here.
+#[laravel::once]
+async fn measured(key: MeasuredKey) -> laravel::Result<Arc<Vec<Ranked>>> {
+    let at = measured_at(key.period).await?;
     let candidates = async |state| {
-        narrowed(query)
+        narrowed(&key)
             .filter(state)
             .order_by(db::raw!("lower(name)"))
             .order_by(Kpi::id)
@@ -814,7 +817,7 @@ async fn measured(query: &KpiQuery) -> laravel::Result<Vec<Ranked>> {
     kpis.extend(candidates(Kpi::trashed()).await?);
 
     if kpis.is_empty() {
-        return Ok(Vec::new());
+        return Ok(Arc::new(Vec::new()));
     }
 
     let kpi_ids: Vec<Uuid> = kpis.iter().map(|kpi| kpi.id).collect();
@@ -842,35 +845,36 @@ async fn measured(query: &KpiQuery) -> laravel::Result<Vec<Ranked>> {
         targets.entry(row.kpi_id).or_default().push(target(&row));
     }
 
-    Ok(kpis
-        .into_iter()
-        .map(|kpi| {
-            let facts = Facts {
-                direction: kpi.direction,
-                frequency: kpi.frequency,
-                readings: readings.remove(&kpi.id).unwrap_or_default(),
-                targets: targets.remove(&kpi.id).unwrap_or_default(),
-            };
-            let meta = facts.meta(&at);
-            let rank = if at.offset == 0 {
-                severity(meta.status)
-            } else {
-                severity(
-                    facts
-                        .meta(&MeasuredAt {
-                            offset: 0,
-                            ..at.clone()
-                        })
-                        .status,
-                )
-            };
+    Ok(Arc::new(
+        kpis.into_iter()
+            .map(|kpi| {
+                let facts = Facts {
+                    direction: kpi.direction,
+                    frequency: kpi.frequency,
+                    readings: readings.remove(&kpi.id).unwrap_or_default(),
+                    targets: targets.remove(&kpi.id).unwrap_or_default(),
+                };
+                let meta = facts.meta(&at);
+                let rank = if at.offset == 0 {
+                    severity(meta.status)
+                } else {
+                    severity(
+                        facts
+                            .meta(&MeasuredAt {
+                                offset: 0,
+                                ..at.clone()
+                            })
+                            .status,
+                    )
+                };
 
-            Ranked {
-                row: KpiRow::of(kpi, meta),
-                rank,
-            }
-        })
-        .collect())
+                Ranked {
+                    row: KpiRow::of(kpi, meta),
+                    rank,
+                }
+            })
+            .collect(),
+    ))
 }
 
 /// The readings a status is worked out from (`Facts::meta`): everything since the start of last
@@ -1051,7 +1055,7 @@ fn at_revision(kpi: &Kpi, revision: i64) -> Builder<Kpi> {
     Kpi::query().filter(Kpi::id.eq(kpi.id) & Kpi::revision.eq(revision))
 }
 
-fn narrowed(query: &KpiQuery) -> Builder<Kpi> {
+fn narrowed(query: &MeasuredKey) -> Builder<Kpi> {
     let phrase = query.search.as_deref().map(|search| normalize(search.trim()));
 
     Kpi::query()
@@ -1065,7 +1069,7 @@ fn narrowed(query: &KpiQuery) -> Builder<Kpi> {
             Named::Nobody => Kpi::objective_id.is_null(),
             Named::Id(id) => Kpi::objective_id.eq(id),
         }))
-        .filter(query.category.as_deref().map(|category| Kpi::category.eq(category)))
+        .filter(Kpi::category.eq_if_some(query.category.as_deref()))
         .filter(query.owner.map(|owner| match owner {
             Named::Nobody => Kpi::owner_id.is_null(),
             Named::Id(id) => Kpi::owner_id.eq(id),

@@ -30,7 +30,7 @@ pub enum AccessScope {
 }
 
 /// Resolved identity for ownership-scoped queries (`None` means full workspace visibility).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ViewerScope {
     pub user_id: Uuid,
     pub person_id: Option<Uuid>,

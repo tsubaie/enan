@@ -17,7 +17,7 @@ pub enum MemberWrite {
 }
 
 #[laravel::input]
-#[validate(authorize(CommitteePolicy::view, route("committee")))]
+#[validate(authorize(CommitteePolicy::view, route))]
 pub struct NewCommitteeMember {
     #[validate(required, max_length(500))]
     pub name: String,
@@ -26,7 +26,7 @@ pub struct NewCommitteeMember {
 }
 
 #[laravel::input]
-#[validate(authorize(CommitteePolicy::view, route("committee")))]
+#[validate(authorize(CommitteePolicy::view, route))]
 pub struct EditCommitteeMember {
     #[validate(required)]
     pub revision: i64,

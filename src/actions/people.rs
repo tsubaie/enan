@@ -1,5 +1,5 @@
 use laravel::auth::Authorizable;
-use laravel::db::{self, Builder, Condition, Json};
+use laravel::db::{self, Builder, Condition};
 use laravel::model::create;
 use laravel::pagination::Paginator;
 use laravel::str::Uuid;
@@ -436,7 +436,7 @@ pub async fn update(user: &User, person: &Person, input: EditPerson) -> laravel:
                 ),
             ));
         }
-        save = save.tags(Json(tags));
+        save = save.tags(tags);
     }
     // Nothing changed: the record keeps its revision and who last touched it.
     if changed.is_empty() {
@@ -760,12 +760,7 @@ fn narrowed(query: &PersonQuery) -> Builder<Person> {
                 .map(|phrase| Person::search_text.contains(phrase)),
         )
         .filter(query.tag.as_deref().map(|tag| Person::tags.json_contains(tag)))
-        .filter(
-            query
-                .organization
-                .as_deref()
-                .map(|organization| Person::organization.eq(organization)),
-        )
+        .filter(Person::organization.eq_if_some(query.organization.as_deref()))
 }
 
 #[derive(db::FromRow, Default)]

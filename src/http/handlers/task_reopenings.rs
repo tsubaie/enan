@@ -5,7 +5,7 @@ use crate::actions;
 use crate::models::{Task, TaskPolicy, User};
 
 #[laravel::input]
-#[validate(authorize(TaskPolicy::view, route("task")))]
+#[validate(authorize(TaskPolicy::view, route))]
 pub struct ReopenTask {
     #[validate(required)]
     pub revision: i64,

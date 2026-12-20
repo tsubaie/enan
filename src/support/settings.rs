@@ -1,3 +1,4 @@
+use laravel::Enum;
 use serde_json::{Value, json};
 
 use crate::config::workspace::Workspace;
@@ -64,8 +65,9 @@ pub fn default_of(key: &str) -> Option<Value> {
             "lower": { "on": 1.01, "near": 1.18 },
         }),
         "notifications.channels" => Value::Object(
-            NotificationKind::ALL
-                .into_iter()
+            NotificationKind::VARIANTS
+                .iter()
+                .copied()
                 .map(|kind| {
                     let email = EMAILED_BY_DEFAULT.contains(&kind);
 
@@ -168,7 +170,7 @@ fn is_vocabulary(entry: &Value, with_body: bool) -> bool {
 /// NOTIF-B30: every kind is named once, with a yes or no for the app and for email.
 fn is_channels(value: &Value) -> bool {
     value.as_object().is_some_and(|kinds| {
-        kinds.len() == NotificationKind::ALL.len()
+        kinds.len() == NotificationKind::VARIANTS.len()
             && kinds.iter().all(|(kind, channels)| {
                 serde_json::from_value::<NotificationKind>(json!(kind)).is_ok()
                     && channels.as_object().is_some_and(|channels| {

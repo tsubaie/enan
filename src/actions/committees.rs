@@ -69,7 +69,7 @@ pub struct NewCommittee {
 }
 
 #[laravel::input(fills = Committee)]
-#[validate(authorize(CommitteePolicy::view, route("committee")))]
+#[validate(authorize(CommitteePolicy::view, route))]
 pub struct EditCommittee {
     #[fill(skip)]
     #[validate(required)]
@@ -717,7 +717,7 @@ fn narrowed(query: &CommitteeQuery) -> Builder<Committee> {
                 .filter(|phrase| !phrase.is_empty())
                 .map(|phrase| Committee::search_text.contains(phrase)),
         )
-        .filter(query.scope.map(|scope| Committee::scope.eq(scope)))
+        .filter(Committee::scope.eq_if_some(query.scope))
 }
 
 #[derive(db::FromRow, Default)]

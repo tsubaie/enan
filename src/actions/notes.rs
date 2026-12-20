@@ -1,5 +1,5 @@
 use laravel::auth::Authorizable;
-use laravel::db::{self, Builder, Condition, Json};
+use laravel::db::{self, Builder, Condition};
 use laravel::model::{Relation, create};
 use laravel::pagination::Paginator;
 use laravel::str::Uuid;
@@ -71,7 +71,7 @@ pub struct NewNote {
 }
 
 #[laravel::input(fills = Note)]
-#[validate(authorize(NotePolicy::view, route("note")))]
+#[validate(authorize(NotePolicy::view, route))]
 pub struct EditNote {
     #[fill(skip)]
     #[validate(required)]
@@ -458,7 +458,7 @@ pub async fn update(user: &User, note: &Note, mut input: EditNote) -> laravel::R
                 ),
             ));
         }
-        save = save.tags(Json(tags));
+        save = save.tags(tags);
     }
     // Nothing changed: the note keeps its revision and who last touched it.
     if changed.is_empty() {
@@ -704,7 +704,7 @@ pub async fn tag_many(user: &User, ids: &[Uuid], tag: &str) -> laravel::Result<T
                 .increment(Note::revision, 1)
                 .updated_by(user.id)
                 .search_text(search_text(&note.title, note.content.as_deref(), &tags))
-                .tags(Json(tags))
+                .tags(tags)
                 .await?;
             audit::record(user, "note.tags_changed", note.id, None).await?;
         }
@@ -837,14 +837,14 @@ fn narrowed(query: &NoteQuery) -> Builder<Note> {
                 .filter(|phrase| !phrase.is_empty())
                 .map(|phrase| Note::search_text.contains(phrase)),
         )
-        .filter(query.note_type.map(|note_type| Note::note_type.eq(note_type)))
+        .filter(Note::note_type.eq_if_some(query.note_type))
         .filter(query.tag.as_deref().map(|tag| Note::tags.json_contains(tag)))
         .filter(
             query
                 .person
                 .map(|person| Note::participants.exists_where(Person::id.eq(person))),
         )
-        .filter(query.committee.map(|committee| Note::committee_id.eq(committee)))
+        .filter(Note::committee_id.eq_if_some(query.committee))
 }
 
 #[derive(db::FromRow, Default)]

@@ -25,7 +25,7 @@ pub enum DecisionWrite {
 }
 
 #[laravel::input]
-#[validate(authorize(CommitteePolicy::view, route("committee")))]
+#[validate(authorize(CommitteePolicy::view, route))]
 pub struct NewCommitteeDecision {
     #[validate(max_length(64))]
     pub reference_code: Option<String>,
@@ -41,7 +41,7 @@ pub struct NewCommitteeDecision {
 }
 
 #[laravel::input]
-#[validate(authorize(CommitteePolicy::view, route("committee")))]
+#[validate(authorize(CommitteePolicy::view, route))]
 pub struct EditCommitteeDecision {
     #[validate(required)]
     pub revision: i64,

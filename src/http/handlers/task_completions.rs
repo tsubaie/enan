@@ -9,7 +9,7 @@ use crate::actions::tasks::Completion;
 use crate::models::{Task, TaskPolicy, User};
 
 #[laravel::input]
-#[validate(authorize(TaskPolicy::view, route("task")))]
+#[validate(authorize(TaskPolicy::view, route))]
 pub struct CompleteTask {
     #[validate(required)]
     pub revision: i64,
@@ -20,7 +20,7 @@ pub struct CompleteTask {
 }
 
 #[laravel::input]
-#[validate(authorize(TaskPolicy::view, route("task")))]
+#[validate(authorize(TaskPolicy::view, route))]
 pub struct UndoCompletion {
     #[validate(required)]
     pub op: Uuid,
