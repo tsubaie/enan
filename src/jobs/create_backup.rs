@@ -35,7 +35,7 @@ impl CreateBackup {
 
     async fn write(&self) -> laravel::Result<()> {
         let started = Instant::now();
-        let backup = backups::create(&backups::dir()).await?;
+        let backup = backups::create(&backups::dir()?).await?;
         let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         let bytes: u64 = backup.files.values().map(|file| file.bytes).sum();
         let actor = match self.requested_by {

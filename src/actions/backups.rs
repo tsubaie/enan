@@ -11,7 +11,7 @@ use serde::Serialize;
 use serde_json::json;
 
 use crate::actions::{audit, settings};
-use crate::config::services::Operations;
+use crate::config::filesystems::BACKUPS_DISK;
 use crate::models::{AuditEntry, Backup, BackupFile, User};
 use crate::support::digest::sha256_file;
 
@@ -28,9 +28,11 @@ pub struct BackupRow {
     pub bytes: u64,
 }
 
-/// Where backups are kept: `BACKUP_DIR`.
-pub fn dir() -> PathBuf {
-    PathBuf::from(&laravel::config().section::<Operations>().backup_dir)
+/// Where backups are kept: the configured `backups` local disk (`BACKUP_DIR`).
+pub fn dir() -> laravel::Result<PathBuf> {
+    laravel::storage::disk(BACKUPS_DISK)?
+        .path("")?
+        .ok_or_else(|| laravel::Error::msg("The backups disk must be a local disk."))
 }
 
 /// ADMIN-B12: the backups in a folder, newest first. A folder whose manifest does not name it, or

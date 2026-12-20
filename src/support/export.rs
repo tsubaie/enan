@@ -17,7 +17,7 @@ use typst_as_lib::{TypstEngine, TypstTemplateMainFile};
 use typst_layout::PagedDocument;
 
 use super::markdown::options;
-use crate::config::services::Operations;
+use crate::config::filesystems::FONTS_DISK;
 
 /// The kinds of file a note is offered as, named as their routes name them.
 #[derive(Clone, Copy, Debug, serde::Deserialize)]
@@ -85,18 +85,21 @@ static BUNDLED_FONTS: [&[u8]; 2] = [
 
 fn pdf_fonts() -> Vec<Vec<u8>> {
     let mut fonts: Vec<Vec<u8>> = BUNDLED_FONTS.iter().map(|bytes| bytes.to_vec()).collect();
-    let config = laravel::config();
-    let dir = &config.section::<Operations>().fonts_dir;
+    let dir = laravel::storage::disk(FONTS_DISK)
+        .ok()
+        .and_then(|disk| disk.path("").ok().flatten());
 
     // Load optional runtime .ttf/.otf fonts (such as Sakkal Majalla) from FONTS_DIR when present.
-    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-        let path = entry.path();
-        let is_font = path
-            .extension()
-            .and_then(|ext| ext.to_str())
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("ttf") || ext.eq_ignore_ascii_case("otf"));
-        if is_font && let Ok(bytes) = std::fs::read(&path) {
-            fonts.push(bytes);
+    if let Some(dir) = dir {
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            let is_font = path
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("ttf") || ext.eq_ignore_ascii_case("otf"));
+            if is_font && let Ok(bytes) = std::fs::read(&path) {
+                fonts.push(bytes);
+            }
         }
     }
 

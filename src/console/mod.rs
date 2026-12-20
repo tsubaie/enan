@@ -45,7 +45,7 @@ pub async fn create_backup(console: &mut Console) -> laravel::Result<u8> {
     }
 
     // The job audits the backup but does not say which one it wrote: the newest is it.
-    match backups::list(&backups::dir()).first() {
+    match backups::list(&backups::dir()?).first() {
         Some(backup) => {
             console.line(serde_json::json!({ "id": backup.id }).to_string());
             Ok(0)
@@ -61,7 +61,7 @@ pub async fn restore_backup(
     id: String,
     console: &mut Console,
 ) -> laravel::Result<u8> {
-    match backups::restore_database(&backups::dir(), &id).await {
+    match backups::restore_database(&backups::dir()?, &id).await {
         Ok(()) => {
             console.info(format!("Restored backup {id}."));
             Ok(0)

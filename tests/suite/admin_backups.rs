@@ -1,23 +1,14 @@
 use std::fs;
-use std::path::PathBuf;
 
 use app::actions::backups;
+use app::config::filesystems::BACKUPS_DISK;
 use app::http::handlers::{backup_downloads, backups as handler, exports, sessions};
 use app::jobs::CreateBackup;
 use app::models::{AuditEntry, User};
 use laravel::process;
 use laravel::queue;
+use laravel::storage;
 use laravel::testing::prelude::*;
-
-/// A folder of this test's own, under the system's temporary directory: never the application's storage.
-fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("enan-rust-test-{}-{name}", std::process::id()));
-
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).expect("a temporary folder");
-
-    dir
-}
 
 /// A backup made of a stand-in database file, sealed as a real one is.
 fn fake_backup(dir: &std::path::Path, content: &str) -> String {
@@ -172,7 +163,8 @@ async fn admin_b12_backup_create_refuses_while_a_backup_is_in_progress(app: Appl
 
 #[laravel::test]
 async fn admin_b12_only_a_folder_whose_manifest_and_sizes_agree_is_a_backup(_app: Application) -> laravel::Result<()> {
-    let dir = scratch("list");
+    let _disk = storage::fake(BACKUPS_DISK)?;
+    let dir = backups::dir()?;
     let good = fake_backup(&dir, "one");
     let tampered = fake_backup(&dir, "two");
 
@@ -191,7 +183,8 @@ async fn admin_b12_only_a_folder_whose_manifest_and_sizes_agree_is_a_backup(_app
 
 #[laravel::test]
 async fn admin_b12_retention_keeps_the_newest_and_zero_keeps_all(app: Application) -> laravel::Result<()> {
-    let dir = scratch("prune");
+    let _disk = storage::fake(BACKUPS_DISK)?;
+    let dir = backups::dir()?;
     let mut ids = Vec::new();
 
     for content in ["a", "b", "c"] {
@@ -215,7 +208,8 @@ async fn admin_b12_retention_keeps_the_newest_and_zero_keeps_all(app: Applicatio
 #[laravel::test]
 async fn admin_b44_a_download_needs_the_checksums_to_agree_and_is_audited(_app: Application) -> laravel::Result<()> {
     let admin = User::factory().admin().create().await?;
-    let dir = scratch("download");
+    let _disk = storage::fake(BACKUPS_DISK)?;
+    let dir = backups::dir()?;
     let id = fake_backup(&dir, "same size");
 
     let bytes = backups::archive(&admin, &dir, &id).await?.expect("the archive");
@@ -252,7 +246,8 @@ async fn admin_b12_deleting_removes_the_folder_and_a_stranger_folder_is_not_foun
     app: Application,
 ) -> laravel::Result<()> {
     let admin = User::factory().admin().create().await?;
-    let dir = scratch("delete");
+    let _disk = storage::fake(BACKUPS_DISK)?;
+    let dir = backups::dir()?;
     let id = fake_backup(&dir, "x");
 
     assert!(backups::delete(&admin, &dir, &id).await?);
@@ -276,7 +271,8 @@ async fn admin_b12_deleting_removes_the_folder_and_a_stranger_folder_is_not_foun
 async fn admin_b12_a_staging_folder_left_by_a_stopped_backup_is_cleared_after_an_hour(
     _app: Application,
 ) -> laravel::Result<()> {
-    let dir = scratch("staging");
+    let _disk = storage::fake(BACKUPS_DISK)?;
+    let dir = backups::dir()?;
     let (old, fresh, other) = (dir.join(".staging-old"), dir.join(".staging-fresh"), dir.join("other"));
 
     for folder in [&old, &fresh, &other] {
@@ -347,22 +343,12 @@ async fn admin_b14_the_export_holds_each_table_and_no_secret(app: Application) -
     Ok(())
 }
 
-fn backup_job_folder() -> PathBuf {
-    std::env::temp_dir().join(format!("enan-rust-test-{}-backup-job", std::process::id()))
-}
-
-fn app_with_backup_dir() -> Application {
-    app::testing::configure()
-        .with_env("BACKUP_DIR", backup_job_folder().to_string_lossy())
-        .create()
-}
-
-#[laravel::test(app = app_with_backup_dir)]
+#[laravel::test]
 async fn admin_b12_create_backup_job_writes_and_audits_manual_and_scheduled_runs(
     app: Application,
 ) -> laravel::Result<()> {
-    let dir = backup_job_folder();
-    let _ = fs::remove_dir_all(&dir);
+    let _disk = storage::fake(BACKUPS_DISK)?;
+    let dir = backups::dir()?;
     let admin = User::factory().admin().create().await?;
     let processes = process::fake()
         .with(
@@ -395,20 +381,19 @@ async fn admin_b12_create_backup_job_writes_and_audits_manual_and_scheduled_runs
     assert_eq!(entries[1].details.as_ref().expect("details")["trigger"], "scheduled");
     assert_eq!(entries[1].details.as_ref().expect("details")["bytes"], 18);
 
-    let _ = fs::remove_dir_all(&dir);
-
     Ok(())
 }
 
 #[laravel::test]
 async fn admin_b33_pg_dump_passes_credentials_via_env_and_never_in_argv(_app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake(BACKUPS_DISK)?;
     let fake = laravel::process::fake().with(
         "pg_dump *",
         laravel::process::result()
             .exit_code(1)
             .error_output("pg_dump: connection failed"),
     );
-    let target = std::env::temp_dir().join(format!("enan-pgdump-test-{}.dump", std::process::id()));
+    let target = backups::dir()?.join("test.dump");
 
     let outcome = backups::snapshot_database(&target).await;
     assert!(outcome.is_err());
@@ -427,7 +412,8 @@ async fn admin_b33_pg_dump_passes_credentials_via_env_and_never_in_argv(_app: Ap
 
 #[laravel::test]
 async fn admin_b33_pg_restore_passes_credentials_via_env_and_never_in_argv(_app: Application) -> laravel::Result<()> {
-    let dir = std::env::temp_dir().join(format!("enan-restore-test-{}", std::process::id()));
+    let _disk = storage::fake(BACKUPS_DISK)?;
+    let dir = backups::dir()?;
     let id = laravel::str::uuid7().to_string();
     let folder = dir.join(&id);
     fs::create_dir_all(&folder)?;
@@ -458,8 +444,6 @@ async fn admin_b33_pg_restore_passes_credentials_via_env_and_never_in_argv(_app:
             && args.iter().all(|arg| !arg.contains("postgres://"))
             && invocation.env("PGDATABASE").is_some()
     });
-
-    let _ = fs::remove_dir_all(&dir);
 
     Ok(())
 }
