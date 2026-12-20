@@ -19,7 +19,7 @@
         "test:e2e:docker": "scripts/build/e2e-docker.sh"
     },
     "dependencies": {
-        "@base-ui/react": "1.9.0",
+        "@base-ui/react": "1.10.0",
         "@fontsource-variable/noto-sans-arabic": "^5.3.0",
         "@fontsource/ibm-plex-sans-arabic": "^5.3.1",
         "@fontsource/inter": "^5.3.0",
@@ -37,20 +37,20 @@
         "tailwindcss": "^4.3.3",
         "typescript": "^7.0.2",
         "use-intl": "^4.15.1",
-        "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0"
+        "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4001"
     },
     "devDependencies": {
-        "@playwright/test": "1.65.2",
+        "@playwright/test": "1.66.1",
         "@testing-library/react": "^16.3.3",
         "@types/node": "^26.6.11",
         "concurrently": "^10.1.0",
         "jsdom": "^31.0.1",
         "laravel-vite-plugin": "^3.2.1",
         "nodemon": "3.1.14",
-        "vite-plus": "1.9.0"
+        "vite-plus": "1.11.1"
     },
     "overrides": {
-        "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0"
+        "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4001"
     },
     "engines": {
         "node": "^22.18.0 || ^24.11.0 || >=26.0.0"
