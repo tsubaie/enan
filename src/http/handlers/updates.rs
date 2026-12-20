@@ -8,7 +8,7 @@ use crate::support::updater::Command;
 
 /// ADMIN-B57: Install now names the image the administrator saw.
 #[laravel::input]
-#[validate(authenticated)]
+#[validate(authorize(UpdatePolicy::create))]
 pub struct InstallUpdate {
     #[validate(required, max_length(200))]
     pub id: String,
@@ -30,8 +30,6 @@ pub async fn index(user: Authenticated<User>, request: Request) -> laravel::Resu
 
 /// ADMIN-B57: Install now installs the release the administrator saw, never a newer one.
 pub async fn store(user: Authenticated<User>, Valid(input): Valid<InstallUpdate>) -> laravel::Result<Redirect> {
-    user.authorize(UpdatePolicy::create, ()).await?;
-
     updater::ask(&user, Command::Install { id: input.id }).await?;
 
     Ok(Redirect::back())

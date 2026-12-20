@@ -27,7 +27,7 @@ import { Avatar } from '@/components/Avatar';
 import { CountCircle } from '@/components/CountCircle';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/Dialog';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/Popover';
-import { ToastHost } from '@/components/Toast';
+import { ToastHost, useNotice } from '@/components/Toast';
 import { LanguageToggle } from '@/components/LanguageToggle';
 import { Logo } from '@/components/Logo';
 import { NotificationList, type Notice } from '@/components/NotificationList';
@@ -36,6 +36,7 @@ import { cn } from '@/lib/cn';
 import { intlLocale, useCount } from '@/lib/format';
 import { useDocumentLanguage } from '@/lib/useDocumentLanguage';
 import { useLanguageChoice } from '@/lib/useLanguageChoice';
+import { useTokenExpired } from '@/lib/useTokenExpired';
 import type { SharedProps } from '@/types/shared';
 
 import { PageSkeleton, useArriving } from './PageSkeleton';
@@ -179,9 +180,19 @@ function Toasts({ children }: { children: ReactNode }) {
 
     return (
         <ToastHost label={t('notices')} closeLabel={t('close')}>
+            <SessionNotice />
             {children}
         </ToastHost>
     );
+}
+
+function SessionNotice() {
+    const message = useTranslations('errors')('expired');
+    const notice = useNotice();
+
+    useTokenExpired(() => notice(message));
+
+    return null;
 }
 
 function DesktopNavigation() {

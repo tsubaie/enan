@@ -763,7 +763,6 @@
         "expired": "This page expired. Reload it and try again.",
         "forbidden_title": "You don't have access",
         "not_found_title": "Page not found",
-        "expired_title": "Page expired",
         "rate_limited_title": "Too many requests",
         "internal_title": "Something went wrong",
         "reload": "Reload",

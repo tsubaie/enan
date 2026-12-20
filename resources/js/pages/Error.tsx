@@ -1,5 +1,5 @@
 import { Head, Link, usePage } from '@inertiajs/react';
-import { Clock, FileSearch, Hourglass, Lock, ServerCrash, type LucideIcon } from 'lucide-react';
+import { FileSearch, Hourglass, Lock, ServerCrash, type LucideIcon } from 'lucide-react';
 import type { AbstractIntlMessages } from 'use-intl';
 
 import { Button, buttonClass } from '@/components/Button';
@@ -18,7 +18,6 @@ type Props = {
 const kinds: Record<number, { key: string; icon: LucideIcon; again?: boolean }> = {
     403: { key: 'forbidden', icon: Lock },
     404: { key: 'not_found', icon: FileSearch },
-    419: { key: 'expired', icon: Clock, again: true },
     429: { key: 'rate_limited', icon: Hourglass, again: true },
     500: { key: 'internal', icon: ServerCrash, again: true },
     503: { key: 'internal', icon: ServerCrash, again: true },

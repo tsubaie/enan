@@ -763,7 +763,6 @@
         "expired": "انتهت صلاحية الصفحة. أعد تحميلها وحاول مجددًا.",
         "forbidden_title": "لا تملك صلاحية الوصول",
         "not_found_title": "الصفحة غير موجودة",
-        "expired_title": "انتهت صلاحية الصفحة",
         "rate_limited_title": "طلبات كثيرة",
         "internal_title": "حدث خطأ",
         "reload": "إعادة التحميل",

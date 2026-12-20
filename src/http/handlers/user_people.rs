@@ -6,7 +6,7 @@ use crate::actions;
 use crate::models::{User, UserPolicy};
 
 #[laravel::input]
-#[validate(authenticated)]
+#[validate(authorize(UserPolicy::update, route))]
 pub struct LinkPerson {
     /// Empty to unlink.
     pub person_id: Option<Uuid>,
@@ -17,7 +17,5 @@ pub async fn update(
     member: User,
     Valid(input): Valid<LinkPerson>,
 ) -> laravel::Result<Redirect> {
-    user.authorize(UserPolicy::update, &member).await?;
-
     refused(actions::users::link_person(&user, &member, input.person_id).await?)
 }

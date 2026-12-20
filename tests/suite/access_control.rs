@@ -2,8 +2,9 @@ use app::http::handlers::{
     account, comment_likes, comment_pins, comments, committee_orders, committee_restorations, committee_tasks,
     committees, home, kpi_orders, kpi_readings, kpi_restorations, kpi_targets, kpis, note_archives, note_bulk_archives,
     note_bulk_tags, note_checklist_items, note_deletions, note_exports, note_restorations, note_tasks, notes, people,
-    person_users, search, task_completions, task_deletions, task_groups, task_promotions, task_reopenings,
-    task_restorations, task_subtask_orders, tasks, users,
+    person_deletions, person_restorations, person_users, search, task_closures, task_completions, task_deletions,
+    task_groups, task_promotions, task_reopenings, task_restorations, task_snoozes, task_subtask_orders, tasks,
+    updates, user_people, users,
 };
 use app::models::{
     AccessScope, Comment, Committee, CommitteeDecision, DecisionStatus, Frequency, Kpi, Note, Person, Task,
@@ -1264,6 +1265,10 @@ async fn access_i01_hidden_records_are_not_found_before_input_is_validated(app: 
     let probes = [
         ("POST", route!(task_completions::store, &task)?),
         ("DELETE", route!(task_completions::destroy, &task)?),
+        ("POST", route!(task_closures::store, &task)?),
+        ("DELETE", route!(task_closures::destroy, &task)?),
+        ("POST", route!(task_snoozes::store, &task)?),
+        ("DELETE", route!(task_snoozes::destroy, &task)?),
         ("POST", route!(task_reopenings::store, &task)?),
         ("POST", route!(task_restorations::store, &task)?),
         ("POST", route!(task_promotions::store, &task)?),
@@ -1308,6 +1313,29 @@ async fn access_i01_hidden_records_are_not_found_before_input_is_validated(app: 
         .json(json!({"revision": 1, "op": OP}))
         .await
         .assert_forbidden();
+
+    // Forbidden admin/people/reorder endpoints also authorize before validating input (403, not 422).
+    let person = Person::factory().create().await?;
+    let forbidden_probes = [
+        ("PATCH", route!(users::update, &admin)?),
+        ("PUT", route!(user_people::update, &admin)?),
+        ("POST", route!(updates::store)?),
+        ("PUT", route!(committee_orders::update)?),
+        ("PUT", route!(kpi_orders::update)?),
+        ("PATCH", route!(people::update, &person)?),
+        ("DELETE", route!(people::destroy, &person)?),
+        ("POST", route!(person_restorations::store, &person)?),
+        ("POST", route!(person_deletions::store)?),
+    ];
+    for (method, url) in forbidden_probes {
+        let request = match method {
+            "POST" => app.post(url),
+            "PUT" => app.put(url),
+            "PATCH" => app.patch(url),
+            _ => app.delete(url),
+        };
+        request.acting_as(&member).json(json!({})).await.assert_forbidden();
+    }
 
     Ok(())
 }

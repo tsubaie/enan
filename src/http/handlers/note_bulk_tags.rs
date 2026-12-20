@@ -8,7 +8,7 @@ use crate::actions::notes::Tagging;
 use crate::models::{NotePolicy, User};
 
 #[laravel::input]
-#[validate(authenticated)]
+#[validate(authorize(NotePolicy::update_any))]
 pub struct TagNotes {
     #[validate(required, min_items(1), max_items(200))]
     pub ids: Vec<Uuid>,
@@ -17,8 +17,6 @@ pub struct TagNotes {
 }
 
 pub async fn store(user: Authenticated<User>, Valid(input): Valid<TagNotes>) -> laravel::Result<Redirect> {
-    user.authorize(NotePolicy::update_any, ()).await?;
-
     match actions::notes::tag_many(&user, &input.ids, &input.tag).await? {
         Tagging::Done => Ok(Redirect::back()),
         Tagging::Full(titles) => {

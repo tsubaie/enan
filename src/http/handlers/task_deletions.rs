@@ -5,7 +5,7 @@ use crate::actions;
 use crate::models::{TaskPolicy, User};
 
 #[laravel::input]
-#[validate(authenticated)]
+#[validate(authorize(TaskPolicy::delete_any))]
 pub struct DeleteTasks {
     #[validate(required)]
     pub op: Uuid,
@@ -16,8 +16,6 @@ pub struct DeleteTasks {
 }
 
 pub async fn store(user: Authenticated<User>, Valid(input): Valid<DeleteTasks>) -> laravel::Result<Redirect> {
-    user.authorize(TaskPolicy::delete_any, ()).await?;
-
     actions::tasks::delete_many(&user, input.op, &input.ids, input.reason).await?;
 
     Ok(Redirect::back())
