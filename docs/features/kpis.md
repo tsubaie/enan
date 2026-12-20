@@ -86,7 +86,7 @@ The objectives routes are refused with 403 for a member who is not an administra
 ## UI
 
 - **Tile:** as KPIS-B07. The status rides the arc and the chip, never the whole tile. In the night theme the status colour is light behind the arc.
-- **Record:** as KPIS-B08. The gauge mirrors in Arabic; a tile's arc does not, because a dial fills clockwise in every language. The trend's periods run from the right in Arabic.
+- **Record:** as KPIS-B08. Both the detail gauge and a tile's arc mirror in Arabic (filling right-to-left), matching the trend's periods which also run from the right in Arabic.
 - **Objectives:** one line an objective: the name, edited where it is read; how many live KPIs serve it; up, down, delete. A link above the scorecard leads there, shown to an administrator only.
 
 ## Differences from the original

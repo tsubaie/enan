@@ -172,47 +172,49 @@ async fn home_b14_the_week_counts_each_day_from_today(app: Application) -> larav
 }
 
 #[laravel::test]
-async fn home_b10_waiting_is_a_chase_list_by_holder(app: Application) -> laravel::Result<()> {
+async fn home_b10_waiting_lists_tasks_by_urgency_with_owner(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
     let today = laravel::time::today();
-    let busy = Person::factory().create().await?;
-    let light = Person::factory().create().await?;
+    let wajd = Person::factory().named("Wajd").create().await?;
+    let talal = Person::factory().named("Talal").create().await?;
     let gone = Person::factory().trashed().create().await?;
     let waiting = || Task::factory().status(TaskStatus::WaitingOn);
 
     waiting()
-        .owned_by(&busy)
+        .titled("Later review")
+        .owned_by(&talal)
+        .due(today.saturating_add(10.days()))
+        .create()
+        .await?;
+    waiting()
+        .titled("Urgent overdue")
+        .owned_by(&talal)
         .due(today.saturating_sub(5.days()))
         .create()
         .await?;
-    waiting().owned_by(&busy).create().await?;
     waiting()
-        .owned_by(&light)
-        .due(today.saturating_add(4.days()))
+        .titled("Due tomorrow")
+        .owned_by(&wajd)
+        .due(today.saturating_add(1.days()))
         .create()
         .await?;
-    // A larger workload with no late items comes after an overdue commitment.
-    waiting().owned_by(&light).create().await?;
-    waiting().owned_by(&light).create().await?;
-    waiting().owned_by(&gone).create().await?;
-    waiting().create().await?;
+    waiting().titled("Trashed owner").owned_by(&gone).create().await?;
+    waiting().titled("Unassigned follow-up").create().await?;
+    // A sixth undated waiting task verifies the five-row cap while keeping total count accurate.
+    waiting().titled("Sixth waiting").create().await?;
 
     app.get(route!(home::show)?)
         .acting_as(&user)
         .await
         .assert_inertia()
-        .equals("home.waiting.count", 7)
-        .has_count("home.waiting.holders", 3)
-        .equals("home.waiting.holders.0.person.id", busy.id.to_string())
-        .equals("home.waiting.holders.0.count", 2)
-        .equals("home.waiting.holders.0.late", 1)
-        .equals("home.waiting.holders.1.person.id", light.id.to_string())
-        .equals(
-            "home.waiting.holders.1.earliest",
-            today.saturating_add(4.days()).to_string(),
-        )
-        .equals("home.waiting.holders.2.person", serde_json::Value::Null)
-        .equals("home.waiting.holders.2.count", 2);
+        .equals("home.waiting.count", 6)
+        .has_count("home.waiting.items", 5)
+        .equals("home.waiting.items.0.title", "Urgent overdue")
+        .equals("home.waiting.items.0.owner.id", talal.id.to_string())
+        .equals("home.waiting.items.0.band", "overdue")
+        .equals("home.waiting.items.1.title", "Due tomorrow")
+        .equals("home.waiting.items.1.owner.id", wajd.id.to_string())
+        .equals("home.waiting.items.2.title", "Later review");
 
     Ok(())
 }

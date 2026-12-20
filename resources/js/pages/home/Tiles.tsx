@@ -1,10 +1,10 @@
 import { Link } from '@inertiajs/react';
-import { ChevronRight, UserX } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import { Fragment, type ReactNode } from 'react';
 import { useFormatter, useTranslations } from 'use-intl';
 
-import { CountCircle } from '@/components/CountCircle';
 import { Avatar } from '@/components/Avatar';
+import { CountCircle } from '@/components/CountCircle';
 import { cn } from '@/lib/cn';
 import { atUtc, dayValue } from '@/lib/days';
 import { useCount, usePlainDate } from '@/lib/format';
@@ -14,7 +14,7 @@ import type { Kpi } from '@/pages/kpis/types';
 import { TaskToggle } from '@/pages/tasks/TaskToggle';
 import type { Task } from '@/pages/tasks/types';
 
-import { links, type Holder, type HomeSummary, type TaskBand } from './types';
+import { links, type HomeSummary, type TaskBand } from './types';
 
 const daysBetween = (from: string, to: string) => Math.round((dayValue(to) - dayValue(from)) / 86_400_000);
 
@@ -250,82 +250,60 @@ export function Stream({
     compact?: boolean;
 }) {
     const t = useTranslations('home');
-    const limit = compact ? 3 : 5;
+    const limit = compact ? (section === 'waiting' ? 4 : 3) : 5;
+    const paired = compact && home[section].items.length > 1;
 
     return (
         <Tile>
             <TileHead
                 title={t(section)}
                 count={home[section].count}
-                href={section === 'waiting' ? links.waiting() : links.kpis}
+                href={section === 'waiting' ? links.waiting : links.kpis}
             />
             <ul
                 className={cn(
                     'mt-2 divide-y divide-border/70',
-                    compact &&
-                        section === 'kpis' &&
-                        home.kpis.items.length > 1 &&
+                    paired &&
                         'lg:grid lg:grid-cols-2 lg:gap-x-6 lg:divide-y-0 lg:[&>li:nth-child(n+3)]:border-t lg:[&>li:last-child:nth-child(odd)]:col-span-full',
                 )}
             >
                 {section === 'waiting'
-                    ? shownHolders(home.waiting.holders, limit).map((holder) => (
-                          <HolderRow key={holder.person?.id ?? 'unassigned'} holder={holder} today={today} />
-                      ))
+                    ? home.waiting.items
+                          .slice(0, limit)
+                          .map((task) => <WaitingRow key={task.id} task={task} today={today} />)
                     : home.kpis.items.slice(0, limit).map((kpi) => <KpiRow key={kpi.id} today={today} kpi={kpi} />)}
             </ul>
         </Tile>
     );
 }
 
-// HOME-B10: the "No one assigned" row always comes last, so a short list keeps it in place of a named holder.
-export function shownHolders(holders: Holder[], limit: number): Holder[] {
-    const unassigned = holders.at(-1);
-
-    if (holders.length <= limit || !unassigned || unassigned.person !== null) {
-        return holders.slice(0, limit);
-    }
-
-    return [...holders.slice(0, limit - 1), unassigned];
-}
-
-/** HOME-B10: a chase list, one row per person holding the work. */
-function HolderRow({ holder, today }: { holder: Holder; today: string }) {
+/** HOME-B10: one waiting task, with completion toggle, owner, due date or lateness, and committee. */
+function WaitingRow({ task, today }: { task: Task; today: string }) {
     const t = useTranslations('home');
     const date = usePlainDate();
-    const late = holder.earliest ? daysBetween(holder.earliest, today) : 0;
-    const { person } = holder;
+    const owner = task.owner && !task.owner.deleted ? task.owner : null;
+    const late = task.band === 'overdue' && task.due_date ? daysBetween(task.due_date, today) : 0;
     const facts: ReactNode[] = [
-        <Fact key="holding">{t('holding', { count: holder.count })}</Fact>,
-        holder.late > 0 && (
-            <Fact key="late" className="font-normal text-danger">
-                {t('lateOpen', { count: holder.late })}
-            </Fact>
+        owner ? (
+            <span key="owner" className="inline-flex min-w-0 items-center gap-1.5 font-medium text-text/80">
+                <Avatar name={owner.full_name} hue={owner.color_hue} letters={owner.initials} size="xs" />
+                <bdi className="truncate">{owner.name}</bdi>
+            </span>
+        ) : (
+            <Fact key="owner">{t('unassigned')}</Fact>
         ),
-        holder.earliest && (
-            <Fact key="date">
-                {late > 0 ? <DaysLate count={late} /> : t('earliestDue', { date: date(holder.earliest) })}
+        task.band === 'overdue' && task.due_date ? (
+            <Fact key="date" className={late === 0 ? 'text-danger' : undefined}>
+                {late > 0 ? <DaysLate count={late} /> : t('dueToday')}
             </Fact>
-        ),
+        ) : task.due_date ? (
+            <Fact key="date">{task.due_date === today ? t('dueToday') : date(task.due_date)}</Fact>
+        ) : null,
+        task.committee && <Fact key="committee">{task.committee.name}</Fact>,
     ].filter(Boolean);
 
     return (
-        <Row
-            href={links.waiting(person?.id)}
-            title={person?.name ?? t('unassigned')}
-            lead={
-                person ? (
-                    <Avatar name={person.full_name} hue={person.color_hue} letters={person.initials} size="xs" />
-                ) : (
-                    <span
-                        aria-hidden={true}
-                        className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-dashed text-text-muted"
-                    >
-                        <UserX className="size-3" />
-                    </span>
-                )
-            }
-        >
+        <Row href={links.task(task.id)} title={task.title} lead={<TaskToggle task={task} list="home" />}>
             {facts.map((fact, index) => (
                 <Fragment key={index}>
                     {index > 0 && <span aria-hidden={true}>·</span>}

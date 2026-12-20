@@ -146,9 +146,9 @@ export default function Home({ today, home: summary }: Props) {
                 </div>
                 <div
                     data-cascade={!filtered || undefined}
-                    className="home-panels mt-4 grid gap-4 sm:mt-5 sm:gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(19rem,1fr)] xl:gap-6"
+                    className="home-panels mt-4 grid gap-4 sm:mt-5 sm:gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(19rem,1fr)] lg:items-start xl:gap-6"
                 >
-                    <div id="briefing" className="flex min-w-0 flex-col [&>*]:grow" aria-live="polite">
+                    <div id="briefing" className="flex min-w-0 flex-col" aria-live="polite">
                         <Fragment key={focus ?? 'all'}>
                             {(focus ? home[focus].count : home.overdue.count + home.today.count) === 0 ? (
                                 <section className="home-tile flex flex-col items-center justify-center gap-2 rounded-2xl border bg-surface px-5 py-8 text-center">
@@ -169,10 +169,12 @@ export default function Home({ today, home: summary }: Props) {
                     </div>
                     <div className="home-support grid min-w-0 gap-4 sm:gap-5 xl:gap-6">
                         <Week home={home} today={today} />
-                        {focus !== 'waiting' && home.waiting.count > 0 && (
-                            <Stream compact section="waiting" home={home} today={today} />
-                        )}
                     </div>
+                    {focus !== 'waiting' && home.waiting.count > 0 && (
+                        <div className="col-span-full min-w-0">
+                            <Stream compact section="waiting" home={home} today={today} />
+                        </div>
+                    )}
                     {focus !== 'kpis' && home.kpis.count > 0 && (
                         <div className="col-span-full min-w-0">
                             <Stream compact section="kpis" home={home} today={today} />

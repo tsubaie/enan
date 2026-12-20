@@ -114,6 +114,28 @@ describe('TrendChart', () => {
         expect(svgTexts.filter((text) => text === '5M')).toHaveLength(2);
     });
 
+    it('KPIS-B05: places earliest period on the right and latest on the left in RTL', () => {
+        const { container } = render(
+            <TrendChart
+                series={[
+                    { key: '1', label: 'Q1 2026', value: 40, target: 50 },
+                    { key: '2', label: 'Q4 2026', value: 70, target: 80 },
+                ]}
+                rtl={true}
+                labels={labels}
+                format={(value) => `${value}%`}
+            />,
+        );
+        const xOf = (text: string) =>
+            Number(
+                [...container.querySelectorAll('svg[viewBox] text')]
+                    .find((node) => node.textContent === text)
+                    ?.getAttribute('x'),
+            );
+
+        expect(xOf('Q1 2026')).toBeGreaterThan(xOf('Q4 2026'));
+    });
+
     it('leaves the target out when no period has one', () => {
         render(
             <TrendChart
@@ -157,13 +179,28 @@ describe('Meter', () => {
         expect(container.querySelector('circle.' + stroke)).toBeTruthy();
     });
 
-    it('KPIS-B03: the gauge says in words what it draws', () => {
-        render(
-            <Gauge achievement={0.5} tone="caution" label="50% of target · Partially achieved">
-                50%
-            </Gauge>,
+    it('KPIS-B03: both the card arc and detail gauge mirror in RTL to match reading direction', () => {
+        const { container } = render(
+            <>
+                <MeterArc ratio={0.5} tone="caution" />
+                <Gauge
+                    achievement={0.5}
+                    tone="caution"
+                    label="50% of target · Partially achieved"
+                    start="Current"
+                    end="Target"
+                >
+                    50%
+                </Gauge>
+            </>,
         );
 
+        const svgs = [...container.querySelectorAll('svg')];
+        expect(svgs).toHaveLength(2);
+        for (const svg of svgs) {
+            expect(svg.getAttribute('class') ?? '').toContain('rtl:-scale-x-100');
+        }
         expect(screen.getByRole('img', { name: '50% of target · Partially achieved' })).toBeTruthy();
+        expect(container.querySelector('[dir="ltr"]')).toBeNull();
     });
 });

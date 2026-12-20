@@ -361,7 +361,7 @@ function KpiTrend({ kpi, today }: { kpi: KpiRecord; today: string }) {
                 target: targets.get(key(at)) ?? null,
                 tone: tones.get(key(at)),
             }))}
-            rtl={locale === 'ar'}
+            rtl={locale.startsWith('ar')}
             labels={{
                 period: t('period'),
                 value: t('reading'),
