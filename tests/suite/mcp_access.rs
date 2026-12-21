@@ -5,7 +5,9 @@ use app::config::mcp::{
     ALL_RESOURCE_SCOPES, McpDomain, SCOPE_ADMIN_READ, SCOPE_ADMIN_WRITE, SCOPE_DELETE, SCOPE_READ, SCOPE_WRITE,
 };
 use app::mcp::registry::all_tools;
-use app::models::{AccessScope, AuditEntry, Frequency, Kpi, KpiReading, Note, Person, Task, TaskPriority, User};
+use app::models::{
+    AccessScope, AuditEntry, Frequency, Kpi, KpiReading, McpWriteReceipt, Note, Person, Task, TaskPriority, User,
+};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
@@ -371,9 +373,13 @@ async fn mcp_i05_catalog_has_all_120_closed_schemas_and_discovery_pagination_wor
             "outputSchema must declare draft 2020-12 for {}",
             spec.name
         );
-        if output_schema.get("type") == Some(&json!("object")) {
+        let variants = output_schema["oneOf"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_else(|| std::slice::from_ref(&output_schema));
+        for variant in variants {
             assert_eq!(
-                output_schema["additionalProperties"], false,
+                variant["additionalProperties"], false,
                 "object outputSchema must be closed for {}",
                 spec.name
             );
@@ -398,6 +404,13 @@ async fn mcp_i05_catalog_has_all_120_closed_schemas_and_discovery_pagination_wor
         "admin with all scopes sees all 120 tools across pages"
     );
     assert!(read_tools.len() > 20 && read_tools.len() < write_tools.len());
+    for tool in &admin_tools {
+        assert_eq!(
+            tool["outputSchema"]["type"], "object",
+            "missing object schema over HTTP for {}",
+            tool["name"]
+        );
+    }
     assert!(write_tools.len() < admin_tools.len());
     assert!(
         !read_tools.iter().any(|t| t["name"] == "tasks_create"),
@@ -601,7 +614,7 @@ async fn mcp_i06_parity_idempotency_conflict_rollback_and_approval_denial(app: A
         "priority": "high"
     });
     let first = mcp_call_ok(&app, &grant.access_token, "tasks_create", args.clone()).await;
-    let second = mcp_call_ok(&app, &grant.access_token, "tasks_create", args).await;
+    let second = mcp_call_ok(&app, &grant.access_token, "tasks_create", args.clone()).await;
     assert_eq!(first["id"], second["id"]);
     assert_eq!(first["revision"], second["revision"]);
 
@@ -645,6 +658,23 @@ async fn mcp_i06_parity_idempotency_conflict_rollback_and_approval_denial(app: A
     )
     .await;
     assert_eq!(conflict["code"], "conflict");
+
+    McpWriteReceipt::query()
+        .filter(McpWriteReceipt::tool.eq("tasks_create"))
+        .update()
+        .expires_at(laravel::now().timestamp())
+        .await?;
+    let expired = mcp_call_err(&app, &grant.access_token, "tasks_create", args).await;
+    assert_eq!(expired["code"], "conflict");
+    assert_eq!(expired["retryable"], false);
+    assert!(expired["message"].as_str().unwrap().contains("expired"));
+    assert_eq!(
+        Task::query()
+            .filter(Task::title.eq("Single Effect Task"))
+            .count()
+            .await?,
+        1
+    );
 
     // 3. Failed validation / domain refusal writes NO receipt so a later valid call isn't poisoned.
     let failed_req = fresh_req_id();

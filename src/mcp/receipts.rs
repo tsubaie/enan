@@ -76,7 +76,10 @@ pub async fn check_existing_receipt(
     };
 
     if receipt.expires_at <= now {
-        return Ok(None);
+        return Err(ToolError::conflict(
+            &ctx.trace_id,
+            "This request_id has expired. Verify the original outcome before submitting a new request.",
+        ));
     }
 
     if receipt.args_digest != args_digest {
@@ -90,6 +93,12 @@ pub async fn check_existing_receipt(
         McpReceiptState::Committed => Ok(receipt.outcome),
         McpReceiptState::InFlight | McpReceiptState::OutcomeUnknown => Err(ToolError::outcome_unknown(&ctx.trace_id)),
     }
+}
+
+pub async fn replay_removal(ctx: &McpRequestContext, tool: &str, request_id: Uuid, digest: &str) -> ToolResult<Value> {
+    check_existing_receipt(ctx, tool, request_id, digest)
+        .await?
+        .ok_or_else(|| ToolError::not_found(&ctx.trace_id))
 }
 
 /// A row lock cannot protect a missing receipt. The unique insert makes contenders wait

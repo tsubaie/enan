@@ -219,21 +219,7 @@ pub enum TargetsWrite {
 pub async fn list(query: &KpiQuery) -> laravel::Result<Paginator<KpiRow>> {
     let rows = measured(MeasuredKey::from(query)).await?;
 
-    Ok(paginate_measured(&rows, query))
-}
-
-/// How many KPIs each view holds under the current search, facets and compared period.
-pub async fn counts(query: &KpiQuery) -> laravel::Result<HashMap<KpiView, usize>> {
-    let rows = measured(MeasuredKey::from(query)).await?;
-
-    Ok(count_measured(&rows))
-}
-
-fn paginate_measured(rows: &[Ranked], query: &KpiQuery) -> Paginator<KpiRow> {
-    let mut rows: Vec<&Ranked> = rows.iter().filter(|ranked| in_view(&ranked.row, query.view)).collect();
-
-    rows.sort_by(|left, right| in_order(query.sort, left, right));
-
+    let rows = ordered_rows(&rows, query);
     let page = pagination::current_page();
     let total = rows.len() as u64;
     let start = usize::try_from((page.max(1) - 1) * PAGE).unwrap_or(usize::MAX);
@@ -243,8 +229,37 @@ fn paginate_measured(rows: &[Ranked], query: &KpiQuery) -> Paginator<KpiRow> {
         .take(PAGE as usize)
         .map(|ranked| ranked.row.clone())
         .collect();
+    Ok(Paginator::new(shown, total, PAGE, page))
+}
 
-    Paginator::new(shown, total, PAGE, page)
+pub(crate) async fn list_after(
+    query: &KpiQuery,
+    after: Option<usize>,
+    limit: u64,
+) -> laravel::Result<Vec<(usize, KpiRow)>> {
+    let rows = measured(MeasuredKey::from(query)).await?;
+    Ok(ordered_rows(&rows, query)
+        .into_iter()
+        .enumerate()
+        .skip(after.unwrap_or_default())
+        .take(limit as usize)
+        .map(|(index, ranked)| (index + 1, ranked.row.clone()))
+        .collect())
+}
+
+/// How many KPIs each view holds under the current search, facets and compared period.
+pub async fn counts(query: &KpiQuery) -> laravel::Result<HashMap<KpiView, usize>> {
+    let rows = measured(MeasuredKey::from(query)).await?;
+
+    Ok(count_measured(&rows))
+}
+
+fn ordered_rows<'a>(rows: &'a [Ranked], query: &KpiQuery) -> Vec<&'a Ranked> {
+    let mut rows: Vec<&Ranked> = rows.iter().filter(|ranked| in_view(&ranked.row, query.view)).collect();
+
+    rows.sort_by(|left, right| in_order(query.sort, left, right));
+
+    rows
 }
 
 fn count_measured(rows: &[Ranked]) -> HashMap<KpiView, usize> {

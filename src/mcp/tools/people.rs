@@ -9,7 +9,7 @@ use crate::actions::people;
 use crate::config::mcp::McpDomain;
 use crate::mcp::McpRequestContext;
 use crate::mcp::approvals::{AffectedVersion, ApprovalReviewPayload, ApprovalSpec};
-use crate::mcp::cursors::{paginate_slice, parse_limit};
+use crate::mcp::cursors::{paginate_list, paginate_slice, parse_limit};
 use crate::mcp::errors::{ToolError, ToolResult};
 use crate::mcp::receipts::{canonical_json_digest, run_db_write};
 use crate::mcp::registry::{ToolScopeTier, ToolSpec};
@@ -349,27 +349,22 @@ async fn handle_list(ctx: McpRequestContext, args: Map<String, Value>) -> ToolRe
     let counts = people::counts(&query)
         .await
         .map_err(|_| ToolError::unavailable(&ctx.trace_id))?;
-    let rows = people::list(&query)
-        .await
-        .map_err(|_| ToolError::unavailable(&ctx.trace_id))?
-        .into_items();
-
-    let items: Vec<Value> = rows.iter().map(|r| project_person_row(&ctx, r)).collect();
     let filters = json!({
         "view": input.view,
         "q": input.q,
         "tag": input.tag,
         "organization": input.organization,
     });
-    let (page, next_cursor) = paginate_slice(
+    let (rows, next_cursor) = paginate_list(
         &ctx,
         "people_list",
-        None,
-        None,
         &filters,
-        items,
-        (input.cursor.as_deref(), limit),
-    )?;
+        input.cursor.as_deref(),
+        limit,
+        |after, size| people::list_after(&query, after, size),
+    )
+    .await?;
+    let page: Vec<Value> = rows.iter().map(|r| project_person_row(&ctx, r)).collect();
 
     Ok(json!({
         "items": page,

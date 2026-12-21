@@ -42,8 +42,8 @@ Additive migration `database/migrations/2026_12_21_000000_create_mcp_tables.rs`:
 ### Retry and paging guarantees
 
 - **MCP-I03** Restoring the database clears pending OAuth requests and invalidates connector access. The MCP cleanup leaves browser session rows alone.
-- **MCP-I05** Task, note and committee lists resume after the last returned sort key and ID, including beyond 500 rows. Inserts and removals before the cursor do not shift the page. The response budget includes both the structured and text representations of a successful tool result.
-- **MCP-I06** Mutations require a random UUIDv4. Concurrent copies of a write reserve one receipt before checking the target revision. Both callers receive the committed result.
+- **MCP-I05** Task, note, committee and people lists resume after the last returned sort key and ID, including beyond 500 rows. Inserts and removals before the cursor do not shift the page. KPI cursors index the filtered scorecard ranking (KPIS-B26: up to 500 live and 500 deleted candidates), independent of the web page size. All 120 output schemas retain an object root over HTTP, including both variants of `tasks_get`. The response budget includes both the structured and text representations of a successful tool result.
+- **MCP-I06** Mutations require a random UUIDv4. Concurrent copies of a write reserve one receipt before checking the target revision. Both callers receive the committed result. Matching retries replay removals even after the target disappears. An expired receipt awaiting cleanup returns a non-retryable `conflict` explaining that the request ID expired, without repeating the write.
 - **MCP-I08** An overwrite proposal requires an existing KPI reading and binds its ID and revision. Add a new reading without `overwrite`.
 - **MCP-B01** Replaying an undo with the same completion operation returns the original undo revision even after later task edits.
 - **MCP-B05** A refusal before dispatch releases the reservation and restores unexpired approval for the same request. Unconfirmed dispatches never retry automatically.

@@ -640,13 +640,19 @@ async fn mcp_b03_committees_decisions_comments_and_notifications(app: Applicatio
     assert_eq!(clist["items"][0]["liked"], true);
     assert_eq!(clist["items"][0]["pinned"], true);
 
-    let del_c_args = json!({"request_id": fresh_req_id(), "id": comment_id});
-    let del_c_pending = mcp_call_err(&app, &grant.access_token, "comments_delete", del_c_args.clone()).await;
-    assert_eq!(del_c_pending["code"], "approval_required");
-    decide_approval_in_browser(&app, &admin, del_c_pending["review_url"].as_str().unwrap(), "approve")
-        .await
-        .assert_redirect();
-    mcp_call_ok(&app, &grant.access_token, "comments_delete", del_c_args).await;
+    for (tool, args) in [
+        ("comments_delete", json!({"id": comment_id})),
+        (
+            "committee_members_remove",
+            json!({"committee_id":cid, "id":member["id"]}),
+        ),
+        (
+            "committee_decisions_remove",
+            json!({"committee_id":cid, "id":decision["id"]}),
+        ),
+    ] {
+        assert_removal_replays(&app, &admin, &grant.access_token, tool, args).await;
+    }
 
     // Notifications: unread_count and feed succeed.
     let unread = mcp_call_ok(&app, &grant.access_token, "notifications_unread_count", json!({})).await;
@@ -655,6 +661,23 @@ async fn mcp_b03_committees_decisions_comments_and_notifications(app: Applicatio
     assert!(feed["items"].is_array());
 
     Ok(())
+}
+
+async fn assert_removal_replays(app: &Application, user: &User, token: &str, tool: &str, mut args: Value) {
+    args["request_id"] = json!(fresh_req_id());
+    let pending = mcp_call_err(app, token, tool, args.clone()).await;
+    assert_eq!(pending["code"], "approval_required", "{tool}");
+    decide_approval_in_browser(app, user, pending["review_url"].as_str().unwrap(), "approve")
+        .await
+        .assert_redirect();
+    let receipt = mcp_call_ok(app, token, tool, args.clone()).await;
+    assert_eq!(mcp_call_ok(app, token, tool, args.clone()).await, receipt, "{tool}");
+    args["request_id"] = json!(fresh_req_id());
+    assert_eq!(
+        mcp_call_err(app, token, tool, args).await["code"],
+        "not_found",
+        "{tool}"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -850,6 +873,15 @@ async fn mcp_b04_objectives_kpis_readings_rounding_targets_and_trash(app: Applic
     )
     .await;
     assert_eq!(targets_after["items"].as_array().unwrap().len(), 0);
+
+    assert_removal_replays(
+        &app,
+        &admin,
+        &admin_grant.access_token,
+        "kpi_readings_remove",
+        json!({"kpi_id":kpi_id, "id":r1["id"]}),
+    )
+    .await;
 
     // Trash & restore KPI.
     let del_kpi_args = json!({"request_id": fresh_req_id(), "id": kpi_id, "revision": 1});

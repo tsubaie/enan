@@ -59,6 +59,7 @@ pub fn nullable(inner: Value) -> Value {
 pub fn one_of(variants: Vec<Value>) -> JsonObject {
     let mut root = Map::new();
     root.insert("$schema".to_owned(), json!(SCHEMA_2020_12));
+    root.insert("type".to_owned(), json!("object"));
     root.insert("oneOf".to_owned(), Value::Array(variants));
     root
 }

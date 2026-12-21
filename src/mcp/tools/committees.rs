@@ -12,7 +12,7 @@ use crate::mcp::McpRequestContext;
 use crate::mcp::approvals::{AffectedVersion, ApprovalReviewPayload, ApprovalSpec};
 use crate::mcp::cursors::{paginate_list, paginate_slice, parse_limit};
 use crate::mcp::errors::{ToolError, ToolResult};
-use crate::mcp::receipts::{canonical_json_digest, run_db_write};
+use crate::mcp::receipts::{canonical_json_digest, replay_removal, run_db_write};
 use crate::mcp::registry::{ToolScopeTier, ToolSpec};
 use crate::mcp::schema::{
     ack_schema, bool_s, date_s, enum_s, ids_s, int_s, link_s, list_schema, nested_object, nullable, object_schema,
@@ -1145,15 +1145,17 @@ async fn handle_member_update(ctx: McpRequestContext, args: Map<String, Value>) 
 
 async fn handle_member_remove(ctx: McpRequestContext, args: Map<String, Value>) -> ToolResult<Value> {
     let committee_id = extract_routing_uuid(&args, "committee_id", &ctx.trace_id)?;
-    let member_id = extract_routing_uuid(&args, "id", &ctx.trace_id)?;
     let committee = load_visible_committee(&ctx, committee_id).await?;
+    let input: ChildRemoveArgs = decode_strict(args, &ctx.trace_id)?;
+    let request_id = parse_request_id(&input.request_id, &ctx.trace_id)?;
+    let digest = canonical_json_digest(&json!({ "committee_id": input.committee_id, "id": input.id }));
     let Some(member) = CommitteeMember::first_where(
-        CommitteeMember::id.eq(member_id) & CommitteeMember::committee_id.eq(committee.id) & CommitteeMember::live(),
+        CommitteeMember::id.eq(input.id) & CommitteeMember::committee_id.eq(committee.id) & CommitteeMember::live(),
     )
     .await
     .map_err(|_| ToolError::unavailable(&ctx.trace_id))?
     else {
-        return Err(ToolError::not_found(&ctx.trace_id));
+        return replay_removal(&ctx, "committee_members_remove", request_id, &digest).await;
     };
     if !ctx
         .user
@@ -1166,10 +1168,6 @@ async fn handle_member_remove(ctx: McpRequestContext, args: Map<String, Value>) 
             "You cannot remove committee members.",
         ));
     }
-
-    let input: ChildRemoveArgs = decode_strict(args, &ctx.trace_id)?;
-    let request_id = parse_request_id(&input.request_id, &ctx.trace_id)?;
-    let digest = canonical_json_digest(&json!({ "committee_id": input.committee_id, "id": input.id }));
 
     let approval = ApprovalSpec {
         affected_versions: vec![AffectedVersion {
@@ -1407,17 +1405,19 @@ async fn handle_decision_update(ctx: McpRequestContext, args: Map<String, Value>
 
 async fn handle_decision_remove(ctx: McpRequestContext, args: Map<String, Value>) -> ToolResult<Value> {
     let committee_id = extract_routing_uuid(&args, "committee_id", &ctx.trace_id)?;
-    let decision_id = extract_routing_uuid(&args, "id", &ctx.trace_id)?;
     let committee = load_visible_committee(&ctx, committee_id).await?;
+    let input: ChildRemoveArgs = decode_strict(args, &ctx.trace_id)?;
+    let request_id = parse_request_id(&input.request_id, &ctx.trace_id)?;
+    let digest = canonical_json_digest(&json!({ "committee_id": input.committee_id, "id": input.id }));
     let Some(decision) = CommitteeDecision::first_where(
-        CommitteeDecision::id.eq(decision_id)
+        CommitteeDecision::id.eq(input.id)
             & CommitteeDecision::committee_id.eq(committee.id)
             & CommitteeDecision::live(),
     )
     .await
     .map_err(|_| ToolError::unavailable(&ctx.trace_id))?
     else {
-        return Err(ToolError::not_found(&ctx.trace_id));
+        return replay_removal(&ctx, "committee_decisions_remove", request_id, &digest).await;
     };
     if !ctx
         .user
@@ -1430,10 +1430,6 @@ async fn handle_decision_remove(ctx: McpRequestContext, args: Map<String, Value>
             "You cannot remove committee decisions.",
         ));
     }
-
-    let input: ChildRemoveArgs = decode_strict(args, &ctx.trace_id)?;
-    let request_id = parse_request_id(&input.request_id, &ctx.trace_id)?;
-    let digest = canonical_json_digest(&json!({ "committee_id": input.committee_id, "id": input.id }));
 
     let approval = ApprovalSpec {
         affected_versions: vec![AffectedVersion {

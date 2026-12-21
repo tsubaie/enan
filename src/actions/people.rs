@@ -222,12 +222,32 @@ impl PersonRow {
 }
 
 pub async fn list(query: &PersonQuery) -> laravel::Result<Paginator<PersonRow>> {
+    Ok(list_rows(query)?.paginate(PAGE).await?.map(counted_row))
+}
+
+pub(crate) async fn list_after(
+    query: &PersonQuery,
+    after: Option<(String, Uuid)>,
+    limit: u64,
+) -> laravel::Result<Vec<((String, Uuid), PersonRow)>> {
+    let following = after.map(|(name, id)| {
+        (Person::id.gt(id) & db::raw!("lower(full_name) = lower({name})"))
+            | db::raw!("lower(full_name) > lower({name})")
+    });
+    let rows = list_rows(query)?.filter(following).limit(limit).get().await?;
+    Ok(rows
+        .into_iter()
+        .map(|person| ((person.full_name.clone(), person.id), counted_row(person)))
+        .collect())
+}
+
+fn list_rows(query: &PersonQuery) -> laravel::Result<Builder<Person>> {
     let today = today()?;
     let late_before = overdue_before(today, past_cutoff()?);
     let task_scope = Task::directly_visible_to(query.viewer);
     let note_scope = Note::visible_to(query.viewer);
 
-    let page = narrowed(query)
+    Ok(narrowed(query)
         .filter(in_view(query.view))
         .order_by(db::raw!("lower(full_name)"))
         .order_by(Person::id)
@@ -236,19 +256,17 @@ pub async fn list(query: &PersonQuery) -> laravel::Result<Paginator<PersonRow>> 
             Person::late_tasks,
             db::all([Some(Task::due_date.lt(late_before)), task_scope]),
         )
-        .with_count_where(Person::mentioned_in, note_scope)
-        .paginate(PAGE)
-        .await?;
+        .with_count_where(Person::mentioned_in, note_scope))
+}
 
-    Ok(page.map(|person| {
-        let (open, late, notes) = (
-            person.open_tasks.count(),
-            person.late_tasks.count(),
-            person.mentioned_in.count(),
-        );
+fn counted_row(person: Person) -> PersonRow {
+    let (open, late, notes) = (
+        person.open_tasks.count(),
+        person.late_tasks.count(),
+        person.mentioned_in.count(),
+    );
 
-        PersonRow::of(person, open, late, notes)
-    }))
+    PersonRow::of(person, open, late, notes)
 }
 
 pub async fn counts(query: &PersonQuery) -> laravel::Result<PersonCounts> {

@@ -9,7 +9,7 @@ use crate::mcp::McpRequestContext;
 use crate::mcp::approvals::{ApprovalReviewPayload, ApprovalSpec};
 use crate::mcp::cursors::{paginate_slice, parse_limit};
 use crate::mcp::errors::{ToolError, ToolResult};
-use crate::mcp::receipts::{canonical_json_digest, run_db_write};
+use crate::mcp::receipts::{canonical_json_digest, replay_removal, run_db_write};
 use crate::mcp::registry::{ToolScopeTier, ToolSpec};
 use crate::mcp::schema::{
     ack_schema, array_s, bool_s, choice_s, enum_s, int_s, nested_object, nullable, object_schema, page_of_schema,
@@ -342,12 +342,14 @@ async fn handle_add(ctx: McpRequestContext, args: Map<String, Value>) -> ToolRes
 }
 
 async fn handle_delete(ctx: McpRequestContext, args: Map<String, Value>) -> ToolResult<Value> {
-    let id = extract_routing_uuid(&args, "id", &ctx.trace_id)?;
-    let Some(comment) = Comment::find(id)
+    let input: DeleteArgs = decode_strict(args, &ctx.trace_id)?;
+    let request_id = parse_request_id(&input.request_id, &ctx.trace_id)?;
+    let digest = canonical_json_digest(&json!({ "id": input.id }));
+    let Some(comment) = Comment::find(input.id)
         .await
         .map_err(|_| ToolError::unavailable(&ctx.trace_id))?
     else {
-        return Err(ToolError::not_found(&ctx.trace_id));
+        return replay_removal(&ctx, "comments_delete", request_id, &digest).await;
     };
     check_comment_parent(&ctx, &comment.entity_type, comment.entity_id).await?;
 
@@ -362,10 +364,6 @@ async fn handle_delete(ctx: McpRequestContext, args: Map<String, Value>) -> Tool
             "Only the comment author or an administrator may delete this comment.",
         ));
     }
-
-    let input: DeleteArgs = decode_strict(args, &ctx.trace_id)?;
-    let request_id = parse_request_id(&input.request_id, &ctx.trace_id)?;
-    let digest = canonical_json_digest(&json!({ "id": input.id }));
 
     let approval = ApprovalSpec {
         affected_versions: Vec::new(),

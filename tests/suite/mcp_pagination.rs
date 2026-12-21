@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use app::config::mcp::{McpDomain, SCOPE_READ};
-use app::models::{Committee, Note, Task, TaskPriority, User};
+use app::models::{Committee, Kpi, Note, Person, Task, TaskPriority, User};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::json;
@@ -9,11 +9,13 @@ use serde_json::json;
 use crate::mcp::{mcp_app_full, mcp_call_err, mcp_call_ok, mint_bearer_grant};
 
 #[laravel::test(app = mcp_app_full)]
-async fn mcp_i05_lists_reach_every_row_beyond_500(app: Application) -> laravel::Result<()> {
+async fn mcp_i05_lists_reach_every_row_in_their_domain(app: Application) -> laravel::Result<()> {
     let admin = User::factory().admin().create().await?;
     let grant = mint_bearer_grant(&app, &admin, &[SCOPE_READ], McpDomain::ALL).await?;
     Task::factory().count(501).create().await?;
     Note::factory().count(501).create().await?;
+    Person::factory().named("Same name").count(501).create().await?;
+    Kpi::factory().count(501).create().await?;
     for i in 0..501 {
         create!(Committee {
             name: format!("Committee {i:03}")
@@ -21,21 +23,28 @@ async fn mcp_i05_lists_reach_every_row_beyond_500(app: Application) -> laravel::
         .await?;
     }
 
-    for tool in ["tasks_list", "notes_list", "committees_list"] {
+    for (tool, total) in [
+        ("tasks_list", 501),
+        ("notes_list", 501),
+        ("committees_list", 501),
+        ("people_list", 501),
+        // KPIS-B26 limits the scorecard to 500 live candidates, independent of web pagination.
+        ("kpis_list", 500),
+    ] {
         let mut args = json!({"view":"all", "limit":50});
         let mut seen = HashSet::new();
-        for page in 0..11 {
+        for start in (0..total).step_by(50) {
             let result = mcp_call_ok(&app, &grant.access_token, tool, args.clone()).await;
-            assert_eq!(result["counts"]["all"], 501, "{tool}");
+            assert_eq!(result["counts"]["all"], total, "{tool}");
             let items = result["items"].as_array().unwrap();
-            assert_eq!(items.len(), if page == 10 { 1 } else { 50 }, "{tool}");
+            assert_eq!(items.len(), (total - start).min(50), "{tool}");
             for item in items {
                 assert!(
                     seen.insert(item["id"].as_str().unwrap().to_owned()),
                     "{tool} repeated a row"
                 );
             }
-            assert_eq!(result["next_cursor"].is_null(), page == 10, "{tool}");
+            assert_eq!(result["next_cursor"].is_null(), seen.len() == total, "{tool}");
             args["cursor"] = result["next_cursor"].clone();
         }
     }

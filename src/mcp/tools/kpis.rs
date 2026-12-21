@@ -12,9 +12,9 @@ use crate::actions::kpis::{self, Named, TargetChange};
 use crate::config::mcp::McpDomain;
 use crate::mcp::McpRequestContext;
 use crate::mcp::approvals::{AffectedVersion, ApprovalReviewPayload, ApprovalSpec};
-use crate::mcp::cursors::{paginate_slice, parse_limit};
+use crate::mcp::cursors::{paginate_list, paginate_slice, parse_limit};
 use crate::mcp::errors::{ToolError, ToolResult};
-use crate::mcp::receipts::{canonical_json_digest, normalize_decimal_str, run_db_write};
+use crate::mcp::receipts::{canonical_json_digest, normalize_decimal_str, replay_removal, run_db_write};
 use crate::mcp::registry::{ToolScopeTier, ToolSpec};
 use crate::mcp::schema::{
     ack_schema, array_s, bool_s, choice_s, date_s, dec_s, enum_s, ids_s, int_s, list_schema, nested_object, nullable,
@@ -57,7 +57,7 @@ pub fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             name: "kpis_list",
             title: "List KPIs",
-            description: "List visible KPIs and view counts with computed scorecard metadata.",
+            description: "List visible KPIs and view counts with computed scorecard metadata. The scorecard considers up to 500 live and 500 deleted KPIs per filter. Narrow the search for larger sets.",
             domain: McpDomain::Kpis,
             extra_domains: &[],
             tier: ToolScopeTier::R,
@@ -531,12 +531,6 @@ async fn handle_list(ctx: McpRequestContext, args: Map<String, Value>) -> ToolRe
         }
     }
 
-    let rows = kpis::list(&query)
-        .await
-        .map_err(|_| ToolError::unavailable(&ctx.trace_id))?
-        .into_items();
-    let items: Vec<Value> = rows.into_iter().map(|r| project_kpi_row(&ctx, r)).collect();
-
     let filters = json!({
         "view": input.view,
         "q": input.q,
@@ -546,15 +540,16 @@ async fn handle_list(ctx: McpRequestContext, args: Map<String, Value>) -> ToolRe
         "owner": input.owner,
         "period": input.period,
     });
-    let (page, next_cursor) = paginate_slice(
+    let (rows, next_cursor) = paginate_list(
         &ctx,
         "kpis_list",
-        None,
-        None,
         &filters,
-        items,
-        (input.cursor.as_deref(), limit),
-    )?;
+        input.cursor.as_deref(),
+        limit,
+        |after, size| kpis::list_after(&query, after, size),
+    )
+    .await?;
+    let page: Vec<Value> = rows.into_iter().map(|r| project_kpi_row(&ctx, r)).collect();
 
     Ok(json!({
         "items": page,
@@ -1249,14 +1244,16 @@ async fn handle_reading_update(ctx: McpRequestContext, args: Map<String, Value>)
 
 async fn handle_reading_remove(ctx: McpRequestContext, args: Map<String, Value>) -> ToolResult<Value> {
     let kpi_id = extract_routing_uuid(&args, "kpi_id", &ctx.trace_id)?;
-    let reading_id = extract_routing_uuid(&args, "id", &ctx.trace_id)?;
     let kpi = load_visible_kpi(&ctx, kpi_id).await?;
+    let input: ReadingRemoveArgs = decode_strict(args, &ctx.trace_id)?;
+    let request_id = parse_request_id(&input.request_id, &ctx.trace_id)?;
+    let digest = canonical_json_digest(&json!({ "kpi_id": input.kpi_id, "id": input.id }));
     let Some(reading) =
-        KpiReading::first_where(KpiReading::id.eq(reading_id) & KpiReading::kpi_id.eq(kpi.id) & KpiReading::live())
+        KpiReading::first_where(KpiReading::id.eq(input.id) & KpiReading::kpi_id.eq(kpi.id) & KpiReading::live())
             .await
             .map_err(|_| ToolError::unavailable(&ctx.trace_id))?
     else {
-        return Err(ToolError::not_found(&ctx.trace_id));
+        return replay_removal(&ctx, "kpi_readings_remove", request_id, &digest).await;
     };
     if !ctx
         .user
@@ -1269,10 +1266,6 @@ async fn handle_reading_remove(ctx: McpRequestContext, args: Map<String, Value>)
             "You cannot remove readings for this KPI.",
         ));
     }
-
-    let input: ReadingRemoveArgs = decode_strict(args, &ctx.trace_id)?;
-    let request_id = parse_request_id(&input.request_id, &ctx.trace_id)?;
-    let digest = canonical_json_digest(&json!({ "kpi_id": input.kpi_id, "id": input.id }));
 
     let approval = ApprovalSpec {
         affected_versions: vec![AffectedVersion {
