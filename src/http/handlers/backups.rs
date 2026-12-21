@@ -2,7 +2,6 @@ use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 
 use crate::actions::backups;
-use crate::jobs::CreateBackup;
 use crate::models::{BackupPolicy, User};
 use crate::support::locale::Locale;
 
@@ -27,16 +26,7 @@ pub async fn index(user: Authenticated<User>, request: Request) -> laravel::Resu
 pub async fn store(user: Authenticated<User>) -> laravel::Result<Redirect> {
     user.authorize(BackupPolicy::create, ()).await?;
 
-    if backups::claim().await? {
-        let queued = laravel::queue::dispatch(CreateBackup {
-            requested_by: Some(user.id),
-        })
-        .await;
-        if queued.is_err() {
-            backups::finished().await?;
-        }
-        queued?;
-    }
+    let _ = backups::enqueue(&user).await?;
 
     inertia::flash("status", "backup-started")?;
 

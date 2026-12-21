@@ -60,6 +60,19 @@ pub async fn sessions(user: &User, current: &str) -> laravel::Result<Vec<Session
         .collect())
 }
 
+/// Self-only session timestamps without requiring a current browser session (for MCP).
+pub async fn session_activities(user: &User) -> laravel::Result<Vec<Timestamp>> {
+    Ok(LoginSession::query()
+        .filter(LoginSession::user_id.eq(user.id))
+        .order_by(LoginSession::last_activity.desc())
+        .order_by(LoginSession::id.desc())
+        .get()
+        .await?
+        .into_iter()
+        .map(|session| session.last_activity)
+        .collect())
+}
+
 pub async fn preferences(user: &User) -> laravel::Result<Vec<Preference>> {
     let own = settings::preferences(user).await?;
 

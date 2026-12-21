@@ -22,6 +22,8 @@ mod locale;
 mod login_codes;
 mod markdown;
 mod mcp;
+mod mcp_access;
+mod mcp_workflows;
 mod note_editing;
 mod note_exports;
 mod note_participants;

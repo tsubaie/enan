@@ -2,7 +2,7 @@ use laravel::prelude::*;
 use laravel::str::Uuid;
 
 use crate::actions;
-use crate::models::{Comment, CommentPolicy, Kpi, KpiPolicy, Person, PersonPolicy, Task, TaskPolicy, User};
+use crate::models::{Comment, CommentPolicy, User};
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -36,22 +36,5 @@ pub async fn destroy(user: Authenticated<User>, comment: Comment) -> laravel::Re
 
 /// The record a comment sits on must exist, be of a kind that takes comments, and let this member comment.
 pub(super) async fn commentable(user: &Authenticated<User>, kind: &str, id: Uuid) -> laravel::Result<()> {
-    match kind {
-        "task" => {
-            let task = Task::find(id).await?.or_abort(404)?;
-
-            user.authorize(TaskPolicy::comment, &task).await
-        }
-        "person" => {
-            let person = Person::find(id).await?.or_abort(404)?;
-
-            user.authorize(PersonPolicy::comment, &person).await
-        }
-        "kpi" => {
-            let kpi = Kpi::find(id).await?.or_abort(404)?;
-
-            user.authorize(KpiPolicy::comment, &kpi).await
-        }
-        _ => laravel::abort!(404),
-    }
+    actions::comments::authorize_parent(user, kind, id).await
 }

@@ -6,8 +6,12 @@ use serde::Serialize;
 
 use crate::config::workspace::Workspace;
 use crate::events::CommentMentioned;
-use crate::models::{Comment, CommentLike, NotificationSubject, User};
+use crate::models::{
+    Comment, CommentLike, Kpi, KpiPolicy, NotificationSubject, Person, PersonPolicy, Task, TaskPolicy, User,
+};
 use crate::support::notes::{MentionTarget, mentioned};
+use laravel::OrAbort;
+use laravel::auth::Authorizable;
 
 #[derive(Debug, Serialize)]
 pub struct Author {
@@ -28,10 +32,29 @@ pub struct Posted {
     pub can_delete: bool,
 }
 
-pub async fn add(user: &User, entity_type: String, entity_id: Uuid, body: String) -> laravel::Result<()> {
+/// Shared parent-policy check for comments across HTTP and MCP (`task`, `person`, `kpi`).
+pub async fn authorize_parent(user: &User, kind: &str, id: Uuid) -> laravel::Result<()> {
+    match kind {
+        "task" => {
+            let task = Task::find(id).await?.or_abort(404)?;
+            user.authorize(TaskPolicy::comment, &task).await
+        }
+        "person" => {
+            let person = Person::find(id).await?.or_abort(404)?;
+            user.authorize(PersonPolicy::comment, &person).await
+        }
+        "kpi" => {
+            let kpi = Kpi::find(id).await?.or_abort(404)?;
+            user.authorize(KpiPolicy::comment, &kpi).await
+        }
+        _ => laravel::abort!(404),
+    }
+}
+
+pub async fn add(user: &User, entity_type: String, entity_id: Uuid, body: String) -> laravel::Result<Uuid> {
     let mentions = mentions(&entity_type, &body).await?;
 
-    create!(Comment {
+    let comment = create!(Comment {
         entity_type,
         entity_id,
         body,
@@ -50,7 +73,7 @@ pub async fn add(user: &User, entity_type: String, entity_id: Uuid, body: String
         .await?;
     }
 
-    Ok(())
+    Ok(comment.id)
 }
 
 /// EP-B54: the people a comment names, read the way a note's mentions are (NOTES-B08).

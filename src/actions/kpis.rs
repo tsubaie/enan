@@ -197,7 +197,10 @@ pub struct KpiDetail {
 /// What became of a reading that was sent.
 #[derive(Debug, PartialEq, Eq)]
 pub enum ReadingWrite {
-    Done,
+    Done {
+        id: Uuid,
+        revision: i64,
+    },
     /// KPIS-I01: the date already has a reading.
     Duplicate,
     Stale,
@@ -515,6 +518,21 @@ pub async fn add_reading(
     note: Option<String>,
     overwrite: bool,
 ) -> laravel::Result<ReadingWrite> {
+    add_reading_checked(user, kpi, reading_date, value, note, overwrite, None).await
+}
+
+/// KPIS-B09 + MCP-I08: when `expected_overwrite` is `Some((id, revision))`, overwrite MUST update
+/// that exact live reading at that exact revision — if missing, replaced, or changed, return `Stale`
+/// and never insert a new row.
+pub async fn add_reading_checked(
+    user: &User,
+    kpi: &Kpi,
+    reading_date: Date,
+    value: Decimal,
+    note: Option<String>,
+    overwrite: bool,
+    expected_overwrite: Option<(Uuid, i64)>,
+) -> laravel::Result<ReadingWrite> {
     let value = value.round(4);
 
     // KPIS-I01: read and written in one transaction, so two readings of one date cannot both miss the other.
@@ -522,12 +540,32 @@ pub async fn add_reading(
         let before = status(kpi).await?;
         let existing = KpiReading::query()
             .filter(KpiReading::kpi_id.eq(kpi.id) & KpiReading::reading_date.eq(reading_date) & KpiReading::live())
+            .lock_for_update()
             .first()
             .await?;
 
-        match existing {
-            Some(_) if !overwrite => return Ok(ReadingWrite::Duplicate),
-            Some(reading) => {
+        let (written_id, written_revision) = match (existing, expected_overwrite) {
+            (Some(_), _) if !overwrite => return Ok(ReadingWrite::Duplicate),
+            (None, Some(_)) => return Ok(ReadingWrite::Stale),
+            (Some(reading), Some((expected_id, expected_rev))) => {
+                if reading.id != expected_id || reading.revision != expected_rev {
+                    return Ok(ReadingWrite::Stale);
+                }
+                let updated = KpiReading::query()
+                    .filter(KpiReading::id.eq(expected_id) & KpiReading::revision.eq(expected_rev) & KpiReading::live())
+                    .update()
+                    .increment(KpiReading::revision, 1)
+                    .value(value)
+                    .note(note)
+                    .updated_by(user.id)
+                    .await?;
+                if updated == 0 {
+                    return Ok(ReadingWrite::Stale);
+                }
+                audit::record(user, "kpi.reading_changed", kpi.id, None).await?;
+                (reading.id, expected_rev + 1)
+            }
+            (Some(reading), None) => {
                 KpiReading::query()
                     .filter(KpiReading::id.eq(reading.id))
                     .update()
@@ -537,9 +575,10 @@ pub async fn add_reading(
                     .updated_by(user.id)
                     .await?;
                 audit::record(user, "kpi.reading_changed", kpi.id, None).await?;
+                (reading.id, reading.revision + 1)
             }
-            None => {
-                create!(KpiReading {
+            (None, None) => {
+                let created = create!(KpiReading {
                     kpi_id: kpi.id,
                     reading_date: reading_date,
                     value: value,
@@ -549,13 +588,17 @@ pub async fn add_reading(
                 })
                 .await?;
                 audit::record(user, "kpi.reading_added", kpi.id, None).await?;
+                (created.id, created.revision)
             }
-        }
+        };
 
         KpiReadingRecorded { kpi_id: kpi.id }.dispatch().await?;
         follow_status(user, kpi, before).await?;
 
-        Ok(ReadingWrite::Done)
+        Ok(ReadingWrite::Done {
+            id: written_id,
+            revision: written_revision,
+        })
     })
     .await
 }
@@ -584,7 +627,10 @@ pub async fn edit_reading(
 
         audit::record(user, "kpi.reading_changed", kpi.id, None).await?;
 
-        Ok(ReadingWrite::Done)
+        Ok(ReadingWrite::Done {
+            id: reading.id,
+            revision: revision + 1,
+        })
     })
     .await
 }

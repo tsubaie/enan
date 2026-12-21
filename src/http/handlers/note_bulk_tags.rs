@@ -18,7 +18,7 @@ pub struct TagNotes {
 
 pub async fn store(user: Authenticated<User>, Valid(input): Valid<TagNotes>) -> laravel::Result<Redirect> {
     match actions::notes::tag_many(&user, &input.ids, &input.tag).await? {
-        Tagging::Done => Ok(Redirect::back()),
+        Tagging::Done(_) => Ok(Redirect::back()),
         Tagging::Full(titles) => {
             inertia::flash("refused", titles)?;
 

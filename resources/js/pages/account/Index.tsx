@@ -95,6 +95,16 @@ export default function Index({ account, person, preferences, sessions }: Props)
                     <Section icon={Laptop} title={t('sessions')} description={t('sessionsDescription')}>
                         <Sessions sessions={sessions} />
                     </Section>
+
+                    <div className="flex justify-end">
+                        <Link
+                            href="/account/connections"
+                            className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-text/[0.06] px-4 text-xs font-medium text-text-muted ring-1 ring-text/[0.08] transition-colors hover:bg-text/[0.1] hover:text-text"
+                        >
+                            {t('connectionsTitle')}
+                            <ArrowUpRight className="size-3.5" aria-hidden={true} />
+                        </Link>
+                    </div>
                 </div>
             </div>
         </>

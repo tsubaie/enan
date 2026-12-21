@@ -10,8 +10,9 @@ use laravel::time::ToSpan;
 use serde::Serialize;
 use serde_json::json;
 
-use crate::actions::{audit, settings};
+use crate::actions::{audit, oauth, settings};
 use crate::config::filesystems::BACKUPS_DISK;
+use crate::jobs::CreateBackup;
 use crate::models::{AuditEntry, Backup, BackupFile, User};
 use crate::support::digest::sha256_file;
 
@@ -238,8 +239,8 @@ pub async fn restore_database(dir: &Path, id: &str) -> laravel::Result<()> {
         )));
     }
 
-    // A Redis cache outlives the restore, and a database one comes back as it was at the backup...
-    laravel::cache::flush().await
+    // Invalidate all restored OAuth grants, codes, tokens, approvals, logins, and cache before reopening.
+    oauth::invalidate_after_restore().await
 }
 
 struct PgConnection {
@@ -480,6 +481,24 @@ pub async fn in_progress() -> laravel::Result<bool> {
 
 pub async fn finished() -> laravel::Result<()> {
     laravel::cache::forget(IN_PROGRESS).await.map(drop)
+}
+
+/// ADMIN-B12: atomically claims the backup slot, dispatches `CreateBackup`, and releases the claim
+/// if queue dispatch fails. Returns `Ok(true)` when queued or `Ok(false)` when already in progress.
+pub async fn enqueue(actor: &User) -> laravel::Result<bool> {
+    if !claim().await? {
+        return Ok(false);
+    }
+
+    let queued = laravel::queue::dispatch(CreateBackup {
+        requested_by: Some(actor.id),
+    })
+    .await;
+    if queued.is_err() {
+        finished().await?;
+    }
+    queued?;
+    Ok(true)
 }
 
 /// ADMIN-B44: the backup's folder as one archive, only when it verifies as a restore would require.

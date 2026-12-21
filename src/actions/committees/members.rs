@@ -10,7 +10,7 @@ use crate::models::{Committee, CommitteeMember, CommitteeMemberRole, CommitteePo
 /// What became of a roster write on a committee.
 #[derive(Debug, PartialEq, Eq)]
 pub enum MemberWrite {
-    Done,
+    Done { id: Uuid, revision: i64 },
     Duplicate,
     Stale,
     CommitteeDeleted,
@@ -63,7 +63,7 @@ pub async fn add_member(user: &User, committee: &Committee, input: NewCommitteeM
             .await?;
         let sort_order = last.map_or(0, |last| last + 1);
 
-        create!(CommitteeMember {
+        let member = create!(CommitteeMember {
             committee_id: committee.id,
             name: name.clone(),
             role: input.role,
@@ -84,7 +84,10 @@ pub async fn add_member(user: &User, committee: &Committee, input: NewCommitteeM
         )
         .await?;
 
-        Ok(MemberWrite::Done)
+        Ok(MemberWrite::Done {
+            id: member.id,
+            revision: member.revision,
+        })
     })
     .await;
 
@@ -124,7 +127,10 @@ pub async fn update_member(
     }
 
     if !changed {
-        return Ok(MemberWrite::Done);
+        return Ok(MemberWrite::Done {
+            id: member.id,
+            revision: member.revision,
+        });
     }
 
     let save = CommitteeMember::query()
@@ -147,7 +153,10 @@ pub async fn update_member(
 
         audit::record_diff(user, "committee.member_updated", committee.id, diff).await?;
 
-        Ok(MemberWrite::Done)
+        Ok(MemberWrite::Done {
+            id: member.id,
+            revision: input.revision + 1,
+        })
     })
     .await;
 

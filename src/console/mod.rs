@@ -1,8 +1,8 @@
 use laravel::console::{Console, command};
 use laravel::schedule::{self, Schedule};
 
-use crate::actions::{backups, reminders};
-use crate::jobs::{CreateBackup, PurgeNotifications, PurgeTrash, SendKpiReminders, SendTaskReminders};
+use crate::actions::{backups, oauth, reminders};
+use crate::jobs::{CreateBackup, PurgeMcpState, PurgeNotifications, PurgeTrash, SendKpiReminders, SendTaskReminders};
 use crate::services::updater::Updater;
 
 // Times are UTC, as the framework's schedule is.
@@ -14,6 +14,8 @@ fn schedule(schedule: &mut Schedule) {
     schedule.job(PurgeTrash).daily_at("03:30");
     // NOTIF-B13: old notification lines, nightly at 03:15 UTC.
     schedule.job(PurgeNotifications).daily_at("03:15");
+    // MCP-I03: prune expired OAuth tokens, codes, receipts, approvals, and unused DCR clients.
+    schedule.job(PurgeMcpState).daily_at("03:45");
     // NOTIF-B18, KPIS-B30: reminders go out in the workspace's morning, so each hour asks whether it is.
     schedule.job(SendTaskReminders).hourly().when(reminders::is_due);
     schedule.job(SendKpiReminders).hourly().when(reminders::is_due);
@@ -71,4 +73,13 @@ pub async fn restore_backup(
             Ok(1)
         }
     }
+}
+
+/// Invalidates all OAuth grants, codes, access/refresh tokens, pending logins, and MCP approvals
+/// after a manual database restore.
+#[command("mcp:invalidate-restored")]
+pub async fn invalidate_restored_mcp(console: &mut Console) -> laravel::Result<u8> {
+    oauth::invalidate_after_restore().await?;
+    console.info("Invalidated all OAuth grants, tokens, codes, approvals, sessions, and cache.");
+    Ok(0)
 }

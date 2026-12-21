@@ -14,6 +14,7 @@ mod backup;
 mod google_settings;
 mod job;
 mod mail_settings;
+mod oauth;
 mod session;
 mod setting;
 mod update;
@@ -39,6 +40,10 @@ pub use backup::{Backup, BackupFile, BackupPolicy};
 pub use google_settings::GoogleSettings;
 pub use job::{FailedJob, JobPolicy};
 pub use mail_settings::{MailSettings, MailSettingsPolicy};
+pub use oauth::{
+    McpApproval, McpApprovalState, McpReceiptState, McpWriteReceipt, OAuthAccessToken, OAuthAuthorizationCode,
+    OAuthClient, OAuthClientFactory, OAuthClientType, OAuthGrant, OAuthGrantPolicy, OAuthRefreshToken,
+};
 pub use session::{LoginSession, LoginSessionFactory};
 pub use setting::{Setting, SettingPolicy};
 pub use workspace_setup::{RecoveryToken, WorkspaceSetup};

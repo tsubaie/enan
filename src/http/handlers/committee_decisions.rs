@@ -60,7 +60,7 @@ async fn held(user: &User, committee: &Committee, decision: Uuid) -> laravel::Re
 
 fn answer(write: DecisionWrite) -> laravel::Result<Redirect> {
     match write {
-        DecisionWrite::Done => Ok(Redirect::back()),
+        DecisionWrite::Done { .. } => Ok(Redirect::back()),
         DecisionWrite::DuplicateCode => invalid!(reference_code => "duplicate"),
         DecisionWrite::Stale => invalid!(revision => "conflict"),
         DecisionWrite::CommitteeDeleted => invalid!(committee_id => "deleted"),

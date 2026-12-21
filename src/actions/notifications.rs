@@ -361,7 +361,7 @@ pub async fn mark_read(user: &User, notification: &Notification) -> laravel::Res
     Ok(())
 }
 
-pub async fn mark_all_read(user: &User, group: KindGroup) -> laravel::Result<()> {
+pub async fn mark_all_read(user: &User, group: KindGroup) -> laravel::Result<u64> {
     Notification::query()
         .filter(
             Notification::user_id.eq(user.id)
@@ -370,9 +370,7 @@ pub async fn mark_all_read(user: &User, group: KindGroup) -> laravel::Result<()>
         )
         .update()
         .read_at(laravel::now())
-        .await?;
-
-    Ok(())
+        .await
 }
 
 /// NOTIF-B12: what a line asked for was done, so it is read for everyone who had it.

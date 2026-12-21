@@ -88,7 +88,7 @@ async fn held(user: &User, kpi: &Kpi, reading: Uuid) -> laravel::Result<KpiReadi
 
 fn answer(write: ReadingWrite) -> laravel::Result<Redirect> {
     match write {
-        ReadingWrite::Done => Ok(Redirect::back()),
+        ReadingWrite::Done { .. } => Ok(Redirect::back()),
         ReadingWrite::Duplicate => invalid!(reading_date => "duplicate"),
         ReadingWrite::Stale => invalid!(revision => "conflict"),
     }

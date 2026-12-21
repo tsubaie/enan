@@ -3,10 +3,11 @@ use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    account, account_emails, account_other_sessions, account_passwords, account_preferences, account_sessions,
-    admin_overview, audit_entries, backup_downloads, backups, exports, fonts, google_settings, google_sign_ins, health,
-    job_retries, jobs, mail_settings, mail_tests, note_settings, recovery, settings, sign_in_methods, task_settings,
-    update_checks, update_statuses, updates, user_password_resets, user_people, users, workspace_setup,
+    account, account_connections, account_emails, account_other_sessions, account_passwords, account_preferences,
+    account_sessions, admin_overview, audit_entries, backup_downloads, backups, exports, fonts, google_settings,
+    google_sign_ins, health, job_retries, jobs, mail_settings, mail_tests, mcp_approvals, note_settings,
+    oauth_authorizations, recovery, settings, sign_in_methods, task_settings, update_checks, update_statuses, updates,
+    user_password_resets, user_people, users, workspace_setup,
 };
 use crate::http::handlers::{
     code_logins, comment_likes, comment_pins, comments, committee_decision_tasks, committee_decisions,
@@ -26,6 +27,7 @@ pub fn routes(route: &mut Router) {
     route.put("/locale", locale::update);
     route.get("/fonts/{file}", fonts::show);
     route.get("/health", health::show);
+    route.get("/oauth/authorize", oauth_authorizations::show);
 
     route.middleware(RedirectIfAuthenticated).group(|route| {
         route.get("/login", sessions::create);
@@ -151,6 +153,14 @@ pub fn routes(route: &mut Router) {
         route.put("/account/preferences", account_preferences::update);
         route.delete("/account/sessions", account_other_sessions::destroy);
         route.delete("/account/sessions/{session}", account_sessions::destroy);
+        route.get("/account/connections", account_connections::index);
+        route.delete("/account/connections/{o_auth_grant}", account_connections::destroy);
+
+        // Browser-only OAuth consent and sensitive MCP operation approval pages.
+        route.get("/oauth/consent/{handle}", oauth_authorizations::consent);
+        route.post("/oauth/consent/{handle}", oauth_authorizations::decide);
+        route.get("/mcp/approvals/{token}", mcp_approvals::show);
+        route.post("/mcp/approvals/{token}", mcp_approvals::store);
 
         route.prefix("/admin").group(|route| {
             route.get("/", admin_overview::show);

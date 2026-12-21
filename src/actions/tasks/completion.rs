@@ -79,18 +79,27 @@ pub async fn complete(user: &User, task: &Task, revision: i64, op: Uuid, force: 
 }
 
 pub async fn undo(user: &User, task: &Task, op: Uuid) -> laravel::Result<Write> {
+    match undo_returning_revision(user, task, op).await? {
+        Ok(_) => Ok(Write::Done),
+        Err(write) => Ok(write),
+    }
+}
+
+/// Undoes a task completion and returns the committed revision of the root task inside the transaction.
+pub async fn undo_returning_revision(user: &User, task: &Task, op: Uuid) -> laravel::Result<Result<i64, Write>> {
     let completion = TaskCompletion::query()
         .filter(TaskCompletion::id.eq(op) & TaskCompletion::root_task_id.eq(task.id))
         .first()
         .await?;
 
     let Some(completion) = completion else {
-        return Ok(Write::Stale);
+        return Ok(Err(Write::Stale));
     };
 
     // A second Undo is a replay of the first, not another write...
     if completion.undone_at.is_some() {
-        return Ok(Write::Done);
+        let rev = Task::find(task.id).await?.map(|t| t.revision).unwrap_or(task.revision);
+        return Ok(Ok(rev));
     }
 
     let items = TaskCompletionItem::query()
@@ -112,7 +121,7 @@ pub async fn undo(user: &User, task: &Task, op: Uuid) -> laravel::Result<Write> 
 
                 match row {
                     Some(row) => plan.push((item, row)),
-                    None => return Ok(Write::Stale),
+                    None => return Ok(Err(Write::Stale)),
                 }
             }
 
@@ -123,9 +132,11 @@ pub async fn undo(user: &User, task: &Task, op: Uuid) -> laravel::Result<Write> 
                 .await?;
 
             if marked == 0 {
-                return Ok(Write::Done);
+                let rev = Task::find(task.id).await?.map(|t| t.revision).unwrap_or(task.revision);
+                return Ok(Ok(rev));
             }
 
+            let mut root_revision = task.revision;
             for (item, row) in plan {
                 let updated = at_revision(&row, row.revision)
                     .update()
@@ -136,22 +147,30 @@ pub async fn undo(user: &User, task: &Task, op: Uuid) -> laravel::Result<Write> 
                     .await?;
 
                 if updated == 0 {
-                    return Ok(Write::Stale);
+                    return Ok(Err(Write::Stale));
+                }
+
+                if row.id == task.id {
+                    root_revision = row.revision + 1;
                 }
 
                 audit::record(user, "task.completion_undone", row.id, None).await?;
             }
 
-            Ok(Write::Done)
+            Ok(Ok(root_revision))
         })
         .await?;
 
     match outcome {
-        Write::Done => tx.commit().await?,
-        Write::Stale | Write::Refused => tx.rollback().await?,
+        Ok(rev) => {
+            tx.commit().await?;
+            Ok(Ok(rev))
+        }
+        Err(write) => {
+            tx.rollback().await?;
+            Ok(Err(write))
+        }
     }
-
-    Ok(outcome)
 }
 
 pub async fn reopen(user: &User, task: &Task, revision: i64) -> laravel::Result<Write> {

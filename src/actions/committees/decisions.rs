@@ -17,7 +17,7 @@ use crate::support::tasks::today;
 /// What became of a decision write on a committee.
 #[derive(Debug, PartialEq, Eq)]
 pub enum DecisionWrite {
-    Done,
+    Done { id: Uuid, revision: i64 },
     DuplicateCode,
     Stale,
     CommitteeDeleted,
@@ -119,7 +119,7 @@ pub async fn add_decision(
 
         let search_text = decision_search_text(&reference_code, &title, rationale.as_deref());
 
-        create!(CommitteeDecision {
+        let decision = create!(CommitteeDecision {
             committee_id: committee.id,
             reference_code: reference_code.clone(),
             title: title.clone(),
@@ -144,7 +144,10 @@ pub async fn add_decision(
         )
         .await?;
 
-        Ok(DecisionWrite::Done)
+        Ok(DecisionWrite::Done {
+            id: decision.id,
+            revision: decision.revision,
+        })
     })
     .await;
 
@@ -232,7 +235,10 @@ pub async fn update_decision(
     }
 
     if !changed {
-        return Ok(DecisionWrite::Done);
+        return Ok(DecisionWrite::Done {
+            id: decision.id,
+            revision: decision.revision,
+        });
     }
 
     let search_text = decision_search_text(&reference_code, &title, rationale.as_deref());
@@ -263,7 +269,10 @@ pub async fn update_decision(
 
         audit::record_diff(user, "committee.decision_updated", committee.id, diff).await?;
 
-        Ok(DecisionWrite::Done)
+        Ok(DecisionWrite::Done {
+            id: decision.id,
+            revision: input.revision + 1,
+        })
     })
     .await;
 

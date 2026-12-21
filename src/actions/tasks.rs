@@ -22,7 +22,7 @@ mod completion;
 mod home;
 mod subtasks;
 
-pub use completion::{complete, reopen, undo as undo_completion};
+pub use completion::{complete, reopen, undo as undo_completion, undo_returning_revision};
 pub use home::{TaskHome, home};
 pub use subtasks::{Grouping, Progress, Subtask, group, promote, reorder};
 

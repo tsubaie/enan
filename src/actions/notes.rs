@@ -140,7 +140,7 @@ pub struct NoteDetail {
 
 /// What became of a bulk tag: NOTES-B12 changes every chosen note or none.
 pub enum Tagging {
-    Done,
+    Done(u64),
     /// The titles of the notes that already carry every tag they can.
     Full(Vec<String>),
 }
@@ -642,25 +642,29 @@ pub async fn restore_operation(user: &User, op: Uuid) -> laravel::Result<u64> {
 }
 
 /// NOTES-B12: a note that is already archived is left as it is.
-pub async fn archive_many(user: &User, ids: &[Uuid]) -> laravel::Result<()> {
+pub async fn archive_many(user: &User, ids: &[Uuid]) -> laravel::Result<u64> {
     db::transaction(async |_| {
         let query = Note::query()
             .filter(Note::id.is_in(ids) & Note::live() & !Note::archived())
             .filter(Note::editable_to(user));
         let notes = query.get().await?;
+        let mut archived = 0_u64;
 
         for note in notes {
-            Note::query()
-                .filter(Note::id.eq(note.id))
+            let changed = Note::query()
+                .filter(Note::id.eq(note.id) & Note::live() & !Note::archived())
                 .update()
                 .increment(Note::revision, 1)
                 .updated_by(user.id)
                 .archived_at(laravel::now())
                 .await?;
-            audit::record(user, "note.archived", note.id, None).await?;
+            if changed > 0 {
+                archived += changed;
+                audit::record(user, "note.archived", note.id, None).await?;
+            }
         }
 
-        Ok(())
+        Ok(archived)
     })
     .await
 }
@@ -694,11 +698,12 @@ pub async fn tag_many(user: &User, ids: &[Uuid], tag: &str) -> laravel::Result<T
             return Ok(Tagging::Full(full));
         }
 
+        let mut tagged = 0_u64;
         for note in untagged {
             let mut tags = note.tags.0;
             tags.push(tag.to_owned());
 
-            Note::query()
+            let changed = Note::query()
                 .filter(Note::id.eq(note.id))
                 .update()
                 .increment(Note::revision, 1)
@@ -706,10 +711,13 @@ pub async fn tag_many(user: &User, ids: &[Uuid], tag: &str) -> laravel::Result<T
                 .search_text(search_text(&note.title, note.content.as_deref(), &tags))
                 .tags(tags)
                 .await?;
-            audit::record(user, "note.tags_changed", note.id, None).await?;
+            if changed > 0 {
+                tagged += changed;
+                audit::record(user, "note.tags_changed", note.id, None).await?;
+            }
         }
 
-        Ok(Tagging::Done)
+        Ok(Tagging::Done(tagged))
     })
     .await
 }

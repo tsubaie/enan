@@ -18,7 +18,10 @@ pub fn configure() -> ApplicationBuilder {
             auth.session::<model::Users<User>>();
         })
         .with_routing(|routing, _| {
-            routing.web(routes::web::routes).health("/up");
+            routing
+                .routes(routes::mcp::routes)
+                .web(routes::web::routes)
+                .health("/up");
         })
         .with_services(|app| {
             app.mail().extend(WORKSPACE_MAILER, async |_, _| Ok(SmtpTransport));
