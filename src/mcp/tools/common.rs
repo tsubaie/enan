@@ -54,8 +54,8 @@ pub fn parse_request_id(raw: &str, trace_id: &str) -> ToolResult<Uuid> {
     let id = raw
         .parse::<Uuid>()
         .map_err(|_| ToolError::validation(trace_id, "request_id", "invalid_uuid"))?;
-    // Verify UUID version 4 (random) or non-nil UUID; spec requires UUIDv4.
-    if id.is_nil() {
+    // Require the hyphenated form in the tool schema and RFC 9562 variant bits (10xx).
+    if raw.len() != 36 || id.get_version_num() != 4 || id.as_bytes()[8] >> 6 != 0b10 {
         return Err(ToolError::validation(trace_id, "request_id", "invalid_uuid"));
     }
     Ok(id)

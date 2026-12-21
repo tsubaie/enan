@@ -1034,7 +1034,7 @@ async fn handle_backups_create(ctx: McpRequestContext, args: Map<String, Value>)
         },
     };
 
-    run_side_effect_write(&ctx, "backups_create", request_id, &digest, Some(approval), || async {
+    run_side_effect_write(ctx, "backups_create", request_id, &digest, approval, |ctx| async move {
         match backups::enqueue(&ctx.user).await {
             Ok(true) => SideEffectOutcome::Committed(queued_json(request_id)),
             Ok(false) => SideEffectOutcome::RefusedBeforeDispatch(ToolError::in_progress(
@@ -1059,11 +1059,14 @@ async fn handle_backups_delete(ctx: McpRequestContext, args: Map<String, Value>)
     let input: StringIdMutationArgs = decode_strict(args, &ctx.trace_id)?;
     let request_id = parse_request_id(&input.request_id, &ctx.trace_id)?;
     let dir = backups::dir().map_err(|_| ToolError::unavailable(&ctx.trace_id))?;
+    let digest = canonical_json_digest(&json!({ "id": &input.id }));
     if backups::read(&dir, &input.id).is_none() {
+        if let Some(result) = check_existing_receipt(&ctx, "backups_delete", request_id, &digest).await? {
+            return Ok(result);
+        }
         return Err(ToolError::not_found(&ctx.trace_id));
     }
 
-    let digest = canonical_json_digest(&json!({ "id": &input.id }));
     let approval = ApprovalSpec {
         affected_versions: Vec::new(),
         review: ApprovalReviewPayload {
@@ -1076,7 +1079,7 @@ async fn handle_backups_delete(ctx: McpRequestContext, args: Map<String, Value>)
         },
     };
 
-    run_side_effect_write(&ctx, "backups_delete", request_id, &digest, Some(approval), || async {
+    run_side_effect_write(ctx, "backups_delete", request_id, &digest, approval, |ctx| async move {
         match backups::delete(&ctx.user, &dir, &input.id).await {
             Ok(true) => SideEffectOutcome::Committed(ack_json(request_id)),
             Ok(false) => SideEffectOutcome::RefusedBeforeDispatch(ToolError::not_found(&ctx.trace_id)),
@@ -1153,11 +1156,14 @@ async fn handle_jobs_retry(ctx: McpRequestContext, args: Map<String, Value>) -> 
         .exists()
         .await
         .map_err(|_| ToolError::unavailable(&ctx.trace_id))?;
+    let digest = canonical_json_digest(&json!({ "id": &input.id }));
     if !exists {
+        if let Some(result) = check_existing_receipt(&ctx, "jobs_retry", request_id, &digest).await? {
+            return Ok(result);
+        }
         return Err(ToolError::not_found(&ctx.trace_id));
     }
 
-    let digest = canonical_json_digest(&json!({ "id": &input.id }));
     let approval = ApprovalSpec {
         affected_versions: Vec::new(),
         review: ApprovalReviewPayload {
@@ -1174,7 +1180,7 @@ async fn handle_jobs_retry(ctx: McpRequestContext, args: Map<String, Value>) -> 
         },
     };
 
-    run_side_effect_write(&ctx, "jobs_retry", request_id, &digest, Some(approval), || async {
+    run_side_effect_write(ctx, "jobs_retry", request_id, &digest, approval, |ctx| async move {
         match jobs::retry(&ctx.user, &input.id).await {
             Ok(true) => SideEffectOutcome::Committed(queued_json(request_id)),
             Ok(false) => SideEffectOutcome::RefusedBeforeDispatch(ToolError::not_found(&ctx.trace_id)),
@@ -1276,7 +1282,7 @@ async fn handle_updates_check(ctx: McpRequestContext, args: Map<String, Value>) 
         },
     };
 
-    run_side_effect_write(&ctx, "updates_check", request_id, &digest, Some(approval), || async {
+    run_side_effect_write(ctx, "updates_check", request_id, &digest, approval, |ctx| async move {
         match updater::ask(&ctx.user, Command::Check).await {
             Ok(()) => SideEffectOutcome::Committed(queued_json(request_id)),
             Err(_) => SideEffectOutcome::Uncertain,

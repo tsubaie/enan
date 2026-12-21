@@ -5,7 +5,11 @@ pub const SCHEMA_2020_12: &str = "https://json-schema.org/draft/2020-12/schema";
 
 pub fn object_schema(properties: Vec<(&str, Value)>, required: &[&str]) -> JsonObject {
     let mut props = Map::new();
-    for (k, v) in properties {
+    for (k, mut v) in properties {
+        if k == "request_id" {
+            v["pattern"] =
+                json!("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$");
+        }
         props.insert(k.to_owned(), v);
     }
 

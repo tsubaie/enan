@@ -52,7 +52,7 @@ location ~ ^/(mcp|\.well-known/oauth-|oauth/) {
 | `MCP_ALLOWED_ORIGINS` | *(empty — rejects present `Origin`)* | Explicit allowlist of browser `Origin` headers allowed on `/mcp`. Absent `Origin` is allowed for non-browser clients. |
 | `MCP_ALLOWED_HOSTS` | *(derived from `MCP_PUBLIC_ORIGIN`)* | Additional `Host` headers accepted on `/mcp`. |
 | `MCP_MAX_REQUEST_BYTES` | `524288` (512 KiB) | Maximum decoded request body on `/mcp`. |
-| `MCP_MAX_RESPONSE_BYTES` | `1048576` (1 MiB) | Maximum serialized tool response payload. |
+| `MCP_MAX_RESPONSE_BYTES` | `1048576` (1 MiB) | Maximum serialized successful tool result, including text and structured content. |
 | `MCP_ACCESS_TOKEN_TTL_SECONDS` | `900` (15 min) | Access token lifetime. |
 | `MCP_REFRESH_TOKEN_TTL_DAYS` | `30` | Absolute refresh token & grant lifetime. |
 | `MCP_APPROVAL_TTL_SECONDS` | `600` (10 min) | Browser approval link lifetime for sensitive operations. |
@@ -112,6 +112,8 @@ Expired tokens, unused DCR registrations, receipts, and approvals are automatica
 | `invalid_redirect_uri` during DCR or authorize | Callback URI is not in `MCP_HOSTED_REDIRECT_URIS` or violates loopback rules (`http://127.0.0.1:<port>/callback` or `http://localhost:<port>/callback`). |
 | `invalid_target` on authorize or token exchange | Client omitted or sent a mismatched RFC 8707 `resource` parameter; must match `https://<your-enan-host>/mcp` exactly. |
 | `approval_required` tool error | Expected for destructive, bulk, reorder, overwrite, or admin writes. Open the returned `review_url` while signed in as the same Enan user, approve, and let Claude retry. |
+| `in_progress` on backup creation | Wait for the current backup to finish. Retry with the same UUIDv4 and arguments while approval remains valid. |
+| `outcome_unknown` after a disconnect or crash | Check the receipt by repeating the same request ID and arguments. If still unknown, check the backup list, job history or updater status and audit trail before authorizing any new operation. Never assume a missing reply means the operation failed. |
 
 ## 8. Phased Rollout & Emergency Rollback Drill
 
@@ -123,7 +125,7 @@ Expired tokens, unused DCR registrations, receipts, and approvals are automatica
 ### Emergency rollback drill
 1. **Disable writes immediately:** Set `MCP_READ_ONLY=true` and restart/reload workers. All mutations are hidden and rejected while reads and web login continue normally.
 2. **Full connector shutdown:** Set `MCP_ENABLED=false` and restart/reload workers. `/mcp` and OAuth endpoints immediately return `404` without affecting browser sessions or web sign-in.
-3. **Revoke affected grants:** Have users disconnect individual grants in **Account → Connected apps**. Reserve `laravel mcp:invalidate-restored` for a full reset: it revokes every grant, clears login sessions and flushes the cache. Audit history and domain records remain intact.
+3. **Revoke affected grants:** Have users disconnect individual grants in **Account → Connected apps**. Reserve `laravel mcp:invalidate-restored` for a full connector reset: it revokes every grant and flushes the cache, including pending OAuth requests. It leaves database browser sessions, audit history and domain records intact.
 
 ## 9. Staging Sign-off Matrix (`MCP-B07`)
 

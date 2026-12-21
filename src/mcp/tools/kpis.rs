@@ -1148,17 +1148,16 @@ async fn handle_reading_add(ctx: McpRequestContext, args: Map<String, Value>) ->
             .map(|r| (r.id, r.revision))
         };
 
-        let affected_versions = match observed {
-            Some((rid, rrev)) => vec![AffectedVersion {
-                kind: "kpi_reading".to_owned(),
-                id: rid,
-                revision: rrev,
-            }],
-            None => Vec::new(),
+        let Some((id, revision)) = observed else {
+            return Err(ToolError::validation(&ctx.trace_id, "overwrite", "reading_required"));
         };
 
         let spec = ApprovalSpec {
-            affected_versions,
+            affected_versions: vec![AffectedVersion {
+                kind: "kpi_reading".to_owned(),
+                id,
+                revision,
+            }],
             review: ApprovalReviewPayload {
                 tool: "kpi_readings_add".to_owned(),
                 title: "Overwrite KPI reading".to_owned(),

@@ -11,7 +11,7 @@ use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use laravel::time::civil::Date;
 use laravel::validation::Sometimes;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 pub use self::decisions::{
     CommitteeDecisionSummary, DecisionSourceNote, DecisionWrite, EditCommitteeDecision, NewCommitteeDecision,
@@ -187,29 +187,89 @@ pub async fn list(query: &CommitteeQuery) -> laravel::Result<Paginator<Committee
 }
 
 pub async fn list_page(query: &CommitteeQuery, per_page: u64) -> laravel::Result<Paginator<CommitteeRow>> {
+    let page = list_rows(query, None)?.paginate(per_page).await?;
+    Ok(page.map(list_row))
+}
+
+#[derive(Serialize, Deserialize)]
+pub(crate) struct CommitteePosition {
+    id: Uuid,
+    name: String,
+    scope: CommitteeScope,
+    status: CommitteeStatus,
+    open: u64,
+    manual: i64,
+}
+
+pub(crate) async fn list_after(
+    query: &CommitteeQuery,
+    after: Option<CommitteePosition>,
+    limit: u64,
+) -> laravel::Result<Vec<(CommitteePosition, CommitteeRow)>> {
+    let rows = list_rows(query, after)?.limit(limit).get().await?;
+    Ok(rows
+        .into_iter()
+        .map(|committee| {
+            let key = CommitteePosition {
+                id: committee.id,
+                name: committee.name.clone(),
+                scope: committee.scope,
+                status: committee.status,
+                open: committee.open_tasks.count(),
+                manual: committee.sort_order,
+            };
+            (key, list_row(committee))
+        })
+        .collect())
+}
+
+fn list_rows(query: &CommitteeQuery, after: Option<CommitteePosition>) -> laravel::Result<Builder<Committee>> {
     let today = today()?;
     let late_before = overdue_before(today, past_cutoff()?);
+    let open_tasks = || match Task::directly_visible_to(query.viewer) {
+        Some(scope) => Committee::open_tasks.count_where(scope),
+        None => Committee::open_tasks.count(),
+    };
+    let following = after.map(|key| {
+        let name = key.name;
+        let by_name = (Committee::id.gt(key.id) & db::raw!("lower(name) = lower({name})"))
+            | db::raw!("lower(name) > lower({name})");
+        let within_scope = match query.sort {
+            Some(CommitteeSort::Status) => {
+                let same = Committee::status.eq(key.status) & by_name;
+                match key.status {
+                    CommitteeStatus::Active => Committee::status.eq(CommitteeStatus::Archived) | same,
+                    CommitteeStatus::Archived => same,
+                }
+            }
+            Some(CommitteeSort::OpenTasks) => open_tasks().lt(key.open) | (open_tasks().eq(key.open) & by_name),
+            Some(CommitteeSort::Manual) => {
+                Committee::sort_order.gt(key.manual) | (Committee::sort_order.eq(key.manual) & by_name)
+            }
+            Some(CommitteeSort::Name) | None => by_name,
+        };
+        let same = Committee::scope.eq(key.scope) & within_scope;
+        match key.scope {
+            CommitteeScope::Internal => Committee::scope.eq(CommitteeScope::External) | same,
+            CommitteeScope::External => same,
+        }
+    });
     // COMM-B02: internal committees first in every order, so the two groups never interleave.
     let rows = narrowed(query)
         .filter(in_view(query.view, today, late_before, query.viewer))
+        .filter(following)
         .in_order_of(Committee::scope, [CommitteeScope::Internal, CommitteeScope::External]);
 
     let rows = match query.sort {
         Some(CommitteeSort::Status) => {
             rows.in_order_of(Committee::status, [CommitteeStatus::Active, CommitteeStatus::Archived])
         }
-        Some(CommitteeSort::OpenTasks) => {
-            let count = match Task::directly_visible_to(query.viewer) {
-                Some(scope) => Committee::open_tasks.count_where(scope),
-                None => Committee::open_tasks.count(),
-            };
-            rows.order_by(count.desc())
-        }
+        Some(CommitteeSort::OpenTasks) => rows.order_by(open_tasks().desc()),
         Some(CommitteeSort::Manual) => rows.order_by(Committee::sort_order),
         Some(CommitteeSort::Name) | None => rows,
     };
 
-    let page = counted(
+    Ok(counted(
         rows.order_by(db::raw!("lower(name)")).order_by(Committee::id),
         today,
         late_before,
@@ -223,20 +283,18 @@ pub async fn list_page(query: &CommitteeQuery, per_page: u64) -> laravel::Result
             .order_by(CommitteeMember::created_at)
             .order_by(CommitteeMember::id)
             .limit(1)
-    }))
-    .paginate(per_page)
-    .await?;
+    })))
+}
 
-    Ok(page.map(|committee| {
-        let chair = committee
-            .members
-            .try_loaded()
-            .and_then(|rows| rows.first())
-            .map(|member| member.name.clone());
-        let member_count = committee.members.count();
+fn list_row(committee: Committee) -> CommitteeRow {
+    let chair = committee
+        .members
+        .try_loaded()
+        .and_then(|rows| rows.first())
+        .map(|member| member.name.clone());
+    let member_count = committee.members.count();
 
-        CommitteeRow::of(committee, chair, member_count)
-    }))
+    CommitteeRow::of(committee, chair, member_count)
 }
 
 pub async fn counts(query: &CommitteeQuery) -> laravel::Result<CommitteeCounts> {

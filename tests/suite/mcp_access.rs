@@ -561,6 +561,9 @@ async fn mcp_i05_response_size_budget_returns_response_too_large(app: Applicatio
 
     let err = mcp_call_err(&app, &grant.access_token, "tasks_list", json!({})).await;
     assert_eq!(err["code"], "response_too_large");
+    // The workspace fields alone fit in 128 bytes, but the structured and text copies do not.
+    let err = mcp_call_err(&app, &grant.access_token, "workspace_get", json!({})).await;
+    assert_eq!(err["code"], "response_too_large");
 
     Ok(())
 }
@@ -574,6 +577,21 @@ async fn mcp_i05_response_size_budget_returns_response_too_large(app: Applicatio
 async fn mcp_i06_parity_idempotency_conflict_rollback_and_approval_denial(app: Application) -> laravel::Result<()> {
     let member = create!(User::factory() { name: "Parity User" }).await?;
     let grant = mint_bearer_grant(&app, &member, &[SCOPE_READ, SCOPE_WRITE, SCOPE_DELETE], McpDomain::ALL).await?;
+
+    for invalid in [
+        "01920407-0541-7000-8000-123456789abc",
+        "10753ef4-0375-47c7-0cf1-e5a03c3b9104",
+        "10753ef4037547c7acf1e5a03c3b9104",
+    ] {
+        let err = mcp_call_err(
+            &app,
+            &grant.access_token,
+            "tasks_create",
+            json!({"request_id":invalid,"title":"Invalid request"}),
+        )
+        .await;
+        assert_eq!(err["fields"]["request_id"][0], "invalid_uuid");
+    }
 
     // 1. Idempotent replay with same request_id creates ONE task and ONE audit entry.
     let req_id = fresh_req_id();
@@ -601,10 +619,12 @@ async fn mcp_i06_parity_idempotency_conflict_rollback_and_approval_denial(app: A
         "revision": 1,
         "changes": {"priority": "urgent"}
     });
-    let upd_1 = mcp_call_ok(&app, &grant.access_token, "tasks_update", upd_args.clone()).await;
-    let upd_2 = mcp_call_ok(&app, &grant.access_token, "tasks_update", upd_args).await;
+    let (upd_1, upd_2) = laravel::task::join!(
+        mcp_call_ok(&app, &grant.access_token, "tasks_update", upd_args.clone()),
+        mcp_call_ok(&app, &grant.access_token, "tasks_update", upd_args)
+    );
+    assert_eq!(upd_1, upd_2);
     assert_eq!(upd_1["revision"], 2);
-    assert_eq!(upd_2["revision"], 2);
 
     let audits = AuditEntry::query()
         .filter(AuditEntry::action.eq("task.priority_changed") & AuditEntry::actor_id.eq(member.id))
@@ -710,6 +730,17 @@ async fn mcp_i08_normalized_decimal_markdown_stale_kpi_overwrite_and_browser_onl
         created_by: admin.id,
     })
     .await?;
+    let missing = mcp_call_err(
+        &app,
+        &admin_grant.access_token,
+        "kpi_readings_add",
+        json!({
+            "request_id": fresh_req_id(), "kpi_id": kpi.id, "reading_date": "2026-12-20",
+            "value": "92.75", "overwrite": true
+        }),
+    )
+    .await;
+    assert_eq!(missing["fields"]["overwrite"][0], "reading_required");
     let reading_req = fresh_req_id();
     let r1 = mcp_call_ok(
         &app,

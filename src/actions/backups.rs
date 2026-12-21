@@ -239,7 +239,7 @@ pub async fn restore_database(dir: &Path, id: &str) -> laravel::Result<()> {
         )));
     }
 
-    // Invalidate all restored OAuth grants, codes, tokens, approvals, logins, and cache before reopening.
+    // Invalidate restored connector access and pending OAuth requests before reopening.
     oauth::invalidate_after_restore().await
 }
 

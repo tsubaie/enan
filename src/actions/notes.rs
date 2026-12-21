@@ -7,7 +7,7 @@ use laravel::task;
 use laravel::time::civil::Date;
 use laravel::time::{Timestamp, ToSpan};
 use laravel::validation::Sometimes;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::actions::audit;
 use crate::actions::committees::CommitteeChoice;
@@ -173,6 +173,62 @@ pub async fn list(query: &NoteQuery) -> laravel::Result<Paginator<NoteRow>> {
 
 pub async fn list_page(query: &NoteQuery, per_page: u64) -> laravel::Result<Paginator<NoteRow>> {
     let today = today()?;
+    let page = list_rows(query, today).paginate(per_page).await?;
+    Ok(page.map(|note| NoteRow::of(note, today)))
+}
+
+#[derive(Serialize, Deserialize)]
+pub(crate) struct NotePosition {
+    id: Uuid,
+    title: String,
+    date: Date,
+    created: Timestamp,
+    deleted: Option<Timestamp>,
+}
+
+impl NotePosition {
+    fn following(self, query: &NoteQuery) -> Condition {
+        let id = Note::id.lt(self.id);
+        let created = || Note::created_at.lt(self.created) | (Note::created_at.eq(self.created) & id.clone());
+        match (query.sort, query.view) {
+            (Some(NoteSort::Title), _) => {
+                let title = self.title;
+                (id & db::raw!("lower(title) = lower({title})")) | db::raw!("lower(title) > lower({title})")
+            }
+            (Some(NoteSort::CreatedAt), _) => created(),
+            (None, NoteView::Trash) => Note::deleted_at.lt(self.deleted) | (Note::deleted_at.eq(self.deleted) & id),
+            (None, _) => Note::note_date.lt(self.date) | (Note::note_date.eq(self.date) & created()),
+        }
+    }
+}
+
+pub(crate) async fn list_after(
+    query: &NoteQuery,
+    after: Option<NotePosition>,
+    limit: u64,
+) -> laravel::Result<Vec<(NotePosition, NoteRow)>> {
+    let today = today()?;
+    let rows = list_rows(query, today)
+        .filter(after.map(|key| key.following(query)))
+        .limit(limit)
+        .get()
+        .await?;
+    Ok(rows
+        .into_iter()
+        .map(|note| {
+            let key = NotePosition {
+                id: note.id,
+                title: note.title.clone(),
+                date: note.note_date,
+                created: note.created_at,
+                deleted: note.deleted_at,
+            };
+            (key, NoteRow::of(note, today))
+        })
+        .collect())
+}
+
+fn list_rows(query: &NoteQuery, today: Date) -> Builder<Note> {
     let notes = narrowed(query).filter(in_view(query.view, searching(query), today));
 
     let notes = match (query.sort, query.view) {
@@ -181,13 +237,9 @@ pub async fn list_page(query: &NoteQuery, per_page: u64) -> laravel::Result<Pagi
         (None, NoteView::Trash) => notes.order_by(Note::deleted_at.desc()),
         (None, _) => notes.order_by(Note::note_date.desc()).order_by(Note::created_at.desc()),
     };
-    let page = counted(notes, query.viewer)
+    counted(notes, query.viewer)
         .order_by(Note::id.desc())
         .with(Note::committee)
-        .paginate(per_page)
-        .await?;
-
-    Ok(page.map(|note| NoteRow::of(note, today)))
 }
 
 /// COMM-B03: the latest notes of a committee that are not archived, as the notes list shows them.

@@ -80,6 +80,6 @@ pub async fn restore_backup(
 #[command("mcp:invalidate-restored")]
 pub async fn invalidate_restored_mcp(console: &mut Console) -> laravel::Result<u8> {
     oauth::invalidate_after_restore().await?;
-    console.info("Invalidated all OAuth grants, tokens, codes, approvals, sessions, and cache.");
+    console.info("Invalidated all OAuth grants, tokens, codes, approvals, and cached authorization requests.");
     Ok(0)
 }

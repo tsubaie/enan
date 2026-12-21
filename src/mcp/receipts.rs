@@ -12,7 +12,7 @@ use crate::config::mcp::Mcp;
 use crate::mcp::McpRequestContext;
 use crate::mcp::approvals::{ApprovalSpec, consume_approved_in_tx, ensure_approved};
 use crate::mcp::errors::{ToolError, ToolResult};
-use crate::models::{McpReceiptState, McpWriteReceipt};
+use crate::models::{McpApproval, McpApprovalState, McpReceiptState, McpWriteReceipt};
 use crate::support::digest::sha256;
 
 /// Produces a deterministic SHA-256 hex digest of a JSON value with recursively sorted keys,
@@ -92,11 +92,34 @@ pub async fn check_existing_receipt(
     }
 }
 
-/// Executes a database-backed write tool atomically inside one outer transaction:
-/// 1. Checks & locks receipt (replaying committed receipts before stale-version checks).
-/// 2. If `approval` is provided, requires & atomically consumes the approved browser review.
-/// 3. Runs `action` (inner `db::transaction` nests via savepoints; events defer to outer commit).
-/// 4. Persists the committed receipt inside the same transaction; rolls back everything on `Err`.
+/// A row lock cannot protect a missing receipt. The unique insert makes contenders wait
+/// for the first transaction before they consume an approval or touch domain rows.
+async fn reserve(grant_id: Uuid, tool: &str, request_id: Uuid, args_digest: &str) -> laravel::Result<Uuid> {
+    let expires_at = laravel::now().timestamp() + (Mcp::current().receipt_ttl_hours as i64).hours();
+    let row = create!(McpWriteReceipt {
+        grant_id: grant_id,
+        tool: tool,
+        request_id: request_id,
+        args_digest: args_digest,
+        state: McpReceiptState::InFlight,
+        outcome: None::<Value>,
+        expires_at: expires_at,
+    })
+    .await?;
+    Ok(row.id)
+}
+
+async fn record_success(id: Uuid, outcome: &Value) -> laravel::Result<()> {
+    McpWriteReceipt::query()
+        .filter(McpWriteReceipt::id.eq(id))
+        .update()
+        .state(McpReceiptState::Committed)
+        .outcome(Some(outcome.clone()))
+        .await?;
+    Ok(())
+}
+
+/// Commit the receipt, approval and domain changes together, including nested action transactions.
 pub async fn run_db_write<F, Fut>(
     ctx: &McpRequestContext,
     tool: &str,
@@ -122,37 +145,11 @@ where
 
     let grant_id = ctx.principal.grant_id;
     let trace_id = ctx.trace_id.clone();
-    let now = laravel::now().timestamp();
-    let expires_at = now + (Mcp::current().receipt_ttl_hours as i64).hours();
-
     let mut tx = db::begin().await.map_err(|_| ToolError::unavailable(&trace_id))?;
 
     let tx_outcome: Result<ToolResult<Value>, laravel::Error> = tx
         .scope(async |_| {
-            // Re-check with row lock inside the transaction to serialize simultaneous identical retries.
-            if let Some(existing) = McpWriteReceipt::query()
-                .filter(
-                    McpWriteReceipt::grant_id.eq(grant_id)
-                        & McpWriteReceipt::tool.eq(tool)
-                        & McpWriteReceipt::request_id.eq(request_id),
-                )
-                .lock_for_update()
-                .first()
-                .await?
-            {
-                if existing.args_digest != args_digest {
-                    return Ok(Err(ToolError::conflict(
-                        &trace_id,
-                        "This request_id was already used with different arguments.",
-                    )));
-                }
-                if existing.state == McpReceiptState::Committed
-                    && let Some(outcome) = existing.outcome
-                {
-                    return Ok(Ok(outcome));
-                }
-                return Ok(Err(ToolError::outcome_unknown(&trace_id)));
-            }
+            let receipt_id = reserve(grant_id, tool, request_id, args_digest).await?;
 
             if let Some((approval_id, ref expected_versions)) = approved_id
                 && let Err(err) = consume_approved_in_tx(ctx, approval_id, expected_versions).await?
@@ -162,16 +159,7 @@ where
 
             match action().await {
                 Ok(outcome) => {
-                    create!(McpWriteReceipt {
-                        grant_id: grant_id,
-                        tool: tool,
-                        request_id: request_id,
-                        args_digest: args_digest,
-                        state: McpReceiptState::Committed,
-                        outcome: Some(outcome.clone()),
-                        expires_at: expires_at,
-                    })
-                    .await?;
+                    record_success(receipt_id, &outcome).await?;
                     Ok(Ok(outcome))
                 }
                 Err(tool_err) => Ok(Err(tool_err)),
@@ -217,72 +205,36 @@ pub enum SideEffectOutcome {
 /// Executes a queue/filesystem/updater side-effect tool using durable `in_flight` reservation
 /// before dispatch, preventing blind redispatch after a crash (§5.5).
 pub async fn run_side_effect_write<F, Fut>(
-    ctx: &McpRequestContext,
+    ctx: McpRequestContext,
     tool: &str,
     request_id: Uuid,
     args_digest: &str,
-    approval: Option<ApprovalSpec>,
+    approval: ApprovalSpec,
     dispatch: F,
 ) -> ToolResult<Value>
 where
-    F: FnOnce() -> Fut,
-    Fut: Future<Output = SideEffectOutcome>,
+    F: FnOnce(McpRequestContext) -> Fut,
+    Fut: Future<Output = SideEffectOutcome> + Send + 'static,
 {
-    if let Some(replayed) = check_existing_receipt(ctx, tool, request_id, args_digest).await? {
+    if let Some(replayed) = check_existing_receipt(&ctx, tool, request_id, args_digest).await? {
         return Ok(replayed);
     }
 
-    let approved_id = match approval {
-        Some(spec) => Some(ensure_approved(ctx, tool, request_id, args_digest, spec).await?),
-        None => None,
-    };
+    let (approval_id, versions) = ensure_approved(&ctx, tool, request_id, args_digest, approval).await?;
 
     let grant_id = ctx.principal.grant_id;
     let trace_id = ctx.trace_id.clone();
-    let now = laravel::now().timestamp();
-    let expires_at = now + (Mcp::current().receipt_ttl_hours as i64).hours();
-
     // Step 1: Durably reserve `in_flight` and consume approval BEFORE dispatching.
     let mut tx = db::begin().await.map_err(|_| ToolError::unavailable(&trace_id))?;
     let reserved: Result<ToolResult<Uuid>, laravel::Error> = tx
         .scope(async |_| {
-            if let Some(existing) = McpWriteReceipt::query()
-                .filter(
-                    McpWriteReceipt::grant_id.eq(grant_id)
-                        & McpWriteReceipt::tool.eq(tool)
-                        & McpWriteReceipt::request_id.eq(request_id),
-                )
-                .lock_for_update()
-                .first()
-                .await?
-            {
-                if existing.args_digest != args_digest {
-                    return Ok(Err(ToolError::conflict(
-                        &trace_id,
-                        "This request_id was already used with different arguments.",
-                    )));
-                }
-                return Ok(Err(ToolError::outcome_unknown(&trace_id)));
-            }
+            let id = reserve(grant_id, tool, request_id, args_digest).await?;
 
-            if let Some((approval_id, ref expected_versions)) = approved_id
-                && let Err(err) = consume_approved_in_tx(ctx, approval_id, expected_versions).await?
-            {
+            if let Err(err) = consume_approved_in_tx(&ctx, approval_id, &versions).await? {
                 return Ok(Err(err));
             }
 
-            let row = create!(McpWriteReceipt {
-                grant_id: grant_id,
-                tool: tool,
-                request_id: request_id,
-                args_digest: args_digest,
-                state: McpReceiptState::InFlight,
-                outcome: None::<Value>,
-                expires_at: expires_at,
-            })
-            .await?;
-
-            Ok(Ok(row.id))
+            Ok(Ok(id))
         })
         .await;
 
@@ -295,37 +247,61 @@ where
             let _ = tx.rollback().await;
             return Err(err);
         }
+        Err(err) if db::is_unique_violation(&err) => {
+            let _ = tx.rollback().await;
+            return check_existing_receipt(&ctx, tool, request_id, args_digest)
+                .await?
+                .ok_or_else(|| ToolError::unavailable(&trace_id));
+        }
         Err(_) => {
             let _ = tx.rollback().await;
             return Err(ToolError::unavailable(&trace_id));
         }
     };
 
-    // Step 2: Run external/queue dispatch and record committed / clean refusal / outcome_unknown.
-    match dispatch().await {
-        SideEffectOutcome::Committed(outcome) => {
-            let _ = McpWriteReceipt::query()
-                .filter(McpWriteReceipt::id.eq(receipt_id))
-                .update()
-                .state(McpReceiptState::Committed)
-                .outcome(Some(outcome.clone()))
-                .await;
-            Ok(outcome)
+    // A disconnected HTTP client must not cancel bookkeeping after an external effect starts.
+    let effect = dispatch(ctx);
+    let trace = trace_id.clone();
+    laravel::task::spawn(async move {
+        match effect.await {
+            SideEffectOutcome::Committed(outcome) => {
+                record_success(receipt_id, &outcome)
+                    .await
+                    .map_err(|_| ToolError::outcome_unknown(&trace_id))?;
+                Ok(outcome)
+            }
+            SideEffectOutcome::RefusedBeforeDispatch(err) => {
+                db::transaction(async |_| {
+                    McpWriteReceipt::query()
+                        .filter(McpWriteReceipt::id.eq(receipt_id))
+                        .delete()
+                        .await?;
+                    McpApproval::query()
+                        .filter(
+                            McpApproval::id.eq(approval_id)
+                                & McpApproval::state.eq(McpApprovalState::Consumed)
+                                & McpApproval::expires_at.gt(laravel::now().timestamp()),
+                        )
+                        .update()
+                        .state(McpApprovalState::Approved)
+                        .consumed_at(None::<laravel::time::Timestamp>)
+                        .await?;
+                    Ok(())
+                })
+                .await
+                .map_err(|_| ToolError::outcome_unknown(&trace_id))?;
+                Err(err)
+            }
+            SideEffectOutcome::Uncertain => {
+                let _ = McpWriteReceipt::query()
+                    .filter(McpWriteReceipt::id.eq(receipt_id))
+                    .update()
+                    .state(McpReceiptState::OutcomeUnknown)
+                    .await;
+                Err(ToolError::outcome_unknown(&trace_id))
+            }
         }
-        SideEffectOutcome::RefusedBeforeDispatch(err) => {
-            let _ = McpWriteReceipt::query()
-                .filter(McpWriteReceipt::id.eq(receipt_id))
-                .delete()
-                .await;
-            Err(err)
-        }
-        SideEffectOutcome::Uncertain => {
-            let _ = McpWriteReceipt::query()
-                .filter(McpWriteReceipt::id.eq(receipt_id))
-                .update()
-                .state(McpReceiptState::OutcomeUnknown)
-                .await;
-            Err(ToolError::outcome_unknown(&trace_id))
-        }
-    }
+    })
+    .await
+    .map_err(|_| ToolError::outcome_unknown(&trace))?
 }

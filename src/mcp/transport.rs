@@ -160,11 +160,12 @@ impl ServerHandler for EnanMcpServer {
             .scope(async move {
                 let result = match (spec.handler)(ctx, args).await {
                     Ok(value) => {
-                        let serialized_len = serde_json::to_string(&value).map(|s| s.len()).unwrap_or(usize::MAX);
+                        let result = success_result(value, legacy_text_only);
+                        let serialized_len = serde_json::to_vec(&result).map(|s| s.len()).unwrap_or(usize::MAX);
                         if serialized_len > Mcp::current().max_response_bytes {
                             ToolError::response_too_large(&trace_id).into_call_result()
                         } else {
-                            success_result(value, legacy_text_only)
+                            result
                         }
                     }
                     Err(err) => err.into_call_result(),

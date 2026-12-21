@@ -1,6 +1,7 @@
 use laravel::crypt;
 use laravel::str::Uuid;
 use laravel::time::ToSpan;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -11,7 +12,7 @@ use crate::mcp::receipts::canonical_json_digest;
 const CURSOR_TTL_MINUTES: i64 = 60;
 
 #[derive(Debug, Serialize, Deserialize)]
-struct CursorPayload {
+struct CursorPayload<P> {
     user_id: Uuid,
     grant_id: Uuid,
     domains_hash: String,
@@ -19,7 +20,8 @@ struct CursorPayload {
     parent_id: Option<Uuid>,
     section: Option<String>,
     filters_hash: String,
-    offset: usize,
+    #[serde(alias = "offset")]
+    position: P,
     expires_at: i64,
 }
 
@@ -34,13 +36,13 @@ pub fn domains_digest(ctx: &McpRequestContext) -> String {
     canonical_json_digest(&Value::from(domains))
 }
 
-pub fn encode_cursor(
+fn encode_cursor<P: Serialize>(
     ctx: &McpRequestContext,
     tool: &str,
     parent_id: Option<Uuid>,
     section: Option<&str>,
     filters: &Value,
-    offset: usize,
+    position: P,
 ) -> laravel::Result<String> {
     let expires_at = (laravel::now().timestamp() + CURSOR_TTL_MINUTES.minutes()).as_second();
     let payload = CursorPayload {
@@ -51,7 +53,7 @@ pub fn encode_cursor(
         parent_id,
         section: section.map(str::to_owned),
         filters_hash: canonical_json_digest(filters),
-        offset,
+        position,
         expires_at,
     };
 
@@ -59,17 +61,17 @@ pub fn encode_cursor(
     crypt::encrypt_string(&raw)
 }
 
-pub fn decode_cursor(
+fn decode_cursor<P: DeserializeOwned>(
     ctx: &McpRequestContext,
     tool: &str,
     parent_id: Option<Uuid>,
     section: Option<&str>,
     filters: &Value,
     cursor: &str,
-) -> ToolResult<usize> {
+) -> ToolResult<P> {
     let raw =
         crypt::decrypt_string(cursor).map_err(|_| ToolError::validation(&ctx.trace_id, "cursor", "invalid_cursor"))?;
-    let payload: CursorPayload =
+    let payload: CursorPayload<P> =
         serde_json::from_str(&raw).map_err(|_| ToolError::validation(&ctx.trace_id, "cursor", "invalid_cursor"))?;
 
     let now = laravel::now().timestamp().as_second();
@@ -88,7 +90,37 @@ pub fn decode_cursor(
         return Err(ToolError::validation(&ctx.trace_id, "cursor", "cursor_mismatch"));
     }
 
-    Ok(payload.offset)
+    Ok(payload.position)
+}
+
+/// Fetch one lookahead row, but resume from the last row actually returned.
+pub async fn paginate_list<P: Serialize + DeserializeOwned, T, F>(
+    ctx: &McpRequestContext,
+    tool: &str,
+    filters: &Value,
+    cursor: Option<&str>,
+    limit: usize,
+    load: impl FnOnce(Option<P>, u64) -> F,
+) -> ToolResult<(Vec<T>, Option<String>)>
+where
+    F: Future<Output = laravel::Result<Vec<(P, T)>>>,
+{
+    let after = cursor
+        .map(|raw| decode_cursor(ctx, tool, None, None, filters, raw))
+        .transpose()?;
+    let mut rows = load(after, limit as u64 + 1)
+        .await
+        .map_err(|_| ToolError::unavailable(&ctx.trace_id))?;
+    let next = if rows.len() > limit {
+        rows.truncate(limit);
+        Some(
+            encode_cursor(ctx, tool, None, None, filters, &rows[limit - 1].0)
+                .map_err(|_| ToolError::unavailable(&ctx.trace_id))?,
+        )
+    } else {
+        None
+    };
+    Ok((rows.into_iter().map(|(_, row)| row).collect(), next))
 }
 
 /// Paginates an already-authorized slice into `{ items, next_cursor }`, encoding a signed cursor

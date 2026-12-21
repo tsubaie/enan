@@ -10,7 +10,7 @@ use crate::actions::{committees, tasks};
 use crate::config::mcp::McpDomain;
 use crate::mcp::McpRequestContext;
 use crate::mcp::approvals::{AffectedVersion, ApprovalReviewPayload, ApprovalSpec};
-use crate::mcp::cursors::{paginate_slice, parse_limit};
+use crate::mcp::cursors::{paginate_list, paginate_slice, parse_limit};
 use crate::mcp::errors::{ToolError, ToolResult};
 use crate::mcp::receipts::{canonical_json_digest, run_db_write};
 use crate::mcp::registry::{ToolScopeTier, ToolSpec};
@@ -581,15 +581,6 @@ async fn handle_list(ctx: McpRequestContext, args: Map<String, Value>) -> ToolRe
         viewer,
     };
 
-    let counts = tasks::counts(&query)
-        .await
-        .map_err(|_| ToolError::unavailable(&ctx.trace_id))?;
-    let all_rows = tasks::list_page(&query, 500)
-        .await
-        .map_err(|_| ToolError::unavailable(&ctx.trace_id))?
-        .into_items();
-
-    let items: Vec<Value> = all_rows.into_iter().map(|row| project_task_row(&ctx, row)).collect();
     let filters = json!({
         "view": view,
         "q": input.q,
@@ -599,15 +590,19 @@ async fn handle_list(ctx: McpRequestContext, args: Map<String, Value>) -> ToolRe
         "owner": input.owner,
         "committee": input.committee,
     });
-    let (page, next_cursor) = paginate_slice(
+    let (rows, next_cursor) = paginate_list(
         &ctx,
         "tasks_list",
-        None,
-        None,
         &filters,
-        items,
-        (input.cursor.as_deref(), limit),
-    )?;
+        input.cursor.as_deref(),
+        limit,
+        |after, size| tasks::list_after(&query, after, size),
+    )
+    .await?;
+    let page: Vec<Value> = rows.into_iter().map(|row| project_task_row(&ctx, row)).collect();
+    let counts = tasks::counts(&query)
+        .await
+        .map_err(|_| ToolError::unavailable(&ctx.trace_id))?;
 
     Ok(json!({
         "items": page,

@@ -39,6 +39,15 @@ Additive migration `database/migrations/2026_12_21_000000_create_mcp_tables.rs`:
 - **MCP-I07** Unauthenticated `GET`/`DELETE /mcp` return `401` + challenge; authenticated `GET`/`DELETE /mcp` return `405` with `Allow: POST`. Out-of-scope `tools/call` envelopes return HTTP `403` with `error="insufficient_scope"` before SDK dispatch or response framing.
 - **MCP-I08** Decimal normalization treats `"92.75"` and `"92.7500"` as identical for idempotency; Markdown trailing whitespace (`NOTES-B23`) is preserved verbatim; mixed-owner bulk operations report exact affected counts; replaying a creation receipt after deletion never recreates the deleted item; stale approved KPI overwrites return `conflict` without mutating or inserting readings; browser-only `users_create` executes once on browser POST, flashes the temporary password only in the browser, and returns only the receipt on MCP retry.
 
+### Retry and paging guarantees
+
+- **MCP-I03** Restoring the database clears pending OAuth requests and invalidates connector access. The MCP cleanup leaves browser session rows alone.
+- **MCP-I05** Task, note and committee lists resume after the last returned sort key and ID, including beyond 500 rows. Inserts and removals before the cursor do not shift the page. The response budget includes both the structured and text representations of a successful tool result.
+- **MCP-I06** Mutations require a random UUIDv4. Concurrent copies of a write reserve one receipt before checking the target revision. Both callers receive the committed result.
+- **MCP-I08** An overwrite proposal requires an existing KPI reading and binds its ID and revision. Add a new reading without `overwrite`.
+- **MCP-B01** Replaying an undo with the same completion operation returns the original undo revision even after later task edits.
+- **MCP-B05** A refusal before dispatch releases the reservation and restores unexpired approval for the same request. Unconfirmed dispatches never retry automatically.
+
 ## Behaviours
 
 - **MCP-B01** English & Arabic search, scoped `home_get`, steering-committee note to assigned task, priority update + `due_date: null`, subtask creation/reordering (approved), parent completion refusal (`open_subtasks`) & approved force completion, undo by server `op`, snooze/unsnooze, close/reopen, approved grouping, approved delete, and restore by `op`.
@@ -54,6 +63,7 @@ Additive migration `database/migrations/2026_12_21_000000_create_mcp_tables.rs`:
 - Backend (`tests/suite/main.rs`):
   - `tests/suite/mcp.rs` — `mcp_s01_*`, `mcp_s02_*`, `mcp_i01_*`, `mcp_i02_*`, `mcp_i03_*`, `mcp_i07_*`, `mcp_b06_*`
   - `tests/suite/mcp_access.rs` — `mcp_i04_*`, `mcp_i05_*`, `mcp_i06_*`, `mcp_i08_*`
+  - `tests/suite/mcp_pagination.rs` — `mcp_i05_*`
   - `tests/suite/mcp_workflows.rs` — `mcp_b01_*`, `mcp_b02_*`, `mcp_b03_*`, `mcp_b04_*`, `mcp_b05_*`
 - Frontend (`npm run test`):
   - `resources/js/pages/oauth/Authorize.test.tsx` (`MCP-I02`)

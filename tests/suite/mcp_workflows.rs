@@ -207,6 +207,16 @@ async fn mcp_b01_search_home_and_full_task_subtask_lifecycle(app: Application) -
     )
     .await;
     let rev = snoozed["revision"].as_i64().unwrap();
+    let replay = mcp_call_ok(
+        &app,
+        &grant.access_token,
+        "tasks_undo_completion",
+        json!({
+            "request_id": fresh_req_id(), "id": parent_id, "op": completion_op
+        }),
+    )
+    .await;
+    assert_eq!(replay["revision"], undone["revision"]);
     let unsnoozed = mcp_call_ok(
         &app,
         &grant.access_token,
@@ -881,6 +891,33 @@ async fn mcp_b04_objectives_kpis_readings_rounding_targets_and_trash(app: Applic
         .assert_redirect();
     mcp_call_ok(&app, &admin_grant.access_token, "objectives_delete", del_obj_args).await;
 
+    Ok(())
+}
+
+#[laravel::test(app = mcp_app_full)]
+async fn mcp_b05_busy_backup_can_retry_the_same_approval(app: Application) -> laravel::Result<()> {
+    use app::actions::backups;
+    use app::jobs::CreateBackup;
+    let queue = laravel::queue::fake();
+    let admin = User::factory().admin().create().await?;
+    let grant = mint_bearer_grant(&app, &admin, ALL_RESOURCE_SCOPES, McpDomain::ALL).await?;
+    let args = json!({"request_id": fresh_req_id()});
+    let pending = mcp_call_err(&app, &grant.access_token, "backups_create", args.clone()).await;
+    decide_approval_in_browser(&app, &admin, pending["review_url"].as_str().unwrap(), "approve")
+        .await
+        .assert_redirect();
+    assert!(backups::claim().await?);
+    let busy = mcp_call_err(&app, &grant.access_token, "backups_create", args.clone()).await;
+    assert_eq!(busy["code"], "in_progress");
+    queue.assert_nothing_pushed();
+    backups::finished().await?;
+    let accepted = mcp_call_ok(&app, &grant.access_token, "backups_create", args.clone()).await;
+    assert_eq!(accepted["accepted"], true);
+    assert_eq!(
+        accepted,
+        mcp_call_ok(&app, &grant.access_token, "backups_create", args).await
+    );
+    queue.assert_pushed_times::<CreateBackup>(1);
     Ok(())
 }
 

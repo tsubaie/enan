@@ -5,7 +5,7 @@ use app::config::mcp::{
 };
 use app::http::handlers::account_connections;
 use app::jobs::PurgeMcpState;
-use app::models::{AccessScope, OAuthClient, OAuthGrant, Person, Role, Task, User};
+use app::models::{AccessScope, LoginSession, OAuthClient, OAuthGrant, Person, Role, Task, User};
 use app::support::settings::{NAME, TIMEZONE};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -869,6 +869,44 @@ async fn mcp_i02_full_oauth_discovery_dcr_browser_consent_pkce_refresh_revoke_an
 // ---------------------------------------------------------------------------
 
 #[laravel::test(app = mcp_app_full)]
+async fn mcp_i03_overlapping_refreshes_invalidate_the_winning_replacement(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let grant = mint_bearer_grant(&app, &user, &[SCOPE_READ, SCOPE_OFFLINE_ACCESS], McpDomain::ALL).await?;
+    let refresh = |token: &str| {
+        app.post("/oauth/token")
+            .header("host", HOST_HEADER)
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body(encode_query(&[
+                ("grant_type", "refresh_token"),
+                ("client_id", &grant.client_id),
+                ("refresh_token", token),
+            ]))
+    };
+    let original = grant.refresh_token.as_deref().unwrap();
+    let (first, second) = laravel::task::join!(async { refresh(original).await }, async { refresh(original).await });
+    let (winner, replay) = if first.status().is_success() {
+        (first, second)
+    } else {
+        (second, first)
+    };
+    winner.assert_ok();
+    replay.assert_bad_request().assert_json_path("error", "invalid_grant");
+    let issued: Value = serde_json::from_str(&winner.text())?;
+    mcp_post_raw(
+        &app,
+        issued["access_token"].as_str().unwrap(),
+        rpc_initialize(1, "2025-11-25"),
+    )
+    .await
+    .assert_unauthorized();
+    refresh(issued["refresh_token"].as_str().unwrap())
+        .await
+        .assert_bad_request()
+        .assert_json_path("error", "invalid_grant");
+    Ok(())
+}
+
+#[laravel::test(app = mcp_app_full)]
 async fn mcp_i03_refresh_replay_disconnect_deactivation_permission_changes_restore_and_purge(
     app: Application,
 ) -> laravel::Result<()> {
@@ -1022,7 +1060,9 @@ async fn mcp_i03_refresh_replay_disconnect_deactivation_permission_changes_resto
     // 5. Post-restore invalidation kills all active grants across all users.
     let admin_grant = mint_bearer_grant(&app, &admin, &[SCOPE_READ], McpDomain::ALL).await?;
     mcp_call_ok(&app, &admin_grant.access_token, "workspace_get", json!({})).await;
+    let browser = LoginSession::factory().of(&admin).create().await?;
     oauth::invalidate_after_restore().await?;
+    app.assert_model_exists(&browser).await;
     mcp_post_raw(&app, &admin_grant.access_token, rpc_initialize(1, "2025-11-25"))
         .await
         .assert_unauthorized();

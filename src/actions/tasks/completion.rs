@@ -96,16 +96,19 @@ pub async fn undo_returning_revision(user: &User, task: &Task, op: Uuid) -> lara
         return Ok(Err(Write::Stale));
     };
 
-    // A second Undo is a replay of the first, not another write...
-    if completion.undone_at.is_some() {
-        let rev = Task::find(task.id).await?.map(|t| t.revision).unwrap_or(task.revision);
-        return Ok(Ok(rev));
-    }
-
     let items = TaskCompletionItem::query()
         .filter(TaskCompletionItem::completion_id.eq(op))
         .get()
         .await?;
+
+    // Undo increments the recorded completion revision once. Later edits must not change a replay.
+    let Some(root) = items.iter().find(|item| item.task_id == task.id) else {
+        return Ok(Err(Write::Stale));
+    };
+    let root_revision = root.completed_revision + 1;
+    if completion.undone_at.is_some() {
+        return Ok(Ok(root_revision));
+    }
 
     let mut tx = db::begin().await?;
     let outcome = tx
@@ -132,11 +135,9 @@ pub async fn undo_returning_revision(user: &User, task: &Task, op: Uuid) -> lara
                 .await?;
 
             if marked == 0 {
-                let rev = Task::find(task.id).await?.map(|t| t.revision).unwrap_or(task.revision);
-                return Ok(Ok(rev));
+                return Ok(Ok(root_revision));
             }
 
-            let mut root_revision = task.revision;
             for (item, row) in plan {
                 let updated = at_revision(&row, row.revision)
                     .update()
@@ -148,10 +149,6 @@ pub async fn undo_returning_revision(user: &User, task: &Task, op: Uuid) -> lara
 
                 if updated == 0 {
                     return Ok(Err(Write::Stale));
-                }
-
-                if row.id == task.id {
-                    root_revision = row.revision + 1;
                 }
 
                 audit::record(user, "task.completion_undone", row.id, None).await?;

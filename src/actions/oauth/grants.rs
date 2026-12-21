@@ -15,8 +15,8 @@ use crate::config::mcp::{
     ValidatedMcpConfig, redirect_uri_matches,
 };
 use crate::models::{
-    LoginSession, McpApproval, McpApprovalState, OAuthAccessToken, OAuthAuthorizationCode, OAuthClient,
-    OAuthClientType, OAuthGrant, OAuthRefreshToken, User,
+    McpApproval, McpApprovalState, OAuthAccessToken, OAuthAuthorizationCode, OAuthClient, OAuthClientType, OAuthGrant,
+    OAuthRefreshToken, User,
 };
 use crate::support::digest::sha256;
 
@@ -550,7 +550,6 @@ pub async fn invalidate_after_restore() -> laravel::Result<()> {
             .review_payload(None::<String>)
             .await?;
 
-        LoginSession::query().delete().await?;
         Ok(())
     })
     .await?;

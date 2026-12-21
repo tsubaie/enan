@@ -8,7 +8,7 @@ use laravel::task;
 use laravel::time::civil::Date;
 use laravel::time::{Timestamp, ToSpan};
 use laravel::validation::Sometimes;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::actions::committees::CommitteeChoice;
 use crate::actions::{audit, comments};
@@ -245,27 +245,61 @@ pub async fn list(query: &TaskQuery) -> laravel::Result<Paginator<TaskRow>> {
 pub async fn list_page(query: &TaskQuery, per_page: u64) -> laravel::Result<Paginator<TaskRow>> {
     let today = today()?;
     let past_cutoff = past_cutoff()?;
+    let page = list_rows(query, today, past_cutoff).paginate(per_page).await?;
+    Ok(page.map(|task| list_row(task, today, past_cutoff, query.viewer)))
+}
 
+pub(crate) async fn list_after(
+    query: &TaskQuery,
+    after: Option<TaskPosition>,
+    limit: u64,
+) -> laravel::Result<Vec<(TaskPosition, TaskRow)>> {
+    let today = today()?;
+    let past_cutoff = past_cutoff()?;
+    let rows = list_rows(query, today, past_cutoff)
+        .filter(after.map(|key| key.following(query)))
+        .limit(limit)
+        .get()
+        .await?;
+    Ok(rows
+        .into_iter()
+        .map(|task| {
+            let key = TaskPosition {
+                id: task.id,
+                title: matches!(query.sort, Some(TaskSort::Title)).then(|| task.title.clone()),
+                due: task.due_date,
+                priority: task.priority,
+                created: task.created_at,
+                updated: task.updated_at,
+                snoozed: task.snoozed_until,
+                completed: task.completed_at,
+                closed: task.closed_at,
+                deleted: task.deleted_at,
+            };
+            (key, list_row(task, today, past_cutoff, query.viewer))
+        })
+        .collect())
+}
+
+fn list_rows(query: &TaskQuery, today: Date, past_cutoff: bool) -> Builder<Task> {
     let rows = narrowed(query, query.view)
         .filter(in_view(query.view, today, past_cutoff))
         .filter((query.view == TaskView::Completed).then(|| Task::completed_at.ge(completed_since(query))));
 
-    let page = ordered(rows, query.view, query.sort)
+    ordered(rows, query.view, query.sort)
         .with((Task::owner, Task::committee))
         .with_where(Task::source_note, Note::visible_to(query.viewer))
         .with_count((Task::subtasks, Task::done_subtasks))
-        .paginate(per_page)
-        .await?;
+}
 
-    Ok(page.map(|task| {
-        let subtasks = (!task.is_subtask_only_for(query.viewer))
-            .then(|| Progress::of(&task))
-            .flatten();
-        TaskRow {
-            subtasks,
-            ..TaskRow::for_viewer(task, today, past_cutoff, query.viewer)
-        }
-    }))
+fn list_row(task: Task, today: Date, past_cutoff: bool, viewer: Option<ViewerScope>) -> TaskRow {
+    let subtasks = (!task.is_subtask_only_for(viewer))
+        .then(|| Progress::of(&task))
+        .flatten();
+    TaskRow {
+        subtasks,
+        ..TaskRow::for_viewer(task, today, past_cutoff, viewer)
+    }
 }
 
 /// COMM-B03: the first open tasks of a committee, as the tasks list orders and shows them.
@@ -928,19 +962,72 @@ fn matching(search: Option<&str>) -> Option<Condition> {
     (!phrase.is_empty()).then(|| Task::search_text.contains(phrase))
 }
 
+const PRIORITIES: [TaskPriority; 4] = [
+    TaskPriority::Urgent,
+    TaskPriority::High,
+    TaskPriority::Medium,
+    TaskPriority::Low,
+];
+
+#[derive(Serialize, Deserialize)]
+pub(crate) struct TaskPosition {
+    id: Uuid,
+    title: Option<String>,
+    due: Option<Date>,
+    priority: Option<TaskPriority>,
+    created: Timestamp,
+    updated: Timestamp,
+    snoozed: Option<Date>,
+    completed: Option<Timestamp>,
+    closed: Option<Timestamp>,
+    deleted: Option<Timestamp>,
+}
+
+impl TaskPosition {
+    fn following(self, query: &TaskQuery) -> Condition {
+        let id = Task::id.lt(self.id);
+        let due = |tie| match self.due {
+            Some(date) => Task::due_date.is_null() | Task::due_date.gt(date) | (Task::due_date.eq(date) & tie),
+            None => Task::due_date.is_null() & tie,
+        };
+        let priority = |tie| match self.priority {
+            Some(value) => {
+                let later = PRIORITIES.into_iter().skip_while(|p| *p != value).skip(1);
+                Task::priority.is_null() | Task::priority.is_in(later) | (Task::priority.eq(value) & tie)
+            }
+            None => Task::priority.is_null() & tie,
+        };
+        let created = || Task::created_at.lt(self.created) | (Task::created_at.eq(self.created) & id.clone());
+        match (query.sort, query.view) {
+            (Some(TaskSort::DueDate), _) => due(id),
+            (Some(TaskSort::Priority), _) => priority(id),
+            (Some(TaskSort::Title), _) => {
+                let title = self.title.unwrap_or_default();
+                Task::title.gt(&title) | (Task::title.eq(&title) & id)
+            }
+            (Some(TaskSort::CreatedAt), _) => created(),
+            (Some(TaskSort::UpdatedAt), _) => {
+                Task::updated_at.lt(self.updated) | (Task::updated_at.eq(self.updated) & id)
+            }
+            (None, TaskView::Snoozed) => {
+                Task::snoozed_until.gt(self.snoozed) | (Task::snoozed_until.eq(self.snoozed) & id)
+            }
+            (None, TaskView::Completed) => {
+                Task::completed_at.lt(self.completed) | (Task::completed_at.eq(self.completed) & id)
+            }
+            (None, TaskView::Closed) => Task::closed_at.lt(self.closed) | (Task::closed_at.eq(self.closed) & id),
+            (None, TaskView::Trash) => Task::deleted_at.lt(self.deleted) | (Task::deleted_at.eq(self.deleted) & id),
+            (None, _) => due(priority(created())),
+        }
+    }
+}
+
 fn ordered(query: Builder<Task>, view: TaskView, sort: Option<TaskSort>) -> Builder<Task> {
     // A flag ahead of the date keeps the undated last in either direction...
     let undated_last = || db::raw!("due_date is null");
-    let by_priority = [
-        TaskPriority::Urgent,
-        TaskPriority::High,
-        TaskPriority::Medium,
-        TaskPriority::Low,
-    ];
-
     let query = match (sort, view) {
         (Some(TaskSort::DueDate), _) => query.order_by(undated_last()).order_by(Task::due_date),
-        (Some(TaskSort::Priority), _) => query.in_order_of(Task::priority, by_priority),
+        (Some(TaskSort::Priority), _) => query.in_order_of(Task::priority, PRIORITIES),
         (Some(TaskSort::Title), _) => query.order_by(Task::title),
         (Some(TaskSort::CreatedAt), _) => query.order_by(Task::created_at.desc()),
         (Some(TaskSort::UpdatedAt), _) => query.order_by(Task::updated_at.desc()),
@@ -951,7 +1038,7 @@ fn ordered(query: Builder<Task>, view: TaskView, sort: Option<TaskSort>) -> Buil
         (None, _) => query
             .order_by(undated_last())
             .order_by(Task::due_date)
-            .in_order_of(Task::priority, by_priority)
+            .in_order_of(Task::priority, PRIORITIES)
             .order_by(Task::created_at.desc()),
     };
 

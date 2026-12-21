@@ -23,6 +23,7 @@ mod login_codes;
 mod markdown;
 mod mcp;
 mod mcp_access;
+mod mcp_pagination;
 mod mcp_workflows;
 mod note_editing;
 mod note_exports;
