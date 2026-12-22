@@ -10,8 +10,9 @@ use serde_json::{Map, Value, json};
 
 use crate::actions;
 use crate::actions::kpis::Named;
+use crate::actions::notes::EditNote;
 use crate::actions::search::MIN_QUERY_LENGTH;
-use crate::actions::tasks::Completion;
+use crate::actions::tasks::{Completion, EditTask};
 use crate::http::handlers::task_reopenings::ReopenTask;
 use crate::http::handlers::{comments, committees, kpi_readings, kpis, notes, people, search, tasks};
 use crate::models::{
@@ -485,15 +486,17 @@ pub async fn call(tool: &Tool, user: &User, mut arguments: Map<String, Value>) -
         }
         "people_get" => record(people::open_record(user, Some(taken_id(&mut arguments, "id")?)).await?),
         "tasks_create" => {
-            let task = tasks::add(user, checked(arguments).await?).await?;
+            let task = tasks::add(user, checked(given(arguments)).await?).await?;
 
             Ok(saved(task.id, task.revision))
         }
         "tasks_update" => {
             let task = opened_task(user, taken_id(&mut arguments, "id")?).await?;
-            tasks::change(user, &task, checked(arguments).await?).await?;
+            let input: EditTask = checked(arguments).await?;
+            let sent = input.revision;
+            tasks::change(user, &task, input).await?;
 
-            Ok(saved(task.id, Task::find_or_fail(task.id).await?.revision))
+            saved_task(task.id, sent).await
         }
         "tasks_complete" => {
             let task = opened_task(user, taken_id(&mut arguments, "id")?).await?;
@@ -501,7 +504,7 @@ pub async fn call(tool: &Tool, user: &User, mut arguments: Map<String, Value>) -
             user.authorize(TaskPolicy::work, &task).await?;
 
             match actions::tasks::complete(user, &task, revision, str::uuid7(), false).await? {
-                Completion::Done => Ok(saved(task.id, Task::find_or_fail(task.id).await?.revision)),
+                Completion::Done => saved_task(task.id, revision).await,
                 Completion::Stale => Err(ToolError::Refused(Refusal::new("conflict", explained("conflict")))),
                 Completion::OpenSubtasks(open) => Err(invalid(format!(
                     "{open} of its subtasks are open. Complete them first."
@@ -514,19 +517,21 @@ pub async fn call(tool: &Tool, user: &User, mut arguments: Map<String, Value>) -
             user.authorize(TaskPolicy::work, &task).await?;
             tasks::settle(actions::tasks::reopen(user, &task, revision).await?)?;
 
-            Ok(saved(task.id, Task::find_or_fail(task.id).await?.revision))
+            saved_task(task.id, revision).await
         }
         "notes_create" => {
-            let note = notes::add(user, checked(arguments).await?).await?;
+            let note = notes::add(user, checked(given(arguments)).await?).await?;
 
             Ok(saved(note.id, note.revision))
         }
         "notes_update" => {
             let note = Note::find_or_fail(taken_id(&mut arguments, "id")?).await?;
             user.authorize(NotePolicy::view, &note).await?;
-            notes::change(user, &note, checked(arguments).await?).await?;
+            let input: EditNote = checked(arguments).await?;
+            let sent = input.revision;
+            notes::change(user, &note, input).await?;
 
-            Ok(saved(note.id, Note::find_or_fail(note.id).await?.revision))
+            Ok(saved(note.id, own(Note::find_or_fail(note.id).await?.revision, sent)))
         }
         "kpi_readings_add" => {
             let kpi = Kpi::find_or_fail(taken_id(&mut arguments, "kpi_id")?).await?;
@@ -560,10 +565,45 @@ async fn parsed<T: DeserializeOwned + Validate + Sync>(arguments: Map<String, Va
 
 /// The rules of the page's own form. Who may do it is for the policies.
 async fn checked<T: DeserializeOwned + Validate + Sync>(fields: Map<String, Value>) -> Result<T, ToolError> {
-    let input: T = serde_json::from_value(Value::Object(fields)).map_err(|error| invalid(error.to_string()))?;
+    let fields: Map<String, Value> = fields
+        .into_iter()
+        .map(|(name, value)| {
+            let value = cleaned(value, name != "content");
+
+            (name, value)
+        })
+        .collect();
+    let input: T = serde_path_to_error::deserialize(Value::Object(fields)).map_err(|error| {
+        let field = error.path().to_string();
+
+        match field.as_str() {
+            "." => invalid(error.inner().to_string()),
+            field => invalid(format!("{}: {}", argument_of(field), error.inner())),
+        }
+    })?;
     input.validate().await?;
 
     Ok(input)
+}
+
+/// What the framework does to a form before it is checked: text is trimmed, except a note's (`app.rs`),
+/// and empty text is null.
+fn cleaned(value: Value, trims: bool) -> Value {
+    match value {
+        Value::String(text) => match if trims { text.trim() } else { text.as_str() } {
+            "" => Value::Null,
+            text => text.into(),
+        },
+        Value::Array(items) => items.into_iter().map(|item| cleaned(item, trims)).collect(),
+        value => value,
+    }
+}
+
+/// For a new record, null and not given are the same.
+fn given(mut arguments: Map<String, Value>) -> Map<String, Value> {
+    arguments.retain(|_, value| !value.is_null());
+
+    arguments
 }
 
 fn taken_id(arguments: &mut Map<String, Value>, name: &str) -> Result<Uuid, ToolError> {
@@ -580,6 +620,16 @@ async fn opened_task(user: &User, id: Uuid) -> Result<Task, ToolError> {
     user.authorize(TaskPolicy::view, &task).await?;
 
     Ok(task)
+}
+
+async fn saved_task(id: Uuid, sent: i64) -> Result<Value, ToolError> {
+    Ok(saved(id, own(Task::find_or_fail(id).await?.revision, sent)))
+}
+
+/// MCP-B19: the revision this change made. One that is higher is someone else's, saved a moment later,
+/// and Claude has not read it. An edit that changed nothing leaves the revision as it was.
+fn own(now: i64, sent: i64) -> i64 {
+    now.min(sent + 1)
 }
 
 /// Enough to make the next change; the rest is a `_get` away.

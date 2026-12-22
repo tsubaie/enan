@@ -2,6 +2,7 @@ use app::http::handlers::{account_connections, audit_entries, oauth_consents, oa
 use app::models::{
     AuditEntry, Comment, Committee, Kpi, KpiReading, Note, OAuthGrant, Person, Task, TaskPriority, TaskStatus, User,
 };
+use laravel::db;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use laravel::time::civil::date;
@@ -338,6 +339,77 @@ async fn mcp_b19_a_change_to_what_has_moved_on_is_a_conflict(app: Application) -
     }
     assert_eq!(task.fresh().await?.unwrap().title, "First");
     assert_eq!(note.fresh().await?.unwrap().content.as_deref(), Some("Kept"));
+
+    Ok(())
+}
+
+#[laravel::test(app = with_connector)]
+async fn mcp_b19_a_save_right_after_claudes_is_not_taken_for_its_own(app: Application) -> laravel::Result<()> {
+    let claude = Claude::of(&app, &User::factory().create().await?).await?;
+    let task = Task::factory().create().await?;
+    let note = Note::factory().create().await?;
+    let unchanged = json!({"id": note.id, "revision": note.revision, "title": note.title});
+    assert_eq!(claude.reads("notes_update", unchanged).await["revision"], note.revision);
+
+    // Someone else's save lands with each of Claude's, before its answer is read.
+    db::query!(
+        "CREATE FUNCTION saved_again() RETURNS trigger LANGUAGE plpgsql AS \
+         $$ BEGIN NEW.revision := NEW.revision + 1; RETURN NEW; END $$"
+    )
+    .statement()
+    .await?;
+    db::query!("CREATE TRIGGER saved_again BEFORE UPDATE ON tasks FOR EACH ROW EXECUTE FUNCTION saved_again()")
+        .statement()
+        .await?;
+    db::query!("CREATE TRIGGER saved_again BEFORE UPDATE ON notes FOR EACH ROW EXECUTE FUNCTION saved_again()")
+        .statement()
+        .await?;
+
+    for (tool, id, revision) in [
+        ("tasks_update", task.id, task.revision),
+        ("notes_update", note.id, note.revision),
+    ] {
+        let mine = claude
+            .reads(tool, json!({"id": id, "revision": revision, "title": "Claude's"}))
+            .await;
+        assert_eq!(mine["revision"], revision + 1, "{tool}");
+
+        let next = json!({"id": id, "revision": mine["revision"], "title": "Again"});
+        assert_eq!(claude.refusal(tool, next).await["code"], "conflict", "{tool}");
+    }
+
+    Ok(())
+}
+
+#[laravel::test(app = with_connector)]
+async fn mcp_b18_text_is_cleaned_as_a_form_is(app: Application) -> laravel::Result<()> {
+    let claude = Claude::of(&app, &User::factory().create().await?).await?;
+
+    let made = claude
+        .reads(
+            "tasks_create",
+            json!({"title": "  Padded  ", "description": " ", "status": null, "priority": null}),
+        )
+        .await;
+    let task = Task::query().first_or_fail().await?;
+    assert_eq!((task.title.as_str(), task.description.as_deref()), ("Padded", None));
+    assert_eq!(task.status, TaskStatus::Inbox);
+
+    // An edit says which field it cannot read.
+    for (field, value) in [
+        ("title", json!("  ")),
+        ("status", json!(null)),
+        ("owner_id", json!("Tariq")),
+    ] {
+        let refusal = claude
+            .refusal(
+                "tasks_update",
+                json!({"id": made["id"], "revision": made["revision"], field: value}),
+            )
+            .await;
+        assert_eq!(refusal["code"], "validation");
+        assert!(refusal["message"].as_str().unwrap().starts_with(field), "{refusal}");
+    }
 
     Ok(())
 }
