@@ -1,4 +1,4 @@
-use app::http::handlers::{account_connections, audit_entries, oauth_consents, oauth_metadata, tasks};
+use app::http::handlers::{account_connections, audit_entries, notes, oauth_consents, oauth_metadata, tasks};
 use app::models::{
     AuditEntry, Comment, Committee, Kpi, KpiReading, Note, OAuthGrant, Person, Task, TaskPriority, TaskStatus, User,
 };
@@ -351,6 +351,25 @@ async fn mcp_b19_a_save_right_after_claudes_is_not_taken_for_its_own(app: Applic
     let unchanged = json!({"id": note.id, "revision": note.revision, "title": note.title});
     assert_eq!(claude.reads("notes_update", unchanged).await["revision"], note.revision);
 
+    // An edit that changes nothing does not hand over what someone else wrote since.
+    let noura = User::factory().create().await?;
+    let read = note.revision;
+    app.patch(route!(notes::update, &note)?)
+        .acting_as(&noura)
+        .json(json!({"revision": read, "content": "Noura's text"}))
+        .await
+        .assert_status(302);
+    let same = claude
+        .reads(
+            "notes_update",
+            json!({"id": note.id, "revision": read, "title": note.title}),
+        )
+        .await;
+    let over = json!({"id": note.id, "revision": same["revision"], "content": "Claude's text"});
+    assert_eq!(claude.refusal("notes_update", over).await["code"], "conflict");
+    let note = Note::find_or_fail(note.id).await?;
+    assert_eq!(note.content.as_deref(), Some("Noura's text"));
+
     // Someone else's save lands with each of Claude's, before its answer is read.
     db::query!(
         "CREATE FUNCTION saved_again() RETURNS trigger LANGUAGE plpgsql AS \
@@ -394,6 +413,14 @@ async fn mcp_b18_text_is_cleaned_as_a_form_is(app: Application) -> laravel::Resu
     let task = Task::query().first_or_fail().await?;
     assert_eq!((task.title.as_str(), task.description.as_deref()), ("Padded", None));
     assert_eq!(task.status, TaskStatus::Inbox);
+
+    claude
+        .reads("tasks_create", json!({"title": "Blank", "status": " "}))
+        .await;
+    for blank in [json!({"title": "  "}), json!({"title": null}), json!({})] {
+        let refusal = claude.refusal("tasks_create", blank).await;
+        assert_eq!(refusal["message"], "title: The title field is required.");
+    }
 
     // An edit says which field it cannot read.
     for (field, value) in [

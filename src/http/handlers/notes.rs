@@ -142,7 +142,7 @@ pub async fn store(user: Authenticated<User>, Valid(input): Valid<NewNote>) -> l
 }
 
 /// What the page and the connector (MCP-B18) both do with an edit.
-pub async fn change(user: &User, note: &Note, input: EditNote) -> laravel::Result<()> {
+pub async fn change(user: &User, note: &Note, input: EditNote) -> laravel::Result<i64> {
     if input.content_only() {
         user.authorize(NotePolicy::update_content, note).await?;
     } else {
@@ -163,11 +163,11 @@ pub async fn change(user: &User, note: &Note, input: EditNote) -> laravel::Resul
         invalid!(committee_id => "archived");
     }
 
-    if !actions::notes::update(user, note, input).await? {
+    let Some(revision) = actions::notes::update(user, note, input).await? else {
         invalid!(revision => "conflict");
-    }
+    };
 
-    Ok(())
+    Ok(revision)
 }
 
 pub async fn update(user: Authenticated<User>, note: Note, Valid(input): Valid<EditNote>) -> laravel::Result<Redirect> {

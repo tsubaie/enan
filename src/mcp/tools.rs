@@ -10,7 +10,6 @@ use serde_json::{Map, Value, json};
 
 use crate::actions;
 use crate::actions::kpis::Named;
-use crate::actions::notes::EditNote;
 use crate::actions::search::MIN_QUERY_LENGTH;
 use crate::actions::tasks::{Completion, EditTask};
 use crate::http::handlers::task_reopenings::ReopenTask;
@@ -493,10 +492,10 @@ pub async fn call(tool: &Tool, user: &User, mut arguments: Map<String, Value>) -
         "tasks_update" => {
             let task = opened_task(user, taken_id(&mut arguments, "id")?).await?;
             let input: EditTask = checked(arguments).await?;
-            let sent = input.revision;
+            let revision = input.revision;
             tasks::change(user, &task, input).await?;
 
-            saved_task(task.id, sent).await
+            Ok(saved(task.id, revision + 1))
         }
         "tasks_complete" => {
             let task = opened_task(user, taken_id(&mut arguments, "id")?).await?;
@@ -504,7 +503,7 @@ pub async fn call(tool: &Tool, user: &User, mut arguments: Map<String, Value>) -
             user.authorize(TaskPolicy::work, &task).await?;
 
             match actions::tasks::complete(user, &task, revision, str::uuid7(), false).await? {
-                Completion::Done => saved_task(task.id, revision).await,
+                Completion::Done => Ok(saved(task.id, revision + 1)),
                 Completion::Stale => Err(ToolError::Refused(Refusal::new("conflict", explained("conflict")))),
                 Completion::OpenSubtasks(open) => Err(invalid(format!(
                     "{open} of its subtasks are open. Complete them first."
@@ -517,7 +516,7 @@ pub async fn call(tool: &Tool, user: &User, mut arguments: Map<String, Value>) -
             user.authorize(TaskPolicy::work, &task).await?;
             tasks::settle(actions::tasks::reopen(user, &task, revision).await?)?;
 
-            saved_task(task.id, revision).await
+            Ok(saved(task.id, revision + 1))
         }
         "notes_create" => {
             let note = notes::add(user, checked(given(arguments)).await?).await?;
@@ -527,11 +526,9 @@ pub async fn call(tool: &Tool, user: &User, mut arguments: Map<String, Value>) -
         "notes_update" => {
             let note = Note::find_or_fail(taken_id(&mut arguments, "id")?).await?;
             user.authorize(NotePolicy::view, &note).await?;
-            let input: EditNote = checked(arguments).await?;
-            let sent = input.revision;
-            notes::change(user, &note, input).await?;
+            let revision = notes::change(user, &note, checked(arguments).await?).await?;
 
-            Ok(saved(note.id, own(Note::find_or_fail(note.id).await?.revision, sent)))
+            Ok(saved(note.id, revision))
         }
         "kpi_readings_add" => {
             let kpi = Kpi::find_or_fail(taken_id(&mut arguments, "kpi_id")?).await?;
@@ -574,11 +571,18 @@ async fn checked<T: DeserializeOwned + Validate + Sync>(fields: Map<String, Valu
         })
         .collect();
     let input: T = serde_path_to_error::deserialize(Value::Object(fields)).map_err(|error| {
-        let field = error.path().to_string();
+        let (path, problem) = (error.path().to_string(), error.inner().to_string());
+        let missing = problem
+            .strip_prefix("missing field `")
+            .and_then(|rest| rest.split('`').next());
+        let field = argument_of(missing.unwrap_or(&path));
 
-        match field.as_str() {
-            "." => invalid(error.inner().to_string()),
-            field => invalid(format!("{}: {}", argument_of(field), error.inner())),
+        if missing.is_some() || problem.starts_with("invalid type: null") {
+            invalid(format!("{field}: The {field} field is required."))
+        } else if field == "." {
+            invalid(problem)
+        } else {
+            invalid(format!("{field}: {problem}"))
         }
     })?;
     input.validate().await?;
@@ -599,9 +603,9 @@ fn cleaned(value: Value, trims: bool) -> Value {
     }
 }
 
-/// For a new record, null and not given are the same.
+/// For a new record, null, empty and not given are the same.
 fn given(mut arguments: Map<String, Value>) -> Map<String, Value> {
-    arguments.retain(|_, value| !value.is_null());
+    arguments.retain(|_, value| !cleaned(value.clone(), true).is_null());
 
     arguments
 }
@@ -622,17 +626,8 @@ async fn opened_task(user: &User, id: Uuid) -> Result<Task, ToolError> {
     Ok(task)
 }
 
-async fn saved_task(id: Uuid, sent: i64) -> Result<Value, ToolError> {
-    Ok(saved(id, own(Task::find_or_fail(id).await?.revision, sent)))
-}
-
-/// MCP-B19: the revision this change made. One that is higher is someone else's, saved a moment later,
-/// and Claude has not read it. An edit that changed nothing leaves the revision as it was.
-fn own(now: i64, sent: i64) -> i64 {
-    now.min(sent + 1)
-}
-
-/// Enough to make the next change; the rest is a `_get` away.
+/// Enough to make the next change; the rest is a `_get` away. MCP-B19: the revision is worked out from
+/// the one Claude sent. One read back could be someone else's, whose text Claude has not seen.
 fn saved(id: Uuid, revision: i64) -> Value {
     json!({"id": id, "revision": revision})
 }

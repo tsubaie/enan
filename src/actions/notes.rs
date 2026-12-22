@@ -421,8 +421,8 @@ pub fn over_tagged(note: &Note, input: &EditNote) -> bool {
         .is_some_and(|tags| tags.len() > TAG_LIMIT && tags.len() > note.tags.0.len())
 }
 
-/// Whether the edit was saved: `false` means the note has changed since the reader loaded it.
-pub async fn update(user: &User, note: &Note, mut input: EditNote) -> laravel::Result<bool> {
+/// The revision the editor now holds, or `None` when the note has changed since they loaded it.
+pub async fn update(user: &User, note: &Note, mut input: EditNote) -> laravel::Result<Option<i64>> {
     if let Sometimes::Present(content) = &mut input.content {
         *content = content.as_deref().and_then(markdown::settle);
     }
@@ -461,14 +461,15 @@ pub async fn update(user: &User, note: &Note, mut input: EditNote) -> laravel::R
         }
         save = save.tags(tags);
     }
-    // Nothing changed: the note keeps its revision and who last touched it.
+    // Nothing changed: the note keeps its revision and who last touched it. The editor is told the one
+    // they sent, which may be old: a newer one would let them write over what they have not read.
     if changed.is_empty() {
-        return Ok(true);
+        return Ok(Some(input.revision));
     }
 
     db::transaction(async |_| {
         if save.await? == 0 {
-            return Ok(false);
+            return Ok(None);
         }
 
         for (action, diff) in changed {
@@ -478,7 +479,7 @@ pub async fn update(user: &User, note: &Note, mut input: EditNote) -> laravel::R
             mention(user, note, content).await?;
         }
 
-        Ok(true)
+        Ok(Some(input.revision + 1))
     })
     .await
 }
