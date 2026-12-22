@@ -238,11 +238,11 @@ impl TaskRow {
     }
 }
 
-pub async fn list(query: &TaskQuery) -> laravel::Result<Paginator<TaskRow>> {
-    list_page(query, PAGE).await
+pub async fn list(query: &TaskQuery, page: Option<u64>) -> laravel::Result<Paginator<TaskRow>> {
+    list_page(query, PAGE, page).await
 }
 
-pub async fn list_page(query: &TaskQuery, per_page: u64) -> laravel::Result<Paginator<TaskRow>> {
+pub async fn list_page(query: &TaskQuery, per_page: u64, page: Option<u64>) -> laravel::Result<Paginator<TaskRow>> {
     let today = today()?;
     let past_cutoff = past_cutoff()?;
 
@@ -255,6 +255,7 @@ pub async fn list_page(query: &TaskQuery, per_page: u64) -> laravel::Result<Pagi
         .with_where(Task::source_note, Note::visible_to(query.viewer))
         .with_count((Task::subtasks, Task::done_subtasks))
         .paginate(per_page)
+        .page(page)
         .await?;
 
     Ok(page.map(|task| {

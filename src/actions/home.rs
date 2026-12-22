@@ -51,7 +51,7 @@ pub async fn summary(viewer: Option<ViewerScope>) -> laravel::Result<Home> {
     let today = today()?;
     let (tasks, kpis, decisions) = task::try_join!(
         tasks::home(today, viewer),
-        kpis::list(&kpi_query),
+        kpis::list(&kpi_query, Some(1)),
         pending_decisions(viewer),
     )?;
 

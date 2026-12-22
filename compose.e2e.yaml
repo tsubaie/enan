@@ -37,6 +37,7 @@ services:
             CACHE_STORE: redis_failover
             QUEUE_CONNECTION: redis
             REDIS_URL: redis://redis:6379
+            MCP_ENABLED: 'true'
             ADMIN_EMAIL: &email e2e@example.com
             ADMIN_PASSWORD: &password e2e-only-0123456789abc
         depends_on:

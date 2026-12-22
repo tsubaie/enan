@@ -6,7 +6,7 @@ use serde::Serialize;
 
 use crate::actions;
 use crate::actions::committees::{CommitteeDetail, CommitteeQuery, EditCommittee, NewCommittee, Write};
-use crate::models::{Committee, CommitteePolicy, CommitteeScope, User};
+use crate::models::{Committee, CommitteePolicy, CommitteeScope, User, ViewerScope};
 use crate::support::committees::{CommitteeSort, CommitteeView};
 use crate::support::locale::Locale;
 use crate::support::tasks::today;
@@ -30,6 +30,18 @@ pub struct CommitteeFilters {
     panel: Option<Uuid>,
 }
 
+impl CommitteeFilters {
+    pub fn query(&self, viewer: Option<ViewerScope>) -> CommitteeQuery {
+        CommitteeQuery {
+            view: self.view.unwrap_or_default(),
+            search: self.q.clone(),
+            scope: self.scope,
+            sort: self.sort,
+            viewer,
+        }
+    }
+}
+
 #[derive(Serialize)]
 struct Applied {
     view: CommitteeView,
@@ -47,13 +59,7 @@ pub async fn index(
     user.authorize(CommitteePolicy::view_any, ()).await?;
 
     let viewer = user.viewer_scope().await?;
-    let query = CommitteeQuery {
-        view: filters.view.unwrap_or_default(),
-        search: filters.q,
-        scope: filters.scope,
-        sort: filters.sort,
-        viewer,
-    };
+    let query = filters.query(viewer);
     let applied = Applied {
         view: query.view,
         q: query.search.clone(),
@@ -66,7 +72,7 @@ pub async fn index(
     Ok(inertia::render(
         "committees/Index",
         props! {
-            committees => inertia::scroll_with(async move || actions::committees::list(&query).await),
+            committees => inertia::scroll_with(async move || actions::committees::list(&query, None).await),
             counts => inertia::lazy(async move || actions::committees::counts(&counted).await),
             filters => applied,
             detail => inertia::lazy(async move || open_record(&user, filters.panel).await),
@@ -76,7 +82,7 @@ pub async fn index(
     ))
 }
 
-async fn open_record(user: &User, panel: Option<Uuid>) -> laravel::Result<Option<CommitteeDetail>> {
+pub async fn open_record(user: &User, panel: Option<Uuid>) -> laravel::Result<Option<CommitteeDetail>> {
     let Some(id) = panel else {
         return Ok(None);
     };

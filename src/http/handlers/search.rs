@@ -11,14 +11,15 @@ pub struct SearchQuery {
     limit: Option<usize>,
 }
 
+impl SearchQuery {
+    pub async fn run(&self, user: &User) -> laravel::Result<SearchResult> {
+        let query = self.q.as_deref().unwrap_or_default();
+
+        search::search(user, query, self.limit.unwrap_or(DEFAULT_LIMIT)).await
+    }
+}
+
 /// SEARCH-B01..B06: workspace-wide JSON search across all five modules.
 pub async fn index(user: Authenticated<User>, Query(query): Query<SearchQuery>) -> laravel::Result<Json<SearchResult>> {
-    let result = search::search(
-        &user,
-        query.q.as_deref().unwrap_or(""),
-        query.limit.unwrap_or(DEFAULT_LIMIT),
-    )
-    .await?;
-
-    Ok(Json(result))
+    Ok(Json(query.run(&user).await?))
 }

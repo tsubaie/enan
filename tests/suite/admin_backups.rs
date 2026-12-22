@@ -1,4 +1,5 @@
 use std::fs;
+use std::path::Path;
 
 use app::actions::backups;
 use app::config::filesystems::BACKUPS_DISK;
@@ -268,7 +269,7 @@ async fn admin_b12_deleting_removes_the_folder_and_a_stranger_folder_is_not_foun
 }
 
 #[laravel::test]
-async fn admin_b12_a_staging_folder_left_by_a_stopped_backup_is_cleared_after_an_hour(
+async fn admin_b12_admin_b78_what_a_stopped_backup_or_restore_left_is_cleared_after_an_hour(
     _app: Application,
 ) -> laravel::Result<()> {
     let _disk = storage::fake(BACKUPS_DISK)?;
@@ -278,14 +279,16 @@ async fn admin_b12_a_staging_folder_left_by_a_stopped_backup_is_cleared_after_an
     for folder in [&old, &fresh, &other] {
         fs::create_dir_all(folder)?;
     }
+    let script = dir.join(".staging-restore.sql");
+    fs::write(&script, "-- the whole database")?;
     let abandoned = fs::metadata(&fresh)?.modified()? - std::time::Duration::from_secs(2 * 3600);
-    for folder in [&old, &other] {
-        fs::File::open(folder)?.set_modified(abandoned)?;
+    for left in [&old, &other, &script] {
+        fs::File::open(left)?.set_modified(abandoned)?;
     }
 
     backups::clear_abandoned(&dir);
 
-    assert!(!old.exists());
+    assert!(!old.exists() && !script.exists());
     // One still being written stays, and so does a folder that is not a staging folder.
     assert!(fresh.exists() && other.exists());
 
@@ -410,39 +413,98 @@ async fn admin_b33_pg_dump_passes_credentials_via_env_and_never_in_argv(_app: Ap
     Ok(())
 }
 
-#[laravel::test]
-async fn admin_b33_pg_restore_passes_credentials_via_env_and_never_in_argv(_app: Application) -> laravel::Result<()> {
-    let _disk = storage::fake(BACKUPS_DISK)?;
-    let dir = backups::dir()?;
+/// A backup whose manifest agrees with its database file.
+fn stored_backup(dir: &Path) -> laravel::Result<String> {
     let id = laravel::str::uuid7().to_string();
     let folder = dir.join(&id);
     fs::create_dir_all(&folder)?;
     let dump = folder.join("database.dump");
     fs::write(&dump, b"PGDMP-fake")?;
-    let sha = app::support::digest::sha256_file(&dump)?;
     let manifest = json!({
         "id": id,
         "created_at": laravel::now().timestamp(),
-        "files": { "database.dump": { "bytes": 10, "sha256": sha } },
+        "files": { "database.dump": { "bytes": 10, "sha256": app::support::digest::sha256_file(&dump)? } },
     });
     fs::write(folder.join("manifest.json"), serde_json::to_vec(&manifest)?)?;
 
-    let fake = laravel::process::fake().with("pg_restore *", laravel::process::result());
+    Ok(id)
+}
+
+#[laravel::test]
+async fn admin_b78_mcp_b14_a_restore_is_one_transaction_and_ends_connections(_app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake(BACKUPS_DISK)?;
+    let dir = backups::dir()?;
+    let id = stored_backup(&dir)?;
+
+    let fake = laravel::process::fake().with("*", laravel::process::result());
     laravel::cache::put("settings:workspace", "from before the restore", 1.hour()).await?;
     backups::restore_database(&dir, &id).await?;
+
     assert!(!laravel::cache::has("settings:workspace").await?);
 
+    for tool in ["pg_restore", "psql"] {
+        fake.assert_ran_where(|invocation| {
+            invocation.program() == tool
+                && invocation
+                    .arguments()
+                    .iter()
+                    .all(|arg| !arg.to_string_lossy().contains("postgres://"))
+                && invocation.env("PGDATABASE").is_some()
+        });
+    }
+    // ADMIN-B78: the data goes and comes in one transaction, and the newer tables are then added.
+    // MCP-B14: the connections that came back end in that same transaction, after the script.
     fake.assert_ran_where(|invocation| {
-        let args: Vec<_> = invocation
+        let arguments = invocation.arguments();
+        let at = |wanted: &str| arguments.iter().position(|arg| arg.to_string_lossy().contains(wanted));
+
+        invocation.program() == "psql"
+            && at("--single-transaction").is_some()
+            && at("--file").is_some_and(|script| at("SET revoked_at").is_some_and(|ended| ended > script))
+    });
+    fake.assert_ran_where(|invocation| invocation.arguments().iter().any(|arg| arg == "migrate"));
+    assert_eq!(fs::read_dir(&dir)?.count(), 1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b78_a_restore_that_fails_says_where_and_leaves_no_copy_behind(_app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake(BACKUPS_DISK)?;
+    let dir = backups::dir()?;
+    let id = stored_backup(&dir)?;
+    let script = dir.join(format!(".staging-{id}.sql"));
+
+    let unpacked = script.clone();
+    let replay_fails = process::fake()
+        .with("pg_restore *", move |_: &process::Invocation| {
+            fs::write(&unpacked, "-- the whole database").expect("the script is written");
+            process::result()
+        })
+        .with("psql *", process::result().error_output("disk full").exit_code(3));
+    let error = backups::restore_database(&dir, &id).await.unwrap_err().to_string();
+    assert!(error.contains("psql failed: disk full"), "{error}");
+    assert!(!script.exists());
+    replay_fails.assert_not_ran("*migrate*");
+    drop(replay_fails);
+
+    // The data and the end of its connections are in by then, so only the tables are named.
+    let update_fails = process::fake()
+        .with(
+            "*migrate*",
+            process::result().error_output("no such column").exit_code(1),
+        )
+        .with("*", process::result());
+    let error = backups::restore_database(&dir, &id).await.unwrap_err().to_string();
+    assert!(
+        error.contains("was restored") && error.contains("no such column"),
+        "{error}"
+    );
+    update_fails.assert_ran_where(|invocation| {
+        invocation
             .arguments()
             .iter()
-            .map(|arg| arg.to_string_lossy().into_owned())
-            .collect();
-        invocation.program() == "pg_restore"
-            && args.contains(&"--dbname".to_owned())
-            && args.contains(&"--".to_owned())
-            && args.iter().all(|arg| !arg.contains("postgres://"))
-            && invocation.env("PGDATABASE").is_some()
+            .any(|arg| arg.to_string_lossy().contains("SET revoked_at"))
     });
 
     Ok(())

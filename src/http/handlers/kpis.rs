@@ -6,7 +6,7 @@ use serde::Serialize;
 use super::people::saved;
 use crate::actions;
 use crate::actions::kpis::{EditKpi, KpiDetail, KpiQuery, Named, NewKpi};
-use crate::models::{Kpi, KpiPolicy, ObjectivePolicy, User};
+use crate::models::{Kpi, KpiPolicy, ObjectivePolicy, User, ViewerScope};
 use crate::support::kpis::{Compare, KpiSort, KpiView};
 use crate::support::locale::Locale;
 use crate::support::tasks::today;
@@ -38,6 +38,21 @@ pub struct KpiFilters {
     panel: Option<Uuid>,
 }
 
+impl KpiFilters {
+    pub fn query(&self, viewer: Option<ViewerScope>) -> KpiQuery {
+        KpiQuery {
+            view: self.view.unwrap_or_default(),
+            search: self.q.clone(),
+            sort: self.sort,
+            objective: Named::parse(self.objective.as_deref()),
+            category: self.category.clone(),
+            owner: Named::parse(self.owner.as_deref()),
+            period: self.period,
+            viewer,
+        }
+    }
+}
+
 #[derive(Serialize)]
 struct Applied {
     view: KpiView,
@@ -58,16 +73,7 @@ pub async fn index(
     user.authorize(KpiPolicy::view_any, ()).await?;
 
     let viewer = user.viewer_scope().await?;
-    let query = KpiQuery {
-        view: filters.view.unwrap_or_default(),
-        search: filters.q.clone(),
-        sort: filters.sort,
-        objective: Named::parse(filters.objective.as_deref()),
-        category: filters.category.clone(),
-        owner: Named::parse(filters.owner.as_deref()),
-        period: filters.period,
-        viewer,
-    };
+    let query = filters.query(viewer);
     let applied = Applied {
         view: query.view,
         q: filters.q,
@@ -84,7 +90,7 @@ pub async fn index(
     Ok(inertia::render(
         "kpis/Index",
         props! {
-            kpis => inertia::scroll_with(async move || actions::kpis::list(&query).await),
+            kpis => inertia::scroll_with(async move || actions::kpis::list(&query, None).await),
             counts => inertia::lazy(async move || actions::kpis::counts(&counted).await),
             filters => applied,
             detail => inertia::lazy(async move || open_record(&user, filters.panel).await),
@@ -99,7 +105,7 @@ pub async fn index(
     ))
 }
 
-async fn open_record(user: &User, panel: Option<Uuid>) -> laravel::Result<Option<KpiDetail>> {
+pub async fn open_record(user: &User, panel: Option<Uuid>) -> laravel::Result<Option<KpiDetail>> {
     let Some(id) = panel else {
         return Ok(None);
     };

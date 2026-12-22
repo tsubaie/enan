@@ -174,8 +174,8 @@ pub async fn snapshot_database(target: &Path) -> laravel::Result<()> {
     Ok(())
 }
 
-/// Restores a verified PostgreSQL backup using `pg_restore` (falling back to the local Docker Compose
-/// `postgres` container when `pg_restore` is not installed on the host).
+/// ADMIN-B78: replaces the database with a verified backup, whichever release wrote it. The swap is
+/// one transaction, so a restore that fails leaves the data as it was.
 pub async fn restore_database(dir: &Path, id: &str) -> laravel::Result<()> {
     let Some(backup) = verify(dir, id) else {
         return Err(laravel::Error::msg("Backup not found or checksum verification failed."));
@@ -184,57 +184,23 @@ pub async fn restore_database(dir: &Path, id: &str) -> laravel::Result<()> {
         return Err(laravel::Error::msg("Backup does not contain a PostgreSQL dump file."));
     }
 
-    let url = database_url("pg_restore")?;
-    let pg = parse_postgres_url(&url)?;
-    let dump = dir.join(id).join(DUMP);
-    let dump_path = dump.to_string_lossy();
+    let script = dir.join(format!("{STAGING}{id}.sql"));
+    let restored = replace_database(&dir.join(id).join(DUMP), &script).await;
+    let _ = fs::remove_file(&script);
+    restored?;
 
-    let result = match Process::new([
-        "pg_restore",
-        "--clean",
-        "--if-exists",
-        "--no-owner",
-        "--no-privileges",
-        "--dbname",
-        pg.database.as_str(),
-        "--",
-        dump_path.as_ref(),
+    // The backup has the tables of the day it was taken; this release may have added some since.
+    let migrated = Process::new([
+        std::env::current_exe()?.as_os_str(),
+        "migrate".as_ref(),
+        "--force".as_ref(),
     ])
-    .envs(pg.env.iter().map(|(k, v)| (*k, v.as_str())))
     .run()
-    .await
-    {
-        Ok(result) => result,
-        Err(error) if is_not_found(&error) => Process::new(docker_pg_command(
-            &pg,
-            &[
-                "pg_restore",
-                "--clean",
-                "--if-exists",
-                "--no-owner",
-                "--no-privileges",
-                "--dbname",
-                pg.database.as_str(),
-            ],
-        ))
-        .envs(pg.docker_env())
-        .input(fs::read(&dump)?)
-        .run()
-        .await
-        .map_err(|err| {
-            if is_not_found(&err) {
-                laravel::Error::msg("pg_restore is not installed and docker is unavailable.")
-            } else {
-                err
-            }
-        })?,
-        Err(error) => return Err(error),
-    };
-
-    if result.failed() {
+    .await?;
+    if migrated.failed() {
         return Err(laravel::Error::msg(format!(
-            "pg_restore failed: {}",
-            redact_secret(result.error_output().trim(), &url, pg.password.as_deref())
+            "The backup was restored, but its tables could not be brought up to date: {}",
+            migrated.error_output().trim()
         )));
     }
 
@@ -242,9 +208,102 @@ pub async fn restore_database(dir: &Path, id: &str) -> laravel::Result<()> {
     laravel::cache::flush().await
 }
 
+/// MCP-B14: a backup can hold connections that were ended after it was taken, so they end in the same
+/// transaction that brings them back. One from before there were connections has no such table.
+const DISCONNECT_EVERYONE: &str = "DO $$ BEGIN IF to_regclass('public.oauth_grants') IS NOT NULL THEN \
+    UPDATE public.oauth_grants SET revoked_at = now() WHERE revoked_at IS NULL; END IF; END $$";
+
+/// Tables the backup does not know can point at ones it does, and `pg_restore --clean` then cannot
+/// drop them. So the schema goes as a whole, and the dump is replayed as a script after it.
+async fn replace_database(dump: &Path, script: &Path) -> laravel::Result<()> {
+    let url = database_url("pg_restore")?;
+    let pg = parse_postgres_url(&url)?;
+    let (dump_path, script_path) = (dump.to_string_lossy(), script.to_string_lossy());
+
+    let unpack = ["pg_restore", "--no-owner", "--no-privileges", "--file"];
+    let unpacked = run_pg(
+        &pg,
+        &url,
+        &[&unpack[..], &[script_path.as_ref(), "--", dump_path.as_ref()]].concat(),
+        &[&unpack[..], &["-"]].concat(),
+        dump,
+    )
+    .await?;
+    if let Some(sql) = unpacked {
+        fs::write(script, sql)?;
+    }
+
+    let replay = [
+        "psql",
+        "--no-psqlrc",
+        "--quiet",
+        "--single-transaction",
+        "--set",
+        "ON_ERROR_STOP=1",
+        // Dropping the schema otherwise lists every table in what an error is reported with.
+        "--command",
+        "SET client_min_messages = warning",
+        "--command",
+        "DROP SCHEMA public CASCADE",
+        "--command",
+        "CREATE SCHEMA public",
+        "--file",
+    ];
+    run_pg(
+        &pg,
+        &url,
+        &[&replay[..], &[script_path.as_ref(), "--command", DISCONNECT_EVERYONE]].concat(),
+        &[&replay[..], &["-", "--command", DISCONNECT_EVERYONE]].concat(),
+        script,
+    )
+    .await?;
+
+    Ok(())
+}
+
+/// Runs a PostgreSQL tool, or the one in the local Compose container when the host has none. The
+/// container cannot see the host's files, so it reads `input` and its output is returned.
+async fn run_pg(
+    pg: &PgConnection,
+    url: &str,
+    command: &[&str],
+    in_container: &[&str],
+    input: &Path,
+) -> laravel::Result<Option<Vec<u8>>> {
+    let tool = command[0];
+    let on_host = Process::new(command)
+        .envs(pg.env.iter().map(|(key, value)| (*key, value.as_str())))
+        .run()
+        .await;
+    let (result, contained) = match on_host {
+        Err(error) if is_not_found(&error) => {
+            let result = Process::new(docker_pg_command(pg, in_container))
+                .envs(pg.docker_env())
+                .input(fs::read(input)?)
+                .run()
+                .await
+                .map_err(|error| match is_not_found(&error) {
+                    true => laravel::Error::msg(format!("{tool} is not installed and docker is unavailable.")),
+                    false => error,
+                })?;
+
+            (result, true)
+        }
+        result => (result?, false),
+    };
+
+    if result.failed() {
+        return Err(laravel::Error::msg(format!(
+            "{tool} failed: {}",
+            redact_secret(result.error_output().trim(), url, pg.password.as_deref())
+        )));
+    }
+
+    Ok(contained.then(|| result.output_bytes().to_vec()))
+}
+
 struct PgConnection {
     env: Vec<(&'static str, String)>,
-    database: String,
     password: Option<String>,
 }
 
@@ -291,7 +350,7 @@ fn parse_postgres_url(url: &str) -> laravel::Result<PgConnection> {
         return Err(laravel::Error::msg("DATABASE_URL is missing a database name."));
     }
 
-    let mut env = vec![("PGDATABASE", database.clone())];
+    let mut env = vec![("PGDATABASE", database)];
     let mut password = None;
     let host_port = match authority.rsplit_once('@') {
         Some((userinfo, host_port)) => {
@@ -338,11 +397,7 @@ fn parse_postgres_url(url: &str) -> laravel::Result<PgConnection> {
         }
     }
 
-    Ok(PgConnection {
-        env,
-        database,
-        password,
-    })
+    Ok(PgConnection { env, password })
 }
 
 fn percent_decode(input: &str) -> String {
@@ -392,8 +447,8 @@ fn is_not_found(error: &laravel::Error) -> bool {
         .is_some_and(|e| e.kind() == ErrorKind::NotFound)
 }
 
-/// A worker stopped in the middle of a backup leaves its staging folder: a whole copy of the database
-/// nothing lists or prunes. One older than an hour belongs to no backup still being written.
+/// A backup or restore stopped in the middle leaves its staging: a whole copy of the database nothing
+/// lists or prunes. One older than an hour belongs to nothing still running.
 pub fn clear_abandoned(dir: &Path) {
     let abandoned = |entry: &fs::DirEntry| {
         entry.file_name().to_string_lossy().starts_with(STAGING)
@@ -404,7 +459,12 @@ pub fn clear_abandoned(dir: &Path) {
     };
 
     for entry in fs::read_dir(dir).into_iter().flatten().flatten().filter(abandoned) {
-        let _ = fs::remove_dir_all(entry.path());
+        let path = entry.path();
+        // A backup leaves a folder, a restore the script it was replaying.
+        let _ = match path.is_dir() {
+            true => fs::remove_dir_all(path),
+            false => fs::remove_file(path),
+        };
     }
 }
 
@@ -518,7 +578,7 @@ mod tests {
         let url = "postgres://enan:s3cr%40t%3Apass@db.internal:5433/enan_prod?sslmode=require";
         let pg = parse_postgres_url(url).expect("valid postgres url");
 
-        assert_eq!(pg.database, "enan_prod");
+        assert!(pg.env.contains(&("PGDATABASE", "enan_prod".to_owned())));
         assert_eq!(pg.password.as_deref(), Some("s3cr@t:pass"));
         assert!(pg.env.contains(&("PGHOST", "db.internal".to_owned())));
         assert!(pg.env.contains(&("PGPORT", "5433".to_owned())));

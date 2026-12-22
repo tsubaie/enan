@@ -21,6 +21,8 @@ mod kpis;
 mod locale;
 mod login_codes;
 mod markdown;
+mod mcp_sign_in;
+mod mcp_tools;
 mod note_editing;
 mod note_exports;
 mod note_participants;

@@ -3,10 +3,11 @@ use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    account, account_emails, account_other_sessions, account_passwords, account_preferences, account_sessions,
-    admin_overview, audit_entries, backup_downloads, backups, exports, fonts, google_settings, google_sign_ins, health,
-    job_retries, jobs, mail_settings, mail_tests, note_settings, recovery, settings, sign_in_methods, task_settings,
-    update_checks, update_statuses, updates, user_password_resets, user_people, users, workspace_setup,
+    account, account_connections, account_emails, account_other_sessions, account_passwords, account_preferences,
+    account_sessions, admin_overview, audit_entries, backup_downloads, backups, exports, fonts, google_settings,
+    google_sign_ins, health, job_retries, jobs, mail_settings, mail_tests, note_settings, oauth_consents, recovery,
+    settings, sign_in_methods, task_settings, update_checks, update_statuses, updates, user_password_resets,
+    user_people, users, workspace_setup,
 };
 use crate::http::handlers::{
     code_logins, comment_likes, comment_pins, comments, committee_decision_tasks, committee_decisions,
@@ -20,7 +21,7 @@ use crate::http::handlers::{
     kpi_orders, kpi_readings, kpi_restorations, kpi_targets, kpis, notification_read_all, notification_reads,
     notification_settings, notifications, objective_orders, objectives,
 };
-use crate::http::middleware::ensure_active;
+use crate::http::middleware::{ensure_active, ensure_mcp_enabled};
 
 pub fn routes(route: &mut Router) {
     route.put("/locale", locale::update);
@@ -151,6 +152,13 @@ pub fn routes(route: &mut Router) {
         route.put("/account/preferences", account_preferences::update);
         route.delete("/account/sessions", account_other_sessions::destroy);
         route.delete("/account/sessions/{session}", account_sessions::destroy);
+
+        route.middleware(ensure_mcp_enabled).group(|route| {
+            route.get("/account/connections", account_connections::index);
+            route.delete("/account/connections/{o_auth_grant}", account_connections::destroy);
+            route.get("/oauth/authorize", oauth_consents::show);
+            route.post("/oauth/authorize", oauth_consents::store);
+        });
 
         route.prefix("/admin").group(|route| {
             route.get("/", admin_overview::show);

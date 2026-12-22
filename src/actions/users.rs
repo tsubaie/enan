@@ -6,7 +6,7 @@ use laravel::str::{self, Uuid};
 use serde::Serialize;
 use serde_json::json;
 
-use crate::actions::audit;
+use crate::actions::{audit, oauth};
 use crate::models::{AccessScope, LoginSession, Person, PersonKind, Role, User};
 use crate::support::people::search_text as person_search_text;
 
@@ -295,9 +295,10 @@ pub async fn update(
         if saved == 0 {
             return Ok(Err(Refused::Conflict));
         }
-        // ADMIN-B03: deactivating ends every session of that member.
+        // ADMIN-B03, MCP-B11: deactivating ends every session and connection of that member.
         if !is_active {
             end_sessions(member.id).await?;
+            oauth::disconnect_user(member.id).await?;
         }
 
         audit::record_change(
@@ -330,6 +331,7 @@ pub async fn reset_password(actor: &User, member: &User) -> laravel::Result<Stri
         })
         .await?;
         end_sessions(member.id).await?;
+        oauth::disconnect_user(member.id).await?;
 
         audit::record_change(
             Some(actor),

@@ -74,7 +74,7 @@ async fn band(view: TaskView, due: Option<Date>, viewer: Option<ViewerScope>) ->
         committee: None,
         viewer,
     };
-    let page = list_page(&query, SHOWN as u64).await?;
+    let page = list_page(&query, SHOWN as u64, Some(1)).await?;
     let count = page.total();
 
     Ok(Band {

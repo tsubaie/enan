@@ -17,6 +17,7 @@ pub mod backups;
 pub mod exports;
 pub mod jobs;
 pub mod mail_settings;
+pub mod oauth;
 pub mod recovery;
 pub mod reminders;
 pub mod settings;

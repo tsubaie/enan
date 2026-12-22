@@ -7,7 +7,7 @@ use serde::Serialize;
 
 use crate::actions;
 use crate::actions::tasks::{EditTask, NewTask, TaskDetail, TaskQuery, Write};
-use crate::models::{Committee, CommitteePolicy, Note, NotePolicy, Task, TaskPolicy, TaskPriority, User};
+use crate::models::{Committee, CommitteePolicy, Note, NotePolicy, Task, TaskPolicy, TaskPriority, User, ViewerScope};
 use crate::support::locale::Locale;
 use crate::support::tasks::{TaskSort, TaskView, today};
 
@@ -35,6 +35,21 @@ pub struct TaskFilters {
     panel: Option<Uuid>,
 }
 
+impl TaskFilters {
+    pub fn query(&self, default_view: TaskView, viewer: Option<ViewerScope>) -> TaskQuery {
+        TaskQuery {
+            view: self.view.unwrap_or(default_view),
+            search: self.q.clone(),
+            sort: self.sort,
+            priority: self.priority,
+            due: self.due,
+            owner: self.owner,
+            committee: self.committee,
+            viewer,
+        }
+    }
+}
+
 #[derive(Serialize)]
 struct Applied {
     view: TaskView,
@@ -56,16 +71,7 @@ pub async fn index(
 
     let viewer = user.viewer_scope().await?;
     let default_view = actions::tasks::default_view(viewer).await?;
-    let query = TaskQuery {
-        view: filters.view.unwrap_or(default_view),
-        search: filters.q,
-        sort: filters.sort,
-        priority: filters.priority,
-        due: filters.due,
-        owner: filters.owner,
-        committee: filters.committee,
-        viewer,
-    };
+    let query = filters.query(default_view, viewer);
     let applied = Applied {
         view: query.view,
         q: query.search.clone(),
@@ -83,7 +89,7 @@ pub async fn index(
     Ok(inertia::render(
         "tasks/Index",
         props! {
-            tasks => inertia::scroll_with(async move || actions::tasks::list(&query).await),
+            tasks => inertia::scroll_with(async move || actions::tasks::list(&query, None).await),
             counts => inertia::lazy(async move || actions::tasks::counts(&counted).await),
             filters => applied,
             detail => inertia::lazy(async move || open_record(&user, filters.panel).await),
@@ -96,7 +102,7 @@ pub async fn index(
     ))
 }
 
-async fn open_record(user: &User, panel: Option<Uuid>) -> laravel::Result<Option<TaskDetail>> {
+pub async fn open_record(user: &User, panel: Option<Uuid>) -> laravel::Result<Option<TaskDetail>> {
     let Some(id) = panel else {
         return Ok(None);
     };

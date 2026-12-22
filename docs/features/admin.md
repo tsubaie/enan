@@ -36,7 +36,7 @@ The registry of settings is `src/support/settings.rs`: `workspace.name`, `worksp
 
 A backup is a folder under `BACKUP_DIR` (default `storage/app/backups`) holding the database's copy and `manifest.json` (time, size, SHA-256).
 
-**Backup and restore are off since the move to PostgreSQL.** Create backup answers that backups are unavailable and queues nothing, the nightly backup is not scheduled, and `backup:restore` refuses. Both return rebuilt on `pg_dump` and `pg_restore`; listing, download and delete of existing folders still work.
+Backups are made with `pg_dump` (ADMIN-B12) and restored with `pg_restore` and `psql` (ADMIN-B78).
 
 ## Behaviours
 
@@ -45,7 +45,7 @@ Status: **done**, **partly** (what is missing), **left out** (why).
 ### Setup and recovery
 
 - ADMIN-B01 **done.** A workspace with no user sends every sign-in page to `/setup`. The first visit makes a random token, logs `SETUP_TOKEN=…` once and stores only its hash. The form takes the token, the administrator's name, email and password (12 characters or more), the workspace's name, time zone and language, and the principal's name if that is someone else. It makes the administrator, the principal as a person (linked to the administrator unless someone else is named) and the settings in one transaction, and signs the administrator in. A second attempt is refused; the same submission within 15 minutes replays. A database the seeder filled counts as set up.
-- ADMIN-B02 **done.** `/recovery` answers 404 unless `RECOVERY_TOKEN` is set. It takes the token, an active administrator's email and a new password, ends that administrator's sessions, and records the token's hash so it works once.
+- ADMIN-B02 **done.** `/recovery` answers 404 unless `RECOVERY_TOKEN` is set. It takes the token, an active administrator's email and a new password, ends that administrator's sessions, disconnects their apps (MCP-B11), and records the token's hash so it works once.
 - ADMIN-B22 **done.** Recovery is throttled on the client's address alone, five tries in 15 minutes.
 
 ### Sign-in
@@ -59,7 +59,7 @@ Status: **done**, **partly** (what is missing), **left out** (why).
 
 ### Users
 
-- ADMIN-B03 **partly.** `/admin/users` lists members, adds one with a temporary password shown once, edits the name, the role and whether the member is active, and makes a new temporary password, for anyone but oneself (one's own password changes on the account page). Nobody deactivates their own account (ACCT-B07). A deactivated member is signed out at their next request and is sent no sign-in code. Missing: an administrator seeing and ending another member's sessions one by one (deactivating or resetting a password ends them all). An address another member holds is refused as taken, in those words, and not as malformed.
+- ADMIN-B03 **partly.** `/admin/users` lists members, adds one with a temporary password shown once, edits the name, the role and whether the member is active, and makes a new temporary password, for anyone but oneself (one's own password changes on the account page). Nobody deactivates their own account (ACCT-B07). Deactivating a member or making them a new temporary password also disconnects their apps (MCP-B11). A deactivated member is signed out at their next request and is sent no sign-in code. Missing: an administrator seeing and ending another member's sessions one by one (deactivating or resetting a password ends them all). An address another member holds is refused as taken, in those words, and not as malformed.
 - ADMIN-B04 **done.** The last active administrator cannot be demoted or deactivated.
 - ADMIN-B05 **done** in [account.md](account.md).
 - ADMIN-B06 **done.** The edit dialog links a member to one person; a person already linked is refused. Adding a member defaults to linking an unlinked live person with the same email (case-insensitive) or creating a new internal assignable person in the same transaction, and also lets the administrator explicitly link an existing unlinked person (pre-filling name and email) or create an account without a directory profile. From a live unlinked person's record in People, an administrator can also grant workspace access directly (`POST /people/{person}/user`) and receive the one-time temporary password.
@@ -90,7 +90,8 @@ Status: **done**, **partly** (what is missing), **left out** (why).
 
 - ADMIN-B12 **done.** Runs `pg_dump --format=custom --no-owner --no-privileges` (with automatic fallback to `docker compose exec -T postgres pg_dump` in development) inside the queued `CreateBackup` job, seals `database.dump` with a SHA-256 manifest, prunes to `retention.backup_count`, and runs nightly at 03:00 UTC. A backup is marked in the cache (`backups:in_progress`) from the moment it is asked for until its run ends, failed or not, so a second Create backup while one is queued or running queues nothing; the mark lapses after an hour if a worker dies mid-backup. Only one backup runs at a time. The nightly run is a unique job (`unique_for` one hour), so it isn't queued while another backup is queued or running, and if it reaches a worker while a backup holds the mark, it stands aside without writing anything. `backup:create` refuses, exiting 1, while a backup is in progress. The page shows a live progress bar while a backup runs, turns green and highlights the newly created row on completion, and downloads verified archives.
 - ADMIN-B44 **done.** A download is checked against its manifest first and is audited. It is a zip of the database and the manifest.
-- ADMIN-B13 **off.** Being rebuilt on `pg_dump` and `pg_restore` since the move to PostgreSQL; see the note under Data model.
+- ADMIN-B13 **replaced** by ADMIN-B78.
+- ADMIN-B78 **done.** `backup:restore <id>` replaces the database with a verified backup in one transaction, so a restore that fails leaves the data as it was. The backup may come from an older release: the tables added since are created afterwards. If that step fails, the command says so: the data is restored, and running the restore again is safe. Every connected app is disconnected (MCP-B14) and the cache is cleared. While it runs, a restore keeps the database as a script beside the backups; one left by an interrupted restore is deleted by the next backup once it is an hour old.
 - ADMIN-B31 **left out.** There are no files to restore.
 - ADMIN-B32 **partly.** A backup whose size or checksum disagrees with its manifest is refused. The archive limits do not apply: a backup is not an archive here.
 - ADMIN-B33 **left out.** The framework's queue has no abort signal for a running job.
@@ -180,7 +181,7 @@ Each page is the original's, in `resources/js/pages/admin`: `Overview`, `Setting
 - `tests/suite/admin_settings.rs`: ADMIN-B07, B08, B09, B42.
 - `tests/suite/admin_sign_in.rs`: ADMIN-B64, B65, B72.
 - `tests/suite/admin_mail.rs`: ADMIN-B60, B61.
-- `tests/suite/admin_backups.rs`: ADMIN-B12, B13, B14, B44. The snapshot statement (`VACUUM INTO`) cannot run inside a test's transaction, so it is proved on a database file of the test's own; `create` as a whole (the snapshot of the application's own database, then the prune) is not covered.
+- `tests/suite/admin_backups.rs`: ADMIN-B12, B14, B44, B78. `scripts/build/smoke-image.sh` restores for real, also from a backup older than a table. The snapshot statement (`VACUUM INTO`) cannot run inside a test's transaction, so it is proved on a database file of the test's own; `create` as a whole (the snapshot of the application's own database, then the prune) is not covered.
 - `tests/suite/admin_jobs.rs`: ADMIN-B15, B16, B39.
 - `tests/suite/trash_purge.rs`: ADMIN-B48, B72.
 - `tests/suite/updater.rs`: ADMIN-B56, B57, B58, B59, against a stand-in for Docker. The real swap is not covered by a test: it was run by hand on a compose project (see the pull request).
