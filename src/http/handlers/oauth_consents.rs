@@ -97,6 +97,13 @@ pub async fn store(
         return Ok((StatusCode::BAD_REQUEST, page(request, Value::Null)).into_response());
     };
     session.forget(ASKED);
+    // The app may have been cleared away while the member was reading (MCP-B09).
+    if oauth::client_at(consent.client_id, &consent.redirect_uri)
+        .await?
+        .is_none()
+    {
+        return Ok((StatusCode::BAD_REQUEST, page(request, Value::Null)).into_response());
+    }
 
     let code;
     let outcome = if input.decision == "allow" {

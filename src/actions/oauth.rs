@@ -63,22 +63,28 @@ pub async fn register(
         )));
     }
 
-    if OAuthClient::query().count().await? >= MAX_CLIENTS {
-        // MCP-B09: anyone can register, so the oldest app nobody connected makes room. Refusing instead
-        // would let a stranger keep every new app out.
-        let Some(oldest) = OAuthClient::query()
+    let registered = OAuthClient::query().count().await?;
+    if registered >= MAX_CLIENTS {
+        // MCP-B09: anyone can register, so the oldest apps nobody connected make room. Refusing instead
+        // would let a stranger keep every new app out. Registrations at the same moment can pass the
+        // limit, so whatever is over it goes too.
+        let oldest: Vec<Uuid> = OAuthClient::query()
             .filter(!OAuthClient::grants.exists())
             .order_by(OAuthClient::last_used_at.asc())
-            .first()
+            .limit(registered + 1 - MAX_CLIENTS)
+            .get()
             .await?
-        else {
+            .into_iter()
+            .map(|client| client.id)
+            .collect();
+        if oldest.is_empty() {
             return Ok(Err(OAuthError::new(
                 "invalid_client_metadata",
                 "Too many apps are registered. Try again later.",
             )));
-        };
+        }
         OAuthClient::query()
-            .filter(OAuthClient::id.eq(oldest.id))
+            .filter(OAuthClient::id.is_in(&oldest))
             .delete()
             .await?;
     }

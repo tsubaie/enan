@@ -4,7 +4,9 @@ use app::http::handlers::{
     oauth_revocations, oauth_tokens, sessions, user_password_resets,
 };
 use app::models::{AccessScope, OAuthClient, OAuthGrant, OAuthToken, Role, User};
+use laravel::db::Json;
 use laravel::http::StatusCode;
+use laravel::model::create;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
@@ -285,6 +287,20 @@ async fn mcp_b05_saying_no_or_answering_another_question_connects_nothing(app: A
         .assert_status(400)
         .assert_inertia()
         .equals("consent", Value::Null);
+
+    // The app was cleared away while the page was open.
+    OAuthClient::query()
+        .filter(OAuthClient::id.eq(client.id))
+        .delete()
+        .await?;
+    app.post(route!(oauth_consents::store)?)
+        .acting_as(&user)
+        .with_session(json!({"oauth": {"consent": consent}}))
+        .form([("handle", "asked"), ("decision", "allow")])
+        .await
+        .assert_status(400)
+        .assert_inertia()
+        .equals("consent", Value::Null);
     assert_eq!(OAuthGrant::query().count().await?, 0);
 
     Ok(())
@@ -496,6 +512,15 @@ async fn mcp_b09_the_oldest_app_nobody_connected_makes_room_for_a_new_one(app: A
         oauth::register(None, vec![CALLBACK.to_owned()]).await?.unwrap();
     }
     assert!(OAuthClient::find(oldest.id).await?.is_some());
+    // What registrations at the same moment can leave: more than there is room for.
+    for _ in 0..3 {
+        create!(OAuthClient {
+            name: "Extra",
+            redirect_uris: Json(vec![CALLBACK.to_owned()]),
+            last_used_at: laravel::now().timestamp(),
+        })
+        .await?;
+    }
 
     let newest = oauth::register(None, vec![CALLBACK.to_owned()]).await?.unwrap();
     assert_eq!(OAuthClient::query().count().await?, 500);
