@@ -34,13 +34,26 @@ pub async fn connect(user: &User) -> laravel::Result<oauth::Tokens> {
     connect_with(&client, user).await
 }
 
+/// A connection whose member allowed only reading.
+pub async fn connect_reading(user: &User) -> laravel::Result<oauth::Tokens> {
+    let client = oauth::register(Some("Claude"), vec![CALLBACK.to_owned()])
+        .await?
+        .expect("Claude may register");
+
+    connect_for(&client, user, oauth::scopes(Some("enan.read offline_access"))).await
+}
+
 async fn connect_with(client: &OAuthClient, user: &User) -> laravel::Result<oauth::Tokens> {
+    connect_for(client, user, oauth::scopes(None)).await
+}
+
+async fn connect_for(client: &OAuthClient, user: &User, scopes: Vec<String>) -> laravel::Result<oauth::Tokens> {
     let consent = oauth::Consent {
         handle: String::new(),
         client_id: client.id,
         redirect_uri: CALLBACK.to_owned(),
         code_challenge: CHALLENGE.to_owned(),
-        scopes: oauth::scopes(None),
+        scopes,
         state: None,
     };
     let code = oauth::approve(user, &consent).await?;
@@ -77,7 +90,7 @@ fn authorize(client: &str, changes: &[(&str, &str)]) -> String {
         ("code_challenge", CHALLENGE),
         ("code_challenge_method", "S256"),
         ("resource", RESOURCE),
-        ("scope", "enan.read offline_access"),
+        ("scope", "enan.read enan.write offline_access"),
         ("state", "a b&c"),
     ];
     for (name, value) in changes {
@@ -134,7 +147,7 @@ async fn mcp_b03_claude_finds_the_sign_in_from_the_address_alone(app: Applicatio
     assert_eq!(
         refused.header("www-authenticate"),
         Some(
-            r#"Bearer resource_metadata="https://enan.example/.well-known/oauth-protected-resource/mcp", scope="enan.read""#
+            r#"Bearer resource_metadata="https://enan.example/.well-known/oauth-protected-resource/mcp", scope="enan.read enan.write""#
         )
     );
 
@@ -211,6 +224,7 @@ async fn mcp_b05_a_member_connects_claude_and_reads(app: Application) -> laravel
         .component("oauth/Consent")
         .equals("consent.client", "Claude")
         .equals("consent.destination", CALLBACK)
+        .equals("consent.can_write", true)
         .equals("consent.stays_connected", true);
     let mut handle = String::new();
     asked.assert_session_where("oauth.consent", |consent: oauth::Consent| {
@@ -246,7 +260,7 @@ async fn mcp_b05_a_member_connects_claude_and_reads(app: Application) -> laravel
         .assert_ok()
         .assert_header("cache-control", "no-store")
         .assert_json_path("token_type", "Bearer")
-        .assert_json_path("scope", "enan.read offline_access");
+        .assert_json_path("scope", "enan.read enan.write offline_access");
     let tokens = tokens.json();
     assert!(works(&app, tokens["access_token"].as_str().unwrap()).await);
 

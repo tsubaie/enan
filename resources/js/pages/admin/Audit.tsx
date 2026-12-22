@@ -32,6 +32,8 @@ type Entry = {
     id: string;
     action: string;
     actor: string | null;
+    /** The connected app the change came through, by its own claim. */
+    via?: string | null;
     at: string;
     reason: string | null;
     details: Record<string, unknown> | null;
@@ -323,6 +325,12 @@ export function AuditItem({ row }: { row: Counted }) {
                 <AuditDiff changes={changesOf(row.details)} />
                 <span className="text-sm font-normal text-text-muted">
                     <bdi>{who ?? t('auditSystem')}</bdi>
+                    {row.via && (
+                        <>
+                            {' · '}
+                            <bdi>{t('auditVia', { app: row.via })}</bdi>
+                        </>
+                    )}
                     {' · '}
                     <time dateTime={row.at} title={dateTime(row.at)}>
                         {relative(row.at)}

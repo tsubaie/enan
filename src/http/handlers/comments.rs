@@ -16,10 +16,15 @@ pub struct NewComment {
     pub body: String,
 }
 
-pub async fn store(user: Authenticated<User>, Valid(input): Valid<NewComment>) -> laravel::Result<Redirect> {
-    commentable(&user, &input.entity_type, input.entity_id).await?;
+/// What the page and the connector (MCP-B18) both do with a new comment.
+pub async fn add(user: &User, input: NewComment) -> laravel::Result<()> {
+    commentable(user, &input.entity_type, input.entity_id).await?;
 
-    actions::comments::add(&user, input.entity_type, input.entity_id, input.body).await?;
+    actions::comments::add(user, input.entity_type, input.entity_id, input.body).await
+}
+
+pub async fn store(user: Authenticated<User>, Valid(input): Valid<NewComment>) -> laravel::Result<Redirect> {
+    add(&user, input).await?;
 
     Ok(Redirect::back())
 }
@@ -35,7 +40,7 @@ pub async fn destroy(user: Authenticated<User>, comment: Comment) -> laravel::Re
 }
 
 /// The record a comment sits on must exist, be of a kind that takes comments, and let this member comment.
-pub(super) async fn commentable(user: &Authenticated<User>, kind: &str, id: Uuid) -> laravel::Result<()> {
+pub(super) async fn commentable(user: &User, kind: &str, id: Uuid) -> laravel::Result<()> {
     match kind {
         "task" => {
             let task = Task::find(id).await?.or_abort(404)?;

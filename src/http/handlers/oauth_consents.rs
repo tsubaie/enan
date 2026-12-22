@@ -29,7 +29,7 @@ pub struct Authorization {
 pub struct Decision {
     #[validate(required)]
     handle: String,
-    #[validate(required, one_of(["allow", "deny"]))]
+    #[validate(required, one_of(["allow", "read", "deny"]))]
     decision: String,
 }
 
@@ -77,6 +77,7 @@ pub async fn show(
         "handle": consent.handle,
         "client": client.name,
         "destination": consent.redirect_uri,
+        "can_write": consent.scopes.iter().any(|scope| scope == oauth::WRITE),
         "stays_connected": consent.scopes.iter().any(|scope| scope == oauth::OFFLINE),
     });
     request.session()?.put(ASKED, &consent);
@@ -93,7 +94,7 @@ pub async fn store(
     let asked = session
         .get::<Consent>(ASKED)
         .filter(|consent| consent.handle == input.handle);
-    let Some(consent) = asked else {
+    let Some(mut consent) = asked else {
         return Ok((StatusCode::BAD_REQUEST, page(request, Value::Null)).into_response());
     };
     session.forget(ASKED);
@@ -106,11 +107,15 @@ pub async fn store(
     }
 
     let code;
-    let outcome = if input.decision == "allow" {
+    let outcome = if input.decision == "deny" {
+        ("error", "access_denied")
+    } else {
+        // MCP-B20: the member may allow less than the app asked for.
+        if input.decision == "read" {
+            consent.scopes.retain(|scope| scope != oauth::WRITE);
+        }
         code = oauth::approve(&user, &consent).await?;
         ("code", code.as_str())
-    } else {
-        ("error", "access_denied")
     };
 
     answer(request, &consent.redirect_uri, outcome, consent.state.as_deref())

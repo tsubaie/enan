@@ -12,6 +12,8 @@ type Consent = {
     handle: string;
     client: string;
     destination: string;
+    /** Whether the app asked to change records too, which the member may leave out. */
+    can_write: boolean;
     stays_connected: boolean;
 };
 
@@ -55,14 +57,16 @@ export default function Consent({ consent }: { consent: Consent | null }) {
                         <h2 className="font-medium text-text">{t('allows')}</h2>
                         <ul className="list-disc ps-5 text-text">
                             <li>{t('allowsRead')}</li>
+                            {consent.can_write && <li>{t('allowsWrite')}</li>}
                         </ul>
-                        <p>{t('allowsNoChanges')}</p>
+                        <p>{t(consent.can_write ? 'allowsNoDeletes' : 'allowsNoChanges')}</p>
                         <p>{t('dataLeaves')}</p>
                         {consent.stays_connected && <p>{t('staysConnected')}</p>}
                     </div>
 
-                    <div className="flex justify-end gap-2">
+                    <div className="flex flex-wrap justify-end gap-2">
                         <Decision handle={consent.handle} decision="deny" />
+                        {consent.can_write && <Decision handle={consent.handle} decision="read" />}
                         <Decision handle={consent.handle} decision="allow" />
                     </div>
                 </div>
@@ -82,7 +86,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
     );
 }
 
-function Decision({ handle, decision }: { handle: string; decision: 'allow' | 'deny' }) {
+function Decision({ handle, decision }: { handle: string; decision: 'allow' | 'read' | 'deny' }) {
     const t = useTranslations('mcp');
 
     return (

@@ -10,6 +10,7 @@ import { useDateTime } from '@/lib/format';
 type Connection = {
     id: string;
     name: string;
+    writes: boolean;
     connected_at: string;
     last_used_at: string | null;
 };
@@ -83,6 +84,7 @@ function Connected({ connection }: { connection: Connection }) {
                     <bdi>{connection.name}</bdi>
                 </h2>
                 <p className="mt-1 flex flex-wrap gap-x-4 text-xs text-text-muted">
+                    <span>{t(connection.writes ? 'mayWrite' : 'mayRead')}</span>
                     <span>
                         {t('connectedAt')}: {dateTime(connection.connected_at)}
                     </span>

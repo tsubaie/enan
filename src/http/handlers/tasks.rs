@@ -119,7 +119,8 @@ pub async fn open_record(user: &User, panel: Option<Uuid>) -> laravel::Result<Op
     actions::tasks::detail(task, user, can_comment).await.map(Some)
 }
 
-pub async fn store(user: Authenticated<User>, Valid(input): Valid<NewTask>) -> laravel::Result<Redirect> {
+/// What the page and the connector (MCP-B18) both do with a new task.
+pub async fn add(user: &User, input: NewTask) -> laravel::Result<Task> {
     if let Some(parent_id) = input.parent_id
         && let Some(parent) = Task::find(parent_id).await?
     {
@@ -136,21 +137,26 @@ pub async fn store(user: Authenticated<User>, Valid(input): Valid<NewTask>) -> l
         user.authorize(NotePolicy::update, &note).await?;
     }
 
-    let subtask = input.parent_id.is_some();
-
-    let Some(task) = actions::tasks::create(&user, input).await? else {
+    let Some(task) = actions::tasks::create(user, input).await? else {
         invalid!(parent_id => "rule_violation");
     };
 
-    if subtask {
+    Ok(task)
+}
+
+pub async fn store(user: Authenticated<User>, Valid(input): Valid<NewTask>) -> laravel::Result<Redirect> {
+    let task = add(&user, input).await?;
+
+    if task.parent_id.is_some() {
         return Ok(Redirect::back());
     }
 
     Ok(redirect!(index).with_query([("view", "all".to_owned()), ("panel", task.id.to_string())]))
 }
 
-pub async fn update(user: Authenticated<User>, task: Task, Valid(input): Valid<EditTask>) -> laravel::Result<Redirect> {
-    user.authorize(TaskPolicy::update, &task).await?;
+/// What the page and the connector (MCP-B18) both do with an edit.
+pub async fn change(user: &User, task: &Task, input: EditTask) -> laravel::Result<()> {
+    user.authorize(TaskPolicy::update, task).await?;
 
     if let Some(Some(committee_id)) = input.committee_id.present()
         && Some(*committee_id) != task.committee_id
@@ -163,7 +169,13 @@ pub async fn update(user: Authenticated<User>, task: Task, Valid(input): Valid<E
         invalid!(committee_id => "archived");
     }
 
-    answer(actions::tasks::update(&user, &task, input).await?)
+    settle(actions::tasks::update(user, task, input).await?)
+}
+
+pub async fn update(user: Authenticated<User>, task: Task, Valid(input): Valid<EditTask>) -> laravel::Result<Redirect> {
+    change(&user, &task, input).await?;
+
+    Ok(Redirect::back())
 }
 
 pub async fn destroy(
@@ -177,8 +189,14 @@ pub async fn destroy(
 }
 
 pub fn answer(write: Write) -> laravel::Result<Redirect> {
+    settle(write)?;
+
+    Ok(Redirect::back())
+}
+
+pub fn settle(write: Write) -> laravel::Result<()> {
     match write {
-        Write::Done => Ok(Redirect::back()),
+        Write::Done => Ok(()),
         Write::Stale => invalid!(revision => "conflict"),
         Write::Refused => invalid!(status => "rule_violation"),
     }

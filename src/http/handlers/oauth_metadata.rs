@@ -10,7 +10,7 @@ pub async fn index() -> Json<Value> {
         "resource": mcp::resource(),
         "authorization_servers": [mcp::address("")],
         "bearer_methods_supported": ["header"],
-        "scopes_supported": [oauth::READ],
+        "scopes_supported": oauth::offered().filter(|scope| *scope != oauth::OFFLINE).collect::<Vec<_>>(),
     }))
 }
 
@@ -26,6 +26,6 @@ pub async fn show() -> Json<Value> {
         "grant_types_supported": ["authorization_code", "refresh_token"],
         "code_challenge_methods_supported": ["S256"],
         "token_endpoint_auth_methods_supported": ["none"],
-        "scopes_supported": oauth::SCOPES,
+        "scopes_supported": oauth::offered().collect::<Vec<_>>(),
     }))
 }
