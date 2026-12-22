@@ -1,4 +1,5 @@
 use std::fs;
+use std::path::Path;
 
 use app::actions::backups;
 use app::config::filesystems::BACKUPS_DISK;
@@ -412,22 +413,28 @@ async fn admin_b33_pg_dump_passes_credentials_via_env_and_never_in_argv(_app: Ap
     Ok(())
 }
 
-#[laravel::test]
-async fn admin_b78_mcp_b14_a_restore_is_one_transaction_and_ends_connections(_app: Application) -> laravel::Result<()> {
-    let _disk = storage::fake(BACKUPS_DISK)?;
-    let dir = backups::dir()?;
+/// A backup whose manifest agrees with its database file.
+fn stored_backup(dir: &Path) -> laravel::Result<String> {
     let id = laravel::str::uuid7().to_string();
     let folder = dir.join(&id);
     fs::create_dir_all(&folder)?;
     let dump = folder.join("database.dump");
     fs::write(&dump, b"PGDMP-fake")?;
-    let sha = app::support::digest::sha256_file(&dump)?;
     let manifest = json!({
         "id": id,
         "created_at": laravel::now().timestamp(),
-        "files": { "database.dump": { "bytes": 10, "sha256": sha } },
+        "files": { "database.dump": { "bytes": 10, "sha256": app::support::digest::sha256_file(&dump)? } },
     });
     fs::write(folder.join("manifest.json"), serde_json::to_vec(&manifest)?)?;
+
+    Ok(id)
+}
+
+#[laravel::test]
+async fn admin_b78_mcp_b14_a_restore_is_one_transaction_and_ends_connections(_app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake(BACKUPS_DISK)?;
+    let dir = backups::dir()?;
+    let id = stored_backup(&dir)?;
 
     let fake = laravel::process::fake().with("*", laravel::process::result());
     laravel::cache::put("settings:workspace", "from before the restore", 1.hour()).await?;
@@ -457,6 +464,48 @@ async fn admin_b78_mcp_b14_a_restore_is_one_transaction_and_ends_connections(_ap
     });
     fake.assert_ran_where(|invocation| invocation.arguments().iter().any(|arg| arg == "migrate"));
     assert_eq!(fs::read_dir(&dir)?.count(), 1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b78_a_restore_that_fails_says_where_and_leaves_no_copy_behind(_app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake(BACKUPS_DISK)?;
+    let dir = backups::dir()?;
+    let id = stored_backup(&dir)?;
+    let script = dir.join(format!(".staging-{id}.sql"));
+
+    let unpacked = script.clone();
+    let replay_fails = process::fake()
+        .with("pg_restore *", move |_: &process::Invocation| {
+            fs::write(&unpacked, "-- the whole database").expect("the script is written");
+            process::result()
+        })
+        .with("psql *", process::result().error_output("disk full").exit_code(3));
+    let error = backups::restore_database(&dir, &id).await.unwrap_err().to_string();
+    assert!(error.contains("psql failed: disk full"), "{error}");
+    assert!(!script.exists());
+    replay_fails.assert_not_ran("*migrate*");
+    drop(replay_fails);
+
+    // The data and the end of its connections are in by then, so only the tables are named.
+    let update_fails = process::fake()
+        .with(
+            "*migrate*",
+            process::result().error_output("no such column").exit_code(1),
+        )
+        .with("*", process::result());
+    let error = backups::restore_database(&dir, &id).await.unwrap_err().to_string();
+    assert!(
+        error.contains("was restored") && error.contains("no such column"),
+        "{error}"
+    );
+    update_fails.assert_ran_where(|invocation| {
+        invocation
+            .arguments()
+            .iter()
+            .any(|arg| arg.to_string_lossy().contains("SET revoked_at"))
+    });
 
     Ok(())
 }

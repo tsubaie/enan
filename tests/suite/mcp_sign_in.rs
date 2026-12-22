@@ -3,6 +3,7 @@ use app::http::handlers::{
     account, account_connections, account_passwords, mcp, oauth_clients, oauth_consents, oauth_metadata,
     oauth_revocations, oauth_tokens, sessions, user_password_resets,
 };
+use app::jobs::PurgeConnections;
 use app::models::{AccessScope, OAuthClient, OAuthGrant, OAuthToken, Role, User};
 use laravel::db::Json;
 use laravel::http::StatusCode;
@@ -466,9 +467,16 @@ async fn mcp_b08_a_connection_ends_when_unused_or_given_back(app: Application) -
         .assert_ok();
     assert!(!works(&app, &tokens.access_token).await);
 
-    let idle = connect_with(&client, &user).await?;
+    // Each use starts the 30 days again.
+    let mut used = connect_with(&client, &user).await?;
+    for _ in 0..2 {
+        app.travel(20.days());
+        used = oauth::refresh(client.id, &used.refresh_token.unwrap()).await?.unwrap();
+    }
+    assert!(works(&app, &used.access_token).await);
+
     app.travel(31.days());
-    assert!(oauth::refresh(client.id, &idle.refresh_token.unwrap()).await?.is_err());
+    assert!(oauth::refresh(client.id, &used.refresh_token.unwrap()).await?.is_err());
     assert!(oauth::connections(&user).await?.is_empty());
 
     Ok(())
@@ -483,19 +491,19 @@ async fn mcp_b09_the_clean_up_keeps_what_is_connected(app: Application) -> larav
         .unwrap();
 
     app.travel(29.days());
-    oauth::prune_idle().await?;
+    app.job(PurgeConnections).await.assert_succeeded();
     assert_eq!(OAuthClient::query().count().await?, 2);
     assert_eq!(OAuthGrant::query().count().await?, 1);
 
     // The connection has ended, but Claude may still come back with the app it registered.
     app.travel(2.days());
-    oauth::prune_idle().await?;
+    app.job(PurgeConnections).await.assert_succeeded();
     assert_eq!(OAuthGrant::query().count().await?, 0);
     assert_eq!(OAuthToken::query().count().await?, 0);
     assert_eq!(OAuthClient::query().count().await?, 2);
 
     app.travel(30.days());
-    oauth::prune_idle().await?;
+    app.job(PurgeConnections).await.assert_succeeded();
     assert_eq!(OAuthClient::query().count().await?, 0);
 
     Ok(())

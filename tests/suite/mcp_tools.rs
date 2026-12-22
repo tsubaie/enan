@@ -1,6 +1,7 @@
+use app::actions::settings;
 use app::http::handlers::mcp;
 use app::models::{
-    Comment, Committee, CommitteeMember, Frequency, Kpi, KpiReading, Note, Person, Task, TaskPriority, User,
+    Comment, Committee, CommitteeMember, Frequency, Kpi, KpiReading, Note, Objective, Person, Task, TaskPriority, User,
 };
 use laravel::db;
 use laravel::model::create;
@@ -223,6 +224,35 @@ async fn mcp_b16_lists_filter_and_page_as_the_pages_do(app: Application) -> lara
         );
         assert_eq!(second["items"].as_array().unwrap().len(), last, "{tool}");
     }
+
+    let objective = Objective::factory().create().await?;
+    create!(Kpi::factory().named("Owned") {  owner_id: owner.id, objective_id: objective.id }).await?;
+    for (asked, total) in [
+        (json!({"owner_id": owner.id}), 1),
+        (json!({"objective_id": objective.id}), 1),
+        (json!({"owner_id": "none"}), 51),
+        (json!({"objective_id": "none", "owner_id": null}), 51),
+    ] {
+        assert_eq!(
+            claude.reads("kpis_list", asked.clone()).await["total"],
+            total,
+            "{asked}"
+        );
+    }
+
+    Ok(())
+}
+
+#[laravel::test(app = with_connector)]
+async fn mcp_b16_today_is_the_workspaces_own(app: Application) -> laravel::Result<()> {
+    // Fourteen hours ahead of UTC, so from ten in the morning its date is tomorrow's.
+    app.travel_to(date(2026, 3, 10).at(12, 0, 0, 0).in_tz("UTC")?);
+    settings::write(None, "workspace.timezone", &json!("Pacific/Kiritimati")).await?;
+
+    let claude = Claude::of(&app, &User::factory().create().await?).await?;
+    let home = claude.reads("home_get", json!({})).await;
+    assert_eq!(home["timezone"], "Pacific/Kiritimati");
+    assert_eq!(home["today"], "2026-03-11");
 
     Ok(())
 }
