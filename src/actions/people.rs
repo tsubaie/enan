@@ -19,6 +19,30 @@ const PAGE: u64 = 20;
 const ASSIGNED_SHOWN: u64 = 5;
 const NOTES_SHOWN: u64 = 5;
 
+#[laravel::query]
+pub struct PersonFilters {
+    pub view: Option<PersonView>,
+    #[validate(max_length(200))]
+    pub q: Option<String>,
+    #[validate(max_length(50))]
+    pub tag: Option<String>,
+    #[validate(max_length(500))]
+    pub organization: Option<String>,
+    pub panel: Option<Uuid>,
+}
+
+impl PersonFilters {
+    pub fn query(&self, viewer: Option<ViewerScope>) -> PersonQuery {
+        PersonQuery {
+            view: self.view.unwrap_or_default(),
+            search: self.q.clone(),
+            tag: self.tag.clone(),
+            organization: self.organization.clone(),
+            viewer,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct PersonQuery {
     pub view: PersonView,
@@ -379,6 +403,23 @@ pub async fn detail(person: Person, viewer: &User, can_comment: bool) -> laravel
 }
 
 /// `None` when the name is already in the directory and the member has not confirmed a second person of that name.
+pub async fn open_record(user: &User, panel: Option<Uuid>) -> laravel::Result<Option<PersonDetail>> {
+    let Some(id) = panel else {
+        return Ok(None);
+    };
+    let Some(person) = Person::find(id).await? else {
+        return Ok(None);
+    };
+
+    if !user.can(PersonPolicy::view, &person).await? {
+        return Ok(None);
+    }
+
+    let can_comment = user.can(PersonPolicy::comment, &person).await?;
+
+    detail(person, user, can_comment).await.map(Some)
+}
+
 pub async fn create(user: &User, input: NewPerson) -> laravel::Result<Option<Person>> {
     // PEOPLE-I01: read and written in one transaction, so two creates of one name cannot both miss the other.
     db::transaction(async |_| {

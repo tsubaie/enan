@@ -221,6 +221,7 @@ async fn replace_database(dump: &Path, script: &Path) -> laravel::Result<()> {
     let (dump_path, script_path) = (dump.to_string_lossy(), script.to_string_lossy());
 
     let unpack = ["pg_restore", "--no-owner", "--no-privileges", "--file"];
+    write_private(script, &[])?;
     let unpacked = run_pg(
         &pg,
         &url,
@@ -230,7 +231,7 @@ async fn replace_database(dump: &Path, script: &Path) -> laravel::Result<()> {
     )
     .await?;
     if let Some(sql) = unpacked {
-        fs::write(script, sql)?;
+        write_private(script, &sql)?;
     }
 
     let replay = [
@@ -447,6 +448,25 @@ fn is_not_found(error: &laravel::Error) -> bool {
         .is_some_and(|e| e.kind() == ErrorKind::NotFound)
 }
 
+#[cfg(unix)]
+fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(path)?;
+    file.set_permissions(fs::Permissions::from_mode(0o600))?;
+    file.write_all(bytes)
+}
+
+#[cfg(not(unix))]
+fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    fs::write(path, bytes)
+}
+
 /// A backup or restore stopped in the middle leaves its staging: a whole copy of the database nothing
 /// lists or prunes. One older than an hour belongs to nothing still running.
 pub fn clear_abandoned(dir: &Path) {
@@ -605,5 +625,21 @@ mod tests {
 
         assert!(parse_postgres_url("postgres://enan@localhost/").is_err());
         assert!(parse_postgres_url("sqlite://app.db").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_private_sets_owner_only_permissions_even_on_existing_files() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let path = std::env::temp_dir().join(format!("enan-write-private-{}.sql", str::uuid7()));
+        fs::write(&path, b"old").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+
+        write_private(&path, b"secret").unwrap();
+        let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        let _ = fs::remove_file(&path);
+
+        assert_eq!(mode, 0o600);
     }
 }

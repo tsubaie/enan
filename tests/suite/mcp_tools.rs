@@ -231,6 +231,8 @@ async fn mcp_b16_lists_filter_and_page_as_the_pages_do(app: Application) -> lara
         (json!({"owner_id": owner.id}), 1),
         (json!({"objective_id": objective.id}), 1),
         (json!({"owner_id": "none"}), 51),
+        (json!({"owner_id": " none "}), 51),
+        (json!({"owner_id": ""}), 52),
         (json!({"objective_id": "none", "owner_id": null}), 51),
     ] {
         assert_eq!(

@@ -1,7 +1,10 @@
 use std::sync::Arc;
 use std::time::Instant;
 
+use axum::body::Body;
+use laravel::container::singleton;
 use laravel::context::{self, Context};
+use laravel::prelude::*;
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation, ListToolsResult,
     PaginatedRequestParams, ServerCapabilities, ServerConfig,
@@ -23,17 +26,42 @@ const INSTRUCTIONS: &str = "Enan is an executive office's workspace: tasks, note
 
 pub struct Server;
 
-/// Stateless: each message stands alone, so any instance of the app can answer it.
-pub fn service() -> StreamableHttpService<Server, LocalSessionManager> {
-    let config = StreamableHttpServerConfig::default()
-        .with_legacy_session_mode(false)
-        .with_sse_keep_alive(None)
-        .with_json_response(true)
-        // The framework already answers only for the host in APP_URL. A browser page elsewhere is refused here.
-        .disable_allowed_hosts()
-        .with_allowed_origins([mcp::address("")]);
+/// Stateless MCP HTTP service registered once in the container, so any instance can answer any call.
+pub struct McpServer {
+    service: StreamableHttpService<Server, LocalSessionManager>,
+}
 
-    StreamableHttpService::new(|| Ok(Server), Arc::default(), config)
+#[singleton]
+async fn mcp_server() -> laravel::Result<McpServer> {
+    Ok(McpServer::new())
+}
+
+impl McpServer {
+    fn new() -> Self {
+        let config = StreamableHttpServerConfig::default()
+            .with_legacy_session_mode(false)
+            .with_sse_keep_alive(None)
+            .with_json_response(true)
+            // The framework already answers only for the host in APP_URL. A browser page elsewhere is refused here.
+            .disable_allowed_hosts()
+            .with_allowed_origins([mcp::origin()]);
+
+        Self {
+            service: StreamableHttpService::new(|| Ok(Server), Arc::default(), config),
+        }
+    }
+
+    /// MCP-B02: one stateless MCP message in, one JSON answer out.
+    pub async fn handle(&self, user: User, request: Request) -> laravel::Result<Response> {
+        let mut message = request.into_http();
+        let scope = Context::current().ok_or_else(|| laravel::Error::msg("No request context"))?;
+
+        message.extensions_mut().insert(user);
+        // The MCP library answers on a task of its own, where the request's context has to be taken along.
+        message.extensions_mut().insert(scope);
+
+        Ok(Response::from_http(self.service.handle(message).await.map(Body::new)))
+    }
 }
 
 fn from_request<T: Clone + Send + Sync + 'static>(context: &RequestContext<RoleServer>) -> Result<T, ErrorData> {

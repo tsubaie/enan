@@ -236,10 +236,15 @@ async fn mcp_b05_a_member_connects_claude_and_reads(app: Application) -> laravel
         .post(route!(oauth_consents::store)?)
         .with_cookies_from(&asked)
         .acting_as(&user)
+        .header("x-inertia", "true")
         .form([("handle", handle.as_str()), ("decision", "allow")])
         .await;
+    allowed.assert_status(409);
     allowed.assert_session_missing("oauth.consent");
-    let answer = location(&allowed);
+    let answer = allowed
+        .header("x-inertia-location")
+        .expect("an external Inertia redirect")
+        .to_owned();
     let code = answer
         .strip_prefix(&format!("{CALLBACK}?code="))
         .and_then(|rest| rest.strip_suffix("&state=a+b%26c"))
@@ -574,14 +579,16 @@ async fn mcp_b10_a_browser_session_does_not_open_the_connector(app: Application)
         .assert_status(401);
     // A refresh token is not an access token.
     assert!(!works(&app, &tokens.refresh_token.unwrap()).await);
-    // A page on another site cannot use a token it got hold of.
-    app.post(route!(mcp::store)?)
-        .json(json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}))
-        .header("accept", "application/json, text/event-stream")
-        .header("origin", "https://evil.example")
-        .header("authorization", format!("Bearer {}", tokens.access_token))
-        .await
-        .assert_status(403);
+    // A page on another site, or on another port of this host, cannot use a token it got hold of.
+    for origin in ["https://evil.example", "https://enan.example:8443"] {
+        app.post(route!(mcp::store)?)
+            .json(json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}))
+            .header("accept", "application/json, text/event-stream")
+            .header("origin", origin)
+            .header("authorization", format!("Bearer {}", tokens.access_token))
+            .await
+            .assert_status(403);
+    }
 
     Ok(())
 }
@@ -650,7 +657,7 @@ async fn mcp_b12_a_member_sees_and_ends_only_their_own_connections(app: Applicat
     app.delete(route!(account_connections::destroy, &grant)?)
         .acting_as(&other)
         .await
-        .assert_forbidden();
+        .assert_not_found();
     assert!(works(&app, &token).await);
 
     app.get(route!(account_connections::index)?)

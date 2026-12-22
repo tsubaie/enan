@@ -1,11 +1,13 @@
+use app::events::{CommentMentioned, NoteMentioned, TaskAssigned};
 use app::http::handlers::{account_connections, audit_entries, notes, oauth_consents, oauth_metadata, tasks};
 use app::models::{
-    AuditEntry, Comment, Committee, Kpi, KpiReading, Note, OAuthGrant, Person, Task, TaskPriority, TaskStatus, User,
+    AuditEntry, Comment, Committee, Kpi, KpiReading, Note, OAuthClient, OAuthGrant, Person, Task, TaskPriority,
+    TaskStatus, User,
 };
-use laravel::db;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use laravel::time::civil::date;
+use laravel::{db, event};
 use serde_json::{Value, json};
 
 use crate::mcp_sign_in::{call, connect, connect_reading, with_connector};
@@ -94,6 +96,13 @@ async fn mcp_b18_a_task_is_made_changed_completed_and_reopened(app: Application)
     assert!(
         refusal["message"].as_str().unwrap().contains("1 of its subtasks"),
         "{refusal}"
+    );
+    // A stale revision on a task with open subtasks is a conflict, not an open-subtasks refusal.
+    assert_eq!(
+        claude
+            .refusal("tasks_complete", json!({"id": task.id, "revision": task.revision - 1}))
+            .await["code"],
+        "conflict"
     );
     assert!(task.fresh().await?.unwrap().completed_at.is_none());
 
@@ -351,7 +360,7 @@ async fn mcp_b19_a_save_right_after_claudes_is_not_taken_for_its_own(app: Applic
     let unchanged = json!({"id": note.id, "revision": note.revision, "title": note.title});
     assert_eq!(claude.reads("notes_update", unchanged).await["revision"], note.revision);
 
-    // An edit that changes nothing does not hand over what someone else wrote since.
+    // An edit that changes nothing still refuses a stale revision or a trashed note.
     let noura = User::factory().create().await?;
     let read = note.revision;
     app.patch(route!(notes::update, &note)?)
@@ -359,14 +368,25 @@ async fn mcp_b19_a_save_right_after_claudes_is_not_taken_for_its_own(app: Applic
         .json(json!({"revision": read, "content": "Noura's text"}))
         .await
         .assert_status(302);
-    let same = claude
-        .reads(
-            "notes_update",
-            json!({"id": note.id, "revision": read, "title": note.title}),
-        )
-        .await;
-    let over = json!({"id": note.id, "revision": same["revision"], "content": "Claude's text"});
-    assert_eq!(claude.refusal("notes_update", over).await["code"], "conflict");
+    assert_eq!(
+        claude
+            .refusal(
+                "notes_update",
+                json!({"id": note.id, "revision": read, "title": note.title}),
+            )
+            .await["code"],
+        "conflict"
+    );
+    let trashed = Note::factory().trashed().create().await?;
+    assert_eq!(
+        claude
+            .refusal(
+                "notes_update",
+                json!({"id": trashed.id, "revision": trashed.revision, "title": trashed.title}),
+            )
+            .await["code"],
+        "conflict"
+    );
     let note = Note::find_or_fail(note.id).await?;
     assert_eq!(note.content.as_deref(), Some("Noura's text"));
 
@@ -447,12 +467,24 @@ async fn mcp_b17_a_member_of_their_own_records_changes_no_more_than_on_the_web(
 ) -> laravel::Result<()> {
     let admin = User::factory().admin().create().await?;
     let member = User::factory().scoped().create().await?;
-    let person = create!(Person::factory() { user_id: member.id }).await?;
+    let person = create!(Person::factory().named("Noura") { user_id: member.id }).await?;
     let hidden = create!(Task::factory() { created_by: admin.id }).await?;
+    let hidden_trashed_task = create!(Task::factory().trashed() { created_by: admin.id }).await?;
     let parent = create!(Task::factory() { created_by: admin.id }).await?;
     let mine = create!(Task::factory() { parent_id: parent.id, owner_id: person.id, created_by: admin.id }).await?;
     let note = create!(Note::factory() { created_by: admin.id }).await?;
+    let hidden_trashed_note = create!(Note::factory().trashed() { created_by: admin.id }).await?;
+    let shared_note = create!(Note::factory().titled("Shared") {
+        created_by: admin.id,
+        content: "With @Noura",
+    })
+    .await?;
+    shared_note.people().sync(vec![person.id]).await?;
+    let hidden_committee = Committee::factory().named("Secret").create().await?;
+    let hidden_archived_committee = Committee::factory().named("Old Secret").archived().create().await?;
     let kpi = Kpi::factory().create().await?;
+    let hidden_trashed_kpi = Kpi::factory().trashed().create().await?;
+    let missing = "0195c1f0-0000-7000-8000-000000000011";
     let claude = Claude::of(&app, &member).await?;
 
     for (tool, arguments, code) in [
@@ -473,7 +505,47 @@ async fn mcp_b17_a_member_of_their_own_records_changes_no_more_than_on_the_web(
         ),
         (
             "tasks_create",
+            json!({"title": "Under missing", "parent_id": missing}),
+            "not_found",
+        ),
+        (
+            "tasks_create",
             json!({"title": "From it", "source_note_id": note.id}),
+            "not_found",
+        ),
+        (
+            "tasks_create",
+            json!({"title": "From trashed", "source_note_id": hidden_trashed_note.id}),
+            "not_found",
+        ),
+        (
+            "tasks_create",
+            json!({"title": "From missing", "source_note_id": missing}),
+            "not_found",
+        ),
+        (
+            "tasks_create",
+            json!({"title": "In hidden", "committee_id": hidden_committee.id}),
+            "not_found",
+        ),
+        (
+            "tasks_create",
+            json!({"title": "In archived hidden", "committee_id": hidden_archived_committee.id}),
+            "not_found",
+        ),
+        (
+            "tasks_create",
+            json!({"title": "In missing", "committee_id": missing}),
+            "not_found",
+        ),
+        (
+            "notes_create",
+            json!({"title": "In hidden", "committee_id": hidden_committee.id}),
+            "not_found",
+        ),
+        (
+            "notes_create",
+            json!({"title": "In missing", "committee_id": missing}),
             "not_found",
         ),
         (
@@ -489,6 +561,16 @@ async fn mcp_b17_a_member_of_their_own_records_changes_no_more_than_on_the_web(
         (
             "comments_add",
             json!({"entity_type": "task", "entity_id": hidden.id, "body": "Hi"}),
+            "not_found",
+        ),
+        (
+            "comments_add",
+            json!({"entity_type": "task", "entity_id": hidden_trashed_task.id, "body": "Hi"}),
+            "not_found",
+        ),
+        (
+            "comments_add",
+            json!({"entity_type": "kpi", "entity_id": hidden_trashed_kpi.id, "body": "Hi"}),
             "not_found",
         ),
         // They see the parent of their subtask, and may work only on that subtask.
@@ -507,10 +589,28 @@ async fn mcp_b17_a_member_of_their_own_records_changes_no_more_than_on_the_web(
             json!({"entity_type": "task", "entity_id": parent.id, "body": "Hi"}),
             "forbidden",
         ),
+        // Mentioned participant may edit a note's content, but not its metadata.
+        (
+            "notes_update",
+            json!({"id": shared_note.id, "revision": shared_note.revision, "title": "Renamed"}),
+            "forbidden",
+        ),
     ] {
         let refusal = claude.refusal(tool, arguments).await;
         assert_eq!(refusal["code"], code, "{tool}: {refusal}");
     }
+    // Mentioned participant can edit content-only on the shared note.
+    let updated_shared = claude
+        .reads(
+            "notes_update",
+            json!({"id": shared_note.id, "revision": shared_note.revision, "content": "With @Noura\n\nUpdated"}),
+        )
+        .await;
+    assert_eq!(updated_shared["revision"], shared_note.revision + 1);
+    assert_eq!(
+        shared_note.fresh().await?.unwrap().content.as_deref(),
+        Some("With @Noura\n\nUpdated")
+    );
     claude
         .reads("tasks_complete", json!({"id": mine.id, "revision": mine.revision}))
         .await;
@@ -603,6 +703,69 @@ async fn mcp_b20_the_server_can_allow_only_reading(app: Application) -> laravel:
         .assert_inertia()
         .equals("connections.0.writes", false);
 
+    // Consent page under MCP_READ_ONLY omits write scope, and approving a stale session strips enan.write too.
+    let client = OAuthClient::query().first_or_fail().await?;
+    let query = form_urlencoded::Serializer::new(String::new())
+        .extend_pairs([
+            ("client_id", client.id.to_string().as_str()),
+            ("redirect_uri", "https://claude.ai/api/mcp/auth_callback"),
+            ("response_type", "code"),
+            ("code_challenge", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"),
+            ("code_challenge_method", "S256"),
+            ("scope", "enan.read enan.write offline_access"),
+        ])
+        .finish();
+    app.get(format!("{}?{query}", route!(oauth_consents::show)?))
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("consent.can_write", false);
+
+    let stale_consent = json!({
+        "handle": "asked", "client_id": client.id, "redirect_uri": "https://claude.ai/api/mcp/auth_callback",
+        "code_challenge": "x", "scopes": ["enan.read", "enan.write", "offline_access"], "state": null,
+    });
+    app.post(route!(oauth_consents::store)?)
+        .acting_as(&user)
+        .with_session(json!({"oauth": {"consent": stale_consent}}))
+        .form([("handle", "asked"), ("decision", "allow")])
+        .await
+        .assert_status(302);
+    let newest = OAuthGrant::query()
+        .order_by(OAuthGrant::id.desc())
+        .first_or_fail()
+        .await?;
+    assert_eq!(newest.scopes.0, ["enan.read", "offline_access"]);
+
+    Ok(())
+}
+
+#[laravel::test(app = with_connector)]
+async fn mcp_b18_writes_dispatch_domain_events_as_the_pages_do(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let claude = Claude::of(&app, &user).await?;
+    let person = create!(Person::factory().named("Tariq") { is_assignable: true }).await?;
+    let task = Task::factory().create().await?;
+    let events = event::fake();
+
+    claude
+        .reads("tasks_create", json!({"title": "Assigned", "owner_id": person.id}))
+        .await;
+    claude
+        .reads("notes_create", json!({"title": "Minutes", "content": "See @Tariq"}))
+        .await;
+    claude
+        .reads(
+            "comments_add",
+            json!({"entity_type": "task", "entity_id": task.id, "body": "Ping @Tariq"}),
+        )
+        .await;
+
+    events.assert_dispatched_where::<TaskAssigned>(|ev| ev.owner_id == person.id && ev.actor_id == user.id);
+    events.assert_dispatched_where::<NoteMentioned>(|ev| ev.person_ids == [person.id] && ev.actor_id == user.id);
+    events.assert_dispatched_where::<CommentMentioned>(|ev| ev.person_ids == [person.id] && ev.actor_id == user.id);
+
     Ok(())
 }
 
@@ -611,11 +774,27 @@ async fn mcp_b21_the_audit_log_names_the_app_a_change_came_through(app: Applicat
     let admin = User::factory().admin().create().await?;
     let claude = Claude::of(&app, &admin).await?;
     let task = Task::factory().create().await?;
+    let note = Note::factory().create().await?;
+    let kpi = Kpi::factory().create().await?;
 
-    claude
+    let updated = claude
         .reads(
             "tasks_update",
             json!({"id": task.id, "revision": task.revision, "title": "By Claude"}),
+        )
+        .await;
+    let completed = claude.reads("tasks_complete", updated).await;
+    claude.reads("tasks_reopen", completed).await;
+    claude
+        .reads(
+            "notes_update",
+            json!({"id": note.id, "revision": note.revision, "title": "Note by Claude"}),
+        )
+        .await;
+    claude
+        .reads(
+            "kpi_readings_add",
+            json!({"kpi_id": kpi.id, "reading_date": "2026-01-15", "value": 10}),
         )
         .await;
     let task = task.fresh().await?.unwrap();
@@ -627,7 +806,17 @@ async fn mcp_b21_the_audit_log_names_the_app_a_change_came_through(app: Applicat
 
     let entries = AuditEntry::query().order_by(AuditEntry::id.asc()).get().await?;
     let via: Vec<Option<&str>> = entries.iter().map(|entry| entry.via.as_deref()).collect();
-    assert_eq!(via, [Some("Claude"), None]);
+    assert_eq!(
+        via,
+        [
+            Some("Claude"),
+            Some("Claude"),
+            Some("Claude"),
+            Some("Claude"),
+            Some("Claude"),
+            None,
+        ]
+    );
     assert!(entries.iter().all(|entry| entry.actor_id == Some(admin.id)));
 
     // The name is the entry's own, so it stays when the connection is gone.

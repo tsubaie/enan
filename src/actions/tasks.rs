@@ -2,18 +2,18 @@ use laravel::auth::Authorizable;
 use laravel::db::{self, Builder, Condition};
 use laravel::model::create;
 use laravel::pagination::Paginator;
-use laravel::prelude::Dates;
+use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::task;
 use laravel::time::civil::Date;
 use laravel::time::{Timestamp, ToSpan};
-use laravel::validation::Sometimes;
+use laravel::validation::{Sometimes, invalid};
 use serde::Serialize;
 
-use crate::actions::committees::CommitteeChoice;
+use crate::actions::committees::{self, CommitteeChoice};
 use crate::actions::{audit, comments};
 use crate::events::TaskAssigned;
-use crate::models::{Committee, Note, Person, Task, TaskPolicy, TaskPriority, TaskStatus, User, ViewerScope};
+use crate::models::{Note, NotePolicy, Person, Task, TaskPolicy, TaskPriority, TaskStatus, User, ViewerScope};
 use crate::support::tasks::{
     Band, TaskSort, TaskView, band_of, normalize, overdue_before, past_cutoff, search_text, today,
 };
@@ -29,6 +29,41 @@ pub use subtasks::{Grouping, Progress, Subtask, group, promote, reorder};
 const PAGE: u64 = 20;
 
 const COMPLETED_DAYS: i64 = 90;
+
+#[laravel::query]
+pub struct TaskFilters {
+    pub view: Option<TaskView>,
+    #[validate(max_length(200))]
+    pub q: Option<String>,
+    pub sort: Option<TaskSort>,
+    pub priority: Option<TaskPriority>,
+    pub due: Option<Date>,
+    pub owner: Option<Uuid>,
+    pub committee: Option<Uuid>,
+    pub panel: Option<Uuid>,
+}
+
+impl TaskFilters {
+    pub fn query(&self, default_view: TaskView, viewer: Option<ViewerScope>) -> TaskQuery {
+        TaskQuery {
+            view: self.view.unwrap_or(default_view),
+            search: self.q.clone(),
+            sort: self.sort,
+            priority: self.priority,
+            due: self.due,
+            owner: self.owner,
+            committee: self.committee,
+            viewer,
+        }
+    }
+}
+
+#[laravel::input]
+#[validate(authorize(TaskPolicy::view, route))]
+pub struct AtRevision {
+    #[validate(required)]
+    pub revision: i64,
+}
 
 #[derive(Clone, Debug)]
 pub struct TaskQuery {
@@ -89,11 +124,9 @@ pub struct NewTask {
     /// TASKS-B10: only someone who can be given tasks.
     #[validate(exists(Person::id, filter = Person::assignable()))]
     pub owner_id: Option<Uuid>,
-    /// COMM-B03: only a committee that is active takes new work.
-    #[validate(exists(Committee::id, filter = Committee::active()))]
+    /// COMM-B03, ACCESS-I05: checked in `add` after visibility so hidden and missing IDs match.
     pub committee_id: Option<Uuid>,
-    /// NOTES-I05: the note the task comes out of.
-    #[validate(exists(Note::id, filter = Note::live()))]
+    /// NOTES-I05, ACCESS-I05: checked in `add` after visibility so hidden and missing IDs match.
     pub source_note_id: Option<Uuid>,
 }
 
@@ -111,7 +144,6 @@ pub struct EditTask {
     pub due_date: Sometimes<Option<Date>>,
     #[validate(exists(Person::id, filter = Person::assignable()))]
     pub owner_id: Sometimes<Option<Uuid>>,
-    #[validate(exists(Committee::id))]
     pub committee_id: Sometimes<Option<Uuid>>,
 }
 
@@ -485,6 +517,98 @@ pub async fn detail(mut task: Task, viewer: &User, can_comment: bool) -> laravel
         deleted_op_id,
         row,
     })
+}
+
+pub async fn open_record(user: &User, panel: Option<Uuid>) -> laravel::Result<Option<TaskDetail>> {
+    let Some(id) = panel else {
+        return Ok(None);
+    };
+    let Some(task) = Task::find(id).await? else {
+        return Ok(None);
+    };
+
+    if !user.can(TaskPolicy::view, &task).await? {
+        return Ok(None);
+    }
+
+    let can_comment = user.can(TaskPolicy::comment, &task).await?;
+
+    detail(task, user, can_comment).await.map(Some)
+}
+
+/// Authorized task creation shared by the web handler and the MCP connector (MCP-B18).
+pub async fn add(user: &User, input: NewTask) -> laravel::Result<Task> {
+    user.authorize(TaskPolicy::create, ()).await?;
+
+    if let Some(parent_id) = input.parent_id {
+        match Task::find(parent_id).await? {
+            Some(parent) => user.authorize(TaskPolicy::work, &parent).await?,
+            None if !user.sees_all() => laravel::abort!(404),
+            None => {}
+        }
+    }
+    if let Some(committee_id) = input.committee_id {
+        committees::authorize_work(user, committee_id).await?;
+    }
+    if let Some(note_id) = input.source_note_id {
+        match Note::find(note_id).await? {
+            Some(note) => {
+                user.authorize(NotePolicy::update, &note).await?;
+                if note.deleted_at.is_some() {
+                    invalid!(source_note_id => "The selected source_note_id is invalid.");
+                }
+            }
+            None if !user.sees_all() => laravel::abort!(404),
+            None => invalid!(source_note_id => "The selected source_note_id is invalid."),
+        }
+    }
+
+    let Some(task) = create(user, input).await? else {
+        invalid!(parent_id => "rule_violation");
+    };
+
+    Ok(task)
+}
+
+/// Authorized task update shared by the web handler and the MCP connector (MCP-B18).
+pub async fn change(user: &User, task: &Task, input: EditTask) -> laravel::Result<()> {
+    user.authorize(TaskPolicy::update, task).await?;
+
+    if let Some(Some(committee_id)) = input.committee_id.present()
+        && Some(*committee_id) != task.committee_id
+    {
+        committees::authorize_work(user, *committee_id).await?;
+    }
+
+    settle(update(user, task, input).await?)
+}
+
+/// Authorized completion shared by the web handler and the MCP connector (MCP-B18).
+pub async fn complete_for(
+    user: &User,
+    task: &Task,
+    revision: i64,
+    op: Uuid,
+    force: bool,
+) -> laravel::Result<Completion> {
+    user.authorize(TaskPolicy::work, task).await?;
+
+    complete(user, task, revision, op, force).await
+}
+
+/// Authorized reopening shared by the web handler and the MCP connector (MCP-B18).
+pub async fn reopen_for(user: &User, task: &Task, revision: i64) -> laravel::Result<()> {
+    user.authorize(TaskPolicy::work, task).await?;
+
+    settle(reopen(user, task, revision).await?)
+}
+
+pub fn settle(write: Write) -> laravel::Result<()> {
+    match write {
+        Write::Done => Ok(()),
+        Write::Stale => invalid!(revision => "conflict"),
+        Write::Refused => invalid!(status => "rule_violation"),
+    }
 }
 
 pub async fn create(user: &User, input: NewTask) -> laravel::Result<Option<Task>> {

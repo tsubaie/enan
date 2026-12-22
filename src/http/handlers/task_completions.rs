@@ -31,9 +31,7 @@ pub async fn store(
     task: Task,
     Valid(input): Valid<CompleteTask>,
 ) -> laravel::Result<Redirect> {
-    user.authorize(TaskPolicy::work, &task).await?;
-
-    match actions::tasks::complete(&user, &task, input.revision, input.op, input.force).await? {
+    match actions::tasks::complete_for(&user, &task, input.revision, input.op, input.force).await? {
         Completion::Done => Ok(Redirect::back()),
         Completion::Stale => invalid!(revision => "conflict"),
         Completion::OpenSubtasks(open) => {

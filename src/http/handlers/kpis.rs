@@ -5,8 +5,8 @@ use serde::Serialize;
 
 use super::people::saved;
 use crate::actions;
-use crate::actions::kpis::{EditKpi, KpiDetail, KpiQuery, Named, NewKpi};
-use crate::models::{Kpi, KpiPolicy, ObjectivePolicy, User, ViewerScope};
+use crate::actions::kpis::{EditKpi, KpiFilters, NewKpi};
+use crate::models::{Kpi, KpiPolicy, ObjectivePolicy, User};
 use crate::support::kpis::{Compare, KpiSort, KpiView};
 use crate::support::locale::Locale;
 use crate::support::tasks::today;
@@ -18,39 +18,6 @@ pub struct DeleteKpi {
     pub revision: i64,
     #[validate(required)]
     pub op: Uuid,
-}
-
-#[laravel::query]
-pub struct KpiFilters {
-    view: Option<KpiView>,
-    #[validate(max_length(200))]
-    q: Option<String>,
-    sort: Option<KpiSort>,
-    /// An objective's id, or `none` for the KPIs filed under no objective.
-    #[validate(max_length(40))]
-    objective: Option<String>,
-    #[validate(max_length(100))]
-    category: Option<String>,
-    /// A person's id, or `none` for the KPIs nobody owns.
-    #[validate(max_length(40))]
-    owner: Option<String>,
-    period: Option<Compare>,
-    panel: Option<Uuid>,
-}
-
-impl KpiFilters {
-    pub fn query(&self, viewer: Option<ViewerScope>) -> KpiQuery {
-        KpiQuery {
-            view: self.view.unwrap_or_default(),
-            search: self.q.clone(),
-            sort: self.sort,
-            objective: Named::parse(self.objective.as_deref()),
-            category: self.category.clone(),
-            owner: Named::parse(self.owner.as_deref()),
-            period: self.period,
-            viewer,
-        }
-    }
 }
 
 #[derive(Serialize)]
@@ -93,7 +60,7 @@ pub async fn index(
             kpis => inertia::scroll_with(async move || actions::kpis::list(&query, None).await),
             counts => inertia::lazy(async move || actions::kpis::counts(&counted).await),
             filters => applied,
-            detail => inertia::lazy(async move || open_record(&user, filters.panel).await),
+            detail => inertia::lazy(async move || actions::kpis::open_record(&user, filters.panel).await),
             objectives => inertia::lazy(actions::objectives::options),
             categories => inertia::lazy(async move || actions::kpis::categories(viewer).await),
             assignees => inertia::lazy(actions::people::assignable),
@@ -103,23 +70,6 @@ pub async fn index(
             messages => Locale::of(&request).messages(&["common", "kpis", "tasks", "errors"]),
         },
     ))
-}
-
-pub async fn open_record(user: &User, panel: Option<Uuid>) -> laravel::Result<Option<KpiDetail>> {
-    let Some(id) = panel else {
-        return Ok(None);
-    };
-    let Some(kpi) = Kpi::find(id).await? else {
-        return Ok(None);
-    };
-
-    if !user.can(KpiPolicy::view, &kpi).await? {
-        return Ok(None);
-    }
-
-    let can_comment = user.can(KpiPolicy::comment, &kpi).await?;
-
-    actions::kpis::detail(kpi, user, can_comment).await.map(Some)
 }
 
 pub async fn store(user: Authenticated<User>, Valid(input): Valid<NewKpi>) -> laravel::Result<Redirect> {

@@ -92,7 +92,7 @@ pub async fn register(
             )));
         }
         OAuthClient::query()
-            .filter(OAuthClient::id.is_in(&oldest))
+            .filter(OAuthClient::id.is_in(&oldest) & !OAuthClient::grants.exists())
             .delete()
             .await?;
     }

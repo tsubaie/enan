@@ -1,13 +1,28 @@
 use laravel::db::{self, Condition};
 use laravel::model::{Relation, create};
+use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde::Serialize;
 
 use crate::config::workspace::Workspace;
 use crate::events::CommentMentioned;
-use crate::models::{Comment, CommentLike, NotificationSubject, User};
+use crate::models::{
+    Comment, CommentLike, Kpi, KpiPolicy, NotificationSubject, Person, PersonPolicy, Task, TaskPolicy, User,
+};
 use crate::support::notes::{MentionTarget, mentioned};
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct NewComment {
+    /// The kind of record the comment sits on, as the comments table names it: `task`, `person`, `kpi`.
+    #[validate(required, max_length(50))]
+    pub entity_type: String,
+    #[validate(required)]
+    pub entity_id: Uuid,
+    #[validate(required, max_length(1000))]
+    pub body: String,
+}
 
 #[derive(Debug, Serialize)]
 pub struct Author {
@@ -28,13 +43,38 @@ pub struct Posted {
     pub can_delete: bool,
 }
 
-pub async fn add(user: &User, entity_type: String, entity_id: Uuid, body: String) -> laravel::Result<()> {
-    let mentions = mentions(&entity_type, &body).await?;
+/// The record a comment sits on must exist, be of a kind that takes comments, and let this member comment.
+pub async fn commentable(user: &User, kind: &str, id: Uuid) -> laravel::Result<()> {
+    match kind {
+        "task" => {
+            let task = Task::find(id).await?.or_abort(404)?;
+
+            user.authorize(TaskPolicy::comment, &task).await
+        }
+        "person" => {
+            let person = Person::find(id).await?.or_abort(404)?;
+
+            user.authorize(PersonPolicy::comment, &person).await
+        }
+        "kpi" => {
+            let kpi = Kpi::find(id).await?.or_abort(404)?;
+
+            user.authorize(KpiPolicy::comment, &kpi).await
+        }
+        _ => laravel::abort!(404),
+    }
+}
+
+/// Authorized comment creation shared by the web handler and the MCP connector (MCP-B18).
+pub async fn add(user: &User, input: NewComment) -> laravel::Result<()> {
+    commentable(user, &input.entity_type, input.entity_id).await?;
+
+    let mentions = mentions(&input.entity_type, &input.body).await?;
 
     create!(Comment {
-        entity_type,
-        entity_id,
-        body,
+        entity_type: input.entity_type,
+        entity_id: input.entity_id,
+        body: input.body,
         created_by: user.id,
     })
     .await?;
@@ -42,7 +82,7 @@ pub async fn add(user: &User, entity_type: String, entity_id: Uuid, body: String
     if let Some((subject_type, person_ids)) = mentions {
         CommentMentioned {
             subject_type,
-            subject_id: entity_id,
+            subject_id: input.entity_id,
             person_ids,
             actor_id: user.id,
         }

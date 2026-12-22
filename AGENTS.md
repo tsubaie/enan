@@ -10,7 +10,7 @@ This is a full-stack Laravel for Rust application with an Inertia + React + Type
 - `src/http/middleware/` — Application middleware (including `HandleInertiaRequests`).
 - `src/actions/` — A module's business rules, as plain async functions grouped by domain (`actions::tasks::complete`, `actions::login_codes::send`). Handlers authorize, validate, call one action, and return a page or a redirect.
 - `src/services/` — Container services and API clients, created when the first one is needed. There is no service trait per module: the framework skills ask for direct model queries and plain action functions.
-- `src/mcp/` — The Claude connector: the MCP server, its bearer-token guard and its tools. A tool reuses the matching page's filters, `open_record` and actions; it has no rules of its own.
+- `src/mcp/` — The Claude connector: the MCP server, its bearer-token guard and its tools. A tool reuses each domain's filters, `open_record` and actions under `src/actions/`; it has no rules of its own.
 - `src/jobs/` — Queued jobs.
 - `src/mail/` — Mailables.
 - `src/models/` — Database models and factories.

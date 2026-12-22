@@ -9,11 +9,12 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
 use crate::actions;
-use crate::actions::kpis::Named;
-use crate::actions::search::MIN_QUERY_LENGTH;
-use crate::actions::tasks::{Completion, EditTask};
-use crate::http::handlers::task_reopenings::ReopenTask;
-use crate::http::handlers::{comments, committees, kpi_readings, kpis, notes, people, search, tasks};
+use crate::actions::committees::CommitteeFilters;
+use crate::actions::kpis::{KpiFilters, Named, NewReading};
+use crate::actions::notes::NoteFilters;
+use crate::actions::people::PersonFilters;
+use crate::actions::search::{MIN_QUERY_LENGTH, SearchQuery};
+use crate::actions::tasks::{AtRevision, Completion, EditTask, TaskFilters};
 use crate::models::{
     CommitteePolicy, CommitteeScope, Kpi, KpiPolicy, Note, NotePolicy, NoteType, PersonPolicy, Task, TaskPolicy,
     TaskPriority, TaskStatus, User,
@@ -429,7 +430,7 @@ pub async fn call(tool: &Tool, user: &User, mut arguments: Map<String, Value>) -
                     "query: must have at least {MIN_QUERY_LENGTH} letters."
                 )));
             }
-            let found: search::SearchQuery = parsed(arguments).await?;
+            let found: SearchQuery = parsed(arguments).await?;
 
             shown(found.run(user).await?)
         }
@@ -441,51 +442,57 @@ pub async fn call(tool: &Tool, user: &User, mut arguments: Map<String, Value>) -
             Ok(home)
         }
         "tasks_list" => {
-            let (filters, page) = listing::<tasks::TaskFilters>(arguments).await?;
+            let (filters, page) = listing::<TaskFilters>(arguments).await?;
             user.authorize(TaskPolicy::view_any, ()).await?;
 
             let default_view = actions::tasks::default_view(viewer).await?;
 
             rows(actions::tasks::list(&filters.query(default_view, viewer), page).await?)
         }
-        "tasks_get" => record(tasks::open_record(user, Some(taken_id(&mut arguments, "id")?)).await?),
+        "tasks_get" => record(actions::tasks::open_record(user, Some(taken_id(&mut arguments, "id")?)).await?),
         "notes_list" => {
-            let (filters, page) = listing::<notes::NoteFilters>(arguments).await?;
+            let (filters, page) = listing::<NoteFilters>(arguments).await?;
             user.authorize(NotePolicy::view_any, ()).await?;
 
             rows(actions::notes::list(&filters.query(viewer), page).await?)
         }
-        "notes_get" => record(notes::open_record(user, Some(taken_id(&mut arguments, "id")?)).await?),
+        "notes_get" => record(actions::notes::open_record(user, Some(taken_id(&mut arguments, "id")?)).await?),
         "committees_list" => {
-            let (filters, page) = listing::<committees::CommitteeFilters>(arguments).await?;
+            let (filters, page) = listing::<CommitteeFilters>(arguments).await?;
             user.authorize(CommitteePolicy::view_any, ()).await?;
 
             rows(actions::committees::list(&filters.query(viewer), page).await?)
         }
-        "committees_get" => record(committees::open_record(user, Some(taken_id(&mut arguments, "id")?)).await?),
+        "committees_get" => {
+            record(actions::committees::open_record(user, Some(taken_id(&mut arguments, "id")?)).await?)
+        }
         "kpis_list" => {
             // The page takes one it cannot read as no filter, which here would answer with every KPI.
             for name in ["objective_id", "owner_id"] {
-                let given = arguments.get(name).and_then(Value::as_str);
+                let given = arguments
+                    .get(name)
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty());
                 if given.is_some() && Named::parse(given).is_none() {
                     return Err(invalid(format!("{name}: must be an id or `none`.")));
                 }
             }
-            let (filters, page) = listing::<kpis::KpiFilters>(arguments).await?;
+            let (filters, page) = listing::<KpiFilters>(arguments).await?;
             user.authorize(KpiPolicy::view_any, ()).await?;
 
             rows(actions::kpis::list(&filters.query(viewer), page).await?)
         }
-        "kpis_get" => record(kpis::open_record(user, Some(taken_id(&mut arguments, "id")?)).await?),
+        "kpis_get" => record(actions::kpis::open_record(user, Some(taken_id(&mut arguments, "id")?)).await?),
         "people_list" => {
-            let (filters, page) = listing::<people::PersonFilters>(arguments).await?;
+            let (filters, page) = listing::<PersonFilters>(arguments).await?;
             user.authorize(PersonPolicy::view_any, ()).await?;
 
             rows(actions::people::list(&filters.query(viewer), page).await?)
         }
-        "people_get" => record(people::open_record(user, Some(taken_id(&mut arguments, "id")?)).await?),
+        "people_get" => record(actions::people::open_record(user, Some(taken_id(&mut arguments, "id")?)).await?),
         "tasks_create" => {
-            let task = tasks::add(user, checked(given(arguments)).await?).await?;
+            let task = actions::tasks::add(user, checked(given(arguments)).await?).await?;
 
             Ok(saved(task.id, task.revision))
         }
@@ -493,16 +500,15 @@ pub async fn call(tool: &Tool, user: &User, mut arguments: Map<String, Value>) -
             let task = opened_task(user, taken_id(&mut arguments, "id")?).await?;
             let input: EditTask = checked(arguments).await?;
             let revision = input.revision;
-            tasks::change(user, &task, input).await?;
+            actions::tasks::change(user, &task, input).await?;
 
             Ok(saved(task.id, revision + 1))
         }
         "tasks_complete" => {
             let task = opened_task(user, taken_id(&mut arguments, "id")?).await?;
-            let ReopenTask { revision } = checked(arguments).await?;
-            user.authorize(TaskPolicy::work, &task).await?;
+            let AtRevision { revision } = checked(arguments).await?;
 
-            match actions::tasks::complete(user, &task, revision, str::uuid7(), false).await? {
+            match actions::tasks::complete_for(user, &task, revision, str::uuid7(), false).await? {
                 Completion::Done => Ok(saved(task.id, revision + 1)),
                 Completion::Stale => Err(ToolError::Refused(Refusal::new("conflict", explained("conflict")))),
                 Completion::OpenSubtasks(open) => Err(invalid(format!(
@@ -512,33 +518,34 @@ pub async fn call(tool: &Tool, user: &User, mut arguments: Map<String, Value>) -
         }
         "tasks_reopen" => {
             let task = opened_task(user, taken_id(&mut arguments, "id")?).await?;
-            let ReopenTask { revision } = checked(arguments).await?;
-            user.authorize(TaskPolicy::work, &task).await?;
-            tasks::settle(actions::tasks::reopen(user, &task, revision).await?)?;
+            let AtRevision { revision } = checked(arguments).await?;
+            actions::tasks::reopen_for(user, &task, revision).await?;
 
             Ok(saved(task.id, revision + 1))
         }
         "notes_create" => {
-            let note = notes::add(user, checked(given(arguments)).await?).await?;
+            let note = actions::notes::add(user, checked(given(arguments)).await?).await?;
 
             Ok(saved(note.id, note.revision))
         }
         "notes_update" => {
             let note = Note::find_or_fail(taken_id(&mut arguments, "id")?).await?;
             user.authorize(NotePolicy::view, &note).await?;
-            let revision = notes::change(user, &note, checked(arguments).await?).await?;
+            let revision = actions::notes::change(user, &note, checked(arguments).await?).await?;
 
             Ok(saved(note.id, revision))
         }
         "kpi_readings_add" => {
             let kpi = Kpi::find_or_fail(taken_id(&mut arguments, "kpi_id")?).await?;
             user.authorize(KpiPolicy::view, &kpi).await?;
-            kpi_readings::add(user, &kpi, checked(arguments).await?).await?;
+            let mut input: NewReading = checked(arguments).await?;
+            input.overwrite = false;
+            actions::kpis::record_reading(user, &kpi, input).await?;
 
             Ok(json!({"saved": true}))
         }
         "comments_add" => {
-            comments::add(user, checked(arguments).await?).await?;
+            actions::comments::add(user, checked(arguments).await?).await?;
 
             Ok(json!({"saved": true}))
         }

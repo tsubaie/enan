@@ -5,4 +5,4 @@ mod server;
 mod tools;
 
 pub use bearer::Bearer;
-pub use server::service;
+pub use server::McpServer;

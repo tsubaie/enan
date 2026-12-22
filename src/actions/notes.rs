@@ -6,14 +6,14 @@ use laravel::str::Uuid;
 use laravel::task;
 use laravel::time::civil::Date;
 use laravel::time::{Timestamp, ToSpan};
-use laravel::validation::Sometimes;
+use laravel::validation::{Sometimes, invalid};
 use serde::Serialize;
 
 use crate::actions::audit;
-use crate::actions::committees::CommitteeChoice;
+use crate::actions::committees::{self, CommitteeChoice};
 use crate::actions::people::{Assignee, TagCount, distinct};
 use crate::events::NoteMentioned;
-use crate::models::{Committee, Note, NotePolicy, NoteType, Person, Task, User, ViewerScope};
+use crate::models::{Note, NotePolicy, NoteType, Person, Task, User, ViewerScope};
 use crate::support::export::{Document, Format};
 use crate::support::markdown;
 use crate::support::notes::{Band, MentionTarget, NoteSort, NoteView, band_of, mentioned, search_text};
@@ -26,6 +26,35 @@ const PAGE: u64 = 20;
 
 /// NOTES-I03.
 pub const TAG_LIMIT: usize = 5;
+
+#[laravel::query]
+pub struct NoteFilters {
+    pub view: Option<NoteView>,
+    pub sort: Option<NoteSort>,
+    #[validate(max_length(200))]
+    pub q: Option<String>,
+    pub note_type: Option<NoteType>,
+    #[validate(max_length(50))]
+    pub tag: Option<String>,
+    pub person: Option<Uuid>,
+    pub committee: Option<Uuid>,
+    pub panel: Option<Uuid>,
+}
+
+impl NoteFilters {
+    pub fn query(&self, viewer: Option<ViewerScope>) -> NoteQuery {
+        NoteQuery {
+            view: self.view.unwrap_or_default(),
+            sort: self.sort,
+            search: self.q.clone(),
+            note_type: self.note_type,
+            tag: self.tag.clone(),
+            person: self.person,
+            committee: self.committee,
+            viewer,
+        }
+    }
+}
 
 #[derive(Clone, Debug, Default)]
 pub struct NoteQuery {
@@ -65,8 +94,7 @@ pub struct NewNote {
     /// NOTES-B01: the workspace's today when the form leaves it out.
     #[fill(skip)]
     pub note_date: Option<Date>,
-    /// COMM-B03: only a committee that is active takes new work.
-    #[validate(exists(Committee::id, filter = Committee::active()))]
+    /// COMM-B03, ACCESS-I05: checked in `add` after visibility so hidden and missing IDs match.
     pub committee_id: Option<Uuid>,
 }
 
@@ -82,7 +110,6 @@ pub struct EditNote {
     pub content: Sometimes<Option<String>>,
     pub note_type: Sometimes<Option<NoteType>>,
     pub note_date: Sometimes<Date>,
-    #[validate(exists(Committee::id))]
     pub committee_id: Sometimes<Option<Uuid>>,
     #[fill(skip)]
     // The limit is checked against the note (`over_tagged`): one saved with more, when ten were
@@ -355,7 +382,58 @@ fn file_stem(title: &str) -> String {
     }
 }
 
-pub async fn create(user: &User, input: NewNote) -> laravel::Result<Note> {
+pub async fn open_record(user: &User, panel: Option<Uuid>) -> laravel::Result<Option<NoteDetail>> {
+    let Some(id) = panel else {
+        return Ok(None);
+    };
+    let Some(note) = Note::find(id).await? else {
+        return Ok(None);
+    };
+
+    if !user.can(NotePolicy::view, &note).await? {
+        return Ok(None);
+    }
+
+    detail(note, user).await.map(Some)
+}
+
+/// Authorized note creation shared by the web handler and the MCP connector (MCP-B18).
+pub async fn add(user: &User, input: NewNote) -> laravel::Result<Note> {
+    user.authorize(NotePolicy::create, ()).await?;
+
+    if let Some(committee_id) = input.committee_id {
+        committees::authorize_work(user, committee_id).await?;
+    }
+
+    create(user, input).await
+}
+
+/// Authorized note update shared by the web handler and the MCP connector (MCP-B18).
+pub async fn change(user: &User, note: &Note, input: EditNote) -> laravel::Result<i64> {
+    if input.content_only() {
+        user.authorize(NotePolicy::update_content, note).await?;
+    } else {
+        user.authorize(NotePolicy::update, note).await?;
+    }
+
+    if let Some(Some(committee_id)) = input.committee_id.present()
+        && Some(*committee_id) != note.committee_id
+    {
+        committees::authorize_work(user, *committee_id).await?;
+    }
+
+    if over_tagged(note, &input) {
+        invalid!(tags => "rule_violation");
+    }
+
+    let Some(revision) = update(user, note, input).await? else {
+        invalid!(revision => "conflict");
+    };
+
+    Ok(revision)
+}
+
+async fn create(user: &User, input: NewNote) -> laravel::Result<Note> {
     let input = NewNote {
         content: input.content.as_deref().and_then(markdown::settle),
         ..input
@@ -422,7 +500,7 @@ pub fn over_tagged(note: &Note, input: &EditNote) -> bool {
 }
 
 /// The revision the editor now holds, or `None` when the note has changed since they loaded it.
-pub async fn update(user: &User, note: &Note, mut input: EditNote) -> laravel::Result<Option<i64>> {
+async fn update(user: &User, note: &Note, mut input: EditNote) -> laravel::Result<Option<i64>> {
     if let Sometimes::Present(content) = &mut input.content {
         *content = content.as_deref().and_then(markdown::settle);
     }
@@ -461,10 +539,11 @@ pub async fn update(user: &User, note: &Note, mut input: EditNote) -> laravel::R
         }
         save = save.tags(tags);
     }
-    // Nothing changed: the note keeps its revision and who last touched it. The editor is told the one
-    // they sent, which may be old: a newer one would let them write over what they have not read.
+    // Nothing changed: keep the revision and audit log quiet, but still refuse stale revisions or trashed notes.
     if changed.is_empty() {
-        return Ok(Some(input.revision));
+        let current = at_revision(note, input.revision).filter(Note::live()).exists().await?;
+
+        return Ok(current.then_some(input.revision));
     }
 
     db::transaction(async |_| {

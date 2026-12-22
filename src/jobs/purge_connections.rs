@@ -6,7 +6,7 @@ use crate::actions::oauth;
 #[derive(Queueable)]
 pub struct PurgeConnections;
 
-#[job(queue = "default", tries = 3, backoff = 1.minutes(), timeout = 2.minutes())]
+#[job(unique, queue = "default", tries = 3, backoff = 1.minutes(), timeout = 2.minutes())]
 impl PurgeConnections {
     pub async fn handle(self) -> laravel::Result<()> {
         oauth::prune_idle().await
