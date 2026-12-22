@@ -14,6 +14,8 @@ pub struct AuditEntry {
     pub reason: Option<String>,
     /// ADMIN-B71: what the change wrote, for the entries that record it. Never a secret.
     pub details: Option<serde_json::Value>,
+    /// MCP-B21: the connected app the member made the change through, by the name it gave itself.
+    pub via: Option<String>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 

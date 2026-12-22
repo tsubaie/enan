@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use laravel::context;
 use laravel::model::create;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
@@ -105,16 +106,31 @@ pub struct Part {
     pub added_by: Option<Uuid>,
 }
 
-pub async fn record(actor: &User, action: &str, subject: Uuid, reason: Option<String>) -> laravel::Result<()> {
+/// MCP-B21: the context value that names the connected app a request came through.
+pub const VIA: &str = "audit.via";
+
+async fn write(
+    actor_id: Option<Uuid>,
+    action: &str,
+    subject: Uuid,
+    reason: Option<String>,
+    details: Option<serde_json::Value>,
+) -> laravel::Result<()> {
     create!(AuditEntry {
-        actor_id: actor.id,
+        actor_id: actor_id,
         action: action,
         subject_id: subject,
         reason: reason,
+        details: details,
+        via: context::get_hidden::<String>(VIA),
     })
     .await?;
 
     Ok(())
+}
+
+pub async fn record(actor: &User, action: &str, subject: Uuid, reason: Option<String>) -> laravel::Result<()> {
+    write(Some(actor.id), action, subject, reason, None).await
 }
 
 /// ADMIN-B71: an entry that keeps what was written, and one made by nobody (a sign-in that failed, the nightly purge).
@@ -124,15 +140,7 @@ pub async fn record_change(
     subject: Uuid,
     details: serde_json::Value,
 ) -> laravel::Result<()> {
-    create!(AuditEntry {
-        actor_id: actor.map(|actor| actor.id),
-        action: action,
-        subject_id: subject,
-        details: details,
-    })
-    .await?;
-
-    Ok(())
+    write(actor.map(|actor| actor.id), action, subject, None, Some(details)).await
 }
 
 pub fn label<T: Serialize>(value: &T) -> Option<String> {
@@ -182,16 +190,7 @@ pub async fn record_diff_with_reason(
     reason: Option<String>,
     changes: Changes,
 ) -> laravel::Result<()> {
-    create!(AuditEntry {
-        actor_id: Some(actor.id),
-        action: action,
-        subject_id: subject,
-        reason: reason,
-        details: changes.into_details(),
-    })
-    .await?;
-
-    Ok(())
+    write(Some(actor.id), action, subject, reason, Some(changes.into_details())).await
 }
 
 pub async fn history(
@@ -298,6 +297,8 @@ pub struct Entry {
     pub id: Uuid,
     pub action: String,
     pub actor: Option<String>,
+    /// MCP-B21: the connected app the change came through.
+    pub via: Option<String>,
     pub at: Timestamp,
     pub reason: Option<String>,
     pub details: Option<serde_json::Value>,
@@ -418,6 +419,7 @@ pub async fn entries(filter: &EntryFilter, zone: &str) -> laravel::Result<(Vec<E
                 .try_loaded()
                 .and_then(Option::as_ref)
                 .map(|user| user.name.clone()),
+            via: entry.via,
             action: entry.action,
             at: entry.created_at,
             reason: entry.reason,

@@ -19,13 +19,23 @@ const address = 'https://enan.example/mcp';
 
 describe('account/Connections', () => {
     it('MCP-B12: lists a connected app and disconnects it', () => {
-        const connection = { id: 'one', name: 'Claude', connected_at: '2026-12-20T10:00:00Z', last_used_at: null };
-        renderWithMessages(<Connections address={address} connections={[connection]} />);
+        const connection = {
+            id: 'one',
+            name: 'Claude',
+            writes: true,
+            connected_at: '2026-12-20T10:00:00Z',
+            last_used_at: null,
+        };
+        const other = { ...connection, id: 'two', name: 'Claude Code', writes: false };
+        renderWithMessages(<Connections address={address} connections={[connection, other]} />);
 
         expect(screen.getByText('Claude')).toBeTruthy();
-        expect(screen.getByText(/Not used yet/)).toBeTruthy();
+        expect(screen.getAllByText(/Not used yet/)).toHaveLength(2);
+        // MCP-B20: what each may do.
+        expect(screen.getByText('Reads and makes changes')).toBeTruthy();
+        expect(screen.getByText('Only reads')).toBeTruthy();
 
-        fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+        fireEvent.click(screen.getAllByRole('button', { name: 'Disconnect' })[0]!);
         expect(posted).toHaveBeenCalledExactlyOnceWith('/account/connections/one', {});
     });
 

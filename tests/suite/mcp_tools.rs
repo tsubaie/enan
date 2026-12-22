@@ -10,16 +10,16 @@ use laravel::testing::prelude::*;
 use laravel::time::civil::date;
 use serde_json::{Value, json};
 
-use crate::mcp_sign_in::{call, connect, with_connector};
+use crate::mcp_sign_in::{call, connect, connect_reading, with_connector};
 
 /// Claude, signed in as a member.
-struct Claude<'a> {
-    app: &'a Application,
-    token: String,
+pub struct Claude<'a> {
+    pub app: &'a Application,
+    pub token: String,
 }
 
 impl<'a> Claude<'a> {
-    async fn of(app: &'a Application, user: &User) -> laravel::Result<Self> {
+    pub async fn of(app: &'a Application, user: &User) -> laravel::Result<Self> {
         let token = connect(user).await?.access_token;
 
         Ok(Self { app, token })
@@ -43,13 +43,13 @@ impl<'a> Claude<'a> {
         }
     }
 
-    async fn reads(&self, tool: &str, arguments: Value) -> Value {
+    pub async fn reads(&self, tool: &str, arguments: Value) -> Value {
         self.call(tool, arguments)
             .await
             .unwrap_or_else(|error| panic!("{tool}: {error}"))
     }
 
-    async fn refusal(&self, tool: &str, arguments: Value) -> Value {
+    pub async fn refusal(&self, tool: &str, arguments: Value) -> Value {
         self.call(tool, arguments).await.expect_err(tool)
     }
 }
@@ -65,7 +65,7 @@ fn titles(list: &Value, name: &str) -> Vec<String> {
 
 #[laravel::test(app = with_connector)]
 async fn mcp_b13_claude_is_told_of_twelve_tools_that_only_read(app: Application) -> laravel::Result<()> {
-    let token = connect(&User::factory().create().await?).await?.access_token;
+    let token = connect_reading(&User::factory().create().await?).await?.access_token;
     let hello = json!({
         "jsonrpc": "2.0", "id": 1, "method": "initialize",
         "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}},

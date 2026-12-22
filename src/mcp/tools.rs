@@ -1,7 +1,8 @@
+use laravel::http::StatusCode;
 use laravel::pagination::Paginator;
 use laravel::prelude::*;
-use laravel::str::Uuid;
-use laravel::validation::{Validate, ValidationError};
+use laravel::str::{self, Uuid};
+use laravel::validation::{InvalidInput, Validate, ValidationError};
 use rmcp::model::{Tool, ToolAnnotations};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -10,9 +11,12 @@ use serde_json::{Map, Value, json};
 use crate::actions;
 use crate::actions::kpis::Named;
 use crate::actions::search::MIN_QUERY_LENGTH;
-use crate::http::handlers::{committees, kpis, notes, people, search, tasks};
+use crate::actions::tasks::{Completion, EditTask};
+use crate::http::handlers::task_reopenings::ReopenTask;
+use crate::http::handlers::{comments, committees, kpi_readings, kpis, notes, people, search, tasks};
 use crate::models::{
-    CommitteePolicy, CommitteeScope, KpiPolicy, NotePolicy, NoteType, PersonPolicy, TaskPolicy, TaskPriority, User,
+    CommitteePolicy, CommitteeScope, Kpi, KpiPolicy, Note, NotePolicy, NoteType, PersonPolicy, Task, TaskPolicy,
+    TaskPriority, TaskStatus, User,
 };
 use crate::support::committees::{CommitteeSort, CommitteeView};
 use crate::support::kpis::{Compare, KpiSort, KpiView};
@@ -77,26 +81,62 @@ pub enum ToolError {
 }
 
 impl From<laravel::Error> for ToolError {
+    /// The refusals of a policy or a page's own check are answers; anything else is a failure.
     fn from(error: laravel::Error) -> Self {
-        Self::Failed(error)
+        if let Some(refused) = error.downcast_ref::<InvalidInput>() {
+            return refusal_of(refused);
+        }
+
+        match error.status() {
+            StatusCode::NOT_FOUND => not_found(),
+            StatusCode::FORBIDDEN => Self::Refused(Refusal::new("forbidden", error.to_string())),
+            _ => Self::Failed(error),
+        }
     }
 }
 
 impl From<ValidationError> for ToolError {
     fn from(error: ValidationError) -> Self {
         match error {
-            ValidationError::Invalid(errors) => {
-                let messages: Vec<String> = errors
-                    .errors()
-                    .iter()
-                    .map(|(field, messages)| format!("{}: {}", argument_of(field), messages.join(" ")))
-                    .collect();
-
-                invalid(messages.join(" "))
-            }
-            ValidationError::Failed(error) => Self::Failed(error),
+            ValidationError::Invalid(errors) => refusal_of(&errors),
+            ValidationError::Failed(error) => error.into(),
         }
     }
+}
+
+fn refusal_of(errors: &InvalidInput) -> ToolError {
+    let errors = errors.errors();
+    let messages: Vec<String> = errors
+        .iter()
+        .flat_map(|(field, messages)| messages.iter().map(move |message| (field, message)))
+        .map(|(field, message)| format!("{}: {}", argument_of(field), explained(message)))
+        .collect();
+    let conflict = errors
+        .iter()
+        .any(|(_, messages)| messages.iter().any(|message| message == "conflict"));
+    let code = if conflict { "conflict" } else { "validation" };
+
+    ToolError::Refused(Refusal::new(code, messages.join(" ")))
+}
+
+/// The pages translate these words; Claude is told what they mean.
+fn explained(message: &str) -> &str {
+    match message {
+        "conflict" => {
+            "The record has changed since it was read, or its state does not allow this. Read it again before retrying."
+        }
+        "archived" => "This committee is archived and takes no new work.",
+        "duplicate" => "There is already a reading on this date.",
+        "rule_violation" => "This value is not allowed here.",
+        message => message,
+    }
+}
+
+fn not_found() -> ToolError {
+    ToolError::Refused(Refusal::new(
+        "not_found",
+        "There is no such record, or the member may not see it.",
+    ))
 }
 
 fn invalid(message: impl Into<String>) -> ToolError {
@@ -127,6 +167,24 @@ fn tool(name: &'static str, description: &'static str, properties: Value, requir
     Tool::new(name, description, schema).with_annotations(ToolAnnotations::new().read_only(true).open_world(false))
 }
 
+/// MCP-B18: a tool that changes records. `replaces`: whether it can write over what was there.
+fn change(name: &'static str, description: &'static str, properties: Value, required: &[&str], replaces: bool) -> Tool {
+    tool(name, description, properties, required).with_annotations(
+        ToolAnnotations::new()
+            .read_only(false)
+            .destructive(replaces)
+            .idempotent(false)
+            .open_world(false),
+    )
+}
+
+/// MCP-B20: what the member must have allowed first.
+pub fn changes_records(tool: &Tool) -> bool {
+    tool.annotations
+        .as_ref()
+        .is_none_or(|about| about.read_only_hint != Some(true))
+}
+
 fn list(name: &'static str, description: &'static str, mut filters: Value) -> Tool {
     filters["search"] = json!({"type": "string", "description": "Text to look for"});
     filters["page"] = json!({"type": "integer", "minimum": 1, "description": "1 unless given"});
@@ -146,10 +204,22 @@ fn one_of(values: impl Serialize) -> Value {
     json!({"type": "string", "enum": values})
 }
 
-/// MCP-B13: the tools, as Claude is told of them.
+fn or_null(schema: &Value) -> Value {
+    json!({"anyOf": [schema, {"type": "null"}]})
+}
+
+/// MCP-B13, MCP-B18: the tools, as Claude is told of them.
 pub fn all() -> Vec<Tool> {
     let id_or_none = json!({"type": "string", "description": "An id, or `none`"});
     let text = json!({"type": "string"});
+    let day = json!({"type": "string", "format": "date"});
+    let revision = json!({"type": "integer", "description": "The record's `revision` as last read"});
+    let owner = json!({"type": "string", "format": "uuid", "description": "A person whose `is_assignable` is true"});
+    let statuses: Vec<TaskStatus> = TaskStatus::VARIANTS
+        .iter()
+        .copied()
+        .filter(|status| !status.is_finished())
+        .collect();
 
     vec![
         tool(
@@ -236,11 +306,112 @@ pub fn all() -> Vec<Tool> {
             "people_get",
             "Read one person: contact details, open tasks, recent notes and comments.",
         ),
+        change(
+            "tasks_create",
+            "Create a task, or a subtask when `parent_id` is given.",
+            json!({
+                "title": text,
+                "description": text,
+                "status": one_of(&statuses),
+                "priority": one_of(TaskPriority::VARIANTS),
+                "due_date": day,
+                "owner_id": owner,
+                "committee_id": id(),
+                "parent_id": id(),
+                "source_note_id": {"type": "string", "format": "uuid", "description": "The note the task comes out of"},
+            }),
+            &["title"],
+            false,
+        ),
+        change(
+            "tasks_update",
+            "Change an open task. Only the fields given change; null clears one.",
+            json!({
+                "id": id(),
+                "revision": revision,
+                "title": text,
+                "description": or_null(&text),
+                "status": one_of(&statuses),
+                "priority": or_null(&one_of(TaskPriority::VARIANTS)),
+                "due_date": or_null(&day),
+                "owner_id": or_null(&owner),
+                "committee_id": or_null(&id()),
+            }),
+            &["id", "revision"],
+            true,
+        ),
+        change(
+            "tasks_complete",
+            "Complete a task. Refused while it has open subtasks.",
+            json!({"id": id(), "revision": revision}),
+            &["id", "revision"],
+            false,
+        ),
+        change(
+            "tasks_reopen",
+            "Reopen a completed task as a next action.",
+            json!({"id": id(), "revision": revision}),
+            &["id", "revision"],
+            false,
+        ),
+        change(
+            "notes_create",
+            "Create a note. Its content is Markdown, and its date is today unless given.",
+            json!({
+                "title": text,
+                "content": text,
+                "note_type": one_of(NoteType::VARIANTS),
+                "note_date": day,
+                "committee_id": id(),
+            }),
+            &["title"],
+            false,
+        ),
+        change(
+            "notes_update",
+            "Change a note. Only the fields given change. `content` replaces the whole text and `tags` the whole list: \
+             read the note with `notes_get` first, and keep everything you were not asked to change.",
+            json!({
+                "id": id(),
+                "revision": revision,
+                "title": text,
+                "content": or_null(&text),
+                "note_type": or_null(&one_of(NoteType::VARIANTS)),
+                "note_date": day,
+                "committee_id": or_null(&id()),
+                "tags": {"type": "array", "items": text},
+            }),
+            &["id", "revision"],
+            true,
+        ),
+        change(
+            "kpi_readings_add",
+            "Add a reading to a KPI. Refused when that date already has one.",
+            json!({
+                "kpi_id": id(),
+                "reading_date": day,
+                "value": {"type": "number"},
+                "note": text,
+            }),
+            &["kpi_id", "reading_date", "value"],
+            false,
+        ),
+        change(
+            "comments_add",
+            "Comment on a task, a person or a KPI, in the member's name.",
+            json!({
+                "entity_type": {"type": "string", "enum": ["task", "person", "kpi"]},
+                "entity_id": id(),
+                "body": text,
+            }),
+            &["entity_type", "entity_id", "body"],
+            false,
+        ),
     ]
 }
 
 /// MCP-B16: each tool is the matching page's own filters, policies and actions.
-pub async fn call(tool: &Tool, user: &User, arguments: Map<String, Value>) -> Result<Value, ToolError> {
+pub async fn call(tool: &Tool, user: &User, mut arguments: Map<String, Value>) -> Result<Value, ToolError> {
     let known = tool.input_schema.get("properties").and_then(Value::as_object);
     if let Some(name) = arguments
         .keys()
@@ -277,21 +448,21 @@ pub async fn call(tool: &Tool, user: &User, arguments: Map<String, Value>) -> Re
 
             rows(actions::tasks::list(&filters.query(default_view, viewer), page).await?)
         }
-        "tasks_get" => record(tasks::open_record(user, Some(id_in(&arguments)?)).await?),
+        "tasks_get" => record(tasks::open_record(user, Some(taken_id(&mut arguments, "id")?)).await?),
         "notes_list" => {
             let (filters, page) = listing::<notes::NoteFilters>(arguments).await?;
             user.authorize(NotePolicy::view_any, ()).await?;
 
             rows(actions::notes::list(&filters.query(viewer), page).await?)
         }
-        "notes_get" => record(notes::open_record(user, Some(id_in(&arguments)?)).await?),
+        "notes_get" => record(notes::open_record(user, Some(taken_id(&mut arguments, "id")?)).await?),
         "committees_list" => {
             let (filters, page) = listing::<committees::CommitteeFilters>(arguments).await?;
             user.authorize(CommitteePolicy::view_any, ()).await?;
 
             rows(actions::committees::list(&filters.query(viewer), page).await?)
         }
-        "committees_get" => record(committees::open_record(user, Some(id_in(&arguments)?)).await?),
+        "committees_get" => record(committees::open_record(user, Some(taken_id(&mut arguments, "id")?)).await?),
         "kpis_list" => {
             // The page takes one it cannot read as no filter, which here would answer with every KPI.
             for name in ["objective_id", "owner_id"] {
@@ -305,14 +476,72 @@ pub async fn call(tool: &Tool, user: &User, arguments: Map<String, Value>) -> Re
 
             rows(actions::kpis::list(&filters.query(viewer), page).await?)
         }
-        "kpis_get" => record(kpis::open_record(user, Some(id_in(&arguments)?)).await?),
+        "kpis_get" => record(kpis::open_record(user, Some(taken_id(&mut arguments, "id")?)).await?),
         "people_list" => {
             let (filters, page) = listing::<people::PersonFilters>(arguments).await?;
             user.authorize(PersonPolicy::view_any, ()).await?;
 
             rows(actions::people::list(&filters.query(viewer), page).await?)
         }
-        "people_get" => record(people::open_record(user, Some(id_in(&arguments)?)).await?),
+        "people_get" => record(people::open_record(user, Some(taken_id(&mut arguments, "id")?)).await?),
+        "tasks_create" => {
+            let task = tasks::add(user, checked(given(arguments)).await?).await?;
+
+            Ok(saved(task.id, task.revision))
+        }
+        "tasks_update" => {
+            let task = opened_task(user, taken_id(&mut arguments, "id")?).await?;
+            let input: EditTask = checked(arguments).await?;
+            let revision = input.revision;
+            tasks::change(user, &task, input).await?;
+
+            Ok(saved(task.id, revision + 1))
+        }
+        "tasks_complete" => {
+            let task = opened_task(user, taken_id(&mut arguments, "id")?).await?;
+            let ReopenTask { revision } = checked(arguments).await?;
+            user.authorize(TaskPolicy::work, &task).await?;
+
+            match actions::tasks::complete(user, &task, revision, str::uuid7(), false).await? {
+                Completion::Done => Ok(saved(task.id, revision + 1)),
+                Completion::Stale => Err(ToolError::Refused(Refusal::new("conflict", explained("conflict")))),
+                Completion::OpenSubtasks(open) => Err(invalid(format!(
+                    "{open} of its subtasks are open. Complete them first."
+                ))),
+            }
+        }
+        "tasks_reopen" => {
+            let task = opened_task(user, taken_id(&mut arguments, "id")?).await?;
+            let ReopenTask { revision } = checked(arguments).await?;
+            user.authorize(TaskPolicy::work, &task).await?;
+            tasks::settle(actions::tasks::reopen(user, &task, revision).await?)?;
+
+            Ok(saved(task.id, revision + 1))
+        }
+        "notes_create" => {
+            let note = notes::add(user, checked(given(arguments)).await?).await?;
+
+            Ok(saved(note.id, note.revision))
+        }
+        "notes_update" => {
+            let note = Note::find_or_fail(taken_id(&mut arguments, "id")?).await?;
+            user.authorize(NotePolicy::view, &note).await?;
+            let revision = notes::change(user, &note, checked(arguments).await?).await?;
+
+            Ok(saved(note.id, revision))
+        }
+        "kpi_readings_add" => {
+            let kpi = Kpi::find_or_fail(taken_id(&mut arguments, "kpi_id")?).await?;
+            user.authorize(KpiPolicy::view, &kpi).await?;
+            kpi_readings::add(user, &kpi, checked(arguments).await?).await?;
+
+            Ok(json!({"saved": true}))
+        }
+        "comments_add" => {
+            comments::add(user, checked(arguments).await?).await?;
+
+            Ok(json!({"saved": true}))
+        }
         name => Err(laravel::Error::msg(format!("The tool {name} has no code")).into()),
     }
 }
@@ -327,10 +556,80 @@ async fn parsed<T: DeserializeOwned + Validate + Sync>(arguments: Map<String, Va
             (field.map_or(argument, |(_, field)| (*field).to_owned()), value)
         })
         .collect();
-    let input: T = serde_json::from_value(Value::Object(fields)).map_err(|error| invalid(error.to_string()))?;
+
+    checked(fields).await
+}
+
+/// The rules of the page's own form. Who may do it is for the policies.
+async fn checked<T: DeserializeOwned + Validate + Sync>(fields: Map<String, Value>) -> Result<T, ToolError> {
+    let fields: Map<String, Value> = fields
+        .into_iter()
+        .map(|(name, value)| {
+            let value = cleaned(value, name != "content");
+
+            (name, value)
+        })
+        .collect();
+    let input: T = serde_path_to_error::deserialize(Value::Object(fields)).map_err(|error| {
+        let (path, problem) = (error.path().to_string(), error.inner().to_string());
+        let missing = problem
+            .strip_prefix("missing field `")
+            .and_then(|rest| rest.split('`').next());
+        let field = argument_of(missing.unwrap_or(&path));
+
+        if missing.is_some() || problem.starts_with("invalid type: null") {
+            invalid(format!("{field}: The {field} field is required."))
+        } else if field == "." {
+            invalid(problem)
+        } else {
+            invalid(format!("{field}: {problem}"))
+        }
+    })?;
     input.validate().await?;
 
     Ok(input)
+}
+
+/// What the framework does to a form before it is checked: text is trimmed, except a note's (`app.rs`),
+/// and empty text is null.
+fn cleaned(value: Value, trims: bool) -> Value {
+    match value {
+        Value::String(text) => match if trims { text.trim() } else { text.as_str() } {
+            "" => Value::Null,
+            text => text.into(),
+        },
+        Value::Array(items) => items.into_iter().map(|item| cleaned(item, trims)).collect(),
+        value => value,
+    }
+}
+
+/// For a new record, null, empty and not given are the same.
+fn given(mut arguments: Map<String, Value>) -> Map<String, Value> {
+    arguments.retain(|_, value| !cleaned(value.clone(), true).is_null());
+
+    arguments
+}
+
+fn taken_id(arguments: &mut Map<String, Value>, name: &str) -> Result<Uuid, ToolError> {
+    arguments
+        .remove(name)
+        .as_ref()
+        .and_then(Value::as_str)
+        .and_then(|id| id.parse().ok())
+        .ok_or_else(|| invalid(format!("{name}: must be a record's id.")))
+}
+
+async fn opened_task(user: &User, id: Uuid) -> Result<Task, ToolError> {
+    let task = Task::find_or_fail(id).await?;
+    user.authorize(TaskPolicy::view, &task).await?;
+
+    Ok(task)
+}
+
+/// Enough to make the next change; the rest is a `_get` away. MCP-B19: the revision is worked out from
+/// the one Claude sent. One read back could be someone else's, whose text Claude has not seen.
+fn saved(id: Uuid, revision: i64) -> Value {
+    json!({"id": id, "revision": revision})
 }
 
 async fn listing<T: DeserializeOwned + Validate + Sync>(
@@ -348,22 +647,11 @@ async fn listing<T: DeserializeOwned + Validate + Sync>(
     Ok((parsed(arguments).await?, Some(page)))
 }
 
-fn id_in(arguments: &Map<String, Value>) -> Result<Uuid, ToolError> {
-    arguments
-        .get("id")
-        .and_then(Value::as_str)
-        .and_then(|id| id.parse().ok())
-        .ok_or_else(|| invalid("id: must be a record's id."))
-}
-
 /// MCP-B17: a record the member may not see is answered as one that does not exist.
 fn record(found: Option<impl Serialize>) -> Result<Value, ToolError> {
     match found {
         Some(record) => shown(record),
-        None => Err(ToolError::Refused(Refusal::new(
-            "not_found",
-            "There is no such record, or the member may not see it.",
-        ))),
+        None => Err(not_found()),
     }
 }
 

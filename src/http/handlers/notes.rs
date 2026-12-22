@@ -124,23 +124,29 @@ pub async fn open_record(user: &User, panel: Option<Uuid>) -> laravel::Result<Op
     actions::notes::detail(note, user).await.map(Some)
 }
 
-pub async fn store(user: Authenticated<User>, Valid(input): Valid<NewNote>) -> laravel::Result<Redirect> {
+/// What the page and the connector (MCP-B18) both do with a new note.
+pub async fn add(user: &User, input: NewNote) -> laravel::Result<Note> {
     if let Some(committee_id) = input.committee_id
         && let Some(committee) = Committee::find(committee_id).await?
     {
         user.authorize(CommitteePolicy::view, &committee).await?;
     }
 
-    let note = actions::notes::create(&user, input).await?;
+    actions::notes::create(user, input).await
+}
+
+pub async fn store(user: Authenticated<User>, Valid(input): Valid<NewNote>) -> laravel::Result<Redirect> {
+    let note = add(&user, input).await?;
 
     Ok(redirect!(index).with_query([("panel", note.id.to_string())]))
 }
 
-pub async fn update(user: Authenticated<User>, note: Note, Valid(input): Valid<EditNote>) -> laravel::Result<Redirect> {
+/// What the page and the connector (MCP-B18) both do with an edit.
+pub async fn change(user: &User, note: &Note, input: EditNote) -> laravel::Result<i64> {
     if input.content_only() {
-        user.authorize(NotePolicy::update_content, &note).await?;
+        user.authorize(NotePolicy::update_content, note).await?;
     } else {
-        user.authorize(NotePolicy::update, &note).await?;
+        user.authorize(NotePolicy::update, note).await?;
     }
 
     if let Some(Some(committee_id)) = input.committee_id.present()
@@ -150,14 +156,24 @@ pub async fn update(user: Authenticated<User>, note: Note, Valid(input): Valid<E
         user.authorize(CommitteePolicy::view, &committee).await?;
     }
 
-    if actions::notes::over_tagged(&note, &input) {
+    if actions::notes::over_tagged(note, &input) {
         invalid!(tags => "rule_violation");
     }
     if !actions::committees::takes_work(input.committee_id.present(), note.committee_id).await? {
         invalid!(committee_id => "archived");
     }
 
-    saved(actions::notes::update(&user, &note, input).await?)
+    let Some(revision) = actions::notes::update(user, note, input).await? else {
+        invalid!(revision => "conflict");
+    };
+
+    Ok(revision)
+}
+
+pub async fn update(user: Authenticated<User>, note: Note, Valid(input): Valid<EditNote>) -> laravel::Result<Redirect> {
+    change(&user, &note, input).await?;
+
+    Ok(Redirect::back())
 }
 
 pub async fn destroy(

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use laravel::context::Context;
+use laravel::context::{self, Context};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation, ListToolsResult,
     PaginatedRequestParams, ServerCapabilities, ServerConfig,
@@ -11,13 +11,15 @@ use rmcp::transport::streamable_http_server::session::local::LocalSessionManager
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
 use rmcp::{ErrorData, RoleServer, ServerHandler};
 
+use super::bearer::WRITES;
 use super::tools::{self, ToolError};
 use crate::config::mcp;
 use crate::models::User;
 
 const INSTRUCTIONS: &str = "Enan is an executive office's workspace: tasks, notes, committees, KPIs and people. \
     Results hold only what the signed-in member may see. Lists are paged; `last_page` says how many pages there are. \
-    Use `search` or a list to find a record's id, then the matching `_get` tool to read it in full.";
+    Use `search` or a list to find a record's id, then the matching `_get` tool to read it in full. \
+    To change a record, send the `revision` you read; `conflict` means someone changed it since.";
 
 pub struct Server;
 
@@ -43,6 +45,11 @@ fn from_request<T: Clone + Send + Sync + 'static>(context: &RequestContext<RoleS
         .ok_or_else(|| ErrorData::internal_error("The request has no signed-in member.", None))
 }
 
+/// MCP-B20: read inside the request's context, where the guard left it.
+fn may_write() -> bool {
+    context::get_hidden(WRITES).unwrap_or(false)
+}
+
 impl ServerHandler for Server {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
@@ -53,9 +60,15 @@ impl ServerHandler for Server {
     async fn list_tools(
         &self,
         _: Option<PaginatedRequestParams>,
-        _: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
-        Ok(ListToolsResult::with_all_items(tools::all()))
+        let scope: Context = from_request(&context)?;
+        let writes = scope.scope(async { may_write() }).await;
+        let tools = tools::all()
+            .into_iter()
+            .filter(|tool| writes || !tools::changes_records(tool));
+
+        Ok(ListToolsResult::with_all_items(tools.collect()))
     }
 
     async fn call_tool(
@@ -71,6 +84,14 @@ impl ServerHandler for Server {
         let started = Instant::now();
         let result = scope
             .scope(async {
+                if tools::changes_records(&tool) && !may_write() {
+                    return Err(tools::Refusal::new(
+                        "read_only",
+                        "This connection may only read. The member can connect again and allow changes, \
+                         unless the server allows reading only.",
+                    ));
+                }
+
                 tools::call(&tool, &user, request.arguments.unwrap_or_default())
                     .await
                     .map_err(|error| match error {

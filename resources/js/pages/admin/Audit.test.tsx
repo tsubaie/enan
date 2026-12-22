@@ -119,3 +119,20 @@ test('ADMIN-B71: before and after diffs render for added, edited, and deleted va
     expect(screen.getAllByText('Growth').length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText('Draft').length).toBeGreaterThanOrEqual(1);
 });
+
+test('MCP-B21: a change made through a connected app names it beside the member', () => {
+    renderWithMessages(
+        <AuditList
+            today="2026-12-05"
+            timezone="UTC"
+            entries={[
+                { ...entry, action: 'task.completed', via: 'Claude' },
+                { ...entry, id: '2', action: 'note.archived', via: null },
+            ]}
+        />,
+    );
+    const [through, direct] = screen.getAllByRole('listitem');
+
+    expect(through?.textContent).toContain('Amal · via Claude');
+    expect(direct?.textContent).not.toContain('via');
+});

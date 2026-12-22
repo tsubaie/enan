@@ -23,6 +23,7 @@ test('MCP-B05, MCP-B12: a member connects Claude and disconnects it', async ({ p
 
     await page.goto(`/oauth/authorize?${asked}`);
     await expect(page.getByRole('heading', { name: 'Connect Claude Code to Enan?' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Only reading' })).toBeVisible();
     await page.getByRole('button', { name: 'Allow', exact: true }).click();
 
     await page.waitForURL(`${callback}?*`);
@@ -42,7 +43,7 @@ test('MCP-B05, MCP-B12: a member connects Claude and disconnects it', async ({ p
     await page.goto('/account');
     await page.getByRole('link', { name: 'Connect Claude, or disconnect it' }).click();
     const connection = page.getByRole('listitem').filter({ hasText: 'Claude Code' });
-    await expect(connection).toBeVisible();
+    await expect(connection.getByText('Reads and makes changes')).toBeVisible();
     await connection.getByRole('button', { name: 'Disconnect' }).click();
     await expect(page.getByText('No connected apps yet.')).toBeVisible();
 });

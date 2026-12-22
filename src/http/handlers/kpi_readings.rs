@@ -37,20 +37,17 @@ pub struct EditReading {
     pub note: Sometimes<Option<String>>,
 }
 
-pub async fn store(user: Authenticated<User>, kpi: Kpi, Valid(input): Valid<NewReading>) -> laravel::Result<Redirect> {
-    user.authorize(KpiPolicy::record_reading, &kpi).await?;
+/// What the page and the connector (MCP-B18) both do with a new reading.
+pub async fn add(user: &User, kpi: &Kpi, input: NewReading) -> laravel::Result<()> {
+    user.authorize(KpiPolicy::record_reading, kpi).await?;
 
-    answer(
-        actions::kpis::add_reading(
-            &user,
-            &kpi,
-            input.reading_date,
-            input.value,
-            input.note,
-            input.overwrite,
-        )
-        .await?,
-    )
+    settle(actions::kpis::add_reading(user, kpi, input.reading_date, input.value, input.note, input.overwrite).await?)
+}
+
+pub async fn store(user: Authenticated<User>, kpi: Kpi, Valid(input): Valid<NewReading>) -> laravel::Result<Redirect> {
+    add(&user, &kpi, input).await?;
+
+    Ok(Redirect::back())
 }
 
 pub async fn update(
@@ -87,8 +84,14 @@ async fn held(user: &User, kpi: &Kpi, reading: Uuid) -> laravel::Result<KpiReadi
 }
 
 fn answer(write: ReadingWrite) -> laravel::Result<Redirect> {
+    settle(write)?;
+
+    Ok(Redirect::back())
+}
+
+fn settle(write: ReadingWrite) -> laravel::Result<()> {
     match write {
-        ReadingWrite::Done => Ok(Redirect::back()),
+        ReadingWrite::Done => Ok(()),
         ReadingWrite::Duplicate => invalid!(reading_date => "duplicate"),
         ReadingWrite::Stale => invalid!(revision => "conflict"),
     }

@@ -5,10 +5,17 @@ use laravel::config::Section;
 pub struct Mcp {
     #[env("MCP_ENABLED", default = false)]
     pub enabled: bool,
+    /// MCP-B20: with it on, every connection can only read, whatever its member allowed.
+    #[env("MCP_READ_ONLY", default = false)]
+    pub read_only: bool,
 }
 
 pub fn enabled() -> bool {
     laravel::config().section::<Mcp>().enabled
+}
+
+pub fn writable() -> bool {
+    !laravel::config().section::<Mcp>().read_only
 }
 
 /// The address a path has for an app outside the browser, such as `https://enan.example/mcp`.
