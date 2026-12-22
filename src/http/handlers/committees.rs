@@ -5,8 +5,8 @@ use laravel::validation::invalid;
 use serde::Serialize;
 
 use crate::actions;
-use crate::actions::committees::{CommitteeDetail, CommitteeQuery, EditCommittee, NewCommittee, Write};
-use crate::models::{Committee, CommitteePolicy, CommitteeScope, User, ViewerScope};
+use crate::actions::committees::{CommitteeFilters, EditCommittee, NewCommittee, Write};
+use crate::models::{Committee, CommitteePolicy, CommitteeScope, User};
 use crate::support::committees::{CommitteeSort, CommitteeView};
 use crate::support::locale::Locale;
 use crate::support::tasks::today;
@@ -18,28 +18,6 @@ pub struct DeleteCommittee {
     pub revision: i64,
     #[validate(required)]
     pub op: Uuid,
-}
-
-#[laravel::query]
-pub struct CommitteeFilters {
-    view: Option<CommitteeView>,
-    #[validate(max_length(500))]
-    q: Option<String>,
-    scope: Option<CommitteeScope>,
-    sort: Option<CommitteeSort>,
-    panel: Option<Uuid>,
-}
-
-impl CommitteeFilters {
-    pub fn query(&self, viewer: Option<ViewerScope>) -> CommitteeQuery {
-        CommitteeQuery {
-            view: self.view.unwrap_or_default(),
-            search: self.q.clone(),
-            scope: self.scope,
-            sort: self.sort,
-            viewer,
-        }
-    }
 }
 
 #[derive(Serialize)]
@@ -75,26 +53,11 @@ pub async fn index(
             committees => inertia::scroll_with(async move || actions::committees::list(&query, None).await),
             counts => inertia::lazy(async move || actions::committees::counts(&counted).await),
             filters => applied,
-            detail => inertia::lazy(async move || open_record(&user, filters.panel).await),
+            detail => inertia::lazy(async move || actions::committees::open_record(&user, filters.panel).await),
             today => today()?,
             messages => Locale::of(&request).messages(&["common", "committees", "tasks", "notes", "errors"]),
         },
     ))
-}
-
-pub async fn open_record(user: &User, panel: Option<Uuid>) -> laravel::Result<Option<CommitteeDetail>> {
-    let Some(id) = panel else {
-        return Ok(None);
-    };
-    let Some(committee) = Committee::find(id).await? else {
-        return Ok(None);
-    };
-
-    if !user.can(CommitteePolicy::view, &committee).await? {
-        return Ok(None);
-    }
-
-    actions::committees::detail(committee, user).await.map(Some)
 }
 
 pub async fn store(user: Authenticated<User>, Valid(input): Valid<NewCommittee>) -> laravel::Result<Redirect> {

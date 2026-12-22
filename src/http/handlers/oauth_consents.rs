@@ -110,8 +110,8 @@ pub async fn store(
     let outcome = if input.decision == "deny" {
         ("error", "access_denied")
     } else {
-        // MCP-B20: the member may allow less than the app asked for.
-        if input.decision == "read" {
+        // MCP-B20: the member may allow less than the app asked for, and read-only mode strips writes.
+        if input.decision == "read" || !mcp::writable() {
             consent.scopes.retain(|scope| scope != oauth::WRITE);
         }
         code = oauth::approve(&user, &consent).await?;

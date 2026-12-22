@@ -202,7 +202,8 @@ export function AuditList({ entries, today, timezone }: { entries: Entry[]; toda
             previous &&
             entry.action.endsWith('reordered') &&
             previous.action === entry.action &&
-            previous.actor === entry.actor
+            previous.actor === entry.actor &&
+            (previous.via ?? null) === (entry.via ?? null)
         ) {
             previous.count += 1;
         } else {

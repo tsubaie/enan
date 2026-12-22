@@ -1,22 +1,15 @@
 use laravel::prelude::*;
 
-use super::tasks::answer;
 use crate::actions;
-use crate::models::{Task, TaskPolicy, User};
-
-#[laravel::input]
-#[validate(authorize(TaskPolicy::view, route))]
-pub struct ReopenTask {
-    #[validate(required)]
-    pub revision: i64,
-}
+use crate::actions::tasks::AtRevision;
+use crate::models::{Task, User};
 
 pub async fn store(
     user: Authenticated<User>,
     task: Task,
-    Valid(input): Valid<ReopenTask>,
+    Valid(input): Valid<AtRevision>,
 ) -> laravel::Result<Redirect> {
-    user.authorize(TaskPolicy::work, &task).await?;
+    actions::tasks::reopen_for(&user, &task, input.revision).await?;
 
-    answer(actions::tasks::reopen(&user, &task, input.revision).await?)
+    Ok(Redirect::back())
 }

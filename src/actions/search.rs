@@ -14,6 +14,22 @@ pub const MIN_QUERY_LENGTH: usize = 2;
 pub const PER_MODULE_LIMIT: u64 = 5;
 pub const DEFAULT_LIMIT: usize = 20;
 
+#[laravel::query]
+pub struct SearchQuery {
+    #[validate(max_length(200))]
+    pub q: Option<String>,
+    #[validate(min_value(1), max_value(20))]
+    pub limit: Option<usize>,
+}
+
+impl SearchQuery {
+    pub async fn run(&self, user: &User) -> laravel::Result<SearchResult> {
+        let query = self.q.as_deref().unwrap_or_default();
+
+        search(user, query, self.limit.unwrap_or(DEFAULT_LIMIT)).await
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Hit {
     pub module: &'static str,

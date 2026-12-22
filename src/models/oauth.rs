@@ -1,4 +1,4 @@
-use laravel::auth::policy;
+use laravel::auth::{Access, policy};
 use laravel::db::{Condition, Json};
 use laravel::model::{BelongsTo, HasMany, model};
 use laravel::prelude::*;
@@ -52,8 +52,12 @@ pub struct OAuthGrantPolicy;
 
 #[policy]
 impl OAuthGrantPolicy {
-    pub fn delete(user: &User, grant: &OAuthGrant) -> bool {
-        user.id == grant.user_id
+    pub fn delete(user: &User, grant: &OAuthGrant) -> Access {
+        if user.id == grant.user_id {
+            Access::allow()
+        } else {
+            Access::deny_as_not_found()
+        }
     }
 }
 

@@ -27,3 +27,50 @@ pub fn address(path: &str) -> String {
 pub fn resource() -> String {
     address("/mcp")
 }
+
+/// The browser origin of `APP_URL` with an explicit port so `rmcp` matches only that exact port
+/// without logging its portless-origin warning on startup.
+pub fn origin() -> String {
+    origin_with_port(&address(""))
+}
+
+fn origin_with_port(base: &str) -> String {
+    let Some((scheme, rest)) = base.split_once("://") else {
+        return base.to_owned();
+    };
+    let scheme = scheme.to_ascii_lowercase();
+    let authority = rest.split('/').next().unwrap_or_default();
+    let has_port = if let Some(after_bracket) = authority.strip_prefix('[') {
+        after_bracket.contains("]:")
+    } else {
+        authority.contains(':')
+    };
+    if has_port {
+        return format!("{scheme}://{authority}");
+    }
+
+    match scheme.as_str() {
+        "https" => format!("{scheme}://{authority}:443"),
+        "http" => format!("{scheme}://{authority}:80"),
+        _ => format!("{scheme}://{authority}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::origin_with_port;
+
+    #[test]
+    fn adds_default_port_to_portless_origins() {
+        assert_eq!(origin_with_port("https://enan.example"), "https://enan.example:443");
+        assert_eq!(origin_with_port("HTTPS://enan.example"), "https://enan.example:443");
+        assert_eq!(origin_with_port("http://localhost"), "http://localhost:80");
+        assert_eq!(origin_with_port("http://localhost:8000"), "http://localhost:8000");
+        assert_eq!(
+            origin_with_port("https://enan.example:8443/sub"),
+            "https://enan.example:8443"
+        );
+        assert_eq!(origin_with_port("http://[::1]"), "http://[::1]:80");
+        assert_eq!(origin_with_port("http://[::1]:8080"), "http://[::1]:8080");
+    }
+}

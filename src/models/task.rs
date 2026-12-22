@@ -218,15 +218,17 @@ impl TaskPolicy {
     }
 
     pub async fn comment(user: &User, task: &Task) -> laravel::Result<Access> {
+        let direct = Self::is_directly_accessible(user, task).await?;
+        if !direct && !Self::is_visible(user, task).await? {
+            return Ok(Access::deny_as_not_found());
+        }
         if task.deleted_at.is_some() {
             return Ok(Access::deny("Trashed tasks cannot be commented on."));
         }
-        if Self::is_directly_accessible(user, task).await? {
+        if direct {
             Ok(Access::allow())
-        } else if Self::is_visible(user, task).await? {
-            Ok(Access::deny("You only have access to your assigned subtasks."))
         } else {
-            Ok(Access::deny_as_not_found())
+            Ok(Access::deny("You only have access to your assigned subtasks."))
         }
     }
 }

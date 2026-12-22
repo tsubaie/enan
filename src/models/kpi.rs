@@ -197,44 +197,43 @@ impl KpiPolicy {
 
     /// Editing the KPI definition. A KPI in the trash is read, not written.
     pub async fn update(user: &User, kpi: &Kpi) -> laravel::Result<Access> {
+        if !Self::is_visible(user, kpi).await? {
+            return Ok(Access::deny_as_not_found());
+        }
         if kpi.deleted_at.is_some() {
             return Ok(Access::deny("Trashed KPIs cannot be edited."));
         }
         if user.sees_all() || kpi.created_by == Some(user.id) {
-            return Ok(Access::allow());
-        }
-        if Self::is_visible(user, kpi).await? {
-            Ok(Access::deny("Only the creator can edit this KPI."))
+            Ok(Access::allow())
         } else {
-            Ok(Access::deny_as_not_found())
+            Ok(Access::deny("Only the creator can edit this KPI."))
         }
     }
 
     /// Logging, editing, or deleting readings on a KPI the member created or owns.
     pub async fn record_reading(user: &User, kpi: &Kpi) -> laravel::Result<Access> {
+        if !Self::is_visible(user, kpi).await? {
+            return Ok(Access::deny_as_not_found());
+        }
         if kpi.deleted_at.is_some() {
             return Ok(Access::deny("Trashed KPIs cannot be updated."));
         }
-        if Self::is_visible(user, kpi).await? {
-            Ok(Access::allow())
-        } else {
-            Ok(Access::deny_as_not_found())
-        }
+        Ok(Access::allow())
     }
 
     /// Only the KPI creator or an administrator may set targets.
     /// Assigned non-creator owners view targets read-only and may only log readings.
     pub async fn set_targets(user: &User, kpi: &Kpi) -> laravel::Result<Access> {
+        if !Self::is_visible(user, kpi).await? {
+            return Ok(Access::deny_as_not_found());
+        }
         if kpi.deleted_at.is_some() {
             return Ok(Access::deny("Trashed KPIs cannot be updated."));
         }
         if user.is_admin() || kpi.created_by == Some(user.id) || (user.sees_all() && kpi.owner_id.is_none()) {
-            return Ok(Access::allow());
-        }
-        if Self::is_visible(user, kpi).await? {
-            Ok(Access::deny("Only the creator or an administrator can set targets."))
+            Ok(Access::allow())
         } else {
-            Ok(Access::deny_as_not_found())
+            Ok(Access::deny("Only the creator or an administrator can set targets."))
         }
     }
 
@@ -251,14 +250,13 @@ impl KpiPolicy {
     }
 
     pub async fn comment(user: &User, kpi: &Kpi) -> laravel::Result<Access> {
+        if !Self::is_visible(user, kpi).await? {
+            return Ok(Access::deny_as_not_found());
+        }
         if kpi.deleted_at.is_some() {
             return Ok(Access::deny("Trashed KPIs cannot be commented on."));
         }
-        if Self::is_visible(user, kpi).await? {
-            Ok(Access::allow())
-        } else {
-            Ok(Access::deny_as_not_found())
-        }
+        Ok(Access::allow())
     }
 }
 

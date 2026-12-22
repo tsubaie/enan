@@ -11,7 +11,7 @@ use laravel::pagination::{self, Paginator};
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use laravel::time::civil::Date;
-use laravel::validation::Sometimes;
+use laravel::validation::{Sometimes, invalid};
 use serde::Serialize;
 
 use crate::actions::tasks::Owner;
@@ -59,6 +59,53 @@ impl Named {
             id => id.parse().ok().map(Self::Id),
         }
     }
+}
+
+#[laravel::query]
+pub struct KpiFilters {
+    pub view: Option<KpiView>,
+    #[validate(max_length(200))]
+    pub q: Option<String>,
+    pub sort: Option<KpiSort>,
+    /// An objective's id, or `none` for the KPIs filed under no objective.
+    #[validate(max_length(40))]
+    pub objective: Option<String>,
+    #[validate(max_length(100))]
+    pub category: Option<String>,
+    /// A person's id, or `none` for the KPIs nobody owns.
+    #[validate(max_length(40))]
+    pub owner: Option<String>,
+    pub period: Option<Compare>,
+    pub panel: Option<Uuid>,
+}
+
+impl KpiFilters {
+    pub fn query(&self, viewer: Option<ViewerScope>) -> KpiQuery {
+        KpiQuery {
+            view: self.view.unwrap_or_default(),
+            search: self.q.clone(),
+            sort: self.sort,
+            objective: Named::parse(self.objective.as_deref()),
+            category: self.category.clone(),
+            owner: Named::parse(self.owner.as_deref()),
+            period: self.period,
+            viewer,
+        }
+    }
+}
+
+#[laravel::input]
+#[validate(authorize(KpiPolicy::view, route))]
+pub struct NewReading {
+    #[validate(required)]
+    pub reading_date: Date,
+    #[validate(required, min_value(-9999999999_i64), max_value(9999999999_i64))]
+    pub value: Decimal,
+    #[validate(max_length(2000))]
+    pub note: Option<String>,
+    /// KPIS-B09: the reader has seen that the date has a reading and wants this one in its place.
+    #[serde(default)]
+    pub overwrite: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -506,8 +553,40 @@ pub async fn reorder(user: &User, ids: &[Uuid]) -> laravel::Result<bool> {
     .await
 }
 
+pub async fn open_record(user: &User, panel: Option<Uuid>) -> laravel::Result<Option<KpiDetail>> {
+    let Some(id) = panel else {
+        return Ok(None);
+    };
+    let Some(kpi) = Kpi::find(id).await? else {
+        return Ok(None);
+    };
+
+    if !user.can(KpiPolicy::view, &kpi).await? {
+        return Ok(None);
+    }
+
+    let can_comment = user.can(KpiPolicy::comment, &kpi).await?;
+
+    detail(kpi, user, can_comment).await.map(Some)
+}
+
+/// Authorized KPI reading creation shared by the web handler and the MCP connector (MCP-B18).
+pub async fn record_reading(user: &User, kpi: &Kpi, input: NewReading) -> laravel::Result<()> {
+    user.authorize(KpiPolicy::record_reading, kpi).await?;
+
+    settle_reading(add_reading(user, kpi, input.reading_date, input.value, input.note, input.overwrite).await?)
+}
+
+pub fn settle_reading(write: ReadingWrite) -> laravel::Result<()> {
+    match write {
+        ReadingWrite::Done => Ok(()),
+        ReadingWrite::Duplicate => invalid!(reading_date => "duplicate"),
+        ReadingWrite::Stale => invalid!(revision => "conflict"),
+    }
+}
+
 /// KPIS-B09.
-pub async fn add_reading(
+async fn add_reading(
     user: &User,
     kpi: &Kpi,
     reading_date: Date,

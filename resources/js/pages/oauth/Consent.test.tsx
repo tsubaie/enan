@@ -43,6 +43,9 @@ describe('oauth/Consent', () => {
         fireEvent.click(screen.getByRole('button', { name }));
 
         expect(posted).toHaveBeenCalledExactlyOnceWith('/oauth/authorize', { handle: 'handle-1', decision });
+        for (const button of screen.getAllByRole('button')) {
+            expect((button as HTMLButtonElement).disabled).toBe(true);
+        }
     });
 
     it('MCP-B20: says what may change, and offers no choice where only reading is asked', () => {

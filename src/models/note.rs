@@ -169,7 +169,7 @@ impl NotePolicy {
             return Ok(Access::allow());
         }
         if Self::is_visible(user, note).await? {
-            Ok(Access::deny("Only the creator can delete this note."))
+            Ok(Access::deny("Only the creator can modify this note."))
         } else {
             Ok(Access::deny_as_not_found())
         }

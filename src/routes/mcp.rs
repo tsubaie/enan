@@ -14,17 +14,17 @@ pub fn routes(route: &mut Router) {
 
         route
             .post("/oauth/register", oauth_clients::store)
-            .middleware(Throttle::per_minute(20));
+            .middleware(Throttle::per_minute(20).bucket("oauth-register"));
         route
             .post("/oauth/token", oauth_tokens::store)
-            .middleware(Throttle::per_minute(120));
+            .middleware(Throttle::per_minute(120).bucket("oauth-token"));
         route
             .post("/oauth/revoke", oauth_revocations::store)
-            .middleware(Throttle::per_minute(60));
+            .middleware(Throttle::per_minute(60).bucket("oauth-revoke"));
         route.post("/mcp", mcp::store).middleware((
             Authenticate::via::<Bearer>(),
+            Throttle::per_minute(240).bucket("mcp"),
             apply_workspace_settings,
-            Throttle::per_minute(240),
         ));
     });
 }

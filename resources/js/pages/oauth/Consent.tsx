@@ -1,6 +1,6 @@
 import { Form, Head, usePage } from '@inertiajs/react';
 import { PlugZap, Unplug } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { Button } from '@/components/Button';
@@ -21,6 +21,7 @@ type Consent = {
 export default function Consent({ consent }: { consent: Consent | null }) {
     const t = useTranslations('mcp');
     const { user } = usePage<SharedProps>().props;
+    const [submitting, setSubmitting] = useState(false);
 
     if (!consent) {
         return (
@@ -65,9 +66,29 @@ export default function Consent({ consent }: { consent: Consent | null }) {
                     </div>
 
                     <div className="flex flex-wrap justify-end gap-2">
-                        <Decision handle={consent.handle} decision="deny" />
-                        {consent.can_write && <Decision handle={consent.handle} decision="read" />}
-                        <Decision handle={consent.handle} decision="allow" />
+                        <Decision
+                            handle={consent.handle}
+                            decision="deny"
+                            disabled={submitting}
+                            onStart={() => setSubmitting(true)}
+                            onFinish={() => setSubmitting(false)}
+                        />
+                        {consent.can_write && (
+                            <Decision
+                                handle={consent.handle}
+                                decision="read"
+                                disabled={submitting}
+                                onStart={() => setSubmitting(true)}
+                                onFinish={() => setSubmitting(false)}
+                            />
+                        )}
+                        <Decision
+                            handle={consent.handle}
+                            decision="allow"
+                            disabled={submitting}
+                            onStart={() => setSubmitting(true)}
+                            onFinish={() => setSubmitting(false)}
+                        />
                     </div>
                 </div>
             </div>
@@ -86,16 +107,32 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
     );
 }
 
-function Decision({ handle, decision }: { handle: string; decision: 'allow' | 'read' | 'deny' }) {
+function Decision({
+    handle,
+    decision,
+    disabled,
+    onStart,
+    onFinish,
+}: {
+    handle: string;
+    decision: 'allow' | 'read' | 'deny';
+    disabled: boolean;
+    onStart: () => void;
+    onFinish: () => void;
+}) {
     const t = useTranslations('mcp');
 
     return (
-        <Form action="/oauth/authorize" method="post">
+        <Form action="/oauth/authorize" method="post" onStart={onStart} onFinish={onFinish}>
             {({ processing }) => (
                 <>
                     <input type="hidden" name="handle" value={handle} />
                     <input type="hidden" name="decision" value={decision} />
-                    <Button type="submit" variant={decision === 'allow' ? 'primary' : 'outline'} disabled={processing}>
+                    <Button
+                        type="submit"
+                        variant={decision === 'allow' ? 'primary' : 'outline'}
+                        disabled={disabled || processing}
+                    >
                         {t(decision)}
                     </Button>
                 </>

@@ -35,6 +35,10 @@ async fn complete_row(user: &User, task: &Task, revision: i64, alone: bool) -> l
 pub async fn complete(user: &User, task: &Task, revision: i64, op: Uuid, force: bool) -> laravel::Result<Completion> {
     db::transaction(async |_| {
         if !complete_row(user, task, revision, !force).await? {
+            if !at_revision(task, revision).filter(Task::open()).exists().await? {
+                return Ok(Completion::Stale);
+            }
+
             let open = open_subtasks(task).count().await?;
 
             return Ok(match usize::try_from(open) {

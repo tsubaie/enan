@@ -10,7 +10,7 @@ use laravel::pagination::Paginator;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use laravel::time::civil::Date;
-use laravel::validation::Sometimes;
+use laravel::validation::{Sometimes, invalid};
 use serde::Serialize;
 
 pub use self::decisions::{
@@ -31,6 +31,28 @@ use crate::support::search::normalize;
 use crate::support::tasks::{overdue_before, past_cutoff, today};
 
 const PAGE: u64 = 50;
+
+#[laravel::query]
+pub struct CommitteeFilters {
+    pub view: Option<CommitteeView>,
+    #[validate(max_length(500))]
+    pub q: Option<String>,
+    pub scope: Option<CommitteeScope>,
+    pub sort: Option<CommitteeSort>,
+    pub panel: Option<Uuid>,
+}
+
+impl CommitteeFilters {
+    pub fn query(&self, viewer: Option<ViewerScope>) -> CommitteeQuery {
+        CommitteeQuery {
+            view: self.view.unwrap_or_default(),
+            search: self.q.clone(),
+            scope: self.scope,
+            sort: self.sort,
+            viewer,
+        }
+    }
+}
 
 #[derive(Clone, Debug, Default)]
 pub struct CommitteeQuery {
@@ -630,18 +652,38 @@ pub async fn choices(current: Option<Uuid>, viewer: Option<ViewerScope>) -> lara
     Ok(committees.iter().map(CommitteeChoice::from).collect())
 }
 
-/// COMM-B03: whether a record may be saved with this committee. One that is archived or in the
-/// trash takes no new work, and the work it already holds keeps it.
-pub async fn takes_work(sent: Option<&Option<Uuid>>, current: Option<Uuid>) -> laravel::Result<bool> {
-    match sent {
-        Some(Some(committee)) if Some(*committee) != current => {
-            Committee::query()
-                .filter(Committee::id.eq(*committee) & Committee::active())
-                .exists()
-                .await
-        }
-        _ => Ok(true),
+pub async fn open_record(user: &User, panel: Option<Uuid>) -> laravel::Result<Option<CommitteeDetail>> {
+    let Some(id) = panel else {
+        return Ok(None);
+    };
+    let Some(committee) = Committee::find(id).await? else {
+        return Ok(None);
+    };
+
+    if !user.can(CommitteePolicy::view, &committee).await? {
+        return Ok(None);
     }
+
+    detail(committee, user).await.map(Some)
+}
+
+/// COMM-B03, ACCESS-I05: a member must see the committee (otherwise 404, matching missing IDs for
+/// scoped members) and it must be active to take new work.
+pub async fn authorize_work(user: &User, committee_id: Uuid) -> laravel::Result<()> {
+    let Some(committee) = Committee::find(committee_id).await? else {
+        if !user.sees_all() {
+            laravel::abort!(404);
+        }
+        invalid!(committee_id => "The selected committee_id is invalid.");
+    };
+
+    user.authorize(CommitteePolicy::view, &committee).await?;
+
+    if committee.deleted_at.is_some() || committee.status != CommitteeStatus::Active {
+        invalid!(committee_id => "archived");
+    }
+
+    Ok(())
 }
 
 async fn is_taken(name: &str, except: Option<Uuid>) -> laravel::Result<bool> {
