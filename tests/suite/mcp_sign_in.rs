@@ -471,26 +471,36 @@ async fn mcp_b09_the_clean_up_keeps_what_is_connected(app: Application) -> larav
     assert_eq!(OAuthClient::query().count().await?, 2);
     assert_eq!(OAuthGrant::query().count().await?, 1);
 
+    // The connection has ended, but Claude may still come back with the app it registered.
     app.travel(2.days());
     oauth::prune_idle().await?;
-    assert_eq!(OAuthClient::query().count().await?, 0);
+    assert_eq!(OAuthGrant::query().count().await?, 0);
     assert_eq!(OAuthToken::query().count().await?, 0);
+    assert_eq!(OAuthClient::query().count().await?, 2);
+
+    app.travel(30.days());
+    oauth::prune_idle().await?;
+    assert_eq!(OAuthClient::query().count().await?, 0);
 
     Ok(())
 }
 
 #[laravel::test(app = with_connector)]
-async fn mcp_b09_abandoned_registrations_make_room_for_a_new_one(app: Application) -> laravel::Result<()> {
+async fn mcp_b09_the_oldest_app_nobody_connected_makes_room_for_a_new_one(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
     let tokens = connect(&user).await?;
-    for _ in 1..500 {
+    app.travel(1.minute());
+    let oldest = oauth::register(None, vec![CALLBACK.to_owned()]).await?.unwrap();
+    app.travel(1.minute());
+    for _ in 2..500 {
         oauth::register(None, vec![CALLBACK.to_owned()]).await?.unwrap();
     }
+    assert!(OAuthClient::find(oldest.id).await?.is_some());
 
-    assert!(oauth::register(None, vec![CALLBACK.to_owned()]).await?.is_err());
-    app.travel(61.minutes());
-    assert!(oauth::register(None, vec![CALLBACK.to_owned()]).await?.is_ok());
-    assert_eq!(OAuthClient::query().count().await?, 2);
+    let newest = oauth::register(None, vec![CALLBACK.to_owned()]).await?.unwrap();
+    assert_eq!(OAuthClient::query().count().await?, 500);
+    assert!(OAuthClient::find(oldest.id).await?.is_none());
+    assert!(OAuthClient::find(newest.id).await?.is_some());
     let client = OAuthClient::query()
         .filter(OAuthClient::name.eq("Claude"))
         .first_or_fail()

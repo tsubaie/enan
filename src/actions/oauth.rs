@@ -26,6 +26,7 @@ const CODE_SECONDS: i64 = 60;
 const ACCESS_SECONDS: i64 = 15 * 60;
 /// MCP-B08: a connection nobody uses for this long ends.
 const IDLE_HOURS: i64 = 30 * 24;
+const CLIENT_IDLE_HOURS: i64 = 2 * IDLE_HOURS;
 const MAX_CLIENTS: u64 = 500;
 const MAX_REDIRECTS: usize = 10;
 const MAX_NAME: usize = 120;
@@ -63,15 +64,23 @@ pub async fn register(
     }
 
     if OAuthClient::query().count().await? >= MAX_CLIENTS {
-        // MCP-B09: abandoned registrations make room, so they can never lock a new one out for long.
-        prune(1).await?;
-
-        if OAuthClient::query().count().await? >= MAX_CLIENTS {
+        // MCP-B09: anyone can register, so the oldest app nobody connected makes room. Refusing instead
+        // would let a stranger keep every new app out.
+        let Some(oldest) = OAuthClient::query()
+            .filter(!OAuthClient::grants.exists())
+            .order_by(OAuthClient::last_used_at.asc())
+            .first()
+            .await?
+        else {
             return Ok(Err(OAuthError::new(
                 "invalid_client_metadata",
                 "Too many apps are registered. Try again later.",
             )));
-        }
+        };
+        OAuthClient::query()
+            .filter(OAuthClient::id.eq(oldest.id))
+            .delete()
+            .await?;
     }
 
     let client = create!(OAuthClient {
@@ -357,11 +366,6 @@ pub async fn disconnect_user(user_id: Uuid) -> laravel::Result<()> {
     revoke(OAuthGrant::user_id.eq(user_id)).await
 }
 
-/// MCP-B14: a backup can hold connections that were ended after it was taken.
-pub async fn disconnect_everyone() -> laravel::Result<()> {
-    revoke(None).await
-}
-
 /// The app gives a token back (RFC 7009), which ends its connection.
 pub async fn revoke_token(client_id: Uuid, token: &str) -> laravel::Result<()> {
     match OAuthToken::first_where(OAuthToken::digest.eq(sha256(token))).await? {
@@ -370,9 +374,9 @@ pub async fn revoke_token(client_id: Uuid, token: &str) -> laravel::Result<()> {
     }
 }
 
-async fn revoke(which: impl Into<Option<db::Condition>>) -> laravel::Result<()> {
+async fn revoke(which: db::Condition) -> laravel::Result<()> {
     OAuthGrant::query()
-        .filter(which.into())
+        .filter(which)
         .filter(OAuthGrant::revoked_at.is_null())
         .update()
         .revoked_at(laravel::now().timestamp())
@@ -381,13 +385,9 @@ async fn revoke(which: impl Into<Option<db::Condition>>) -> laravel::Result<()> 
     Ok(())
 }
 
-/// MCP-B09: the nightly clean-up. A client stays a while after its last connection, because Claude
-/// remembers its registration and may come back with it.
+/// MCP-B09: the nightly clean-up. A client outlives its last connection, because Claude remembers its
+/// registration and may come back with it.
 pub async fn prune_idle() -> laravel::Result<()> {
-    prune(IDLE_HOURS).await
-}
-
-async fn prune(idle_hours: i64) -> laravel::Result<()> {
     let now = laravel::now().timestamp();
 
     OAuthToken::query()
@@ -396,7 +396,7 @@ async fn prune(idle_hours: i64) -> laravel::Result<()> {
         .await?;
     OAuthGrant::query().filter(!OAuthGrant::live()).delete().await?;
     OAuthClient::query()
-        .filter(OAuthClient::last_used_at.lt(now - idle_hours.hours()) & !OAuthClient::grants.exists())
+        .filter(OAuthClient::last_used_at.lt(now - CLIENT_IDLE_HOURS.hours()) & !OAuthClient::grants.exists())
         .delete()
         .await?;
 

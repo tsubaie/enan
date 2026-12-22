@@ -240,6 +240,10 @@ async fn mcp_b16_an_argument_that_makes_no_sense_is_refused_not_ignored(app: App
         ("tasks_get", json!({"id": "Board pack"}), "id"),
         ("tasks_get", json!({}), "id"),
         ("search", json!({"query": "board", "limit": 21}), "limit"),
+        ("search", json!({"query": " b "}), "query"),
+        ("search", json!({}), "query"),
+        ("kpis_list", json!({"owner_id": "Tariq"}), "owner_id"),
+        ("kpis_list", json!({"objective_id": "Growth"}), "objective_id"),
     ] {
         let refusal = claude.refusal(tool, arguments).await;
 

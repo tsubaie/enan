@@ -268,7 +268,7 @@ async fn admin_b12_deleting_removes_the_folder_and_a_stranger_folder_is_not_foun
 }
 
 #[laravel::test]
-async fn admin_b12_a_staging_folder_left_by_a_stopped_backup_is_cleared_after_an_hour(
+async fn admin_b12_admin_b78_what_a_stopped_backup_or_restore_left_is_cleared_after_an_hour(
     _app: Application,
 ) -> laravel::Result<()> {
     let _disk = storage::fake(BACKUPS_DISK)?;
@@ -278,14 +278,16 @@ async fn admin_b12_a_staging_folder_left_by_a_stopped_backup_is_cleared_after_an
     for folder in [&old, &fresh, &other] {
         fs::create_dir_all(folder)?;
     }
+    let script = dir.join(".staging-restore.sql");
+    fs::write(&script, "-- the whole database")?;
     let abandoned = fs::metadata(&fresh)?.modified()? - std::time::Duration::from_secs(2 * 3600);
-    for folder in [&old, &other] {
-        fs::File::open(folder)?.set_modified(abandoned)?;
+    for left in [&old, &other, &script] {
+        fs::File::open(left)?.set_modified(abandoned)?;
     }
 
     backups::clear_abandoned(&dir);
 
-    assert!(!old.exists());
+    assert!(!old.exists() && !script.exists());
     // One still being written stays, and so does a folder that is not a staging folder.
     assert!(fresh.exists() && other.exists());
 
@@ -427,20 +429,11 @@ async fn admin_b78_mcp_b14_a_restore_is_one_transaction_and_ends_connections(_ap
     });
     fs::write(folder.join("manifest.json"), serde_json::to_vec(&manifest)?)?;
 
-    let user = User::factory().create().await?;
-    let connected = crate::mcp_sign_in::connect(&user).await?;
-
     let fake = laravel::process::fake().with("*", laravel::process::result());
     laravel::cache::put("settings:workspace", "from before the restore", 1.hour()).await?;
     backups::restore_database(&dir, &id).await?;
 
     assert!(!laravel::cache::has("settings:workspace").await?);
-    // MCP-B14: a connection that came back with the backup does not work.
-    assert!(
-        app::actions::oauth::authenticate(&connected.access_token)
-            .await?
-            .is_none()
-    );
 
     for tool in ["pg_restore", "psql"] {
         fake.assert_ran_where(|invocation| {
@@ -453,8 +446,14 @@ async fn admin_b78_mcp_b14_a_restore_is_one_transaction_and_ends_connections(_ap
         });
     }
     // ADMIN-B78: the data goes and comes in one transaction, and the newer tables are then added.
+    // MCP-B14: the connections that came back end in that same transaction, after the script.
     fake.assert_ran_where(|invocation| {
-        invocation.program() == "psql" && invocation.arguments().iter().any(|arg| arg == "--single-transaction")
+        let arguments = invocation.arguments();
+        let at = |wanted: &str| arguments.iter().position(|arg| arg.to_string_lossy().contains(wanted));
+
+        invocation.program() == "psql"
+            && at("--single-transaction").is_some()
+            && at("--file").is_some_and(|script| at("SET revoked_at").is_some_and(|ended| ended > script))
     });
     fake.assert_ran_where(|invocation| invocation.arguments().iter().any(|arg| arg == "migrate"));
     assert_eq!(fs::read_dir(&dir)?.count(), 1);

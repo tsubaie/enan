@@ -2,6 +2,9 @@ import { expect, test } from './test';
 
 const callback = 'http://localhost:53682/callback';
 
+// Inertia leaves for another site by way of a 409, which the browser logs.
+test.use({ expectedError: 'status of 409 (Conflict)' });
+
 test('MCP-B05, MCP-B12: a member connects Claude and disconnects it', async ({ page, request }) => {
     const registered = await request.post('/oauth/register', {
         data: { client_name: 'Claude Code', redirect_uris: [callback] },

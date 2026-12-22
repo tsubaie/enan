@@ -27,14 +27,14 @@ Ending a connection is one change, `oauth_grants.revoked_at`: every token is che
 - MCP-B06 **Scopes** are `enan.read` and `offline_access`, which only keeps the connection alive. A scope Enan does not have is left out. An unknown app or callback is told to the member and never redirected to; any other fault is sent to the app.
 - MCP-B07 **Tokens.** A code lasts a minute and needs its PKCE proof (S256). An access token lasts 15 minutes. A refresh token is replaced at each use. Using a code or refresh token twice ends the connection.
 - MCP-B08 **The end of a connection.** It ends when the member or the app ends it, or after 30 days without use.
-- MCP-B09 **Clean-up.** Nightly at 03:45 UTC: spent tokens, ended connections, and apps with no connection for 30 days. There is room for 500 apps; when it is full, apps with no connection make room after an hour.
+- MCP-B09 **Clean-up.** Nightly at 03:45 UTC: spent tokens, ended connections, and apps with no connection for 60 days, so Claude can come back with the app it registered. There is room for 500 apps; when it is full, the oldest one with no connection makes room.
 - MCP-B10 **Who is calling** is known by the access token alone, never by a browser session, and is looked up at every call. A request from a page on another site is refused.
 - MCP-B11 **Account changes.** Deactivation, account recovery and an administrator's password reset disconnect the member's apps. Changing one's own password does not, and says where to disconnect them.
 - MCP-B12 **Connected apps**, at `/account/connections`, lists the member's connections with when they were made and last used, ends one, and shows the address with a copy button and the steps for each kind of Claude. Connecting the same app again replaces its connection.
 - MCP-B13 **Twelve tools**, all marked read-only: `search`, `home_get`, and `_list` and `_get` for `tasks`, `notes`, `committees`, `kpis` and `people`.
-- MCP-B14 **Restoring a backup** ends every connection in it.
+- MCP-B14 **Restoring a backup** ends every connection in it, in the same transaction.
 - MCP-B15 **Failures and logs.** An unexpected error is reported as any other, and Claude is told only to try again. The log has each call's tool, member, outcome and duration, never a token, an argument or a record.
-- MCP-B16 **The same rules as the pages.** A tool uses the matching page's filters, limits, order and page size. Where a page ignores a filter it cannot read, a tool refuses it (`validation`). Lists take a `page`. Linked records come with their names beside their ids. What only a page needs, such as the rendered HTML and the activity, is left out.
+- MCP-B16 **The same rules as the pages.** A tool uses the matching page's filters, limits, order and page size. Where a page ignores a filter it cannot read, a tool refuses it (`validation`), as it does a search of fewer than two letters. Lists take a `page`. Linked records come with their names beside their ids. What only a page needs, such as the rendered HTML and the activity, is left out.
 - MCP-B17 **The same access as the pages.** A record the member may not see is answered as one that does not exist (`not_found`).
 
 ## Tests

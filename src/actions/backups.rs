@@ -10,7 +10,7 @@ use laravel::time::ToSpan;
 use serde::Serialize;
 use serde_json::json;
 
-use crate::actions::{audit, oauth, settings};
+use crate::actions::{audit, settings};
 use crate::config::filesystems::BACKUPS_DISK;
 use crate::models::{AuditEntry, Backup, BackupFile, User};
 use crate::support::digest::sha256_file;
@@ -204,11 +204,14 @@ pub async fn restore_database(dir: &Path, id: &str) -> laravel::Result<()> {
         )));
     }
 
-    oauth::disconnect_everyone().await?;
-
     // A Redis cache outlives the restore, and a database one comes back as it was at the backup...
     laravel::cache::flush().await
 }
+
+/// MCP-B14: a backup can hold connections that were ended after it was taken, so they end in the same
+/// transaction that brings them back. One from before there were connections has no such table.
+const DISCONNECT_EVERYONE: &str = "DO $$ BEGIN IF to_regclass('public.oauth_grants') IS NOT NULL THEN \
+    UPDATE public.oauth_grants SET revoked_at = now() WHERE revoked_at IS NULL; END IF; END $$";
 
 /// Tables the backup does not know can point at ones it does, and `pg_restore --clean` then cannot
 /// drop them. So the schema goes as a whole, and the dump is replayed as a script after it.
@@ -249,8 +252,8 @@ async fn replace_database(dump: &Path, script: &Path) -> laravel::Result<()> {
     run_pg(
         &pg,
         &url,
-        &[&replay[..], &[script_path.as_ref()]].concat(),
-        &[&replay[..], &["-"]].concat(),
+        &[&replay[..], &[script_path.as_ref(), "--command", DISCONNECT_EVERYONE]].concat(),
+        &[&replay[..], &["-", "--command", DISCONNECT_EVERYONE]].concat(),
         script,
     )
     .await?;
@@ -444,8 +447,8 @@ fn is_not_found(error: &laravel::Error) -> bool {
         .is_some_and(|e| e.kind() == ErrorKind::NotFound)
 }
 
-/// A worker stopped in the middle of a backup leaves its staging folder: a whole copy of the database
-/// nothing lists or prunes. One older than an hour belongs to no backup still being written.
+/// A backup or restore stopped in the middle leaves its staging: a whole copy of the database nothing
+/// lists or prunes. One older than an hour belongs to nothing still running.
 pub fn clear_abandoned(dir: &Path) {
     let abandoned = |entry: &fs::DirEntry| {
         entry.file_name().to_string_lossy().starts_with(STAGING)
@@ -456,7 +459,12 @@ pub fn clear_abandoned(dir: &Path) {
     };
 
     for entry in fs::read_dir(dir).into_iter().flatten().flatten().filter(abandoned) {
-        let _ = fs::remove_dir_all(entry.path());
+        let path = entry.path();
+        // A backup leaves a folder, a restore the script it was replaying.
+        let _ = match path.is_dir() {
+            true => fs::remove_dir_all(path),
+            false => fs::remove_file(path),
+        };
     }
 }
 

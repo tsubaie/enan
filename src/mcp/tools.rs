@@ -8,6 +8,8 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
 use crate::actions;
+use crate::actions::kpis::Named;
+use crate::actions::search::MIN_QUERY_LENGTH;
 use crate::http::handlers::{committees, kpis, notes, people, search, tasks};
 use crate::models::{
     CommitteePolicy, CommitteeScope, KpiPolicy, NotePolicy, NoteType, PersonPolicy, TaskPolicy, TaskPriority, User,
@@ -250,6 +252,12 @@ pub async fn call(tool: &Tool, user: &User, arguments: Map<String, Value>) -> Re
 
     match tool.name.as_ref() {
         "search" => {
+            let phrase = arguments.get("query").and_then(Value::as_str).unwrap_or_default();
+            if phrase.trim().chars().count() < MIN_QUERY_LENGTH {
+                return Err(invalid(format!(
+                    "query: must have at least {MIN_QUERY_LENGTH} letters."
+                )));
+            }
             let found: search::SearchQuery = parsed(arguments).await?;
 
             shown(found.run(user).await?)
@@ -285,6 +293,13 @@ pub async fn call(tool: &Tool, user: &User, arguments: Map<String, Value>) -> Re
         }
         "committees_get" => record(committees::open_record(user, Some(id_in(&arguments)?)).await?),
         "kpis_list" => {
+            // The page takes one it cannot read as no filter, which here would answer with every KPI.
+            for name in ["objective_id", "owner_id"] {
+                let given = arguments.get(name).and_then(Value::as_str);
+                if given.is_some() && Named::parse(given).is_none() {
+                    return Err(invalid(format!("{name}: must be an id or `none`.")));
+                }
+            }
             let (filters, page) = listing::<kpis::KpiFilters>(arguments).await?;
             user.authorize(KpiPolicy::view_any, ()).await?;
 
