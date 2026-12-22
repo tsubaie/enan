@@ -6,7 +6,7 @@ use serde::Serialize;
 
 use crate::actions;
 use crate::actions::people::{EditPerson, NewPerson, PersonDetail, PersonQuery};
-use crate::models::{Person, PersonPolicy, User};
+use crate::models::{Person, PersonPolicy, User, ViewerScope};
 use crate::support::locale::Locale;
 use crate::support::people::PersonView;
 use crate::support::tasks::today;
@@ -32,6 +32,18 @@ pub struct PersonFilters {
     panel: Option<Uuid>,
 }
 
+impl PersonFilters {
+    pub fn query(&self, viewer: Option<ViewerScope>) -> PersonQuery {
+        PersonQuery {
+            view: self.view.unwrap_or_default(),
+            search: self.q.clone(),
+            tag: self.tag.clone(),
+            organization: self.organization.clone(),
+            viewer,
+        }
+    }
+}
+
 #[derive(Serialize)]
 struct Applied {
     view: PersonView,
@@ -49,13 +61,7 @@ pub async fn index(
     user.authorize(PersonPolicy::view_any, ()).await?;
 
     let viewer = user.viewer_scope().await?;
-    let query = PersonQuery {
-        view: filters.view.unwrap_or_default(),
-        search: filters.q,
-        tag: filters.tag,
-        organization: filters.organization,
-        viewer,
-    };
+    let query = filters.query(viewer);
     let applied = Applied {
         view: query.view,
         q: query.search.clone(),
@@ -68,7 +74,7 @@ pub async fn index(
     Ok(inertia::render(
         "people/Index",
         props! {
-            people => inertia::scroll_with(async move || actions::people::list(&query).await),
+            people => inertia::scroll_with(async move || actions::people::list(&query, None).await),
             counts => inertia::lazy(async move || actions::people::counts(&counted).await),
             filters => applied,
             detail => inertia::lazy(async move || open_record(&user, filters.panel).await),
@@ -81,7 +87,7 @@ pub async fn index(
     ))
 }
 
-async fn open_record(user: &User, panel: Option<Uuid>) -> laravel::Result<Option<PersonDetail>> {
+pub async fn open_record(user: &User, panel: Option<Uuid>) -> laravel::Result<Option<PersonDetail>> {
     let Some(id) = panel else {
         return Ok(None);
     };

@@ -10,6 +10,7 @@ This is a full-stack Laravel for Rust application with an Inertia + React + Type
 - `src/http/middleware/` — Application middleware (including `HandleInertiaRequests`).
 - `src/actions/` — A module's business rules, as plain async functions grouped by domain (`actions::tasks::complete`, `actions::login_codes::send`). Handlers authorize, validate, call one action, and return a page or a redirect.
 - `src/services/` — Container services and API clients, created when the first one is needed. There is no service trait per module: the framework skills ask for direct model queries and plain action functions.
+- `src/mcp/` — The Claude connector: the MCP server, its bearer-token guard and its tools. A tool reuses the matching page's filters, `open_record` and actions; it has no rules of its own.
 - `src/jobs/` — Queued jobs.
 - `src/mail/` — Mailables.
 - `src/models/` — Database models and factories.
@@ -21,7 +22,7 @@ This is a full-stack Laravel for Rust application with an Inertia + React + Type
 - `resources/js/components/` — Design-system primitives. Pure: they take data and callbacks as properties and may not import `@inertiajs/*` (ADR 0085, enforced by lint).
 - `resources/js/entity/core/` — The shared list + detail framework's pure logic and components (same import rule).
 - `resources/js/entity/adapter/` — The only entity code that talks to Inertia (`EntityPage`, `usePanelState`, `useBreakpoint`). A form that is filled in and then sent (a create form, an action's dialog, sign-in) is Inertia's `<Form>` with named fields: `EntityCreateForm` here, or `<Form>` directly in a page. A record edited in place saves through the save queue. Component tests replace `<Form>` with the stand-in in `resources/js/testing/inertia.tsx`.
-- `docs/features/` — Numbered requirements per feature (`entity-pages.md`, `tasks.md`, `people.md`, `notes.md`). Update them in the same pull request as the behaviour, and name each test after the requirement id it proves.
+- `docs/features/` — Numbered requirements per feature (`entity-pages.md`, `tasks.md`, `people.md`, `notes.md`, `mcp.md`). Update them in the same pull request as the behaviour, and name each test after the requirement id it proves.
 - `tests/suite/` — Feature and direct component tests (`#[laravel::test]`), one file per resource, all linked into one test binary: add a new file's `mod` line to `tests/suite/main.rs`.
 
 ## Commands

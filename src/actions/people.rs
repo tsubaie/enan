@@ -221,7 +221,7 @@ impl PersonRow {
     }
 }
 
-pub async fn list(query: &PersonQuery) -> laravel::Result<Paginator<PersonRow>> {
+pub async fn list(query: &PersonQuery, page: Option<u64>) -> laravel::Result<Paginator<PersonRow>> {
     let today = today()?;
     let late_before = overdue_before(today, past_cutoff()?);
     let task_scope = Task::directly_visible_to(query.viewer);
@@ -238,6 +238,7 @@ pub async fn list(query: &PersonQuery) -> laravel::Result<Paginator<PersonRow>> 
         )
         .with_count_where(Person::mentioned_in, note_scope)
         .paginate(PAGE)
+        .page(page)
         .await?;
 
     Ok(page.map(|person| {

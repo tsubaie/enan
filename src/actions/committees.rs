@@ -182,11 +182,15 @@ impl CommitteeRow {
     }
 }
 
-pub async fn list(query: &CommitteeQuery) -> laravel::Result<Paginator<CommitteeRow>> {
-    list_page(query, PAGE).await
+pub async fn list(query: &CommitteeQuery, page: Option<u64>) -> laravel::Result<Paginator<CommitteeRow>> {
+    list_page(query, PAGE, page).await
 }
 
-pub async fn list_page(query: &CommitteeQuery, per_page: u64) -> laravel::Result<Paginator<CommitteeRow>> {
+pub async fn list_page(
+    query: &CommitteeQuery,
+    per_page: u64,
+    page: Option<u64>,
+) -> laravel::Result<Paginator<CommitteeRow>> {
     let today = today()?;
     let late_before = overdue_before(today, past_cutoff()?);
     // COMM-B02: internal committees first in every order, so the two groups never interleave.
@@ -225,6 +229,7 @@ pub async fn list_page(query: &CommitteeQuery, per_page: u64) -> laravel::Result
             .limit(1)
     }))
     .paginate(per_page)
+    .page(page)
     .await?;
 
     Ok(page.map(|committee| {

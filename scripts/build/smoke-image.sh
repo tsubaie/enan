@@ -45,4 +45,13 @@ backup=$(docker exec "$name" ./enan-rust backup:create | sed -n 's/.*"id":"\([^"
 test -n "$backup" || { echo "::error::backup:create wrote no backup"; exit 1; }
 docker exec "$name" ./enan-rust backup:restore "$backup"
 healthy
+# ADMIN-B78: a backup from before a table existed restores too, and gets the table afterwards.
+sql() { docker exec "$name-db" psql -h 127.0.0.1 -U enan -d enan -v ON_ERROR_STOP=1 -Atc "$1"; }
+sql "DROP TABLE oauth_tokens, oauth_grants, oauth_clients; DELETE FROM migrations WHERE migration LIKE '%create_oauth_tables'"
+older=$(docker exec "$name" ./enan-rust backup:create | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
+docker exec "$name" ./enan-rust migrate --force
+docker exec "$name" ./enan-rust backup:restore "$older"
+test "$(sql "SELECT to_regclass('oauth_tokens') IS NOT NULL")" = t \
+  || { echo "::error::the restored backup was not brought up to date"; exit 1; }
+healthy
 docker image inspect "$image" --format 'image size: {{.Size}} bytes'

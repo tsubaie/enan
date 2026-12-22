@@ -7,7 +7,7 @@ use serde::Serialize;
 use super::people::saved;
 use crate::actions;
 use crate::actions::notes::{EditNote, NewNote, NoteDetail, NoteQuery};
-use crate::models::{Committee, CommitteePolicy, Note, NotePolicy, NoteType, User};
+use crate::models::{Committee, CommitteePolicy, Note, NotePolicy, NoteType, User, ViewerScope};
 use crate::support::locale::Locale;
 use crate::support::notes::{NoteSort, NoteView};
 use crate::support::tasks::today;
@@ -42,6 +42,21 @@ pub struct NoteFilters {
     panel: Option<Uuid>,
 }
 
+impl NoteFilters {
+    pub fn query(&self, viewer: Option<ViewerScope>) -> NoteQuery {
+        NoteQuery {
+            view: self.view.unwrap_or_default(),
+            sort: self.sort,
+            search: self.q.clone(),
+            note_type: self.note_type,
+            tag: self.tag.clone(),
+            person: self.person,
+            committee: self.committee,
+            viewer,
+        }
+    }
+}
+
 #[derive(Serialize)]
 struct Applied {
     view: NoteView,
@@ -62,16 +77,7 @@ pub async fn index(
     user.authorize(NotePolicy::view_any, ()).await?;
 
     let viewer = user.viewer_scope().await?;
-    let query = NoteQuery {
-        view: filters.view.unwrap_or_default(),
-        sort: filters.sort,
-        search: filters.q,
-        note_type: filters.note_type,
-        tag: filters.tag,
-        person: filters.person,
-        committee: filters.committee,
-        viewer,
-    };
+    let query = filters.query(viewer);
     let applied = Applied {
         view: query.view,
         sort: query.sort,
@@ -89,7 +95,7 @@ pub async fn index(
     Ok(inertia::render(
         "notes/Index",
         props! {
-            notes => inertia::scroll_with(async move || actions::notes::list(&query).await),
+            notes => inertia::scroll_with(async move || actions::notes::list(&query, None).await),
             counts => inertia::lazy(async move || actions::notes::counts(&counted).await),
             filters => applied,
             detail => inertia::lazy(async move || open_record(&user, filters.panel).await),
@@ -103,7 +109,7 @@ pub async fn index(
     ))
 }
 
-async fn open_record(user: &User, panel: Option<Uuid>) -> laravel::Result<Option<NoteDetail>> {
+pub async fn open_record(user: &User, panel: Option<Uuid>) -> laravel::Result<Option<NoteDetail>> {
     let Some(id) = panel else {
         return Ok(None);
     };

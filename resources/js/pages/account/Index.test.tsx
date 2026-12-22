@@ -19,7 +19,7 @@ describe('PasswordRow', () => {
     it('ACCT-B02: shows the ended-session count from the response flash after changing password', () => {
         server.flash = { sessions_ended: 2 };
 
-        renderWithMessages(<PasswordRow />);
+        renderWithMessages(<PasswordRow connector={true} />);
 
         fireEvent.click(screen.getByRole('button', { name: 'Change password' }));
         fireEvent.input(screen.getByLabelText('Current password'), { target: { value: 'old-password-123' } });
@@ -31,5 +31,7 @@ describe('PasswordRow', () => {
             password: 'new-password-456',
         });
         expect(screen.getByRole('status').textContent).toContain('2');
+        // MCP-B11: the new password left Claude connected, and this says where to end that.
+        expect(screen.getByRole('link').getAttribute('href')).toBe('/account/connections');
     });
 });

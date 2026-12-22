@@ -81,3 +81,11 @@ pub mod user_password_resets;
 pub mod user_people;
 pub mod users;
 pub mod workspace_setup;
+
+pub mod account_connections;
+pub mod mcp;
+pub mod oauth_clients;
+pub mod oauth_consents;
+pub mod oauth_metadata;
+pub mod oauth_revocations;
+pub mod oauth_tokens;

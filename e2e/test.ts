@@ -8,7 +8,8 @@ export const test = base.extend<{ pageErrors: void }>({
             const errors: string[] = [];
             page.on('pageerror', (error) => errors.push(error.message));
             page.on('console', (message) => {
-                if (message.type() === 'error') {
+                // Inertia leaves for another site by way of a 409, which the browser logs.
+                if (message.type() === 'error' && !message.text().includes('status of 409 (Conflict)')) {
                     errors.push(message.text());
                 }
             });

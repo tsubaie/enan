@@ -9,6 +9,7 @@ pub mod http;
 pub mod jobs;
 pub mod listeners;
 pub mod mail;
+pub mod mcp;
 pub mod models;
 pub mod notifications;
 pub mod routes;

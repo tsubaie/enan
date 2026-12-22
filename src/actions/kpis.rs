@@ -213,10 +213,10 @@ pub enum TargetsWrite {
     Repeated,
 }
 
-pub async fn list(query: &KpiQuery) -> laravel::Result<Paginator<KpiRow>> {
+pub async fn list(query: &KpiQuery, page: Option<u64>) -> laravel::Result<Paginator<KpiRow>> {
     let rows = measured(MeasuredKey::from(query)).await?;
 
-    Ok(paginate_measured(&rows, query))
+    Ok(paginate_measured(&rows, query, page))
 }
 
 /// How many KPIs each view holds under the current search, facets and compared period.
@@ -226,12 +226,12 @@ pub async fn counts(query: &KpiQuery) -> laravel::Result<HashMap<KpiView, usize>
     Ok(count_measured(&rows))
 }
 
-fn paginate_measured(rows: &[Ranked], query: &KpiQuery) -> Paginator<KpiRow> {
+fn paginate_measured(rows: &[Ranked], query: &KpiQuery, page: Option<u64>) -> Paginator<KpiRow> {
     let mut rows: Vec<&Ranked> = rows.iter().filter(|ranked| in_view(&ranked.row, query.view)).collect();
 
     rows.sort_by(|left, right| in_order(query.sort, left, right));
 
-    let page = pagination::current_page();
+    let page = page.unwrap_or_else(pagination::current_page);
     let total = rows.len() as u64;
     let start = usize::try_from((page.max(1) - 1) * PAGE).unwrap_or(usize::MAX);
     let shown = rows

@@ -1,5 +1,5 @@
 import { Form, Head, Link, usePage } from '@inertiajs/react';
-import { ArrowUpRight, KeyRound, Laptop, ShieldCheck, SlidersHorizontal, UserRound } from 'lucide-react';
+import { ArrowUpRight, KeyRound, Laptop, PlugZap, ShieldCheck, SlidersHorizontal, UserRound } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
 
@@ -26,6 +26,8 @@ type Session = {
 };
 type Preference = { key: string; value: string | null };
 type Props = {
+    /** MCP-B01: whether the office lets Claude connect. */
+    connector: boolean;
     account: Account;
     person: { id: string; name: string } | null;
     preferences: Preference[];
@@ -40,9 +42,10 @@ const inlineInput =
 
 // ACCT-B08, ported from Enan's AccountPage: what belongs to the signed-in person. The role and
 // whether the account is active are not here: an account cannot change them (ACCT-I02).
-export default function Index({ account, person, preferences, sessions }: Props) {
+export default function Index({ connector, account, person, preferences, sessions }: Props) {
     const t = useTranslations('account');
     const c = useTranslations('common');
+    const m = useTranslations('mcp');
     const { user } = usePage<SharedProps>().props;
 
     return (
@@ -80,7 +83,7 @@ export default function Index({ account, person, preferences, sessions }: Props)
                     <Section icon={ShieldCheck} title={t('signIn')}>
                         <div className={sheet}>
                             <EmailRow key={account.email} account={account} />
-                            <PasswordRow />
+                            <PasswordRow connector={connector} />
                         </div>
                     </Section>
 
@@ -95,6 +98,20 @@ export default function Index({ account, person, preferences, sessions }: Props)
                     <Section icon={Laptop} title={t('sessions')} description={t('sessionsDescription')}>
                         <Sessions sessions={sessions} />
                     </Section>
+
+                    {connector && (
+                        <Section icon={PlugZap} title={m('connectionsTitle')} description={m('connectionsDescription')}>
+                            <div className={sheet}>
+                                <Link
+                                    href="/account/connections"
+                                    className="flex items-center justify-between gap-3 px-5 py-3.5 text-sm text-text hover:bg-text/[0.03]"
+                                >
+                                    {m('connectionsLink')}
+                                    <ArrowUpRight className="size-3.5 text-text-muted" aria-hidden={true} />
+                                </Link>
+                            </div>
+                        </Section>
+                    )}
                 </div>
             </div>
         </>
@@ -304,9 +321,10 @@ function EmailRow({ account }: { account: Account }) {
 }
 
 // ACCT-B02: a new password needs the current one, and signs every other device out.
-export function PasswordRow() {
+export function PasswordRow({ connector }: { connector: boolean }) {
     const t = useTranslations('account');
     const c = useTranslations('common');
+    const m = useTranslations('mcp');
     const refusal = useRefusal();
     const [open, setOpen] = useState(false);
     const [ready, setReady] = useState(false);
@@ -412,6 +430,15 @@ export function PasswordRow() {
                 {savedCount !== null && (
                     <span role="status" className="px-2 text-xs text-success">
                         {t('passwordChanged', { count: savedCount })}
+                        {/* MCP-B11: a new password leaves Claude connected, so whoever suspects misuse is shown where. */}
+                        {connector && (
+                            <>
+                                {' '}
+                                <Link href="/account/connections" className="underline underline-offset-2">
+                                    {m('connectionsLink')}
+                                </Link>
+                            </>
+                        )}
                     </span>
                 )}
             </div>

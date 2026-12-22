@@ -411,7 +411,7 @@ async fn admin_b33_pg_dump_passes_credentials_via_env_and_never_in_argv(_app: Ap
 }
 
 #[laravel::test]
-async fn admin_b33_pg_restore_passes_credentials_via_env_and_never_in_argv(_app: Application) -> laravel::Result<()> {
+async fn admin_b78_mcp_b14_a_restore_is_one_transaction_and_ends_connections(_app: Application) -> laravel::Result<()> {
     let _disk = storage::fake(BACKUPS_DISK)?;
     let dir = backups::dir()?;
     let id = laravel::str::uuid7().to_string();
@@ -427,23 +427,37 @@ async fn admin_b33_pg_restore_passes_credentials_via_env_and_never_in_argv(_app:
     });
     fs::write(folder.join("manifest.json"), serde_json::to_vec(&manifest)?)?;
 
-    let fake = laravel::process::fake().with("pg_restore *", laravel::process::result());
+    let user = User::factory().create().await?;
+    let connected = crate::mcp_sign_in::connect(&user).await?;
+
+    let fake = laravel::process::fake().with("*", laravel::process::result());
     laravel::cache::put("settings:workspace", "from before the restore", 1.hour()).await?;
     backups::restore_database(&dir, &id).await?;
-    assert!(!laravel::cache::has("settings:workspace").await?);
 
+    assert!(!laravel::cache::has("settings:workspace").await?);
+    // MCP-B14: a connection that came back with the backup does not work.
+    assert!(
+        app::actions::oauth::authenticate(&connected.access_token)
+            .await?
+            .is_none()
+    );
+
+    for tool in ["pg_restore", "psql"] {
+        fake.assert_ran_where(|invocation| {
+            invocation.program() == tool
+                && invocation
+                    .arguments()
+                    .iter()
+                    .all(|arg| !arg.to_string_lossy().contains("postgres://"))
+                && invocation.env("PGDATABASE").is_some()
+        });
+    }
+    // ADMIN-B78: the data goes and comes in one transaction, and the newer tables are then added.
     fake.assert_ran_where(|invocation| {
-        let args: Vec<_> = invocation
-            .arguments()
-            .iter()
-            .map(|arg| arg.to_string_lossy().into_owned())
-            .collect();
-        invocation.program() == "pg_restore"
-            && args.contains(&"--dbname".to_owned())
-            && args.contains(&"--".to_owned())
-            && args.iter().all(|arg| !arg.contains("postgres://"))
-            && invocation.env("PGDATABASE").is_some()
+        invocation.program() == "psql" && invocation.arguments().iter().any(|arg| arg == "--single-transaction")
     });
+    fake.assert_ran_where(|invocation| invocation.arguments().iter().any(|arg| arg == "migrate"));
+    assert_eq!(fs::read_dir(&dir)?.count(), 1);
 
     Ok(())
 }

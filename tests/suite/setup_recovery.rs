@@ -249,6 +249,7 @@ async fn admin_b02_recovery_resets_an_active_administrator_once(app: Application
     assert_eq!(RecoveryToken::query().count().await?, 0);
     assert!(laravel::hash::check("password", &User::find_or_fail(member.id).await?.password).await);
 
+    let connected = crate::mcp_sign_in::connect(&admin).await?;
     app.post(route!(recovery_page::store)?)
         .from("/")
         .form([
@@ -259,6 +260,12 @@ async fn admin_b02_recovery_resets_an_active_administrator_once(app: Application
         .await
         .assert_redirect_to(route!(sessions::create)?)
         .assert_guest();
+    // MCP-B11: whoever had the account may have connected an app to it.
+    assert!(
+        app::actions::oauth::authenticate(&connected.access_token)
+            .await?
+            .is_none()
+    );
 
     // The new password is the administrator's, their sessions ended, and password sign-in is back on.
     assert!(laravel::hash::check(PASSWORD, &User::find_or_fail(admin.id).await?.password).await);

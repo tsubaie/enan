@@ -2,7 +2,9 @@ use laravel::console::{Console, command};
 use laravel::schedule::{self, Schedule};
 
 use crate::actions::{backups, reminders};
-use crate::jobs::{CreateBackup, PurgeNotifications, PurgeTrash, SendKpiReminders, SendTaskReminders};
+use crate::jobs::{
+    CreateBackup, PurgeConnections, PurgeNotifications, PurgeTrash, SendKpiReminders, SendTaskReminders,
+};
 use crate::services::updater::Updater;
 
 // Times are UTC, as the framework's schedule is.
@@ -14,6 +16,8 @@ fn schedule(schedule: &mut Schedule) {
     schedule.job(PurgeTrash).daily_at("03:30");
     // NOTIF-B13: old notification lines, nightly at 03:15 UTC.
     schedule.job(PurgeNotifications).daily_at("03:15");
+    // MCP-B09: ended connections and unused apps, nightly at 03:45 UTC.
+    schedule.job(PurgeConnections).daily_at("03:45");
     // NOTIF-B18, KPIS-B30: reminders go out in the workspace's morning, so each hour asks whether it is.
     schedule.job(SendTaskReminders).hourly().when(reminders::is_due);
     schedule.job(SendKpiReminders).hourly().when(reminders::is_due);

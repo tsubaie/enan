@@ -78,6 +78,7 @@ Every variable is documented in [`.env.example`](.env.example). The ones you are
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | empty | The first member, made on an empty database. Required outside local development. |
 | `SMTP_HOST` … | empty | Optional mail server. One saved in **Administration → Mail** takes precedence. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | empty | Sign in with Google. |
+| `MCP_ENABLED` | `false` | Lets members connect Claude to their own account, to read what they can see. |
 | `RECOVERY_TOKEN` | empty | A one-time administrator recovery token. Set it, restart, use it at `/recovery`, then remove it. |
 | `CACHE_STORE` | `database` | Where sign-in codes, rate limits and settings are cached. `redis_failover` uses Redis at `REDIS_URL` and falls back to the database while Redis is down. |
 | `QUEUE_CONNECTION` | `database` | Where queued jobs wait. `redis` keeps them in Redis at `REDIS_URL`; a worker takes each one the moment it is pushed. Failed jobs stay in the database. |
@@ -105,6 +106,10 @@ Members can sign in with the Google account of their email address. Nobody can s
 2. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` and restart.
 3. **Administration → Sign-in** chooses which ways in the login page offers: password, a code by email, and Google. If you ever lock yourself out, `RECOVERY_TOKEN` still works.
 
+### Connecting Claude
+
+With `MCP_ENABLED=true`, each member can connect Claude.ai, Claude Desktop or Claude Code from **Account → Connected apps**, which shows the address to use and the steps. Claude can then read the tasks, notes, committees, KPIs and people that member can see, and changes nothing. Claude.ai and Claude Desktop connect from Anthropic's servers, so `APP_URL` must be a public HTTPS address.
+
 ## Data and backups
 
 The office lives in the PostgreSQL database. Take backups from **Administration → Backups**, which also runs one every night and keeps the newest 14 by default. To restore one from the command line:
@@ -113,7 +118,7 @@ The office lives in the PostgreSQL database. Take backups from **Administration 
 cargo run -- backup:restore BACKUP_ID      # in the container: ./enan-rust backup:restore BACKUP_ID
 ```
 
-A restore replaces the database and clears the cache. Keep a copy of `APP_KEY` with your backups.
+A restore replaces the database, whichever release the backup is from, clears the cache and disconnects every connected app. If it fails, the database stays as it was. Keep a copy of `APP_KEY` with your backups.
 
 Deleted items wait in the trash, where they can be restored, for 30 days by default (**Administration → Settings**). A nightly job then deletes them for good; set the setting to 0 to keep the trash forever.
 
