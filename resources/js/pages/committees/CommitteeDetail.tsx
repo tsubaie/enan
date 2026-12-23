@@ -11,6 +11,7 @@ import { RecordTitleField, recordTitle } from '@/components/RecordTitleField';
 import { TextValue } from '@/components/TextValue';
 import { useReturnTo } from '@/entity/adapter/useReturnTo';
 import type { RecordApi } from '@/entity/core/types';
+import { DictateButton } from '@/layouts/voice-capture';
 import { cn } from '@/lib/cn';
 import { usePlainDate } from '@/lib/format';
 import { LinkedTasks } from '@/pages/tasks/LinkedTasks';
@@ -65,6 +66,15 @@ export function CommitteeDetail({ committee, today, api }: Props) {
                     <span role="alert" className="px-2 text-xs text-danger">
                         {api.errors.name === 'duplicate' ? t('duplicateName') : errors('validation_failed')}
                     </span>
+                )}
+                {open && (
+                    <div className="mt-2 px-2 empty:hidden">
+                        <DictateButton
+                            target={{ type: 'committee', id: committee.id, label: committee.name }}
+                            defaultMode="meeting"
+                            variant="outline"
+                        />
+                    </div>
                 )}
             </div>
             <fieldset disabled={readOnly} data-autosave={true} className="grid min-w-0">

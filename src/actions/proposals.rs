@@ -5,6 +5,7 @@ use laravel::auth::Authorizable;
 use laravel::context;
 use laravel::db::{self, Json};
 use laravel::model::create;
+use laravel::numeric::Decimal;
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
@@ -15,7 +16,9 @@ use serde_json::{Value, json};
 
 use crate::actions::ai_settings;
 use crate::actions::audit;
+use crate::actions::comments::{self, NewComment};
 use crate::actions::committees::{self, DecisionWrite, NewCommitteeDecision};
+use crate::actions::kpis::{self, NewReading};
 use crate::actions::notes::{self, EditNote, NewNote};
 use crate::actions::settings as settings_actions;
 use crate::actions::tasks::{self, NewTask};
@@ -25,8 +28,8 @@ use crate::ai::capabilities;
 use crate::ai::providers;
 use crate::models::{
     AiModality, AiProposal, AiProposalPolicy, Committee, CommitteeDecision, CommitteePolicy, CommitteeStatus,
-    DecisionStatus, Note, NotePolicy, Person, ProposalKind, ProposalStatus, ProposalWarning, Task, TaskPolicy,
-    TaskPriority, TaskStatus, User, VoiceCapture, VoiceCaptureStatus,
+    DecisionStatus, Kpi, KpiPolicy, Note, NotePolicy, Person, ProposalKind, ProposalStatus, ProposalWarning, Task,
+    TaskPolicy, TaskPriority, TaskStatus, Unit, User, VoiceCapture, VoiceCaptureStatus,
 };
 use crate::support::search::normalize;
 use crate::support::tasks::today;
@@ -37,6 +40,9 @@ const NOTE_TAG_LIMIT: usize = 5;
 const MAX_TAG_CHARS: usize = 50;
 const MAX_TITLE_CHARS: usize = 500;
 const MAX_BODY_CHARS: usize = 50_000;
+const MAX_COMMENT_CHARS: usize = 1000;
+const MAX_READING_NOTE_CHARS: usize = 2000;
+const MAX_READING_ABS: i64 = 9_999_999_999;
 const DEFAULT_PROPOSAL_RETENTION_DAYS: i64 = 7;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -74,6 +80,46 @@ pub struct DecisionProposalPayload {
     pub decision_date: Option<String>,
     #[serde(default)]
     pub source_note_id: Option<Uuid>,
+    #[serde(default)]
+    pub evidence_timestamp_seconds: Option<f64>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct KpiReadingProposalPayload {
+    #[serde(default)]
+    pub kpi_id: Option<Uuid>,
+    #[serde(default)]
+    pub kpi_name: Option<String>,
+    #[serde(default)]
+    pub kpi_unit: Option<Unit>,
+    #[serde(default)]
+    pub reading_date: Option<String>,
+    pub value: String,
+    #[serde(default)]
+    pub note: Option<String>,
+    #[serde(default)]
+    pub overwrite: bool,
+    #[serde(default)]
+    pub evidence_timestamp_seconds: Option<f64>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CommentProposalPayload {
+    pub entity_type: String,
+    #[serde(default)]
+    pub entity_id: Option<Uuid>,
+    #[serde(default)]
+    pub entity_label: Option<String>,
+    pub body: String,
+    #[serde(default)]
+    pub evidence_timestamp_seconds: Option<f64>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct CommentTargetOption {
+    pub entity_type: String,
+    pub id: Uuid,
+    pub label: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -1127,6 +1173,7 @@ fn ground_decision(
         rationale,
         decision_date,
         source_note_id: Some(note.id),
+        evidence_timestamp_seconds: None,
     };
 
     Some(DraftProposal {
@@ -1339,6 +1386,214 @@ fn fuzzy_committee_matches(needle: &str, candidate: &str) -> bool {
         .all(|(a, b)| close_token(a, b, 2))
 }
 
+/// Converts Western, Arabic-Indic (`٠`–`٩`), and Extended Arabic-Indic (`۰`–`۹`) numerals and
+/// decimal separators (`٫`) into a canonical ASCII numeric string parseable by `Decimal`.
+pub fn normalize_numerals(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.trim().chars() {
+        match ch {
+            '٠'..='٩' => out.push((b'0' + (ch as u32 - '٠' as u32) as u8) as char),
+            '۰'..='۹' => out.push((b'0' + (ch as u32 - '۰' as u32) as u8) as char),
+            '٫' => out.push('.'),
+            ',' | '٬' | '_' | ' ' | '\u{00a0}' | '%' | '٪' => {}
+            '−' | '–' => out.push('-'),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+pub fn resolve_kpi_for_proposal(
+    kpi_id: Option<&str>,
+    kpi_name: Option<&str>,
+    kpis: &[Kpi],
+    warnings: &mut Vec<ProposalWarning>,
+) -> (Option<Uuid>, Option<String>, Option<Unit>) {
+    if let Some(raw_id) = kpi_id.map(str::trim).filter(|value| !value.is_empty())
+        && let Ok(parsed) = raw_id.parse::<Uuid>()
+        && let Some(kpi) = kpis.iter().find(|kpi| kpi.id == parsed)
+    {
+        return (Some(kpi.id), Some(kpi.name.clone()), Some(kpi.unit));
+    }
+
+    let Some(name) = kpi_name.map(str::trim).filter(|value| !value.is_empty()) else {
+        warnings.push(ProposalWarning {
+            code: "unknown_kpi".to_owned(),
+            candidates: Vec::new(),
+        });
+        return (None, None, None);
+    };
+
+    let needle = normalize(name);
+    if needle.is_empty() {
+        warnings.push(ProposalWarning {
+            code: "unknown_kpi".to_owned(),
+            candidates: Vec::new(),
+        });
+        return (None, None, None);
+    }
+
+    let exact: Vec<&Kpi> = kpis.iter().filter(|kpi| normalize(&kpi.name) == needle).collect();
+    if exact.len() == 1 {
+        return (Some(exact[0].id), Some(exact[0].name.clone()), Some(exact[0].unit));
+    }
+    if exact.len() > 1 {
+        warnings.push(ProposalWarning {
+            code: "ambiguous_kpi".to_owned(),
+            candidates: exact.iter().take(5).map(|k| k.name.clone()).collect(),
+        });
+        return (None, Some(name.to_owned()), None);
+    }
+
+    let partial: Vec<&Kpi> = kpis
+        .iter()
+        .filter(|kpi| entity_words_match(&needle, &normalize(&kpi.name)))
+        .collect();
+    match partial.len() {
+        1 => {
+            return (
+                Some(partial[0].id),
+                Some(partial[0].name.clone()),
+                Some(partial[0].unit),
+            );
+        }
+        n if n > 1 => {
+            warnings.push(ProposalWarning {
+                code: "ambiguous_kpi".to_owned(),
+                candidates: partial.iter().take(5).map(|k| k.name.clone()).collect(),
+            });
+            return (None, Some(name.to_owned()), None);
+        }
+        _ => {}
+    }
+
+    let fuzzy: Vec<&Kpi> = kpis
+        .iter()
+        .filter(|kpi| fuzzy_committee_matches(&needle, &normalize(&kpi.name)))
+        .collect();
+    match fuzzy.len() {
+        1 => (Some(fuzzy[0].id), Some(fuzzy[0].name.clone()), Some(fuzzy[0].unit)),
+        n if n > 1 => {
+            warnings.push(ProposalWarning {
+                code: "ambiguous_kpi".to_owned(),
+                candidates: fuzzy.iter().take(5).map(|k| k.name.clone()).collect(),
+            });
+            (None, Some(name.to_owned()), None)
+        }
+        _ => {
+            warnings.push(ProposalWarning {
+                code: "unknown_kpi".to_owned(),
+                candidates: Vec::new(),
+            });
+            (None, Some(name.to_owned()), None)
+        }
+    }
+}
+
+pub fn resolve_comment_target_for_proposal(
+    entity_type: &str,
+    entity_id: Option<&str>,
+    entity_label: Option<&str>,
+    targets: &[CommentTargetOption],
+    warnings: &mut Vec<ProposalWarning>,
+) -> (Option<Uuid>, Option<String>) {
+    let scoped: Vec<&CommentTargetOption> = targets
+        .iter()
+        .filter(|target| target.entity_type == entity_type)
+        .collect();
+
+    if let Some(raw_id) = entity_id.map(str::trim).filter(|value| !value.is_empty())
+        && let Ok(parsed) = raw_id.parse::<Uuid>()
+        && let Some(target) = scoped.iter().find(|target| target.id == parsed)
+    {
+        return (Some(target.id), Some(target.label.clone()));
+    }
+
+    let Some(label) = entity_label.map(str::trim).filter(|value| !value.is_empty()) else {
+        warnings.push(ProposalWarning {
+            code: "unknown_comment_target".to_owned(),
+            candidates: Vec::new(),
+        });
+        return (None, None);
+    };
+
+    let needle = normalize(label);
+    if needle.is_empty() {
+        warnings.push(ProposalWarning {
+            code: "unknown_comment_target".to_owned(),
+            candidates: Vec::new(),
+        });
+        return (None, None);
+    }
+
+    let exact: Vec<&&CommentTargetOption> = scoped
+        .iter()
+        .filter(|target| normalize(&target.label) == needle)
+        .collect();
+    if exact.len() == 1 {
+        return (Some(exact[0].id), Some(exact[0].label.clone()));
+    }
+
+    let partial: Vec<&&CommentTargetOption> = scoped
+        .iter()
+        .filter(|target| entity_words_match(&needle, &normalize(&target.label)))
+        .collect();
+    match partial.len() {
+        1 => return (Some(partial[0].id), Some(partial[0].label.clone())),
+        n if n > 1 => {
+            warnings.push(ProposalWarning {
+                code: "ambiguous_comment_target".to_owned(),
+                candidates: partial.iter().take(5).map(|t| t.label.clone()).collect(),
+            });
+            return (None, Some(label.to_owned()));
+        }
+        _ => {}
+    }
+
+    let fuzzy: Vec<&&CommentTargetOption> = scoped
+        .iter()
+        .filter(|target| fuzzy_committee_matches(&needle, &normalize(&target.label)))
+        .collect();
+    match fuzzy.len() {
+        1 => (Some(fuzzy[0].id), Some(fuzzy[0].label.clone())),
+        n if n > 1 => {
+            warnings.push(ProposalWarning {
+                code: "ambiguous_comment_target".to_owned(),
+                candidates: fuzzy.iter().take(5).map(|t| t.label.clone()).collect(),
+            });
+            (None, Some(label.to_owned()))
+        }
+        _ => {
+            warnings.push(ProposalWarning {
+                code: "unknown_comment_target".to_owned(),
+                candidates: Vec::new(),
+            });
+            (None, Some(label.to_owned()))
+        }
+    }
+}
+
+fn entity_words_match(needle: &str, candidate: &str) -> bool {
+    let generic = |word: &str| {
+        matches!(
+            word,
+            "the" | "of" | "for" | "and" | "on" | "to" | "kpi" | "task" | "مؤشر" | "مهمة" | "مهمه"
+        )
+    };
+    let needle_words: Vec<&str> = needle.split_whitespace().filter(|w| !generic(w)).collect();
+    let candidate_words: Vec<&str> = candidate.split_whitespace().filter(|w| !generic(w)).collect();
+    if needle_words.is_empty() || candidate_words.is_empty() {
+        return false;
+    }
+
+    let (shorter, longer) = if needle_words.len() <= candidate_words.len() {
+        (&needle_words, &candidate_words)
+    } else {
+        (&candidate_words, &needle_words)
+    };
+    shorter.iter().all(|word| longer.contains(word))
+}
+
 fn resolve_owner(
     owner_id: Option<&str>,
     owner_name: Option<&str>,
@@ -1534,6 +1789,11 @@ fn has_blocking_warning(warnings: &[ProposalWarning]) -> bool {
                 | "unknown_owner"
                 | "ambiguous_committee"
                 | "unknown_committee"
+                | "ambiguous_kpi"
+                | "unknown_kpi"
+                | "duplicate_kpi_reading"
+                | "ambiguous_comment_target"
+                | "unknown_comment_target"
                 | "unclear_date"
                 | "possible_duplicate"
                 | "tentative_proposal"
@@ -1592,7 +1852,10 @@ fn order_with_dependencies(
                 if !unlink_orphaned_children {
                     invalid!(dependencies => "parent_unselected");
                 }
-                if selected[&id].kind != ProposalKind::CreateTask {
+                if !matches!(
+                    selected[&id].kind,
+                    ProposalKind::CreateTask | ProposalKind::CreateCommitteeDecision
+                ) {
                     invalid!(dependencies => "parent_required");
                 }
             }
@@ -1791,10 +2054,14 @@ async fn execute_proposal(
             };
             user.authorize(CommitteePolicy::update, &committee).await?;
 
-            if let Some((ref parent_type, parent_id)) = resolved_parent
-                && parent_type == "note"
-            {
-                payload.source_note_id = Some(parent_id);
+            if proposal.depends_on_id.is_some() {
+                if let Some((ref parent_type, parent_id)) = resolved_parent
+                    && parent_type == "note"
+                {
+                    payload.source_note_id = Some(parent_id);
+                } else if unlink_orphaned_children {
+                    payload.source_note_id = None;
+                }
             }
 
             if let Some(note_id) = payload.source_note_id {
@@ -1807,6 +2074,10 @@ async fn execute_proposal(
                     return Err(laravel::abort(404));
                 };
                 user.authorize(NotePolicy::update, &note).await?;
+                // Decisions can only link to notes belonging to the same committee; unlink cleanly if mismatched.
+                if note.committee_id != Some(committee.id) {
+                    payload.source_note_id = None;
+                }
             }
 
             let title = payload.title.trim().to_owned();
@@ -1871,10 +2142,15 @@ async fn execute_proposal(
                 Err(_) => invalid!(payload => "invalid"),
             };
 
-            if payload.note_id != proposal.source_id {
-                invalid!(note_id => "invalid");
-            }
-            payload.note_id = proposal.source_id;
+            let target_note_id = if proposal.source_type == AiProposal::SOURCE_NOTE {
+                if payload.note_id != proposal.source_id {
+                    invalid!(note_id => "invalid");
+                }
+                proposal.source_id
+            } else {
+                payload.note_id
+            };
+            payload.note_id = target_note_id;
 
             let selected_tags: Vec<&TagSuggestion> = payload.tags.iter().filter(|tag| tag.selected).collect();
             if selected_tags.is_empty() {
@@ -1883,7 +2159,7 @@ async fn execute_proposal(
 
             let viewer = user.viewer_scope().await?;
             let Some(note) = Note::query()
-                .filter(Note::id.eq(proposal.source_id) & Note::live())
+                .filter(Note::id.eq(target_note_id) & Note::live())
                 .filter(Note::visible_to(viewer))
                 .first()
                 .await?
@@ -1892,13 +2168,17 @@ async fn execute_proposal(
             };
             user.authorize(NotePolicy::update, &note).await?;
 
-            let expected_revision = override_item.source_revision.or(proposal.source_revision);
-            let Some(revision) = expected_revision else {
-                invalid!(revision => "required");
+            let expected_revision = if proposal.source_type == AiProposal::SOURCE_NOTE {
+                let Some(revision) = override_item.source_revision.or(proposal.source_revision) else {
+                    invalid!(revision => "required");
+                };
+                if note.revision != revision {
+                    invalid!(revision => "conflict");
+                }
+                revision
+            } else {
+                note.revision
             };
-            if note.revision != revision {
-                invalid!(revision => "conflict");
-            }
 
             let mut merged = note.tags.0.clone();
             let mut seen: HashSet<String> = merged.iter().map(|tag| tag.to_lowercase()).collect();
@@ -1920,7 +2200,7 @@ async fn execute_proposal(
                 user,
                 &note,
                 EditNote {
-                    revision,
+                    revision: expected_revision,
                     title: Sometimes::Missing,
                     content: Sometimes::Missing,
                     note_type: Sometimes::Missing,
@@ -2032,6 +2312,120 @@ async fn execute_proposal(
             }
 
             Ok(("note", note.id, serde_json::to_value(payload)?))
+        }
+        ProposalKind::CreateKpiReading => {
+            let mut payload: KpiReadingProposalPayload = match serde_json::from_value(raw_payload) {
+                Ok(parsed) => parsed,
+                Err(_) => invalid!(payload => "invalid"),
+            };
+
+            let Some(kpi_id) = payload.kpi_id else {
+                invalid!(kpi_id => "required");
+            };
+
+            let viewer = user.viewer_scope().await?;
+            let Some(kpi) = Kpi::query()
+                .filter(Kpi::id.eq(kpi_id) & Kpi::live())
+                .filter(Kpi::visible_to(viewer))
+                .first()
+                .await?
+            else {
+                return Err(laravel::abort(404));
+            };
+            user.authorize(KpiPolicy::record_reading, &kpi).await?;
+
+            let reading_date = match payload
+                .reading_date
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+            {
+                Some(raw) => match raw.parse::<Date>() {
+                    Ok(date) => date,
+                    Err(_) => invalid!(reading_date => "invalid"),
+                },
+                None => invalid!(reading_date => "required"),
+            };
+
+            let normalized_value = normalize_numerals(&payload.value);
+            let Ok(value) = normalized_value.parse::<Decimal>() else {
+                invalid!(value => "invalid");
+            };
+            let min = Decimal::from(-MAX_READING_ABS);
+            let max = Decimal::from(MAX_READING_ABS);
+            if value < min || value > max {
+                invalid!(value => "invalid");
+            }
+            payload.value = value.to_string();
+            payload.kpi_name = Some(kpi.name.clone());
+            payload.kpi_unit = Some(kpi.unit);
+
+            let note = payload
+                .note
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_owned);
+            if note
+                .as_ref()
+                .is_some_and(|value| value.chars().count() > MAX_READING_NOTE_CHARS)
+            {
+                invalid!(note => "max_length");
+            }
+            payload.note = note.clone();
+
+            kpis::record_reading(
+                user,
+                &kpi,
+                NewReading {
+                    reading_date,
+                    value,
+                    note,
+                    overwrite: payload.overwrite,
+                },
+            )
+            .await?;
+
+            Ok(("kpi", kpi.id, serde_json::to_value(payload)?))
+        }
+        ProposalKind::CreateComment => {
+            let mut payload: CommentProposalPayload = match serde_json::from_value(raw_payload) {
+                Ok(parsed) => parsed,
+                Err(_) => invalid!(payload => "invalid"),
+            };
+
+            let entity_type: &'static str = match payload.entity_type.trim() {
+                "task" => "task",
+                "person" => "person",
+                "kpi" => "kpi",
+                _ => invalid!(entity_type => "invalid"),
+            };
+            payload.entity_type = entity_type.to_owned();
+
+            let Some(entity_id) = payload.entity_id else {
+                invalid!(entity_id => "required");
+            };
+
+            let body = payload.body.trim().to_owned();
+            if body.is_empty() {
+                invalid!(body => "required");
+            }
+            if body.chars().count() > MAX_COMMENT_CHARS {
+                invalid!(body => "max_length");
+            }
+            payload.body = body.clone();
+
+            comments::add(
+                user,
+                NewComment {
+                    entity_type: entity_type.to_owned(),
+                    entity_id,
+                    body,
+                },
+            )
+            .await?;
+
+            Ok((entity_type, entity_id, serde_json::to_value(payload)?))
         }
     }
 }

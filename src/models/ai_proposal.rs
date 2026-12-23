@@ -17,6 +17,8 @@ pub enum ProposalKind {
     CreateCommitteeDecision,
     NoteTags,
     CreateNote,
+    CreateKpiReading,
+    CreateComment,
 }
 
 /// Lifecycle state of an editable AI proposal (`AI-B08`, `AI-B09`).

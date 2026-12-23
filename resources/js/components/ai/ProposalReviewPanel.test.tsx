@@ -302,4 +302,149 @@ describe('ProposalReviewPanel', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Save for later' }));
         expect(onSaveForLater).toHaveBeenCalledTimes(1);
     });
+
+    it('renders and edits create_kpi_reading (with duplicate overwrite opt-in) and create_comment proposals', () => {
+        const onUpdatePayload = vi.fn();
+        const stage6Proposals: ProposalCard[] = [
+            {
+                id: 'kpi-prop',
+                run_id: 'run-s6',
+                generation: 1,
+                kind: 'create_kpi_reading',
+                status: 'pending',
+                position: 0,
+                depends_on_id: null,
+                payload: {
+                    kpi_id: 'kpi-1',
+                    kpi_name: 'Completion Rate',
+                    kpi_unit: 'percent',
+                    reading_date: '2026-12-23',
+                    value: '92.5',
+                    note: 'End of quarter',
+                    overwrite: false,
+                },
+                source_quote: 'Completion rate reached 92.5%',
+                warnings: [{ code: 'duplicate_kpi_reading' }],
+                default_selected: false,
+                result_entity_type: null,
+                result_entity_id: null,
+            },
+            {
+                id: 'comment-prop',
+                run_id: 'run-s6',
+                generation: 1,
+                kind: 'create_comment',
+                status: 'pending',
+                position: 1,
+                depends_on_id: null,
+                payload: {
+                    entity_type: 'task',
+                    entity_id: 'task-1',
+                    entity_label: 'Review Q4 plan',
+                    body: 'Ready for next week.',
+                },
+                source_quote: 'Comment on Review Q4 plan',
+                warnings: [],
+                default_selected: true,
+                result_entity_type: null,
+                result_entity_id: null,
+            },
+        ];
+
+        renderWithMessages(
+            <ProposalReviewPanel
+                title="Suggested items"
+                today="2026-12-23"
+                proposals={stage6Proposals}
+                selectedIds={new Set(['comment-prop'])}
+                people={[]}
+                kpis={[{ id: 'kpi-1', name: 'Completion Rate', unit: 'percent' }]}
+                commentTargets={[{ entity_type: 'task', id: 'task-1', label: 'Review Q4 plan' }]}
+                loading={false}
+                committing={false}
+                stale={false}
+                error={null}
+                onToggleSelect={vi.fn()}
+                onUpdatePayload={onUpdatePayload}
+                onDismiss={vi.fn()}
+                onCommit={vi.fn()}
+                onRedraft={vi.fn()}
+                onSaveForLater={vi.fn()}
+            />,
+        );
+
+        expect(screen.getByText('Completion Rate · 92.5%')).toBeTruthy();
+        expect(screen.getByText('A reading already exists on this date')).toBeTruthy();
+        expect(screen.getByText('Ready for next week.')).toBeTruthy();
+
+        // Clicking the duplicate warning opens the KPI editor where overwrite can be explicitly enabled.
+        fireEvent.click(screen.getByText('A reading already exists on this date'));
+        fireEvent.click(screen.getByRole('checkbox', { name: /replace the existing reading on this date/i }));
+        expect(onUpdatePayload).toHaveBeenCalledWith('kpi-prop', expect.objectContaining({ overwrite: true }));
+
+        // Editing the comment proposal updates its body cleanly.
+        fireEvent.click(screen.getAllByRole('button', { name: 'Edit details' })[0]);
+        const commentBox = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Comment' });
+        fireEvent.change(commentBox, { target: { value: 'Updated executive comment.' } });
+        expect(onUpdatePayload).toHaveBeenCalledWith(
+            'comment-prop',
+            expect.objectContaining({ body: 'Updated executive comment.' }),
+        );
+    });
+
+    it('keeps unclear_date visible on fallback-dated KPI readings and exposes overwrite toggle in editor', () => {
+        const onUpdatePayload = vi.fn();
+        const kpiProposal: ProposalCard = {
+            id: 'kpi-unclear',
+            run_id: 'run-2',
+            generation: 1,
+            kind: 'create_kpi_reading',
+            status: 'pending',
+            position: 0,
+            depends_on_id: null,
+            payload: {
+                kpi_id: 'kpi-1',
+                kpi_name: 'Completion Rate',
+                kpi_unit: 'percent',
+                reading_date: '2026-12-23',
+                value: '80',
+                note: null,
+                overwrite: false,
+            },
+            source_quote: null,
+            warnings: [{ code: 'unclear_date' }],
+            default_selected: false,
+            result_entity_type: null,
+            result_entity_id: null,
+        };
+
+        renderWithMessages(
+            <ProposalReviewPanel
+                title="Suggested items"
+                today="2026-12-23"
+                proposals={[kpiProposal]}
+                selectedIds={new Set()}
+                people={[]}
+                kpis={[{ id: 'kpi-1', name: 'Completion Rate', unit: 'percent' }]}
+                loading={false}
+                committing={false}
+                stale={false}
+                error={null}
+                onToggleSelect={vi.fn()}
+                onUpdatePayload={onUpdatePayload}
+                onDismiss={vi.fn()}
+                onCommit={vi.fn()}
+                onRedraft={vi.fn()}
+                onSaveForLater={vi.fn()}
+            />,
+        );
+
+        // Fallback reading_date must not hide the unclear_date warning before the user edits the date.
+        expect(screen.getByText('Date unclear — confirm or set manually')).toBeTruthy();
+
+        // Opening the editor still exposes the Replace checkbox even when duplicate_kpi_reading was not initially warned.
+        fireEvent.click(screen.getByText('Date unclear — confirm or set manually'));
+        fireEvent.click(screen.getByRole('checkbox', { name: /replace the existing reading on this date/i }));
+        expect(onUpdatePayload).toHaveBeenCalledWith('kpi-unclear', expect.objectContaining({ overwrite: true }));
+    });
 });

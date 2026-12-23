@@ -5,12 +5,14 @@ import {
     Copy,
     Download,
     FileAudio,
+    Link2,
     Mic,
     Pause,
     Play,
     RotateCcw,
     Trash2,
     Upload,
+    X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { useTranslations } from 'use-intl';
@@ -27,6 +29,7 @@ import {
     listVoiceDrafts,
     saveVoiceDraft,
     type VoiceCaptureMode,
+    type VoiceCaptureTarget,
     type VoiceDraft,
 } from '@/lib/voice-drafts';
 import {
@@ -71,6 +74,9 @@ export type VoiceCaptureSheetProps = {
     open: boolean;
     onOpenChange: (open: boolean) => void;
     userKey: string | null;
+    initialTarget?: VoiceCaptureTarget | null;
+    initialMode?: VoiceCaptureMode;
+    onInsertTranscript?: (transcript: string) => void;
     onNotice?: (message: string) => void;
     onOpenInbox?: (captureId?: string) => void;
 };
@@ -134,13 +140,23 @@ function dateInputToIso(dateValue: string, fallbackIso: string): string {
     return new Date(year, month - 1, day, hours, minutes, 0).toISOString();
 }
 
-export function VoiceCaptureSheet({ open, onOpenChange, userKey, onNotice, onOpenInbox }: VoiceCaptureSheetProps) {
+export function VoiceCaptureSheet({
+    open,
+    onOpenChange,
+    userKey,
+    initialTarget = null,
+    initialMode,
+    onInsertTranscript,
+    onNotice,
+    onOpenInbox,
+}: VoiceCaptureSheetProps) {
     const t = useTranslations('voice');
     const common = useTranslations('common');
 
     const [phase, setPhase] = useState<SheetPhase>('idle');
-    const [mode, setMode] = useState<VoiceCaptureMode>('auto');
-    const [diarize, setDiarize] = useState(false);
+    const [mode, setMode] = useState<VoiceCaptureMode>(initialMode ?? 'auto');
+    const [diarize, setDiarize] = useState(initialMode === 'meeting');
+    const [target, setTarget] = useState<VoiceCaptureTarget | null>(initialTarget);
     const [limits, setLimits] = useState<VoiceUploadLimits | null>(null);
     const [recoveredDrafts, setRecoveredDrafts] = useState<VoiceDraft[]>([]);
     const [activeDraft, setActiveDraft] = useState<VoiceDraft | null>(null);
@@ -355,6 +371,19 @@ export function VoiceCaptureSheet({ open, onOpenChange, userKey, onNotice, onOpe
             current === 'starting' || current === 'recording' || current === 'paused' ? current : 'idle',
         );
     }, [open]);
+
+    // Sync contextual target and default mode whenever the sheet opens in an idle state.
+    useEffect(() => {
+        if (!open) {
+            return;
+        }
+        if (!mediaRecorderRef.current) {
+            setTarget(initialTarget ?? null);
+            const nextMode = initialMode ?? 'auto';
+            setMode(nextMode);
+            setDiarize(nextMode === 'meeting');
+        }
+    }, [open, initialTarget, initialMode]);
 
     // Load server limits and account-scoped local drafts whenever the sheet opens.
     useEffect(() => {
@@ -579,6 +608,7 @@ export function VoiceCaptureSheet({ open, onOpenChange, userKey, onNotice, onOpe
             capturedAtUncertain: false,
             mode,
             diarize,
+            target: target ?? undefined,
             createdAt: now,
             updatedAt: now,
         };
@@ -595,7 +625,7 @@ export function VoiceCaptureSheet({ open, onOpenChange, userKey, onNotice, onOpe
             return;
         }
         setPhase('draft_review');
-    }, [beginUpload, diarize, mode, refreshDrafts, releaseWakeLock, stopMediaTracks, stopTimer, userKey]);
+    }, [beginUpload, diarize, mode, refreshDrafts, releaseWakeLock, stopMediaTracks, stopTimer, target, userKey]);
 
     const stopRecording = useCallback((sendImmediately = false) => {
         autoUploadAfterStopRef.current = sendImmediately;
@@ -832,6 +862,7 @@ export function VoiceCaptureSheet({ open, onOpenChange, userKey, onNotice, onOpe
             capturedAtUncertain: true,
             mode,
             diarize,
+            target: target ?? undefined,
             createdAt: now,
             updatedAt: now,
         };
@@ -1006,6 +1037,15 @@ export function VoiceCaptureSheet({ open, onOpenChange, userKey, onNotice, onOpe
     const uploadPercent =
         uploadProgress.total > 0 ? Math.min(100, Math.round((uploadProgress.done / uploadProgress.total) * 100)) : 0;
 
+    const visibleRecoveredDrafts = useMemo(() => {
+        if (!onInsertTranscript) {
+            return recoveredDrafts;
+        }
+        return recoveredDrafts.filter(
+            (draft) => Boolean(target) && draft.target?.type === target?.type && draft.target?.id === target?.id,
+        );
+    }, [onInsertTranscript, recoveredDrafts, target]);
+
     return (
         <Dialog open={open} onOpenChange={handleDialogChange}>
             <DialogContent
@@ -1020,6 +1060,25 @@ export function VoiceCaptureSheet({ open, onOpenChange, userKey, onNotice, onOpe
                     <span>{t('title')}</span>
                 </DialogTitle>
                 <DialogDescription className="sr-only">{t('subtitle')}</DialogDescription>
+
+                {target && (
+                    <div className="flex items-center justify-between gap-2 rounded-xl border border-accent/30 bg-accent/8 px-3 py-2 text-xs text-text">
+                        <span className="flex min-w-0 items-center gap-1.5">
+                            <Link2 className="size-3.5 shrink-0 text-accent" aria-hidden />
+                            <span className="truncate">{t('recordingFor', { target: target.label })}</span>
+                        </span>
+                        {phase === 'idle' && !onInsertTranscript && (
+                            <button
+                                type="button"
+                                aria-label={t('detachTarget')}
+                                onClick={() => setTarget(null)}
+                                className="rounded-full p-1 text-text-muted transition-colors hover:bg-surface hover:text-text"
+                            >
+                                <X className="size-3.5" aria-hidden />
+                            </button>
+                        )}
+                    </div>
+                )}
 
                 <input
                     ref={fileInputRef}
@@ -1040,13 +1099,13 @@ export function VoiceCaptureSheet({ open, onOpenChange, userKey, onNotice, onOpe
                     </div>
                 )}
 
-                {phase === 'idle' && recoveredDrafts.length > 0 && (
+                {phase === 'idle' && visibleRecoveredDrafts.length > 0 && (
                     <section
                         aria-label={t('recoveredHeading')}
                         className="grid gap-2.5 rounded-2xl border border-accent/25 bg-accent/6 p-3.5"
                     >
                         <p className="text-xs font-medium text-accent">{t('recoveredHeading')}</p>
-                        {recoveredDrafts.map((draft) => (
+                        {visibleRecoveredDrafts.map((draft) => (
                             <div key={draft.id} className="grid gap-2.5 rounded-xl bg-surface/80 p-3">
                                 <div className="flex items-center justify-between gap-2 text-xs text-text-muted">
                                     <span className="flex items-center gap-1.5 truncate font-medium text-text">
@@ -1084,27 +1143,29 @@ export function VoiceCaptureSheet({ open, onOpenChange, userKey, onNotice, onOpe
                         energy={waveEnergy}
                         phase={wavePhase}
                         controls={
-                            <div className="grid justify-items-center gap-2.5">
-                                <Segmented
-                                    label={t('modeLabel')}
-                                    value={mode}
-                                    options={modeOptions}
-                                    onChange={(next) => {
-                                        setMode(next);
-                                        setDiarize(next === 'meeting');
-                                    }}
-                                    className="max-w-full overflow-x-auto justify-self-center"
-                                />
-                                {mode === 'meeting' && (
-                                    <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-text-muted select-none hover:text-text">
-                                        <Checkbox
-                                            checked={diarize}
-                                            onCheckedChange={(checked) => setDiarize(checked === true)}
-                                        />
-                                        <span>{t('diarizeLabel')}</span>
-                                    </label>
-                                )}
-                            </div>
+                            onInsertTranscript ? undefined : (
+                                <div className="grid justify-items-center gap-2.5">
+                                    <Segmented
+                                        label={t('modeLabel')}
+                                        value={mode}
+                                        options={modeOptions}
+                                        onChange={(next) => {
+                                            setMode(next);
+                                            setDiarize(next === 'meeting');
+                                        }}
+                                        className="max-w-full overflow-x-auto justify-self-center"
+                                    />
+                                    {mode === 'meeting' && (
+                                        <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-text-muted select-none hover:text-text">
+                                            <Checkbox
+                                                checked={diarize}
+                                                onCheckedChange={(checked) => setDiarize(checked === true)}
+                                            />
+                                            <span>{t('diarizeLabel')}</span>
+                                        </label>
+                                    )}
+                                </div>
+                            )
                         }
                         hint={
                             phase === 'idle'
@@ -1418,15 +1479,26 @@ export function VoiceCaptureSheet({ open, onOpenChange, userKey, onNotice, onOpe
                                         {copied ? t('copied') : t('copyTranscript')}
                                     </Button>
                                     <div className="flex flex-wrap items-center gap-2">
-                                        {onOpenInbox && (
-                                            <Button type="button" size="sm" onClick={() => onOpenInbox(capture.id)}>
-                                                {t('reviewInInbox')}
-                                                <ArrowUpRight className="size-3.5" aria-hidden />
+                                        {onInsertTranscript && capture.transcript?.trim() ? (
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                onClick={() => onInsertTranscript(capture.transcript!)}
+                                            >
+                                                <Check className="size-3.5" aria-hidden />
+                                                {t('insertIntoNote')}
                                             </Button>
+                                        ) : (
+                                            onOpenInbox && (
+                                                <Button type="button" size="sm" onClick={() => onOpenInbox(capture.id)}>
+                                                    {t('reviewInInbox')}
+                                                    <ArrowUpRight className="size-3.5" aria-hidden />
+                                                </Button>
+                                            )
                                         )}
                                         <Button
                                             type="button"
-                                            variant={onOpenInbox ? 'outline' : 'primary'}
+                                            variant={onInsertTranscript || onOpenInbox ? 'outline' : 'primary'}
                                             size="sm"
                                             onClick={resetToIdle}
                                         >

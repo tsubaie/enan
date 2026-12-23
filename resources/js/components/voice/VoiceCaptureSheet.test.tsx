@@ -10,9 +10,9 @@ import { VoiceCaptureSheet } from './VoiceCaptureSheet';
 function makeDraft(overrides: Partial<VoiceDraft> = {}): VoiceDraft {
     const now = Date.now();
     return {
-        id: overrides.id ?? 'recovered-1',
-        userKey: overrides.userKey ?? 'user-1',
-        blob: overrides.blob ?? new Blob(['RIFF....WAVEdata'], { type: 'audio/wav' }),
+        id: 'recovered-1',
+        userKey: 'user-1',
+        blob: new Blob(['RIFF....WAVEdata'], { type: 'audio/wav' }),
         mimeType: 'audio/wav',
         filename: 'briefing.wav',
         durationSeconds: 42,
@@ -22,6 +22,7 @@ function makeDraft(overrides: Partial<VoiceDraft> = {}): VoiceDraft {
         diarize: true,
         createdAt: now,
         updatedAt: now,
+        ...overrides,
     };
 }
 
@@ -276,5 +277,94 @@ describe('VoiceCaptureSheet (VOICE-B01)', () => {
         act(() => setSheetOpen(true));
         expect(await screen.findByRole('button', { name: /start recording/i })).toBeTruthy();
         expect(screen.queryByText('Confirmed action plan for Q4.')).toBeNull();
+    });
+
+    it('displays contextual target banner when launched from a Note or Committee and allows detaching', async () => {
+        renderWithMessages(
+            <VoiceCaptureSheet
+                open={true}
+                onOpenChange={() => {}}
+                userKey="user-1"
+                initialTarget={{ type: 'note', id: 'note-42', label: 'Board Briefing' }}
+                initialMode="meeting"
+            />,
+        );
+
+        expect(await screen.findByText(/recording for board briefing/i)).toBeTruthy();
+
+        fireEvent.click(screen.getByRole('button', { name: /detach linked record/i }));
+        expect(screen.queryByText(/recording for board briefing/i)).toBeNull();
+    });
+
+    it('resets recording mode back to auto when reopened globally after committee dictation', async () => {
+        let setProps: (next: { open: boolean; mode?: 'auto' | 'meeting' }) => void = () => {};
+        function Harness() {
+            const [state, setState] = useState<{ open: boolean; mode?: 'auto' | 'meeting' }>({
+                open: true,
+                mode: 'meeting',
+            });
+            setProps = setState;
+            return (
+                <VoiceCaptureSheet
+                    open={state.open}
+                    onOpenChange={(open) => setState((prev) => ({ ...prev, open }))}
+                    userKey="user-1"
+                    initialTarget={
+                        state.mode === 'meeting' ? { type: 'committee', id: 'comm-1', label: 'Board Committee' } : null
+                    }
+                    initialMode={state.mode}
+                />
+            );
+        }
+
+        renderWithMessages(<Harness />);
+
+        // Opened from a committee: Meeting mode + speaker diarization toggle are active.
+        expect(await screen.findByText(/recording for board committee/i)).toBeTruthy();
+        expect(screen.getByText(/identify separate speakers/i)).toBeTruthy();
+
+        // Close and reopen globally with no initialMode: resets back to Auto (no diarization toggle).
+        act(() => setProps({ open: false, mode: undefined }));
+        act(() => setProps({ open: true, mode: undefined }));
+        expect(await screen.findByRole('button', { name: /start recording/i })).toBeTruthy();
+        expect(screen.queryByText(/recording for board committee/i)).toBeNull();
+        expect(screen.queryByText(/identify separate speakers/i)).toBeNull();
+    });
+
+    it('offers Add to note primary action, hides mode switcher, and filters unrelated drafts during direct note dictation', async () => {
+        await saveVoiceDraft(makeDraft({ id: 'global-unrelated', userKey: 'user-1', filename: 'other.wav' }));
+        await saveVoiceDraft(
+            makeDraft({
+                id: 'dict-1',
+                userKey: 'user-1',
+                mode: 'transcript',
+                filename: 'note-memo.wav',
+                target: { type: 'note', id: 'note-1', label: 'Board Minutes' },
+            }),
+        );
+        const onInsertTranscript = vi.fn();
+
+        renderWithMessages(
+            <VoiceCaptureSheet
+                open={true}
+                onOpenChange={() => {}}
+                userKey="user-1"
+                initialTarget={{ type: 'note', id: 'note-1', label: 'Board Minutes' }}
+                initialMode="transcript"
+                onInsertTranscript={onInsertTranscript}
+                onOpenInbox={vi.fn()}
+            />,
+        );
+
+        expect(await screen.findByText(/recording for board minutes/i)).toBeTruthy();
+        expect(await screen.findByText('note-memo.wav')).toBeTruthy();
+        expect(screen.queryByText('other.wav')).toBeNull();
+        expect(screen.queryByRole('button', { name: /detach linked record/i })).toBeNull();
+
+        fireEvent.click(screen.getByRole('button', { name: /upload & transcribe/i }));
+        const insertBtn = await screen.findByRole('button', { name: /add to note/i });
+        fireEvent.click(insertBtn);
+
+        expect(onInsertTranscript).toHaveBeenCalledWith('Confirmed action plan for Q4.');
     });
 });

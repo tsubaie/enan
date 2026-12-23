@@ -1,6 +1,6 @@
 import { Link, router, usePage } from '@inertiajs/react';
 import { Archive, ArchiveRestore, Download, FileText, CalendarDays, Landmark, Sparkles, Tags } from 'lucide-react';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslations, useLocale } from 'use-intl';
 
 import { Avatar } from '@/components/Avatar';
@@ -20,6 +20,7 @@ import { useNotice } from '@/components/Toast';
 import { SaveError, useAction } from '@/entity/adapter/useAction';
 import { useFocus } from '@/entity/adapter/useFocus';
 import type { RecordApi } from '@/entity/core/types';
+import { DictateButton } from '@/layouts/voice-capture';
 import { cn } from '@/lib/cn';
 
 import { NoteTasks } from './NoteTasks';
@@ -148,6 +149,38 @@ export function NoteDetail({ note, today, tags, people, committees, attachable, 
                 )}
             </MenuContent>
         </Menu>
+    );
+
+    const insertDictationRef = useRef<((transcript: string) => void) | null>(null);
+    insertDictationRef.current = (transcript: string) => {
+        const trimmed = transcript.trim();
+        if (!trimmed) {
+            return;
+        }
+        const current = flushDraft() ?? note.content ?? '';
+        const next = current.trim() ? `${current.trimEnd()}\n\n${trimmed}` : trimmed;
+        api.save({ content: next });
+        notice(t('dictatedAdded'));
+    };
+
+    useEffect(
+        () => () => {
+            insertDictationRef.current = null;
+        },
+        [],
+    );
+
+    const handleInsertDictation = useCallback((transcript: string) => {
+        insertDictationRef.current?.(transcript);
+    }, []);
+
+    const dictateButton = !lockedMeta && (
+        <DictateButton
+            target={{ type: 'note', id: note.id, label: note.title }}
+            defaultMode="transcript"
+            onInsertTranscript={handleInsertDictation}
+            className="h-9 gap-1.5 px-2.5 text-sm"
+        />
     );
 
     const pendingSuggestionsButton = aiEnabled && !lockedMeta && !proposals.open && proposals.pendingCount > 0 && (
@@ -288,6 +321,7 @@ export function NoteDetail({ note, today, tags, people, committees, attachable, 
                                 />
                             )}
                             {pendingSuggestionsButton}
+                            {dictateButton}
                             {(Boolean(note.content) || draftDirty) && improveMenu}
                         </span>
                     )

@@ -46,6 +46,9 @@ export type VoiceCaptureStatus =
 export type VoiceCaptureView = {
     id: string;
     mode: VoiceCaptureMode;
+    target_type?: 'note' | 'committee' | null;
+    target_id?: string | null;
+    target_label?: string | null;
     status: VoiceCaptureStatus;
     duration_seconds: number;
     captured_at: string;
@@ -170,6 +173,8 @@ export async function openOrResumeVoiceUpload(draft: VoiceDraft, signal?: AbortS
             captured_at: draft.capturedAt,
             captured_at_uncertain: draft.capturedAtUncertain,
             diarize: draft.diarize,
+            target_type: draft.target?.type ?? null,
+            target_id: draft.target?.id ?? null,
         }),
     });
 

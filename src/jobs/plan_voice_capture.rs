@@ -1,7 +1,9 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use laravel::ai::Agent;
+use laravel::auth::Authorizable;
 use laravel::context;
+use laravel::numeric::Decimal;
 use laravel::prelude::*;
 use laravel::queue::{Queueable, job};
 use laravel::str::Uuid;
@@ -9,23 +11,33 @@ use laravel::time::Timestamp;
 use laravel::time::civil::Date;
 use serde_json::json;
 
-use crate::actions::proposals::{self, CreateNoteProposalPayload, DraftProposal, TaskProposalPayload};
+use crate::actions::proposals::{
+    self, CommentProposalPayload, CommentTargetOption, CreateNoteProposalPayload, DecisionProposalPayload,
+    DraftProposal, KpiReadingProposalPayload, TaskProposalPayload,
+};
 use crate::actions::{ai_settings, notes, settings as settings_actions};
-use crate::ai::agents::{PlannedVoiceNote, PlannedVoiceTask, VoicePlanOutput, VoicePlannerAgent};
+use crate::ai::agents::{
+    PlannedVoiceComment, PlannedVoiceDecision, PlannedVoiceKpiReading, PlannedVoiceNote, PlannedVoiceTask,
+    VoicePlanOutput, VoicePlannerAgent,
+};
 use crate::ai::budget::{self, ReservationRequest, Settlement};
 use crate::ai::capabilities;
 use crate::ai::providers;
 use crate::events::VoiceCaptureReady;
 use crate::models::{
-    AiModality, AiProposal, Committee, Person, ProposalKind, ProposalStatus, ProposalWarning, TaskPriority, User,
-    VoiceCapture, VoiceCaptureMode, VoiceCaptureStatus,
+    AiModality, AiProposal, Committee, CommitteeDecision, CommitteePolicy, CommitteeStatus, Kpi, KpiReading, Note,
+    NotePolicy, Person, ProposalKind, ProposalStatus, ProposalWarning, Task, TaskPriority, Unit, User, VoiceCapture,
+    VoiceCaptureMode, VoiceCaptureStatus,
 };
+use crate::support::search::normalize;
 use crate::support::settings::TIMEZONE;
 
 const MAX_OUTPUT_TOKENS: u32 = 4096;
-const PROMPT_OVERHEAD_TOKENS: u64 = 1200;
+const PROMPT_OVERHEAD_TOKENS: u64 = 1500;
 const MAX_TITLE_CHARS: usize = 500;
 const MAX_BODY_CHARS: usize = 50_000;
+const MAX_COMMENT_CHARS: usize = 1000;
+const MAX_READING_NOTE_CHARS: usize = 2000;
 const NOTE_TAG_LIMIT: usize = 5;
 const MAX_TAG_CHARS: usize = 50;
 
@@ -160,6 +172,61 @@ impl PlanVoiceCapture {
             .get()
             .await?;
 
+        let editable_committees = if owner.can(CommitteePolicy::update_any, ()).await? {
+            active_committees.clone()
+        } else {
+            Vec::new()
+        };
+
+        let visible_kpis = Kpi::query()
+            .filter(Kpi::live())
+            .filter(Kpi::visible_to(viewer))
+            .order_by(Kpi::sort_order)
+            .order_by(Kpi::id)
+            .get()
+            .await?;
+
+        let recent_tasks = Task::query()
+            .filter(Task::live() & Task::open())
+            .filter(Task::directly_visible_to(viewer))
+            .order_by(Task::updated_at.desc())
+            .order_by(Task::id.desc())
+            .limit(40)
+            .get()
+            .await?;
+        let commentable_people = Person::query()
+            .filter(Person::live())
+            .order_by(Person::full_name)
+            .order_by(Person::id)
+            .limit(60)
+            .get()
+            .await?;
+
+        let mut comment_targets = Vec::new();
+        for task in &recent_tasks {
+            comment_targets.push(CommentTargetOption {
+                entity_type: "task".to_owned(),
+                id: task.id,
+                label: task.title.clone(),
+            });
+        }
+        for person in &commentable_people {
+            comment_targets.push(CommentTargetOption {
+                entity_type: "person".to_owned(),
+                id: person.id,
+                label: person.full_name.clone(),
+            });
+        }
+        for kpi in &visible_kpis {
+            comment_targets.push(CommentTargetOption {
+                entity_type: "kpi".to_owned(),
+                id: kpi.id,
+                label: kpi.name.clone(),
+            });
+        }
+
+        let context = load_open_context(&owner, viewer, &capture, &active_committees).await?;
+
         // Anchor relative dates to the recording's own timestamp in workspace timezone (VOICE-B08).
         let capture_zoned = capture
             .captured_at
@@ -232,6 +299,7 @@ impl PlanVoiceCapture {
                 mode: capture.mode,
                 viewer,
                 speaker: speaker.clone(),
+                open_context: context.prompt_description.clone(),
                 capture_local_date,
                 capture_local_time: capture_local_time.clone(),
                 workspace_timezone: tz.clone(),
@@ -244,6 +312,18 @@ impl PlanVoiceCapture {
                 active_committees: active_committees
                     .iter()
                     .map(|committee| (committee.id, committee.name.clone()))
+                    .collect(),
+                editable_committees: editable_committees
+                    .iter()
+                    .map(|committee| (committee.id, committee.name.clone()))
+                    .collect(),
+                visible_kpis: visible_kpis
+                    .iter()
+                    .map(|kpi| (kpi.id, kpi.name.clone(), unit_label(kpi.unit).to_owned()))
+                    .collect(),
+                comment_targets: comment_targets
+                    .iter()
+                    .map(|target| (target.entity_type.clone(), target.id, target.label.clone()))
                     .collect(),
             };
 
@@ -324,12 +404,30 @@ impl PlanVoiceCapture {
             return Ok(());
         }
 
+        let output = plan_output.unwrap_or_default();
+        let existing_decision_norms = if output.decisions.is_empty() {
+            HashMap::new()
+        } else {
+            load_existing_decision_norms(&editable_committees).await?
+        };
+        let existing_kpi_reading_dates = if output.kpi_readings.is_empty() {
+            HashSet::new()
+        } else {
+            load_existing_kpi_reading_dates(&visible_kpis, &output.kpi_readings, capture_local_date).await?
+        };
+
         let drafts = ground_voice_plan(
             &capture,
             capture_local_date,
-            plan_output.unwrap_or_default(),
+            output,
+            &context,
             &assignable_people,
             &active_committees,
+            &editable_committees,
+            &existing_decision_norms,
+            &visible_kpis,
+            &existing_kpi_reading_dates,
+            &comment_targets,
             &workspace_tags,
         );
 
@@ -408,17 +506,148 @@ fn build_transcript_prompt(capture: &VoiceCapture, transcript: &str) -> String {
     transcript.to_owned()
 }
 
+#[derive(Default)]
+struct OpenContext {
+    note_id: Option<Uuid>,
+    committee: Option<(Uuid, String)>,
+    prompt_description: Option<String>,
+}
+
+async fn load_open_context(
+    owner: &User,
+    viewer: Option<crate::models::ViewerScope>,
+    capture: &VoiceCapture,
+    active_committees: &[Committee],
+) -> laravel::Result<OpenContext> {
+    match (capture.target_type.as_deref(), capture.target_id) {
+        (Some("note"), Some(note_id)) => {
+            let Some(note) = Note::query()
+                .filter(Note::id.eq(note_id) & Note::live())
+                .filter(Note::visible_to(viewer))
+                .first()
+                .await?
+            else {
+                return Ok(OpenContext::default());
+            };
+            if !owner.can(NotePolicy::update, &note).await? {
+                return Ok(OpenContext::default());
+            }
+            let committee = note.committee_id.and_then(|cid| {
+                active_committees
+                    .iter()
+                    .find(|c| c.id == cid && c.status == CommitteeStatus::Active)
+                    .map(|c| (c.id, c.name.clone()))
+            });
+            let committee_desc = committee
+                .as_ref()
+                .map(|(_, name)| format!(" (linked to committee \"{name}\")"))
+                .unwrap_or_default();
+            Ok(OpenContext {
+                note_id: Some(note.id),
+                committee,
+                prompt_description: Some(format!(
+                    "Open Note \"{}\"{committee_desc}. Extracted tasks and decisions will link directly to this note; only draft a new `note` if the speaker explicitly asks to create a separate note.",
+                    note.title
+                )),
+            })
+        }
+        (Some("committee"), Some(committee_id)) => {
+            let Some(committee) = active_committees.iter().find(|c| c.id == committee_id) else {
+                return Ok(OpenContext::default());
+            };
+            Ok(OpenContext {
+                note_id: None,
+                committee: Some((committee.id, committee.name.clone())),
+                prompt_description: Some(format!(
+                    "Open Committee \"{}\" ({}). Drafted notes, tasks, and formal decisions belong to this committee unless another committee is explicitly named.",
+                    committee.name, committee.id
+                )),
+            })
+        }
+        _ => Ok(OpenContext::default()),
+    }
+}
+
+async fn load_existing_decision_norms(
+    editable_committees: &[Committee],
+) -> laravel::Result<HashMap<Uuid, HashSet<String>>> {
+    let mut map: HashMap<Uuid, HashSet<String>> = HashMap::new();
+    if editable_committees.is_empty() {
+        return Ok(map);
+    }
+    let ids: Vec<Uuid> = editable_committees.iter().map(|c| c.id).collect();
+    let decisions = CommitteeDecision::query()
+        .filter(CommitteeDecision::committee_id.is_in(&ids) & CommitteeDecision::live())
+        .get()
+        .await?;
+    for decision in decisions {
+        let norm = normalize(&decision.title);
+        if !norm.is_empty() {
+            map.entry(decision.committee_id).or_default().insert(norm);
+        }
+    }
+    Ok(map)
+}
+
+async fn load_existing_kpi_reading_dates(
+    visible_kpis: &[Kpi],
+    drafted: &[PlannedVoiceKpiReading],
+    capture_local_date: Date,
+) -> laravel::Result<HashSet<(Uuid, Date)>> {
+    let mut dates = HashSet::new();
+    if visible_kpis.is_empty() || drafted.is_empty() {
+        return Ok(dates);
+    }
+
+    let mut target_dates = HashSet::from([capture_local_date]);
+    for reading in drafted {
+        if let Some(raw) = reading.reading_date.as_deref().map(str::trim)
+            && let Ok(parsed) = raw.parse::<Date>()
+        {
+            target_dates.insert(parsed);
+        }
+    }
+
+    let ids: Vec<Uuid> = visible_kpis.iter().map(|k| k.id).collect();
+    let date_list: Vec<Date> = target_dates.into_iter().collect();
+    let readings = KpiReading::query()
+        .filter(KpiReading::kpi_id.is_in(&ids) & KpiReading::reading_date.is_in(&date_list) & KpiReading::live())
+        .get()
+        .await?;
+    for reading in readings {
+        dates.insert((reading.kpi_id, reading.reading_date));
+    }
+    Ok(dates)
+}
+
+fn unit_label(unit: Unit) -> &'static str {
+    match unit {
+        Unit::Count => "count",
+        Unit::Percent => "%",
+        Unit::Sar => "SAR",
+        Unit::Usd => "USD",
+        Unit::Points => "points",
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn ground_voice_plan(
     capture: &VoiceCapture,
     capture_local_date: Date,
     output: VoicePlanOutput,
+    context: &OpenContext,
     assignable_people: &[Person],
     active_committees: &[Committee],
+    editable_committees: &[Committee],
+    existing_decision_norms: &HashMap<Uuid, HashSet<String>>,
+    visible_kpis: &[Kpi],
+    existing_kpi_reading_dates: &HashSet<(Uuid, Date)>,
+    comment_targets: &[CommentTargetOption],
     workspace_tags: &[String],
 ) -> Vec<DraftProposal> {
     let mut drafts = Vec::new();
     let mut parent_note_index: Option<usize> = None;
-    let mut parent_committee: Option<(Uuid, String)> = None;
+    let mut parent_note_committee: Option<(Uuid, String)> = None;
 
     if capture.mode != VoiceCaptureMode::Task
         && let Some(planned_note) = output.note
@@ -426,12 +655,13 @@ fn ground_voice_plan(
             planned_note,
             capture_local_date,
             capture.captured_at_uncertain,
+            context.committee.as_ref(),
             active_committees,
             workspace_tags,
         )
     {
         parent_note_index = Some(drafts.len());
-        parent_committee = resolved_committee;
+        parent_note_committee = resolved_committee;
         drafts.push(draft);
     }
 
@@ -440,11 +670,47 @@ fn ground_voice_plan(
             if let Some(draft) = ground_voice_task(
                 task,
                 capture.captured_at_uncertain,
+                context.note_id,
+                context.committee.as_ref(),
                 parent_note_index,
-                parent_committee.as_ref(),
+                parent_note_committee.as_ref(),
                 assignable_people,
                 active_committees,
             ) {
+                drafts.push(draft);
+            }
+        }
+
+        for decision in output.decisions {
+            if let Some(draft) = ground_voice_decision(
+                decision,
+                capture_local_date,
+                capture.captured_at_uncertain,
+                context.note_id,
+                context.committee.as_ref(),
+                parent_note_index,
+                parent_note_committee.as_ref(),
+                editable_committees,
+                existing_decision_norms,
+            ) {
+                drafts.push(draft);
+            }
+        }
+
+        for reading in output.kpi_readings {
+            if let Some(draft) = ground_voice_kpi_reading(
+                reading,
+                capture_local_date,
+                capture.captured_at_uncertain,
+                visible_kpis,
+                existing_kpi_reading_dates,
+            ) {
+                drafts.push(draft);
+            }
+        }
+
+        for comment in output.comments {
+            if let Some(draft) = ground_voice_comment(comment, comment_targets) {
                 drafts.push(draft);
             }
         }
@@ -457,6 +723,7 @@ fn ground_voice_note(
     planned: PlannedVoiceNote,
     capture_local_date: Date,
     captured_at_uncertain: bool,
+    context_committee: Option<&(Uuid, String)>,
     active_committees: &[Committee],
     workspace_tags: &[String],
 ) -> Option<(DraftProposal, Option<(Uuid, String)>)> {
@@ -525,12 +792,19 @@ fn ground_voice_note(
         }
     }
 
-    let (committee_id, committee_name) = proposals::resolve_committee_for_proposal(
+    let (mut committee_id, mut committee_name) = proposals::resolve_committee_for_proposal(
         planned.committee_id.as_deref(),
         planned.committee_name.as_deref(),
         active_committees,
         &mut warnings,
     );
+    if committee_id.is_none()
+        && committee_name.is_none()
+        && let Some((ctx_id, ctx_name)) = context_committee
+    {
+        committee_id = Some(*ctx_id);
+        committee_name = Some(ctx_name.clone());
+    }
     let resolved_committee = committee_id
         .zip(committee_name.as_ref())
         .map(|(id, name)| (id, name.clone()));
@@ -560,11 +834,14 @@ fn ground_voice_note(
     ))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn ground_voice_task(
     planned: PlannedVoiceTask,
     captured_at_uncertain: bool,
+    context_note_id: Option<Uuid>,
+    context_committee: Option<&(Uuid, String)>,
     parent_note_index: Option<usize>,
-    parent_committee: Option<&(Uuid, String)>,
+    parent_note_committee: Option<&(Uuid, String)>,
     assignable_people: &[Person],
     active_committees: &[Committee],
 ) -> Option<DraftProposal> {
@@ -627,13 +904,21 @@ fn ground_voice_task(
         .filter(|value| !value.is_empty() && value.chars().count() <= MAX_BODY_CHARS);
 
     let depends_on_index = if planned.link_to_note { parent_note_index } else { None };
-    if committee_id.is_none()
-        && committee_name.is_none()
-        && depends_on_index.is_some()
-        && let Some((parent_id, parent_name)) = parent_committee
-    {
-        committee_id = Some(*parent_id);
-        committee_name = Some(parent_name.clone());
+    let source_note_id = if depends_on_index.is_none() {
+        context_note_id
+    } else {
+        None
+    };
+    if committee_id.is_none() && committee_name.is_none() {
+        let inherited = if depends_on_index.is_some() {
+            parent_note_committee.or(context_committee)
+        } else {
+            context_committee
+        };
+        if let Some((parent_id, parent_name)) = inherited {
+            committee_id = Some(*parent_id);
+            committee_name = Some(parent_name.clone());
+        }
     }
 
     let payload = TaskProposalPayload {
@@ -643,7 +928,7 @@ fn ground_voice_task(
         owner_name,
         due_date,
         priority: planned.priority.map(TaskPriority::from),
-        source_note_id: None,
+        source_note_id,
         committee_id,
         committee_name,
         evidence_timestamp_seconds: planned
@@ -655,6 +940,278 @@ fn ground_voice_task(
         kind: ProposalKind::CreateTask,
         depends_on_id: None,
         depends_on_index,
+        payload: serde_json::to_value(payload).unwrap_or_else(|_| json!({})),
+        source_quote: proposals::clean_quote(&planned.source_quote),
+        warnings,
+    })
+}
+
+/// COMM-B09: grounds voice-extracted committee decisions strictly against committees the caller may update.
+#[allow(clippy::too_many_arguments)]
+fn ground_voice_decision(
+    planned: PlannedVoiceDecision,
+    capture_local_date: Date,
+    captured_at_uncertain: bool,
+    context_note_id: Option<Uuid>,
+    context_committee: Option<&(Uuid, String)>,
+    parent_note_index: Option<usize>,
+    parent_note_committee: Option<&(Uuid, String)>,
+    editable_committees: &[Committee],
+    existing_decision_norms: &HashMap<Uuid, HashSet<String>>,
+) -> Option<DraftProposal> {
+    if editable_committees.is_empty() {
+        return None;
+    }
+    let title = planned.title.trim().to_owned();
+    if title.is_empty() || title.chars().count() > MAX_TITLE_CHARS {
+        return None;
+    }
+
+    let mut warnings = Vec::new();
+    let (mut committee_id, mut committee_name) = proposals::resolve_committee_for_proposal(
+        planned.committee_id.as_deref(),
+        planned.committee_name.as_deref(),
+        editable_committees,
+        &mut warnings,
+    );
+    let inherited_committee = if planned.link_to_note && parent_note_index.is_some() {
+        parent_note_committee.or(context_committee)
+    } else {
+        context_committee
+    };
+    if committee_id.is_none()
+        && committee_name.is_none()
+        && let Some((parent_id, parent_name)) = inherited_committee
+        && editable_committees.iter().any(|c| c.id == *parent_id)
+    {
+        committee_id = Some(*parent_id);
+        committee_name = Some(parent_name.clone());
+    }
+
+    // Never emit a formal decision proposal without an authorized, editable committee.
+    let committee_id = committee_id?;
+
+    if planned.tentative {
+        warnings.push(ProposalWarning {
+            code: "tentative_proposal".to_owned(),
+            candidates: Vec::new(),
+        });
+    }
+
+    if existing_decision_norms
+        .get(&committee_id)
+        .is_some_and(|norms| norms.contains(&normalize(&title)))
+    {
+        warnings.push(ProposalWarning {
+            code: "possible_duplicate".to_owned(),
+            candidates: Vec::new(),
+        });
+    }
+
+    let decision_date = match planned
+        .decision_date
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        Some(raw) if !captured_at_uncertain => match raw.parse::<Date>() {
+            Ok(parsed) => Some(parsed.to_string()),
+            Err(_) => {
+                warnings.push(ProposalWarning {
+                    code: "unclear_date".to_owned(),
+                    candidates: Vec::new(),
+                });
+                Some(capture_local_date.to_string())
+            }
+        },
+        Some(_) => {
+            warnings.push(ProposalWarning {
+                code: "unclear_date".to_owned(),
+                candidates: Vec::new(),
+            });
+            Some(capture_local_date.to_string())
+        }
+        None => {
+            if captured_at_uncertain {
+                warnings.push(ProposalWarning {
+                    code: "unclear_date".to_owned(),
+                    candidates: Vec::new(),
+                });
+            }
+            Some(capture_local_date.to_string())
+        }
+    };
+
+    let rationale = planned
+        .rationale
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty() && value.chars().count() <= MAX_BODY_CHARS);
+
+    // A committee decision may only link to a note belonging to the same committee (COMM-B09).
+    let note_matches_committee = parent_note_committee.is_some_and(|(id, _)| *id == committee_id);
+    let depends_on_index = if planned.link_to_note && note_matches_committee {
+        parent_note_index
+    } else {
+        None
+    };
+    let context_matches_committee = context_committee.is_some_and(|(id, _)| *id == committee_id);
+    let source_note_id = if depends_on_index.is_none() && context_matches_committee {
+        context_note_id
+    } else {
+        None
+    };
+
+    let payload = DecisionProposalPayload {
+        committee_id,
+        committee_name,
+        title,
+        rationale,
+        decision_date,
+        source_note_id,
+        evidence_timestamp_seconds: planned
+            .evidence_timestamp_seconds
+            .filter(|s| s.is_finite() && *s >= 0.0),
+    };
+
+    Some(DraftProposal {
+        kind: ProposalKind::CreateCommitteeDecision,
+        depends_on_id: None,
+        depends_on_index,
+        payload: serde_json::to_value(payload).unwrap_or_else(|_| json!({})),
+        source_quote: proposals::clean_quote(&planned.source_quote),
+        warnings,
+    })
+}
+
+/// KPIS-I01: grounds KPI readings with Western & Arabic-Indic numeral normalization and duplicate-date warnings.
+fn ground_voice_kpi_reading(
+    planned: PlannedVoiceKpiReading,
+    capture_local_date: Date,
+    captured_at_uncertain: bool,
+    visible_kpis: &[Kpi],
+    existing_kpi_reading_dates: &HashSet<(Uuid, Date)>,
+) -> Option<DraftProposal> {
+    if visible_kpis.is_empty() {
+        return None;
+    }
+
+    let normalized_value = proposals::normalize_numerals(&planned.value);
+    let parsed_value = normalized_value.parse::<Decimal>().ok()?;
+
+    let mut warnings = Vec::new();
+    let (kpi_id, kpi_name, kpi_unit) = proposals::resolve_kpi_for_proposal(
+        planned.kpi_id.as_deref(),
+        planned.kpi_name.as_deref(),
+        visible_kpis,
+        &mut warnings,
+    );
+
+    let parsed_date = match planned
+        .reading_date
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        Some(raw) if !captured_at_uncertain => match raw.parse::<Date>() {
+            Ok(parsed) => parsed,
+            Err(_) => {
+                warnings.push(ProposalWarning {
+                    code: "unclear_date".to_owned(),
+                    candidates: Vec::new(),
+                });
+                capture_local_date
+            }
+        },
+        Some(_) => {
+            warnings.push(ProposalWarning {
+                code: "unclear_date".to_owned(),
+                candidates: Vec::new(),
+            });
+            capture_local_date
+        }
+        None => {
+            if captured_at_uncertain || planned.date_unclear {
+                warnings.push(ProposalWarning {
+                    code: "unclear_date".to_owned(),
+                    candidates: Vec::new(),
+                });
+            }
+            capture_local_date
+        }
+    };
+
+    if let Some(id) = kpi_id
+        && existing_kpi_reading_dates.contains(&(id, parsed_date))
+    {
+        warnings.push(ProposalWarning {
+            code: "duplicate_kpi_reading".to_owned(),
+            candidates: Vec::new(),
+        });
+    }
+
+    let note = planned
+        .note
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty() && value.chars().count() <= MAX_READING_NOTE_CHARS);
+
+    let payload = KpiReadingProposalPayload {
+        kpi_id,
+        kpi_name,
+        kpi_unit,
+        reading_date: Some(parsed_date.to_string()),
+        value: parsed_value.to_string(),
+        note,
+        overwrite: false,
+        evidence_timestamp_seconds: planned
+            .evidence_timestamp_seconds
+            .filter(|s| s.is_finite() && *s >= 0.0),
+    };
+
+    Some(DraftProposal {
+        kind: ProposalKind::CreateKpiReading,
+        depends_on_id: None,
+        depends_on_index: None,
+        payload: serde_json::to_value(payload).unwrap_or_else(|_| json!({})),
+        source_quote: proposals::clean_quote(&planned.source_quote),
+        warnings,
+    })
+}
+
+fn ground_voice_comment(planned: PlannedVoiceComment, targets: &[CommentTargetOption]) -> Option<DraftProposal> {
+    let entity_type = match planned.entity_type.trim() {
+        "task" => "task",
+        "person" => "person",
+        "kpi" => "kpi",
+        _ => return None,
+    };
+    let body = planned.body.trim().to_owned();
+    if body.is_empty() || body.chars().count() > MAX_COMMENT_CHARS {
+        return None;
+    }
+
+    let mut warnings = Vec::new();
+    let (entity_id, entity_label) = proposals::resolve_comment_target_for_proposal(
+        entity_type,
+        planned.entity_id.as_deref(),
+        planned.entity_label.as_deref(),
+        targets,
+        &mut warnings,
+    );
+
+    let payload = CommentProposalPayload {
+        entity_type: entity_type.to_owned(),
+        entity_id,
+        entity_label,
+        body,
+        evidence_timestamp_seconds: planned
+            .evidence_timestamp_seconds
+            .filter(|s| s.is_finite() && *s >= 0.0),
+    };
+
+    Some(DraftProposal {
+        kind: ProposalKind::CreateComment,
+        depends_on_id: None,
+        depends_on_index: None,
         payload: serde_json::to_value(payload).unwrap_or_else(|_| json!({})),
         source_quote: proposals::clean_quote(&planned.source_quote),
         warnings,

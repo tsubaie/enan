@@ -3,7 +3,12 @@ import { AlertCircle, CheckCircle2, Clock, ListTodo, LoaderCircle, Mic, Notebook
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
 
-import type { AssigneeOption, CommitteeOption } from '@/components/ai/ProposalReviewPanel';
+import type {
+    AssigneeOption,
+    CommentTargetOption,
+    CommitteeOption,
+    KpiOption,
+} from '@/components/ai/ProposalReviewPanel';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/Dialog';
 import { useNotice, useUndoToast } from '@/components/Toast';
 import { useBreakpoint } from '@/entity/adapter/useBreakpoint';
@@ -24,6 +29,8 @@ type Props = {
     captures: VoiceCaptureView[];
     people: AssigneeOption[];
     committees?: CommitteeOption[];
+    kpis?: KpiOption[];
+    comment_targets?: CommentTargetOption[];
     tags?: string[];
     today: string;
     selected: string | null;
@@ -118,7 +125,16 @@ function attachPageHideFlush() {
     });
 }
 
-export default function VoiceInbox({ captures, people, committees = [], tags = [], today, selected }: Props) {
+export default function VoiceInbox({
+    captures,
+    people,
+    committees = [],
+    kpis = [],
+    comment_targets = [],
+    tags = [],
+    today,
+    selected,
+}: Props) {
     const t = useTranslations('voice');
     const common = useTranslations('common');
     const notice = useNotice();
@@ -159,6 +175,14 @@ export default function VoiceInbox({ captures, people, committees = [], tags = [
     }, [hasProcessing]);
 
     const liveCaptures = useMemo(() => captures.filter((item) => !hiddenIds.has(item.id)), [captures, hiddenIds]);
+
+    const allCommentTargets = useMemo<CommentTargetOption[]>(
+        () => [
+            ...comment_targets,
+            ...kpis.map((kpi) => ({ entity_type: 'kpi' as const, id: kpi.id, label: kpi.name })),
+        ],
+        [comment_targets, kpis],
+    );
 
     const searchedCaptures = useMemo(
         () => liveCaptures.filter((item) => matchesSearch(item, searchQuery)),
@@ -401,6 +425,8 @@ export default function VoiceInbox({ captures, people, committees = [], tags = [
                         capture={openCapture}
                         people={people}
                         committees={committees}
+                        kpis={kpis}
+                        commentTargets={allCommentTargets}
                         tags={tags}
                         today={today}
                         onClose={handleClose}
