@@ -6,7 +6,7 @@ use laravel::task;
 use crate::actions;
 use crate::models::{User, UserPolicy};
 use crate::support::locale::Locale;
-use crate::support::settings::{ARABIC_NUMERALS, NAME, THEME, USER_NUMERALS, WALLPAPER};
+use crate::support::settings::{AI_ENABLED, ARABIC_NUMERALS, NAME, THEME, USER_NUMERALS, WALLPAPER};
 
 pub struct HandleInertiaRequests;
 
@@ -63,6 +63,8 @@ impl inertia::Middleware for HandleInertiaRequests {
             theme => setting(THEME, "dark"),
             // ADMIN-B42: every page carries the workspace's wallpaper on <html>.
             wallpaper => setting(WALLPAPER, "jade"),
+            // AI-B01: off by default; member-facing AI UI stays hidden while false.
+            ai_enabled => context::get_hidden::<bool>(AI_ENABLED).unwrap_or(false),
             numerals => numerals,
             locale => locale.code(),
             dir => locale.dir(),

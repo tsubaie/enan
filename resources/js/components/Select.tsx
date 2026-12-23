@@ -1,5 +1,6 @@
 import { Select as SelectPrimitive } from '@base-ui/react/select';
 import { CheckIcon, ChevronDownIcon } from 'lucide-react';
+import type { ReactNode } from 'react';
 
 import { cn } from '@/lib/cn';
 
@@ -72,6 +73,17 @@ export function SelectContent({
                 </SelectPrimitive.Popup>
             </SelectPrimitive.Positioner>
         </SelectPrimitive.Portal>
+    );
+}
+
+export function SelectGroup({ label, children }: { label: string; children: ReactNode }) {
+    return (
+        <SelectPrimitive.Group data-slot="select-group">
+            <SelectPrimitive.GroupLabel className="px-2.5 pt-2 pb-1 text-xs font-medium text-muted-foreground">
+                {label}
+            </SelectPrimitive.GroupLabel>
+            {children}
+        </SelectPrimitive.Group>
     );
 }
 

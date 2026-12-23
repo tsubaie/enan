@@ -1,6 +1,7 @@
 #![deny(clippy::disallowed_methods)]
 
 pub mod actions;
+pub mod ai;
 mod app;
 pub mod config;
 pub mod console;

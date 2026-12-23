@@ -4,9 +4,12 @@ use laravel::http::{Next, Request, Response, middleware};
 use laravel::prelude::*;
 
 use crate::actions::settings;
+use crate::ai::providers;
 use crate::http::handlers::sessions;
 use crate::models::User;
-use crate::support::settings::{ARABIC_NUMERALS, NAME, TASKS_VIEW, THEME, TIMEZONE, USER_NUMERALS, WALLPAPER};
+use crate::support::settings::{
+    AI_ENABLED, ARABIC_NUMERALS, NAME, TASKS_VIEW, THEME, TIMEZONE, USER_NUMERALS, WALLPAPER,
+};
 
 /// ADMIN-B07: what every page needs of the settings is read once a request, in one query, so
 /// "today" follows the workspace's time zone at once wherever it is asked for.
@@ -16,7 +19,7 @@ pub async fn apply_workspace_settings(
     request: Request,
     next: Next,
 ) -> laravel::Result<Response> {
-    let keys = [TIMEZONE, NAME, WALLPAPER, TASKS_VIEW, ARABIC_NUMERALS];
+    let keys = [TIMEZONE, NAME, WALLPAPER, TASKS_VIEW, ARABIC_NUMERALS, AI_ENABLED];
 
     for (key, value) in settings::for_request(&keys, member.as_deref()).await? {
         // A null is "not chosen" (the tasks view is then worked out), which is the same as no value.
@@ -25,6 +28,14 @@ pub async fn apply_workspace_settings(
         {
             context::add_hidden(key, value);
         }
+    }
+
+    // AI-B14: the page is told AI is on only for a member who may use it.
+    if context::get_hidden::<bool>(AI_ENABLED) == Some(true)
+        && let Some(member) = member.as_deref()
+        && !providers::allows(member).await?
+    {
+        context::add_hidden(AI_ENABLED, false);
     }
 
     Ok(next.run(request).await)

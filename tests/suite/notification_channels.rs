@@ -10,7 +10,7 @@ use laravel::testing::prelude::*;
 use laravel::time::civil::date;
 use serde_json::{Value, json};
 
-const KINDS: [&str; 8] = [
+const KINDS: [&str; 11] = [
     "task.assigned",
     "task.due_today",
     "task.overdue",
@@ -19,6 +19,9 @@ const KINDS: [&str; 8] = [
     "comment.mentioned",
     "kpi.off_target",
     "kpi.reading_due",
+    "ai.model_retiring",
+    "ai.budget_warning",
+    "ai.budget_reached",
 ];
 
 async fn member(name: &'static str) -> laravel::Result<(User, Person)> {

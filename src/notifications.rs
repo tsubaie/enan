@@ -73,14 +73,20 @@ impl Notified {
             NotificationKind::CommentMentioned => "commentMentioned",
             NotificationKind::KpiOffTarget => "kpiOffTarget",
             NotificationKind::KpiReadingDue => "kpiReadingDue",
+            NotificationKind::AiModelRetiring => "aiModelRetiring",
+            NotificationKind::AiBudgetWarning => "aiBudgetWarning",
+            NotificationKind::AiBudgetReached => "aiBudgetReached",
         }
     }
 
     /// The badge's colour, as the bell colours the same kind.
     fn tone(&self) -> &'static str {
         match self.kind {
-            NotificationKind::TaskOverdue => "danger",
-            NotificationKind::TaskDueToday | NotificationKind::KpiOffTarget => "warning",
+            NotificationKind::TaskOverdue | NotificationKind::AiBudgetReached => "danger",
+            NotificationKind::TaskDueToday
+            | NotificationKind::KpiOffTarget
+            | NotificationKind::AiModelRetiring
+            | NotificationKind::AiBudgetWarning => "warning",
             _ => "info",
         }
     }
@@ -91,6 +97,7 @@ impl Notified {
             NotificationSubject::Note => "openNote",
             NotificationSubject::Kpi => "openKpi",
             NotificationSubject::Person => "openRecord",
+            NotificationSubject::AiSlot | NotificationSubject::AiBudget => "openAiSettings",
         }
     }
 }

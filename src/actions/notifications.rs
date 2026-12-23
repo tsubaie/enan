@@ -9,8 +9,10 @@ use laravel::{notification, task};
 use serde::{Deserialize, Serialize};
 
 use crate::actions::{mail_settings, settings};
-use crate::http::handlers::{kpis, notes, people, tasks};
-use crate::models::{Kpi, Note, Notification, NotificationKind, NotificationSubject, Person, Task, User, ViewerScope};
+use crate::http::handlers::{ai_settings, kpis, notes, people, tasks};
+use crate::models::{
+    AiSettings, Kpi, Note, Notification, NotificationKind, NotificationSubject, Person, Task, User, ViewerScope,
+};
 use crate::notifications::Notified;
 use crate::support::locale::Locale;
 
@@ -243,6 +245,30 @@ async fn email(
     Ok(())
 }
 
+/// `2026-12` as the id its notifications are about.
+fn budget_subject(month: &str) -> Uuid {
+    Uuid::from_u128(month.replace('-', "").parse().unwrap_or_default())
+}
+
+fn budget_month(subject: Uuid) -> String {
+    let digits = subject.as_u128();
+
+    format!("{:04}-{:02}", digits / 100, digits % 100)
+}
+
+/// AI-B13: each administrator hears each thing about a month's budget once.
+pub async fn tell_admins_of_budget(kind: NotificationKind, month: &str) -> laravel::Result<()> {
+    let subject = budget_subject(month);
+    let told: Vec<Uuid> = Notification::query()
+        .filter(Notification::kind.eq(kind) & Notification::subject_id.eq(subject))
+        .pluck(Notification::user_id)
+        .await?;
+    let admins: Vec<Uuid> = User::query().filter(User::active_admins()).pluck(User::id).await?;
+    let untold: Vec<Uuid> = admins.into_iter().filter(|id| !told.contains(id)).collect();
+
+    emit_to_users(None, kind, (NotificationSubject::AiBudget, subject), &untold).await
+}
+
 /// NOTIF-B05: where a line about this record opens it.
 pub fn record_url(subject_type: NotificationSubject, subject_id: Uuid) -> laravel::Result<String> {
     let panel = subject_id.to_string();
@@ -253,6 +279,7 @@ pub fn record_url(subject_type: NotificationSubject, subject_id: Uuid) -> larave
         NotificationSubject::Note => route!(notes::index, panel = panel.as_str()),
         NotificationSubject::Kpi => route!(kpis::index, panel = panel.as_str()),
         NotificationSubject::Person => route!(people::index, panel = panel.as_str()),
+        NotificationSubject::AiSlot | NotificationSubject::AiBudget => route!(ai_settings::show),
     }
 }
 
@@ -296,6 +323,15 @@ async fn title_of(subject_type: NotificationSubject, id: Uuid) -> laravel::Resul
             .first()
             .await?
             .map(|person| person.name().to_owned()),
+        // Only the column: a key sealed with an old `APP_KEY` must not break the bell.
+        NotificationSubject::AiSlot => {
+            let models: Vec<String> = AiSettings::query()
+                .filter(AiSettings::id.eq(id))
+                .pluck(AiSettings::model)
+                .await?;
+            models.into_iter().next()
+        }
+        NotificationSubject::AiBudget => Some(budget_month(id)),
     })
 }
 
@@ -423,13 +459,16 @@ fn shown(user: Uuid, viewer: Option<ViewerScope>) -> Builder<Notification> {
         .filter(Kpi::live())
         .filter(Kpi::visible_to(viewer));
     let people = related("people", "people.id").filter(Person::live());
+    let ai_slots = related("ai_settings", "ai_settings.id");
     let subject = |kind| Notification::subject_type.eq(kind);
 
     Notification::query().filter(Notification::user_id.eq(user)).filter(
         (subject(NotificationSubject::Task) & db::exists(tasks))
             | (subject(NotificationSubject::Note) & db::exists(notes))
             | (subject(NotificationSubject::Kpi) & db::exists(kpis))
-            | (subject(NotificationSubject::Person) & db::exists(people)),
+            | (subject(NotificationSubject::Person) & db::exists(people))
+            | (subject(NotificationSubject::AiSlot) & db::exists(ai_slots))
+            | subject(NotificationSubject::AiBudget),
     )
 }
 
@@ -482,6 +521,17 @@ async fn notices(rows: Vec<Notification>) -> laravel::Result<Vec<Notice>> {
     titles.extend(notes.into_iter().map(|note| (note.id, note.title)));
     titles.extend(kpis.into_iter().map(|kpi| (kpi.id, kpi.name)));
     titles.extend(people.into_iter().map(|person| (person.id, person.name().to_owned())));
+    for id in of(NotificationSubject::AiSlot) {
+        if let Some(model) = title_of(NotificationSubject::AiSlot, id).await? {
+            titles.insert(id, model);
+        }
+    }
+
+    titles.extend(
+        of(NotificationSubject::AiBudget)
+            .into_iter()
+            .map(|id| (id, budget_month(id))),
+    );
 
     Ok(rows
         .into_iter()

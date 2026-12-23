@@ -1,8 +1,9 @@
 use laravel::event::{Event, listener};
 
-use crate::actions::notifications::{clear, emit};
+use crate::actions::notifications::{clear, emit, tell_admins_of_budget};
 use crate::events::{
-    CommentMentioned, KpiLeftOffTarget, KpiReadingRecorded, KpiWentOffTarget, NoteMentioned, TaskAssigned,
+    AiBudgetNearlySpent, AiBudgetRefused, CommentMentioned, KpiLeftOffTarget, KpiReadingRecorded, KpiWentOffTarget,
+    NoteMentioned, TaskAssigned,
 };
 use crate::models::{Kpi, NotificationKind, NotificationSubject};
 
@@ -87,4 +88,16 @@ pub async fn clear_a_kpis_off_target_lines(event: Event<KpiLeftOffTarget>) {
 #[listener]
 pub async fn clear_a_kpis_reading_lines(event: Event<KpiReadingRecorded>) {
     logged(clear(&[NotificationKind::KpiReadingDue], event.kpi_id).await);
+}
+
+/// AI-B13.
+#[listener]
+pub async fn tell_admins_the_budget_is_nearly_spent(event: Event<AiBudgetNearlySpent>) {
+    logged(tell_admins_of_budget(NotificationKind::AiBudgetWarning, &event.month).await);
+}
+
+/// AI-B13.
+#[listener]
+pub async fn tell_admins_the_budget_refused_a_call(event: Event<AiBudgetRefused>) {
+    logged(tell_admins_of_budget(NotificationKind::AiBudgetReached, &event.month).await);
 }

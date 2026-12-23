@@ -25,6 +25,12 @@ pub enum NotificationKind {
     KpiOffTarget,
     #[serde(rename = "kpi.reading_due")]
     KpiReadingDue,
+    #[serde(rename = "ai.model_retiring")]
+    AiModelRetiring,
+    #[serde(rename = "ai.budget_warning")]
+    AiBudgetWarning,
+    #[serde(rename = "ai.budget_reached")]
+    AiBudgetReached,
 }
 
 /// The kind of record a line is about, named as the comments table names them.
@@ -35,6 +41,9 @@ pub enum NotificationSubject {
     Note,
     Kpi,
     Person,
+    AiSlot,
+    /// A month of AI spending; no record, the id spells the month.
+    AiBudget,
 }
 
 /// NOTIF-I01: one line for one member. `created_at` is when it last happened; `read_at` empty is unread.

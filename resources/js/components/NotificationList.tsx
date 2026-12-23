@@ -1,4 +1,13 @@
-import { AlarmClock, Clock, ListChecks, type LucideIcon, MessageSquare, NotebookPen, Target } from 'lucide-react';
+import {
+    AlarmClock,
+    Clock,
+    ListChecks,
+    type LucideIcon,
+    MessageSquare,
+    NotebookPen,
+    Target,
+    TriangleAlert,
+} from 'lucide-react';
 import { useTranslations } from 'use-intl';
 
 import { cn } from '@/lib/cn';
@@ -12,7 +21,10 @@ export type NoticeKind =
     | 'note.mentioned'
     | 'comment.mentioned'
     | 'kpi.off_target'
-    | 'kpi.reading_due';
+    | 'kpi.reading_due'
+    | 'ai.model_retiring'
+    | 'ai.budget_warning'
+    | 'ai.budget_reached';
 
 export type Notice = {
     id: string;
@@ -33,7 +45,10 @@ type Sentence =
     | 'noteMentioned'
     | 'commentMentioned'
     | 'kpiOffTarget'
-    | 'kpiReadingDue';
+    | 'kpiReadingDue'
+    | 'aiModelRetiring'
+    | 'aiBudgetWarning'
+    | 'aiBudgetReached';
 
 const tones = {
     danger: 'bg-danger-soft text-danger',
@@ -51,6 +66,9 @@ const looks: Record<NoticeKind, { icon: LucideIcon; tone: keyof typeof tones; se
     'comment.mentioned': { icon: MessageSquare, tone: 'info', sentence: 'commentMentioned' },
     'kpi.off_target': { icon: Target, tone: 'danger', sentence: 'kpiOffTarget' },
     'kpi.reading_due': { icon: Target, tone: 'info', sentence: 'kpiReadingDue' },
+    'ai.model_retiring': { icon: TriangleAlert, tone: 'warning', sentence: 'aiModelRetiring' },
+    'ai.budget_warning': { icon: TriangleAlert, tone: 'warning', sentence: 'aiBudgetWarning' },
+    'ai.budget_reached': { icon: TriangleAlert, tone: 'danger', sentence: 'aiBudgetReached' },
 };
 
 type Props = {

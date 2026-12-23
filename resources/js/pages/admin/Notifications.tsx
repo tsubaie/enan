@@ -22,7 +22,13 @@ export const kinds = {
     'comment.mentioned': 'commentMentioned',
     'kpi.off_target': 'kpiOffTarget',
     'kpi.reading_due': 'kpiReadingDue',
+    'ai.model_retiring': 'aiModelRetiring',
+    'ai.budget_warning': 'aiBudgetWarning',
+    'ai.budget_reached': 'aiBudgetReached',
 } as const;
+
+// A kind nobody has chosen for shows in the app and is not emailed.
+const UNSAVED = { in_app: true, email: false };
 
 // NOTIF-B31: for each kind, whether it shows in the app and whether it is emailed.
 export default function Notifications({ settings, mail_ready }: { settings: Setting[]; mail_ready: boolean }) {
@@ -67,7 +73,11 @@ export function ChannelTable({
 }) {
     const t = useTranslations('admin');
     const toggle = (kind: string, channel: Channel, on: boolean) =>
-        onChange({ ...channels, [kind]: { ...channels[kind], [channel]: on } as Record<Channel, boolean> });
+        // Every kind is sent: a choice saved before a kind existed does not name it, and would be refused.
+        onChange({
+            ...Object.fromEntries(Object.keys(kinds).map((each) => [each, channels[each] ?? UNSAVED])),
+            [kind]: { ...(channels[kind] ?? UNSAVED), [channel]: on },
+        });
 
     return (
         <table className={`${panel} w-full text-sm`}>
@@ -98,7 +108,7 @@ export function ChannelTable({
                                     <span className="flex justify-center">
                                         <Checkbox
                                             aria-label={`${label}: ${t(channel === 'in_app' ? 'notificationInApp' : 'notificationEmail')}`}
-                                            checked={channels[kind]?.[channel] ?? false}
+                                            checked={(channels[kind] ?? UNSAVED)[channel]}
                                             disabled={disabled}
                                             onCheckedChange={(checked) => toggle(kind, channel, checked)}
                                         />

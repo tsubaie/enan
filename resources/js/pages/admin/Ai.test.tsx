@@ -1,0 +1,333 @@
+import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { afterEach, expect, test, vi } from 'vite-plus/test';
+
+import { posted } from '@/testing/inertia';
+import { renderWithMessages } from '@/testing/render';
+
+import { AiControlPlane, type AiOverview } from './Ai';
+import type { Setting } from './types';
+
+vi.mock('@inertiajs/react', async () => {
+    const { Form } = await import('@/testing/inertia');
+    return {
+        Form,
+        Head: () => null,
+        Link: () => null,
+        router: { visit: vi.fn() },
+        usePage: () => ({ flash: {}, url: '/admin/ai' }),
+    };
+});
+
+afterEach(cleanup);
+
+function makeSettings(overrides: Partial<Record<string, unknown>> = {}): Setting[] {
+    const defaults: Record<string, unknown> = {
+        'ai.enabled': false,
+        'ai.access': 'everyone',
+        'ai.access_members': [],
+        'ai.local_only': false,
+        'ai.failover_enabled': false,
+        'ai.monthly_budget_micros': 50_000_000,
+        'ai.budget_warning_percent': 80,
+        'ai.voice_retention_mode': 'review_or_days',
+        'ai.voice_retention_days': 7,
+        'ai.transcript_retention_days': 7,
+        ...overrides,
+    };
+
+    return Object.entries(defaults).map(([key, value]) => ({ key, value, default: value }));
+}
+
+function connection(provider: AiOverview['connections'][number]['provider'], destination: string) {
+    return {
+        provider,
+        credentials_unreadable: false,
+        endpoint_blocked_reason: null,
+        destination_label: destination,
+        base_url: null,
+        is_local: false,
+    };
+}
+
+function makeOverview(overrides: Partial<AiOverview> = {}): AiOverview {
+    return {
+        members: [{ id: 'm1', name: 'Sara' }],
+        connections: [connection('openrouter', 'openrouter.ai')],
+        slots: [
+            {
+                slot: 'text_primary',
+                modality: 'text',
+                configured: true,
+                credentials_unreadable: false,
+                endpoint_blocked_reason: null,
+                provider: 'openrouter',
+                model: 'anthropic/claude-sonnet-4.6',
+                destination_label: 'openrouter.ai',
+                is_local: false,
+                capabilities: {
+                    streaming: true,
+                    structured_output: true,
+                    tools: true,
+                    transcription: false,
+                    mixed_ar_en: false,
+                    diarization: false,
+                },
+                pricing: {
+                    kind: 'text_tokens',
+                    input_micros_per_million: 3_000_000,
+                    output_micros_per_million: 15_000_000,
+                },
+                last_tested_at: '2026-12-23T08:00:00Z',
+                last_test_ok: true,
+                last_test_error: null,
+                updated_at: '2026-12-23T08:00:00Z',
+                estimated_price: false,
+            },
+            {
+                slot: 'text_fallback',
+                modality: 'text',
+                configured: false,
+                credentials_unreadable: false,
+                endpoint_blocked_reason: null,
+                provider: null,
+                model: null,
+                destination_label: null,
+                is_local: false,
+                capabilities: null,
+                pricing: null,
+                last_tested_at: null,
+                last_test_ok: null,
+                last_test_error: null,
+                updated_at: null,
+                estimated_price: false,
+            },
+            {
+                slot: 'speech_primary',
+                modality: 'speech',
+                configured: false,
+                credentials_unreadable: false,
+                endpoint_blocked_reason: null,
+                provider: null,
+                model: null,
+                destination_label: null,
+                is_local: false,
+                capabilities: null,
+                pricing: null,
+                last_tested_at: null,
+                last_test_ok: null,
+                last_test_error: null,
+                updated_at: null,
+                estimated_price: false,
+            },
+            {
+                slot: 'speech_fallback',
+                modality: 'speech',
+                configured: false,
+                credentials_unreadable: false,
+                endpoint_blocked_reason: null,
+                provider: null,
+                model: null,
+                destination_label: null,
+                is_local: false,
+                capabilities: null,
+                pricing: null,
+                last_tested_at: null,
+                last_test_ok: null,
+                last_test_error: null,
+                updated_at: null,
+                estimated_price: false,
+            },
+        ],
+        destinations: {
+            local_only: false,
+            failover_enabled: false,
+            text: {
+                configured: true,
+                blocked_by_local_only: false,
+                unusable_reason: null,
+                provider: 'openrouter',
+                model: 'anthropic/claude-sonnet-4.6',
+                destination_kind: 'external',
+                destination_label: 'openrouter.ai',
+            },
+            speech: {
+                configured: false,
+                blocked_by_local_only: false,
+                unusable_reason: null,
+                provider: null,
+                model: null,
+                destination_kind: null,
+                destination_label: null,
+            },
+        },
+        usage: {
+            month: '2026-12',
+            limit_micros: 50_000_000,
+            warning_percent: 80,
+            spent_micros: 42_000_000,
+            reserved_micros: 250_000,
+            uncertain_micros: 250_000,
+            remaining_micros: 7_750_000,
+            approaching_limit: true,
+            limit_reached: false,
+            uncertain_run_count: 1,
+            uncertain_runs: [
+                {
+                    id: '0195c200-0000-7000-8000-000000000999',
+                    capability: 'connection_test',
+                    provider: 'openrouter',
+                    model: 'anthropic/claude-sonnet-4.6',
+                    uncertain_micros: 250_000,
+                    created_at: '2026-12-23T08:10:00Z',
+                },
+            ],
+            by_capability: [
+                {
+                    capability: 'connection_test',
+                    run_count: 2,
+                    spent_micros: 500,
+                    input_tokens: 40,
+                    output_tokens: 10,
+                    audio_seconds: 0,
+                },
+            ],
+        },
+        catalog: [
+            {
+                provider: 'openrouter',
+                modality: 'text',
+                model: 'anthropic/claude-sonnet-4.6',
+                label: 'Claude Sonnet 4.6 (OpenRouter)',
+                retires_on: null,
+                estimated_price: false,
+                recommended: false,
+                capabilities: {
+                    streaming: true,
+                    structured_output: true,
+                    tools: true,
+                    transcription: false,
+                    mixed_ar_en: false,
+                    diarization: false,
+                },
+                pricing: {
+                    kind: 'text_tokens',
+                    input_micros_per_million: 3_000_000,
+                    output_micros_per_million: 15_000_000,
+                },
+            },
+            {
+                provider: 'openrouter',
+                modality: 'text',
+                model: 'openai/gpt-4o-mini',
+                label: 'GPT-4o mini (OpenRouter)',
+                retires_on: null,
+                estimated_price: false,
+                recommended: false,
+                capabilities: {
+                    streaming: true,
+                    structured_output: true,
+                    tools: true,
+                    transcription: false,
+                    mixed_ar_en: false,
+                    diarization: false,
+                },
+                pricing: {
+                    kind: 'text_tokens',
+                    input_micros_per_million: 150_000,
+                    output_micros_per_million: 600_000,
+                },
+            },
+        ],
+        allow_private: false,
+        approved_local_endpoints: [],
+        ...overrides,
+    };
+}
+
+function show(ai: AiOverview, settings = makeSettings(), save = vi.fn()) {
+    renderWithMessages(<AiControlPlane settings={settings} ai={ai} save={save} disabled={false} />);
+    return save;
+}
+
+const open = (name: RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+
+test('AI-B01 and AI-B03: a connected provider, its model and where the data goes', () => {
+    const save = show(makeOverview());
+
+    expect(screen.getByText('Connected')).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: 'Provider' }).textContent).toContain('OpenRouter');
+    expect(screen.getByRole('combobox', { name: 'Model' }).textContent).toContain('Claude Sonnet 4.6');
+    expect(screen.getByText('openrouter.ai')).toBeTruthy();
+    expect(screen.getByText('Test passed')).toBeTruthy();
+    // Speech has no connected provider that can do it, so it says which would.
+    expect(screen.getByText(/Needs OpenAI, Gemini, ElevenLabs/)).toBeTruthy();
+    // Privacy and the limit are folded away until asked for.
+    expect(screen.queryByRole('checkbox', { name: 'Local-only processing' })).toBeNull();
+    expect(screen.queryByLabelText('Monthly limit (USD)')).toBeNull();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Enable AI assistance' }));
+    open(/Privacy and advanced/);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Local-only processing' }));
+
+    expect(save.mock.calls).toEqual([[{ key: 'ai.enabled', value: true }], [{ key: 'ai.local_only', value: true }]]);
+});
+
+test('AI-B02: connecting asks only for the provider and its key', () => {
+    show(makeOverview({ connections: [] }));
+
+    expect(screen.getByText('Connect a provider to choose models.')).toBeTruthy();
+    expect(screen.queryByRole('combobox', { name: 'Model' })).toBeNull();
+    fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'test-key' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+
+    expect(posted).toHaveBeenCalledWith('/admin/ai/providers/anthropic', { api_key: 'test-key' });
+});
+
+test('AI-B03: a backup appears only when asked for, and local-only is flagged beside the model', () => {
+    show(makeOverview(), makeSettings({ 'ai.local_only': true }));
+
+    expect(screen.getByText(/Blocked: local-only processing is on/)).toBeTruthy();
+    expect(screen.queryByText(/Backup model/)).toBeNull();
+    open(/Add backup/);
+    expect(screen.getByText(/Backup model/)).toBeTruthy();
+    expect(screen.getAllByRole('combobox', { name: 'Model' })).toHaveLength(2);
+});
+
+test('AI-B04: spending releases uncertain holds and refuses an invalid limit', () => {
+    const save = show(makeOverview());
+
+    expect(screen.getByText(/reached 80% of the workspace limit/i)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Release hold' })).toBeTruthy();
+    open(/Change limit and see usage/);
+    fireEvent.change(screen.getByLabelText('Monthly limit (USD)'), { target: { value: '-10' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    expect(screen.getByText(/between 0 and 10,000 USD/i)).toBeTruthy();
+    expect(screen.queryByText('connection_test')).toBeNull();
+    expect(save).not.toHaveBeenCalled();
+});
+
+test('AI-B11: a retiring, estimated model is labelled and hosted providers take no typed ID', () => {
+    const overview = makeOverview();
+    const [slot] = overview.slots;
+    const [entry] = overview.catalog;
+
+    show(
+        makeOverview({
+            slots: [{ ...slot, estimated_price: true }],
+            catalog: [{ ...entry, retires_on: '2027-01-14' }],
+        }),
+    );
+
+    expect(screen.getByText(/Retires on 2027-01-14/)).toBeTruthy();
+    expect(screen.getByText(/Estimated price/)).toBeTruthy();
+    expect(screen.queryByText('Other model ID…')).toBeNull();
+});
+
+test('AI-B14: selected access lists members and saves who is ticked', () => {
+    const save = show(makeOverview(), makeSettings({ 'ai.access': 'selected' }));
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Sara' }));
+
+    expect(save).toHaveBeenCalledWith({ key: 'ai.access_members', value: ['m1'] });
+});

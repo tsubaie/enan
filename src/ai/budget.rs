@@ -1,0 +1,594 @@
+use laravel::db;
+use laravel::model::create;
+use laravel::str::Uuid;
+use laravel::time::Timestamp;
+use serde::Serialize;
+use serde_json::json;
+
+use crate::actions::{audit, settings};
+use crate::events::{AiBudgetNearlySpent, AiBudgetRefused};
+use crate::models::{AiRun, AuditEntry, User};
+
+/// Atomic budget reservation parameters for a planned AI run (AI-B04).
+#[derive(Debug, Clone)]
+pub struct ReservationRequest {
+    pub actor_id: Option<Uuid>,
+    pub capability: String,
+    pub source_type: Option<String>,
+    pub source_id: Option<Uuid>,
+    pub source_revision: Option<i64>,
+    pub generation: i32,
+    pub provider: String,
+    pub model: String,
+    pub destination_kind: String,
+    pub destination_label: String,
+    /// Bounded worst-case cost across primary, retries, and any approved fallback, in integer micro-dollars.
+    /// `None` indicates an unpriced paid model (which is refused when a monthly cap is active).
+    pub max_cost_micros: Option<u64>,
+}
+
+/// Successful atomic budget reservation tied to an `ai_runs` record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BudgetReservation {
+    pub run_id: Uuid,
+    pub budget_month: String,
+    pub reserved_micros: u64,
+    pub approaching_limit: bool,
+}
+
+/// Why budget admission refused a call (AI-B04).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BudgetRefusal {
+    /// Monthly hard cap would be exceeded by this reservation.
+    MonthlyLimitExceeded {
+        month: String,
+        limit_micros: u64,
+        committed_micros: u64,
+        requested_micros: u64,
+    },
+    /// Model has no known pricing while a hard monthly cap is configured.
+    UnpricedUnderHardCap,
+}
+
+impl BudgetRefusal {
+    pub const fn code(&self) -> &'static str {
+        match self {
+            Self::MonthlyLimitExceeded { .. } => "budget_exceeded",
+            Self::UnpricedUnderHardCap => "unpriced_model",
+        }
+    }
+}
+
+/// Final outcome passed to [`settle`].
+#[derive(Debug, Clone)]
+pub enum Settlement {
+    Completed {
+        actual_micros: u64,
+        input_tokens: u64,
+        output_tokens: u64,
+        audio_seconds: u32,
+        attempts: i32,
+    },
+    Failed {
+        actual_micros: u64,
+        input_tokens: u64,
+        output_tokens: u64,
+        audio_seconds: u32,
+        attempts: i32,
+        error_code: &'static str,
+    },
+    Cancelled {
+        attempts: i32,
+    },
+    /// Timeout or transport drop where the upstream provider may have billed the attempt.
+    /// Holds `held_micros` in `reserved_micros` until explicitly reconciled.
+    Uncertain {
+        held_micros: u64,
+        attempts: i32,
+        error_code: &'static str,
+    },
+}
+
+/// Workspace monthly budget & usage summary shown on `/admin/ai` (AI-B04).
+#[derive(Debug, Clone, Serialize)]
+pub struct MonthlyUsageSummary {
+    pub month: String,
+    pub limit_micros: Option<u64>,
+    pub warning_percent: u64,
+    pub spent_micros: u64,
+    pub reserved_micros: u64,
+    pub uncertain_micros: u64,
+    pub remaining_micros: Option<u64>,
+    pub approaching_limit: bool,
+    pub limit_reached: bool,
+    pub uncertain_run_count: u64,
+    pub uncertain_runs: Vec<UncertainRunSummary>,
+    pub by_capability: Vec<CapabilityUsageRow>,
+}
+
+#[derive(Debug, Clone, Serialize, db::FromRow)]
+pub struct UncertainRunSummary {
+    pub id: Uuid,
+    pub capability: String,
+    pub provider: String,
+    pub model: String,
+    pub uncertain_micros: i64,
+    pub created_at: Timestamp,
+}
+
+#[derive(Debug, Clone, Serialize, db::FromRow)]
+pub struct CapabilityUsageRow {
+    pub capability: String,
+    pub run_count: i64,
+    pub spent_micros: i64,
+    pub input_tokens: i64,
+    pub output_tokens: i64,
+    pub audio_seconds: i64,
+}
+
+#[derive(Debug, Default, db::FromRow)]
+struct BudgetMonthRow {
+    reserved_micros: i64,
+    spent_micros: i64,
+}
+
+#[derive(Debug, db::FromRow)]
+struct LockedRunRow {
+    id: Uuid,
+    status: String,
+    budget_month: String,
+    reserved_micros: i64,
+    uncertain_micros: i64,
+    settled_at: Option<laravel::time::Timestamp>,
+}
+
+/// Current workspace budget month (`YYYY-MM`) computed in the workspace timezone using `laravel::now()`.
+pub async fn current_month() -> laravel::Result<String> {
+    let zone = settings::text("workspace.timezone").await?;
+    let zoned = laravel::now().in_tz(&zone).or_else(|_| laravel::now().in_tz("UTC"))?;
+    let date = zoned.date();
+
+    Ok(format!("{:04}-{:02}", date.year(), date.month()))
+}
+
+async fn configured_limit_micros() -> laravel::Result<Option<u64>> {
+    let value = settings::get("ai.monthly_budget_micros").await?;
+
+    Ok(value.as_u64())
+}
+
+async fn configured_warning_percent() -> laravel::Result<u64> {
+    Ok(settings::whole("ai.budget_warning_percent").await?.clamp(1, 99))
+}
+
+/// AI-B04: atomically reserve worst-case cost in integer micro-dollars under a workspace-month row lock
+/// before enqueuing or issuing any paid AI call.
+pub async fn reserve(request: ReservationRequest) -> laravel::Result<Result<BudgetReservation, BudgetRefusal>> {
+    let month = current_month().await?;
+    let limit = configured_limit_micros().await?;
+    let warning_percent = configured_warning_percent().await?;
+
+    let reserved_micros = match request.max_cost_micros {
+        Some(cost) => cost,
+        None if limit.is_some() => return Ok(Err(BudgetRefusal::UnpricedUnderHardCap)),
+        None => 0,
+    };
+
+    let now = laravel::now();
+    let reserved_i64 = i64::try_from(reserved_micros).unwrap_or(i64::MAX);
+
+    let outcome = db::transaction(async |tx| {
+        db::query!(
+            tx,
+            "INSERT INTO ai_budget_months (month, reserved_micros, spent_micros, created_at, updated_at)
+             VALUES ({month}, 0, 0, {now}, {now})
+             ON CONFLICT (month) DO NOTHING"
+        )
+        .statement()
+        .await?;
+
+        let row = db::query!(
+            tx,
+            "SELECT reserved_micros, spent_micros FROM ai_budget_months WHERE month = {month} FOR UPDATE"
+        )
+        .select_one_as::<BudgetMonthRow>()
+        .await?
+        .unwrap_or_default();
+
+        let spent = u64::try_from(row.spent_micros.max(0)).unwrap_or(0);
+        let currently_reserved = u64::try_from(row.reserved_micros.max(0)).unwrap_or(0);
+        let committed = spent.saturating_add(currently_reserved);
+
+        if let Some(cap) = limit
+            && committed.saturating_add(reserved_micros) > cap
+        {
+            return Ok(Err(BudgetRefusal::MonthlyLimitExceeded {
+                month: month.clone(),
+                limit_micros: cap,
+                committed_micros: committed,
+                requested_micros: reserved_micros,
+            }));
+        }
+
+        let new_reserved = currently_reserved.saturating_add(reserved_micros);
+        let new_reserved_i64 = i64::try_from(new_reserved).unwrap_or(i64::MAX);
+
+        db::query!(
+            tx,
+            "UPDATE ai_budget_months SET reserved_micros = {new_reserved_i64}, updated_at = {now} WHERE month = {month}"
+        )
+        .update()
+        .await?;
+
+        let run = create!(AiRun {
+            actor_id: request.actor_id,
+            capability: &request.capability,
+            source_type: request.source_type,
+            source_id: request.source_id,
+            source_revision: request.source_revision,
+            generation: request.generation,
+            provider: &request.provider,
+            model: &request.model,
+            destination_kind: &request.destination_kind,
+            destination_label: &request.destination_label,
+            status: AiRun::STATUS_RESERVED,
+            budget_month: &month,
+            reserved_micros: reserved_i64,
+            actual_micros: 0_i64,
+            uncertain_micros: 0_i64,
+            input_tokens: 0_i64,
+            output_tokens: 0_i64,
+            audio_seconds: 0_i32,
+            attempts: 0_i32,
+            error_code: None,
+            settled_at: None,
+        })
+        .await?;
+
+        let projected = spent.saturating_add(new_reserved);
+        let approaching_limit = limit.is_some_and(|cap| {
+            cap > 0
+                && u128::from(projected).saturating_mul(100)
+                    >= u128::from(cap).saturating_mul(u128::from(warning_percent))
+        });
+
+        Ok(Ok(BudgetReservation {
+            run_id: run.id,
+            budget_month: month.clone(),
+            reserved_micros,
+            approaching_limit,
+        }))
+    })
+    .await?;
+
+    announce(&outcome, &month).await;
+
+    Ok(outcome)
+}
+
+/// AI-B13: the reservation is committed by now, so a notification that cannot be written is only logged.
+async fn announce(outcome: &Result<BudgetReservation, BudgetRefusal>, month: &str) {
+    let month = month.to_owned();
+    let told = match outcome {
+        Ok(reservation) if reservation.approaching_limit => AiBudgetNearlySpent { month }.dispatch().await,
+        Err(BudgetRefusal::MonthlyLimitExceeded { .. }) => AiBudgetRefused { month }.dispatch().await,
+        _ => Ok(()),
+    };
+
+    if let Err(error) = told {
+        tracing::warn!(%error, "A budget notification was not sent");
+    }
+}
+
+/// AI-B04: settle an `ai_runs` reservation at most once, releasing unused funds or holding uncertain charges.
+pub async fn settle(run_id: Uuid, settlement: Settlement) -> laravel::Result<bool> {
+    let now = laravel::now();
+
+    db::transaction(async |tx| {
+        let Some(run) = db::query!(
+            tx,
+            "SELECT id, status, budget_month, reserved_micros, uncertain_micros, settled_at
+             FROM ai_runs WHERE id = {run_id} FOR UPDATE"
+        )
+        .select_one_as::<LockedRunRow>()
+        .await?
+        else {
+            return Ok(false);
+        };
+
+        // Idempotent settlement: a run already settled (or already held uncertain unless reconciling) is a no-op.
+        if run.settled_at.is_some() || run.status == AiRun::STATUS_UNCERTAIN {
+            return Ok(false);
+        }
+
+        let budget_month = run.budget_month;
+        let run_row_id = run.id;
+
+        let month_row = db::query!(
+            tx,
+            "SELECT reserved_micros, spent_micros FROM ai_budget_months WHERE month = {budget_month} FOR UPDATE"
+        )
+        .select_one_as::<BudgetMonthRow>()
+        .await?
+        .unwrap_or_default();
+
+        let month_reserved = u64::try_from(month_row.reserved_micros.max(0)).unwrap_or(0);
+        let month_spent = u64::try_from(month_row.spent_micros.max(0)).unwrap_or(0);
+        let run_reserved = u64::try_from(run.reserved_micros.max(0)).unwrap_or(0);
+
+        match settlement {
+            Settlement::Completed {
+                actual_micros,
+                input_tokens,
+                output_tokens,
+                audio_seconds,
+                attempts,
+            } => {
+                let next_reserved = i64::try_from(month_reserved.saturating_sub(run_reserved)).unwrap_or(0);
+                let next_spent = i64::try_from(month_spent.saturating_add(actual_micros)).unwrap_or(i64::MAX);
+                let actual_i64 = i64::try_from(actual_micros).unwrap_or(i64::MAX);
+                let in_tok = i64::try_from(input_tokens).unwrap_or(i64::MAX);
+                let out_tok = i64::try_from(output_tokens).unwrap_or(i64::MAX);
+                let audio_sec = i32::try_from(audio_seconds).unwrap_or(i32::MAX);
+                let status = AiRun::STATUS_COMPLETED;
+
+                db::query!(
+                    tx,
+                    "UPDATE ai_budget_months SET reserved_micros = {next_reserved}, spent_micros = {next_spent}, updated_at = {now} WHERE month = {budget_month}"
+                )
+                .update()
+                .await?;
+
+                db::query!(
+                    tx,
+                    "UPDATE ai_runs
+                     SET status = {status}, actual_micros = {actual_i64}, uncertain_micros = 0, input_tokens = {in_tok},
+                         output_tokens = {out_tok}, audio_seconds = {audio_sec}, attempts = {attempts}, error_code = NULL,
+                         settled_at = {now}, updated_at = {now}
+                     WHERE id = {run_row_id}"
+                )
+                .update()
+                .await?;
+            }
+            Settlement::Failed {
+                actual_micros,
+                input_tokens,
+                output_tokens,
+                audio_seconds,
+                attempts,
+                error_code,
+            } => {
+                let next_reserved = i64::try_from(month_reserved.saturating_sub(run_reserved)).unwrap_or(0);
+                let next_spent = i64::try_from(month_spent.saturating_add(actual_micros)).unwrap_or(i64::MAX);
+                let actual_i64 = i64::try_from(actual_micros).unwrap_or(i64::MAX);
+                let in_tok = i64::try_from(input_tokens).unwrap_or(i64::MAX);
+                let out_tok = i64::try_from(output_tokens).unwrap_or(i64::MAX);
+                let audio_sec = i32::try_from(audio_seconds).unwrap_or(i32::MAX);
+                let status = AiRun::STATUS_FAILED;
+
+                db::query!(
+                    tx,
+                    "UPDATE ai_budget_months SET reserved_micros = {next_reserved}, spent_micros = {next_spent}, updated_at = {now} WHERE month = {budget_month}"
+                )
+                .update()
+                .await?;
+
+                db::query!(
+                    tx,
+                    "UPDATE ai_runs
+                     SET status = {status}, actual_micros = {actual_i64}, uncertain_micros = 0, input_tokens = {in_tok},
+                         output_tokens = {out_tok}, audio_seconds = {audio_sec}, attempts = {attempts}, error_code = {error_code},
+                         settled_at = {now}, updated_at = {now}
+                     WHERE id = {run_row_id}"
+                )
+                .update()
+                .await?;
+            }
+            Settlement::Cancelled { attempts } => {
+                let next_reserved = i64::try_from(month_reserved.saturating_sub(run_reserved)).unwrap_or(0);
+                let status = AiRun::STATUS_CANCELLED;
+
+                db::query!(
+                    tx,
+                    "UPDATE ai_budget_months SET reserved_micros = {next_reserved}, updated_at = {now} WHERE month = {budget_month}"
+                )
+                .update()
+                .await?;
+
+                db::query!(
+                    tx,
+                    "UPDATE ai_runs
+                     SET status = {status}, actual_micros = 0, uncertain_micros = 0, attempts = {attempts},
+                         error_code = 'cancelled', settled_at = {now}, updated_at = {now}
+                     WHERE id = {run_row_id}"
+                )
+                .update()
+                .await?;
+            }
+            Settlement::Uncertain {
+                held_micros,
+                attempts,
+                error_code,
+            } => {
+                // Keep the uncertain hold inside `ai_budget_months.reserved_micros` until reconciled.
+                let held = held_micros.min(run_reserved);
+                let released = run_reserved.saturating_sub(held);
+                let next_reserved = i64::try_from(month_reserved.saturating_sub(released)).unwrap_or(0);
+                let held_i64 = i64::try_from(held).unwrap_or(i64::MAX);
+                let status = AiRun::STATUS_UNCERTAIN;
+
+                db::query!(
+                    tx,
+                    "UPDATE ai_budget_months SET reserved_micros = {next_reserved}, updated_at = {now} WHERE month = {budget_month}"
+                )
+                .update()
+                .await?;
+
+                db::query!(
+                    tx,
+                    "UPDATE ai_runs
+                     SET status = {status}, uncertain_micros = {held_i64}, attempts = {attempts}, error_code = {error_code}, updated_at = {now}
+                     WHERE id = {run_row_id}"
+                )
+                .update()
+                .await?;
+            }
+        }
+
+        Ok(true)
+    })
+    .await
+}
+
+/// AI-B04: reconcile an uncertain hold once the final charge (possibly `0`) is confirmed.
+pub async fn reconcile_uncertain(run_id: Uuid, confirmed_micros: u64, actor: Option<&User>) -> laravel::Result<bool> {
+    let now = laravel::now();
+
+    db::transaction(async |tx| {
+        let Some(run) = db::query!(
+            tx,
+            "SELECT id, status, budget_month, reserved_micros, uncertain_micros, settled_at
+             FROM ai_runs WHERE id = {run_id} FOR UPDATE"
+        )
+        .select_one_as::<LockedRunRow>()
+        .await?
+        else {
+            return Ok(false);
+        };
+
+        if run.settled_at.is_some() || run.status != AiRun::STATUS_UNCERTAIN {
+            return Ok(false);
+        }
+
+        let budget_month = run.budget_month;
+        let run_row_id = run.id;
+
+        let month_row = db::query!(
+            tx,
+            "SELECT reserved_micros, spent_micros FROM ai_budget_months WHERE month = {budget_month} FOR UPDATE"
+        )
+        .select_one_as::<BudgetMonthRow>()
+        .await?
+        .unwrap_or_default();
+
+        let month_reserved = u64::try_from(month_row.reserved_micros.max(0)).unwrap_or(0);
+        let month_spent = u64::try_from(month_row.spent_micros.max(0)).unwrap_or(0);
+        let held = u64::try_from(run.uncertain_micros.max(0)).unwrap_or(0);
+
+        let next_reserved = i64::try_from(month_reserved.saturating_sub(held)).unwrap_or(0);
+        let next_spent = i64::try_from(month_spent.saturating_add(confirmed_micros)).unwrap_or(i64::MAX);
+        let confirmed_i64 = i64::try_from(confirmed_micros).unwrap_or(i64::MAX);
+        let status = AiRun::STATUS_RECONCILED;
+
+        db::query!(
+            tx,
+            "UPDATE ai_budget_months SET reserved_micros = {next_reserved}, spent_micros = {next_spent}, updated_at = {now} WHERE month = {budget_month}"
+        )
+        .update()
+        .await?;
+
+        db::query!(
+            tx,
+            "UPDATE ai_runs
+             SET status = {status}, actual_micros = {confirmed_i64}, uncertain_micros = 0, settled_at = {now}, updated_at = {now}
+             WHERE id = {run_row_id}"
+        )
+        .update()
+        .await?;
+
+        audit::record_change(
+            actor,
+            "ai_runs.reconciled",
+            AuditEntry::WORKSPACE,
+            json!({
+                "run_id": run_row_id,
+                "budget_month": budget_month,
+                "released_micros": held,
+                "confirmed_micros": confirmed_micros,
+            }),
+        )
+        .await?;
+
+        Ok(true)
+    })
+    .await
+}
+
+/// Current-month usage and budget overview for `/admin/ai`.
+pub async fn monthly_summary() -> laravel::Result<MonthlyUsageSummary> {
+    let month = current_month().await?;
+    let limit_micros = configured_limit_micros().await?;
+    let warning_percent = configured_warning_percent().await?;
+    let uncertain_status = AiRun::STATUS_UNCERTAIN;
+
+    let row = db::query!("SELECT reserved_micros, spent_micros FROM ai_budget_months WHERE month = {month}")
+        .select_one_as::<BudgetMonthRow>()
+        .await?;
+
+    let spent_micros = row
+        .as_ref()
+        .map_or(0, |r| u64::try_from(r.spent_micros.max(0)).unwrap_or(0));
+    let reserved_micros = row
+        .as_ref()
+        .map_or(0, |r| u64::try_from(r.reserved_micros.max(0)).unwrap_or(0));
+
+    let uncertain_micros: i64 = db::query!(
+        "SELECT COALESCE(SUM(uncertain_micros), 0)::BIGINT FROM ai_runs WHERE budget_month = {month} AND status = {uncertain_status}"
+    )
+    .scalar()
+    .await?
+    .unwrap_or(0);
+    let uncertain_run_count: i64 =
+        db::query!("SELECT COUNT(*)::BIGINT FROM ai_runs WHERE budget_month = {month} AND status = {uncertain_status}")
+            .scalar()
+            .await?
+            .unwrap_or(0);
+
+    let uncertain_runs = db::query!(
+        "SELECT id, capability, provider, model, uncertain_micros, created_at
+         FROM ai_runs
+         WHERE budget_month = {month} AND status = {uncertain_status}
+         ORDER BY created_at DESC
+         LIMIT 20"
+    )
+    .select_as::<UncertainRunSummary>()
+    .await?;
+
+    let by_capability = db::query!(
+        "SELECT capability,
+                COUNT(*)::BIGINT AS run_count,
+                COALESCE(SUM(actual_micros), 0)::BIGINT AS spent_micros,
+                COALESCE(SUM(input_tokens), 0)::BIGINT AS input_tokens,
+                COALESCE(SUM(output_tokens), 0)::BIGINT AS output_tokens,
+                COALESCE(SUM(audio_seconds), 0)::BIGINT AS audio_seconds
+         FROM ai_runs
+         WHERE budget_month = {month}
+         GROUP BY capability
+         ORDER BY spent_micros DESC, capability ASC"
+    )
+    .select_as::<CapabilityUsageRow>()
+    .await?;
+
+    let committed = spent_micros.saturating_add(reserved_micros);
+    let remaining_micros = limit_micros.map(|cap| cap.saturating_sub(committed));
+    let limit_reached = limit_micros.is_some_and(|cap| committed >= cap);
+    let approaching_limit = limit_micros.is_some_and(|cap| {
+        cap > 0
+            && u128::from(committed).saturating_mul(100) >= u128::from(cap).saturating_mul(u128::from(warning_percent))
+    });
+
+    Ok(MonthlyUsageSummary {
+        month,
+        limit_micros,
+        warning_percent,
+        spent_micros,
+        reserved_micros,
+        uncertain_micros: u64::try_from(uncertain_micros.max(0)).unwrap_or(0),
+        remaining_micros,
+        approaching_limit,
+        limit_reached,
+        uncertain_run_count: u64::try_from(uncertain_run_count.max(0)).unwrap_or(0),
+        uncertain_runs,
+        by_capability,
+    })
+}
