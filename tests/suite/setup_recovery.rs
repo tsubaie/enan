@@ -323,3 +323,31 @@ async fn admin_b22_recovery_is_throttled_on_the_clients_address(app: Application
 
     Ok(())
 }
+
+#[laravel::test(app = with_recovery_token)]
+async fn admin_b22_recovery_is_throttled_across_an_ipv6_network(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let attempt = |token: &'static str, n: u16| {
+        app.post(route!(recovery_page::store).expect("the recovery route"))
+            .from("/")
+            .with_ip([0x2001, 0xdb8, 0, 0, 0, 0, 0, n])
+            .form([
+                ("token", token),
+                ("email", admin.email.as_str()),
+                ("password", PASSWORD),
+            ])
+    };
+
+    for n in 1..=5 {
+        attempt("a-wrong-token", n)
+            .await
+            .assert_redirect_back_with_errors(&["token"]);
+    }
+    // A sixth address with the right token is still refused.
+    attempt(RECOVERY_TOKEN, 6)
+        .await
+        .assert_redirect_back_with_errors(&["token"]);
+    assert_eq!(RecoveryToken::query().count().await?, 0);
+
+    Ok(())
+}

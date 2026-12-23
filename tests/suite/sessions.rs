@@ -178,3 +178,28 @@ async fn failed_passwords_across_many_addresses_are_throttled_per_email(app: App
 
     Ok(())
 }
+
+#[laravel::test]
+async fn addresses_in_one_ipv6_network_share_the_sign_in_limit(app: Application) -> laravel::Result<()> {
+    let user = member("ada@example.com").await?;
+    let login = route!(sessions::create)?;
+
+    for n in 1..=5_u16 {
+        app.post(route!(sessions::store)?)
+            .from(&login)
+            .with_ip([0x2001, 0xdb8, 0, 0, 0, 0, 0, n])
+            .form([("email", user.email.as_str()), ("password", "wrong")])
+            .await
+            .assert_redirect_back_with_errors(&["email"]);
+    }
+
+    app.post(route!(sessions::store)?)
+        .from(&login)
+        .with_ip([0x2001, 0xdb8, 0, 0, 0, 0, 0, 6])
+        .form([("email", user.email.as_str()), ("password", "correct horse")])
+        .await
+        .assert_redirect_back_with_errors(&["email"])
+        .assert_guest();
+
+    Ok(())
+}
