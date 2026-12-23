@@ -1,6 +1,7 @@
 use laravel::Enum;
 use serde_json::{Value, json};
 
+use crate::config::mcp::Mcp;
 use crate::config::workspace::Workspace;
 use crate::models::NotificationKind;
 use crate::support::tasks::TaskView;
@@ -32,6 +33,8 @@ pub const WORKSPACE_KEYS: &[&str] = &[
     "kpis.status_thresholds",
     "tasks.default_view",
     "notifications.channels",
+    "mcp.enabled",
+    "mcp.read_only",
 ];
 
 /// ACCT-B04: a member's own preferences. With no value saved, the workspace's applies (ACCT-I03).
@@ -58,6 +61,9 @@ pub fn default_of(key: &str) -> Option<Value> {
         "workspace.wallpaper" => json!("jade"),
         "retention.trash_days" => json!(30),
         "retention.backup_count" => json!(14),
+        // MCP-B22: until an administrator saves one, the server's own variables say.
+        "mcp.enabled" => json!(laravel::config().section::<Mcp>().enabled),
+        "mcp.read_only" => json!(laravel::config().section::<Mcp>().read_only),
         "auth.sign_in_methods" => json!(["password", "code", "google"]),
         "notes.types" | "notes.templates" => json!([]),
         "kpis.status_thresholds" => json!({
@@ -92,7 +98,7 @@ pub fn accept(key: &str, value: &Value) -> Option<Value> {
         "workspace.principal_person_id" => value.is_null() || value.as_str().is_some_and(is_uuid),
         "workspace.default_locale" | "user.locale" => one_of(value, &["en", "ar"]),
         "workspace.timezone" => value.as_str().is_some_and(is_timezone),
-        "workspace.arabic_numerals" => value.is_boolean(),
+        "workspace.arabic_numerals" | "mcp.enabled" | "mcp.read_only" => value.is_boolean(),
         "workspace.wallpaper" => one_of(value, WALLPAPERS),
         // ADMIN-B48: 0 means never.
         "retention.trash_days" => whole_within(value, 3650),

@@ -78,13 +78,13 @@ Every variable is documented in [`.env.example`](.env.example). The ones you are
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | empty | The first member, made on an empty database. Required outside local development. |
 | `SMTP_HOST` … | empty | Optional mail server. One saved in **Administration → Mail** takes precedence. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | empty | Sign in with Google. |
-| `MCP_ENABLED` | `false` | Lets members connect Claude to their own account, to read what they can see and, when they allow it, to change it. |
-| `MCP_READ_ONLY` | `false` | Connected apps can only read, whatever their members allowed. |
+| `MCP_ENABLED` | `false` | Starting value of Administration → Claude connector. Lets members connect Claude to their own account, to read what they can see and, when they allow it, to change it. |
+| `MCP_READ_ONLY` | `false` | Starting value of its read-only switch: connected apps can only read, whatever their members allowed. |
 | `RECOVERY_TOKEN` | empty | A one-time administrator recovery token. Set it, restart, use it at `/recovery`, then remove it. |
 | `CACHE_STORE` | `database` | Where sign-in codes, rate limits and settings are cached. `redis_failover` uses Redis at `REDIS_URL` and falls back to the database while Redis is down. |
 | `QUEUE_CONNECTION` | `database` | Where queued jobs wait. `redis` keeps them in Redis at `REDIS_URL`; a worker takes each one the moment it is pushed. Failed jobs stay in the database. |
 | `BACKUP_DIR` | `storage/app/backups` | Where backups are written. |
-| `LOG_LEVEL` | `info` | How much the app logs. With `MCP_ENABLED`, use `info,rmcp=warn`: the MCP library otherwise adds lines of its own to every call. |
+| `LOG_LEVEL` | `info` | How much the app logs. With the connector on, use `info,rmcp=warn`: the MCP library otherwise adds lines of its own to every call. |
 
 ### Sending email
 
@@ -109,7 +109,7 @@ Members can sign in with the Google account of their email address. Nobody can s
 
 ### Connecting Claude
 
-With `MCP_ENABLED=true`, each member can connect Claude.ai, Claude Desktop or Claude Code from **Account → Connected apps**, which shows the address to use and the steps. Claude can then read the tasks, notes, committees, KPIs and people that member can see. The member chooses whether it may also create and change tasks and notes and add KPI readings and comments; it never deletes. The audit log shows which changes came through it. `MCP_READ_ONLY=true` stops all changes at once. Claude.ai and Claude Desktop connect from Anthropic's servers, so `APP_URL` must be a public HTTPS address.
+With the connector on (Administration → Claude connector), each member can connect Claude.ai, Claude Desktop or Claude Code from **Account → Connected apps**, which shows the address to use and the steps. Claude can then read the tasks, notes, committees, KPIs and people that member can see. The member chooses whether it may also create and change tasks and notes and add KPI readings and comments; it never deletes. The audit log shows which changes came through it. `MCP_READ_ONLY=true` stops all changes at once. Claude.ai and Claude Desktop connect from Anthropic's servers, so `APP_URL` must be a public HTTPS address.
 
 ## Data and backups
 

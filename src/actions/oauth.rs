@@ -8,7 +8,7 @@ use laravel::time::{Timestamp, ToSpan};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::config::mcp;
+use crate::actions::settings;
 use crate::models::{OAuthClient, OAuthGrant, OAuthToken, OAuthTokenKind, User};
 use crate::support::digest::sha256;
 
@@ -16,11 +16,24 @@ pub const READ: &str = "enan.read";
 pub const WRITE: &str = "enan.write";
 pub const OFFLINE: &str = "offline_access";
 
+/// MCP-B01, B22: whether the connector is on.
+pub async fn enabled() -> laravel::Result<bool> {
+    Ok(settings::get("mcp.enabled").await? == true)
+}
+
+/// MCP-B20: whether a connection may change records today, whatever its member allowed.
+pub async fn writable() -> laravel::Result<bool> {
+    Ok(settings::get("mcp.read_only").await? != true)
+}
+
 /// MCP-B06, MCP-B20: what an app can ask for here.
-pub fn offered() -> impl Iterator<Item = &'static str> {
-    [READ, WRITE, OFFLINE]
+pub async fn offered() -> laravel::Result<Vec<&'static str>> {
+    let writable = writable().await?;
+
+    Ok([READ, WRITE, OFFLINE]
         .into_iter()
-        .filter(|scope| *scope != WRITE || mcp::writable())
+        .filter(|scope| *scope != WRITE || writable)
+        .collect())
 }
 
 /// Where Claude.ai and Claude Desktop take the answer. Claude Code listens on the member's own machine.
@@ -157,11 +170,13 @@ pub struct Consent {
 }
 
 /// MCP-B06: what is asked for and Enan has. An app that names no scope asks for all.
-pub fn scopes(asked: Option<&str>) -> Vec<String> {
-    offered()
+pub async fn scopes(asked: Option<&str>) -> laravel::Result<Vec<String>> {
+    Ok(offered()
+        .await?
+        .into_iter()
         .filter(|scope| asked.is_none_or(|asked| asked.split_whitespace().any(|name| name == *scope)))
         .map(str::to_owned)
-        .collect()
+        .collect())
 }
 
 pub fn is_challenge(challenge: &str) -> bool {
@@ -354,16 +369,18 @@ pub async fn authenticate(token: &str) -> laravel::Result<Option<Caller>> {
 
     let user = User::first_where(User::id.eq(grant.user_id) & User::is_active.eq(true)).await?;
 
+    let writable = writable().await?;
+
     Ok(user.map(|user| Caller {
         user,
         app: grant.client.name.clone(),
-        writes: writes(&grant),
+        writes: writes(&grant, writable),
     }))
 }
 
 /// MCP-B20: the member allowed changes, and so does the server today.
-fn writes(grant: &OAuthGrant) -> bool {
-    mcp::writable() && grant.scopes.0.iter().any(|scope| scope == WRITE)
+fn writes(grant: &OAuthGrant, writable: bool) -> bool {
+    writable && grant.scopes.0.iter().any(|scope| scope == WRITE)
 }
 
 #[derive(Debug, Serialize)]
@@ -383,16 +400,23 @@ pub async fn connections(user: &User) -> laravel::Result<Vec<Connection>> {
         .get()
         .await?;
 
+    let writable = writable().await?;
+
     Ok(grants
         .into_iter()
         .map(|grant| Connection {
             id: grant.id,
             name: grant.client.name.clone(),
-            writes: writes(&grant),
+            writes: writes(&grant, writable),
             connected_at: grant.created_at,
             last_used_at: grant.last_used_at,
         })
         .collect())
+}
+
+/// MCP-B22: how many connections turning the connector off would stop.
+pub async fn connection_count() -> laravel::Result<u64> {
+    OAuthGrant::query().filter(OAuthGrant::live()).count().await
 }
 
 pub async fn disconnect(grant: &OAuthGrant) -> laravel::Result<()> {

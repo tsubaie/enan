@@ -3,7 +3,6 @@ use laravel::prelude::*;
 use laravel::validation::invalid;
 
 use crate::actions;
-use crate::config::mcp;
 use crate::models::User;
 use crate::support::locale::Locale;
 
@@ -29,7 +28,7 @@ pub async fn show(user: Authenticated<User>, request: Request) -> laravel::Resul
                 "email": user.email,
                 "role": user.role,
             }),
-            connector => mcp::enabled(),
+            connector => actions::oauth::enabled().await?,
             person => actions::account::person(&user).await?,
             preferences => actions::account::preferences(&user).await?,
             sessions => actions::account::sessions(&user, &current).await?,

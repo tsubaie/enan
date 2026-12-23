@@ -4,10 +4,10 @@ use laravel::prelude::*;
 
 use crate::http::handlers::{
     account, account_connections, account_emails, account_other_sessions, account_passwords, account_preferences,
-    account_sessions, admin_overview, audit_entries, backup_downloads, backups, exports, fonts, google_settings,
-    google_sign_ins, health, job_retries, jobs, mail_settings, mail_tests, note_settings, oauth_consents, recovery,
-    settings, sign_in_methods, task_settings, update_checks, update_statuses, updates, user_password_resets,
-    user_people, users, workspace_setup,
+    account_sessions, admin_overview, audit_entries, backup_downloads, backups, connector_settings, exports, fonts,
+    google_settings, google_sign_ins, health, job_retries, jobs, mail_settings, mail_tests, note_settings,
+    oauth_consents, recovery, settings, sign_in_methods, task_settings, update_checks, update_statuses, updates,
+    user_password_resets, user_people, users, workspace_setup,
 };
 use crate::http::handlers::{
     code_logins, comment_likes, comment_pins, comments, committee_decision_tasks, committee_decisions,
@@ -181,6 +181,7 @@ pub fn routes(route: &mut Router) {
             route.put("/signin/google", google_settings::update);
             route.delete("/signin/google", google_settings::destroy);
             route.get("/notifications", notification_settings::show);
+            route.get("/connector", connector_settings::show);
             route.get("/mail", mail_settings::show);
             route.put("/mail", mail_settings::update);
             route.delete("/mail", mail_settings::destroy);

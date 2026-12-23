@@ -29,14 +29,14 @@ impl RequestGuard for Bearer {
             return Ok(Some(caller.user));
         }
 
+        let mut scopes = oauth::offered().await?;
+        scopes.retain(|scope| *scope != oauth::OFFLINE);
+
         // The header is how Claude finds the sign-in, and learns that a token has run out.
         let mut challenge = format!(
             r#"Bearer resource_metadata="{}", scope="{}""#,
             mcp::address("/.well-known/oauth-protected-resource/mcp"),
-            oauth::offered()
-                .filter(|scope| *scope != oauth::OFFLINE)
-                .collect::<Vec<_>>()
-                .join(" "),
+            scopes.join(" "),
         );
         if token.is_some() {
             challenge.push_str(r#", error="invalid_token""#);

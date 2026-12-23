@@ -254,6 +254,8 @@ const settingNames: Record<string, string> = {
     'retention.backup_count': 'settingsBackupCount',
     'kpis.status_thresholds': 'settingsKpis',
     'tasks.default_view': 'settingsDefaultView',
+    'mcp.enabled': 'connectorEnabled',
+    'mcp.read_only': 'connectorReadOnly',
 };
 
 function useSentence(row: Counted): ReactNode {
