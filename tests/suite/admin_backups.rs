@@ -493,17 +493,79 @@ async fn admin_b78_mcp_b14_a_restore_is_one_transaction_and_ends_connections(_ap
         });
     }
     // ADMIN-B78: the data goes and comes in one transaction, and the newer tables are then added.
-    // MCP-B14: the connections that came back end in that same transaction, after the script.
+    // MCP-B14 & VOICE-B07: restored connections end and pending AI runs cancel in that same transaction.
     fake.assert_ran_where(|invocation| {
         let arguments = invocation.arguments();
         let at = |wanted: &str| arguments.iter().position(|arg| arg.to_string_lossy().contains(wanted));
 
         invocation.program() == "psql"
             && at("--single-transaction").is_some()
-            && at("--file").is_some_and(|script| at("SET revoked_at").is_some_and(|ended| ended > script))
+            && at("--file").is_some_and(|script| {
+                at("SET revoked_at").is_some_and(|ended| ended > script)
+                    && at("error_code = 'restored'").is_some_and(|cancelled| cancelled > script)
+            })
     });
     fake.assert_ran_where(|invocation| invocation.arguments().iter().any(|arg| arg == "migrate"));
     assert_eq!(fs::read_dir(&dir)?.count(), 1);
+
+    // Execute the exact restore cleanup SQL against real PostgreSQL to prove it cancels `reserved`
+    // AI runs, releases their `reserved_micros`, and preserves `uncertain` holds.
+    let admin = User::factory().admin().create().await?;
+    let pending = app::ai::budget::reserve(app::ai::budget::ReservationRequest {
+        actor_id: Some(admin.id),
+        capability: "note_improve".to_owned(),
+        source_type: Some("note".to_owned()),
+        source_id: None,
+        source_revision: None,
+        generation: 1,
+        provider: "openrouter".to_owned(),
+        model: "anthropic/claude-sonnet-4.6".to_owned(),
+        destination_kind: "external".to_owned(),
+        destination_label: "openrouter.ai".to_owned(),
+        max_cost_micros: Some(400_000),
+    })
+    .await?
+    .expect("pending reservation");
+    let uncertain = app::ai::budget::reserve(app::ai::budget::ReservationRequest {
+        actor_id: Some(admin.id),
+        capability: "note_improve".to_owned(),
+        source_type: Some("note".to_owned()),
+        source_id: None,
+        source_revision: None,
+        generation: 1,
+        provider: "openrouter".to_owned(),
+        model: "anthropic/claude-sonnet-4.6".to_owned(),
+        destination_kind: "external".to_owned(),
+        destination_label: "openrouter.ai".to_owned(),
+        max_cost_micros: Some(150_000),
+    })
+    .await?
+    .expect("uncertain reservation");
+    app::ai::budget::settle(
+        uncertain.run_id,
+        app::ai::budget::Settlement::Uncertain {
+            held_micros: 150_000,
+            attempts: 1,
+            error_code: "timeout",
+        },
+    )
+    .await?;
+
+    laravel::db::default_connection()?
+        .query(backups::CANCEL_PENDING_AI_RUNS)
+        .statement()
+        .await?;
+
+    let pending_after = app::models::AiRun::find_or_fail(pending.run_id).await?;
+    assert_eq!(pending_after.status, app::models::AiRun::STATUS_CANCELLED);
+    assert_eq!(pending_after.error_code.as_deref(), Some("restored"));
+    assert!(pending_after.settled_at.is_some());
+
+    let uncertain_after = app::models::AiRun::find_or_fail(uncertain.run_id).await?;
+    assert_eq!(uncertain_after.status, app::models::AiRun::STATUS_UNCERTAIN);
+
+    let summary = app::ai::budget::monthly_summary().await?;
+    assert_eq!(summary.reserved_micros, 150_000);
 
     Ok(())
 }

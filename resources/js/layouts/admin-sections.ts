@@ -10,6 +10,7 @@ import {
     NotebookTabs,
     Plug,
     SlidersHorizontal,
+    Sparkles,
     Target,
     Users,
     type LucideIcon,
@@ -22,6 +23,7 @@ export type AdminPage =
     | 'mail'
     | 'notifications'
     | 'connector'
+    | 'ai'
     | 'tasks'
     | 'notes'
     | 'objectives'
@@ -43,6 +45,7 @@ export const adminSections: { group: AdminGroup; pages: { page: AdminPage; icon:
             { page: 'mail', icon: Mail },
             { page: 'notifications', icon: Bell },
             { page: 'connector', icon: Plug },
+            { page: 'ai', icon: Sparkles },
         ],
     },
     {

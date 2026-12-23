@@ -213,6 +213,26 @@ pub async fn restore_database(dir: &Path, id: &str) -> laravel::Result<()> {
 const DISCONNECT_EVERYONE: &str = "DO $$ BEGIN IF to_regclass('public.oauth_grants') IS NOT NULL THEN \
     UPDATE public.oauth_grants SET revoked_at = now() WHERE revoked_at IS NULL; END IF; END $$";
 
+/// ADMIN-B78, VOICE-B07: a backup taken mid-run must not leave stale in-flight AI runs holding monthly budget.
+pub const CANCEL_PENDING_AI_RUNS: &str = "DO $$ BEGIN \
+    IF to_regclass('public.ai_runs') IS NOT NULL AND to_regclass('public.ai_budget_months') IS NOT NULL THEN \
+        WITH cancelled AS ( \
+            UPDATE public.ai_runs \
+            SET status = 'cancelled', error_code = 'restored', settled_at = now(), updated_at = now() \
+            WHERE status IN ('reserved', 'running') AND settled_at IS NULL \
+            RETURNING budget_month, reserved_micros \
+        ), \
+        by_month AS ( \
+            SELECT budget_month, SUM(reserved_micros)::BIGINT AS total_released \
+            FROM cancelled \
+            GROUP BY budget_month \
+        ) \
+        UPDATE public.ai_budget_months m \
+        SET reserved_micros = GREATEST(0, m.reserved_micros - b.total_released), updated_at = now() \
+        FROM by_month b \
+        WHERE m.month = b.budget_month; \
+    END IF; END $$";
+
 /// Tables the backup does not know can point at ones it does, and `pg_restore --clean` then cannot
 /// drop them. So the schema goes as a whole, and the dump is replayed as a script after it.
 async fn replace_database(dump: &Path, script: &Path) -> laravel::Result<()> {
@@ -253,8 +273,28 @@ async fn replace_database(dump: &Path, script: &Path) -> laravel::Result<()> {
     run_pg(
         &pg,
         &url,
-        &[&replay[..], &[script_path.as_ref(), "--command", DISCONNECT_EVERYONE]].concat(),
-        &[&replay[..], &["-", "--command", DISCONNECT_EVERYONE]].concat(),
+        &[
+            &replay[..],
+            &[
+                script_path.as_ref(),
+                "--command",
+                DISCONNECT_EVERYONE,
+                "--command",
+                CANCEL_PENDING_AI_RUNS,
+            ],
+        ]
+        .concat(),
+        &[
+            &replay[..],
+            &[
+                "-",
+                "--command",
+                DISCONNECT_EVERYONE,
+                "--command",
+                CANCEL_PENDING_AI_RUNS,
+            ],
+        ]
+        .concat(),
         script,
     )
     .await?;

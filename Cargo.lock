@@ -1294,6 +1294,7 @@ dependencies = [
  "typst-layout",
  "typst-pdf",
  "unicode-normalization",
+ "url",
  "zip 9.10.0",
 ]
 

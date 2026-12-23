@@ -326,7 +326,10 @@ pub const KINDS: &[(&str, &[&str])] = &[
     ("committees", &["committee"]),
     ("kpis", &["kpi", "objective"]),
     ("users", &["user"]),
-    ("settings", &["setting", "mail_settings", "google_settings"]),
+    (
+        "settings",
+        &["setting", "mail_settings", "google_settings", "ai_settings", "ai_runs"],
+    ),
     ("maintenance", &["backup", "export", "job", "trash"]),
 ];
 
@@ -351,6 +354,8 @@ pub const CHANGES: &[(&str, &[&str])] = &[
             "reset",
             "recovered",
             "retried",
+            "tested",
+            "reconciled",
         ],
     ),
 ];

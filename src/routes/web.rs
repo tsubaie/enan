@@ -4,10 +4,11 @@ use laravel::prelude::*;
 
 use crate::http::handlers::{
     account, account_connections, account_emails, account_other_sessions, account_passwords, account_preferences,
-    account_sessions, admin_overview, audit_entries, backup_downloads, backups, connector_settings, exports, fonts,
-    google_settings, google_sign_ins, health, job_retries, jobs, mail_settings, mail_tests, note_settings,
-    oauth_consents, recovery, settings, sign_in_methods, task_settings, update_checks, update_statuses, updates,
-    user_password_resets, user_people, users, workspace_setup,
+    account_sessions, admin_overview, ai_connections, ai_run_reconciliations, ai_settings, ai_status, ai_tests,
+    audit_entries, backup_downloads, backups, connector_settings, exports, fonts, google_settings, google_sign_ins,
+    health, job_retries, jobs, mail_settings, mail_tests, note_settings, oauth_consents, recovery, settings,
+    sign_in_methods, task_settings, update_checks, update_statuses, updates, user_password_resets, user_people, users,
+    workspace_setup,
 };
 use crate::http::handlers::{
     code_logins, comment_likes, comment_pins, comments, committee_decision_tasks, committee_decisions,
@@ -21,7 +22,7 @@ use crate::http::handlers::{
     kpi_orders, kpi_readings, kpi_restorations, kpi_targets, kpis, notification_read_all, notification_reads,
     notification_settings, notifications, objective_orders, objectives,
 };
-use crate::http::middleware::{ensure_active, ensure_mcp_enabled};
+use crate::http::middleware::{ensure_active, ensure_ai_enabled, ensure_mcp_enabled};
 
 pub fn routes(route: &mut Router) {
     route.put("/locale", locale::update);
@@ -160,6 +161,10 @@ pub fn routes(route: &mut Router) {
             route.post("/oauth/authorize", oauth_consents::store);
         });
 
+        route.middleware(ensure_ai_enabled).group(|route| {
+            route.get("/ai/status", ai_status::show);
+        });
+
         route.prefix("/admin").group(|route| {
             route.get("/", admin_overview::show);
             route.get("/objectives", objectives::index);
@@ -182,6 +187,17 @@ pub fn routes(route: &mut Router) {
             route.delete("/signin/google", google_settings::destroy);
             route.get("/notifications", notification_settings::show);
             route.get("/connector", connector_settings::show);
+            route.get("/ai", ai_settings::show);
+            route
+                .put("/ai/providers/{provider}", ai_connections::update)
+                .middleware(Throttle::per_minute(10).bucket("ai-connect"));
+            route.delete("/ai/providers/{provider}", ai_connections::destroy);
+            route.put("/ai/models/{slot}", ai_settings::update);
+            route.delete("/ai/models/{slot}", ai_settings::destroy);
+            route
+                .post("/ai/models/{slot}/test", ai_tests::store)
+                .middleware(Throttle::per_minute(5).bucket("ai-test"));
+            route.post("/ai/runs/{run}/reconcile", ai_run_reconciliations::store);
             route.get("/mail", mail_settings::show);
             route.put("/mail", mail_settings::update);
             route.delete("/mail", mail_settings::destroy);

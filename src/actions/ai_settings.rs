@@ -1,0 +1,792 @@
+use std::str::FromStr;
+
+use laravel::db;
+use laravel::model::{create, update};
+use laravel::str::Uuid;
+use laravel::time::{Dates, Timestamp, ToSpan};
+use serde::Serialize;
+use serde_json::json;
+
+use crate::actions::{audit, notifications, settings};
+use crate::ai::budget::{self, MonthlyUsageSummary};
+use crate::ai::capabilities::{self, ModelCapabilities, ModelPricing, QUALIFIED_MODELS, RECOMMENDED};
+use crate::ai::egress;
+use crate::ai::model_list::{self, ListedModel};
+use crate::ai::providers::{self, ConnectionTestOutcome};
+use crate::config::ai::AiDeployment;
+use crate::models::{
+    AiConnection, AiModality, AiProviderKind, AiSettings, AiSlot, AuditEntry, Notification, NotificationKind,
+    NotificationSubject, User,
+};
+
+/// AI-B02: one connected provider. Never carries the API key, only whether the saved one is readable.
+#[derive(Debug, Clone, Serialize)]
+pub struct ConnectionStatus {
+    pub provider: AiProviderKind,
+    pub credentials_unreadable: bool,
+    pub endpoint_blocked_reason: Option<String>,
+    pub destination_label: Option<String>,
+    pub base_url: Option<String>,
+    pub is_local: bool,
+}
+
+/// The model chosen for one job, as `/admin/ai` shows it.
+#[derive(Debug, Clone, Serialize)]
+pub struct SlotStatus {
+    pub slot: AiSlot,
+    pub modality: AiModality,
+    pub configured: bool,
+    pub credentials_unreadable: bool,
+    pub endpoint_blocked_reason: Option<String>,
+    pub provider: Option<AiProviderKind>,
+    pub model: Option<String>,
+    pub destination_label: Option<String>,
+    pub is_local: bool,
+    pub capabilities: Option<ModelCapabilities>,
+    pub pricing: Option<ModelPricing>,
+    pub estimated_price: bool,
+    pub last_tested_at: Option<Timestamp>,
+    pub last_test_ok: Option<bool>,
+    pub last_test_error: Option<String>,
+    pub updated_at: Option<Timestamp>,
+}
+
+/// AI-B03: visible summary of where audio, text, and workspace context are sent.
+#[derive(Debug, Clone, Serialize)]
+pub struct DestinationEntry {
+    pub configured: bool,
+    pub blocked_by_local_only: bool,
+    pub unusable_reason: Option<String>,
+    pub provider: Option<AiProviderKind>,
+    pub model: Option<String>,
+    pub destination_kind: Option<&'static str>,
+    pub destination_label: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DestinationsSummary {
+    pub local_only: bool,
+    pub failover_enabled: bool,
+    pub text: DestinationEntry,
+    pub speech: DestinationEntry,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AiOverview {
+    pub connections: Vec<ConnectionStatus>,
+    pub slots: Vec<SlotStatus>,
+    pub destinations: DestinationsSummary,
+    pub usage: MonthlyUsageSummary,
+    pub catalog: Vec<CatalogModel>,
+    pub allow_private: bool,
+    pub approved_local_endpoints: Vec<String>,
+    /// Active members who are not administrators: who `selected` access can name.
+    pub members: Vec<AccessMember>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AccessMember {
+    pub id: Uuid,
+    pub name: String,
+}
+
+/// AI-B11: one model an administrator can choose.
+#[derive(Debug, Clone, Serialize)]
+pub struct CatalogModel {
+    pub provider: AiProviderKind,
+    pub modality: AiModality,
+    pub model: String,
+    pub label: String,
+    pub retires_on: Option<String>,
+    pub capabilities: ModelCapabilities,
+    pub pricing: ModelPricing,
+    pub estimated_price: bool,
+    pub recommended: bool,
+}
+
+/// Member-facing AI status returned by `/ai/status` only when `ai.enabled = true` (AI-B01, AI-B03).
+#[derive(Debug, Clone, Serialize)]
+pub struct MemberAiStatus {
+    pub enabled: bool,
+    pub destinations: DestinationsSummary,
+}
+
+pub struct ConnectInput {
+    pub provider: AiProviderKind,
+    pub base_url: Option<String>,
+    pub api_key: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConnectError {
+    Endpoint(&'static str),
+    ApiKeyRequired,
+    /// The provider did not accept the connection; a safe code says how.
+    Refused(&'static str),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChooseError {
+    UnsupportedModality,
+    NotConnected,
+    Endpoint(&'static str),
+}
+
+/// AI-B01: whether in-app AI is enabled for members. Off by default.
+pub async fn enabled() -> laravel::Result<bool> {
+    Ok(settings::get("ai.enabled").await?.as_bool().unwrap_or(false))
+}
+
+/// Complete admin overview for `/admin/ai`.
+pub async fn overview() -> laravel::Result<AiOverview> {
+    let policy = providers::live_policy().await?;
+    let loaded_connections = providers::load_all_connections().await?;
+    let loaded_slots = AiSettings::query().get().await?;
+    let connections = build_connections(&loaded_connections);
+    // Populate provider model lists before reading slot prices so OpenRouter models never show
+    // estimated pricing on a cold cache.
+    let catalog = catalog_for(&loaded_connections, &connections, policy.local_only).await?;
+
+    let mut slots = Vec::with_capacity(AiSlot::ALL.len());
+    for slot in AiSlot::ALL {
+        let saved = loaded_slots.iter().find(|row| row.slot == slot.as_str());
+        slots.push(slot_status_from(slot, saved, &loaded_connections).await?);
+    }
+
+    let text_dest = destination_for(&slots, AiSlot::TextPrimary, policy.local_only);
+    let speech_dest = destination_for(&slots, AiSlot::SpeechPrimary, policy.local_only);
+    let usage = budget::monthly_summary().await?;
+    let config = laravel::config();
+    let deployment = config.section::<AiDeployment>();
+
+    Ok(AiOverview {
+        connections,
+        members: User::query()
+            .filter(User::is_active.eq(true))
+            .order_by(User::name.asc())
+            .get()
+            .await?
+            .into_iter()
+            .filter(|user| !user.is_admin())
+            .map(|user| AccessMember {
+                id: user.id,
+                name: user.name,
+            })
+            .collect(),
+        slots,
+        destinations: DestinationsSummary {
+            local_only: policy.local_only,
+            failover_enabled: policy.failover_enabled,
+            text: text_dest,
+            speech: speech_dest,
+        },
+        usage,
+        catalog,
+        allow_private: deployment.allow_private,
+        approved_local_endpoints: deployment.approved_local_endpoints(),
+    })
+}
+
+/// A provider's own list replaces the built-in models; the built-in entries still supply verified
+/// prices and capabilities, and stand in while a provider cannot be listed.
+async fn catalog_for(
+    loaded_connections: &[(AiProviderKind, Option<AiConnection>)],
+    connections: &[ConnectionStatus],
+    local_only: bool,
+) -> laravel::Result<Vec<CatalogModel>> {
+    let lists = model_list::for_loaded_connections(loaded_connections, local_only).await?;
+    let is_local_of = |provider: AiProviderKind| {
+        connections
+            .iter()
+            .find(|each| each.provider == provider)
+            .is_some_and(|each| each.is_local)
+    };
+
+    let suggested = RECOMMENDED
+        .iter()
+        .map(|entry| (entry.provider, entry.modality, entry.model, entry.label));
+    let verified = QUALIFIED_MODELS
+        .iter()
+        .filter(|entry| capabilities::recommendation(entry.provider, entry.modality, entry.model).is_none())
+        .map(|entry| (entry.provider, entry.modality, entry.model, entry.label));
+    let mut catalog: Vec<CatalogModel> = suggested
+        .chain(verified)
+        .filter(|(provider, ..)| {
+            connections.iter().any(|each| each.provider == *provider)
+                && lists.iter().all(|(listed, _)| listed != provider)
+        })
+        .map(|(provider, modality, model, label)| {
+            let listed = ListedModel {
+                modality,
+                model: model.to_owned(),
+                label: label.to_owned(),
+                retires_on: None,
+                pricing: None,
+            };
+            choice(provider, listed, is_local_of(provider))
+        })
+        .collect();
+
+    for (provider, models) in &lists {
+        let local = is_local_of(*provider);
+        catalog.extend(models.iter().cloned().map(|listed| choice(*provider, listed, local)));
+    }
+    catalog.sort_by_key(|entry| {
+        capabilities::recommendation(entry.provider, entry.modality, &entry.model)
+            .map_or(usize::MAX, |(position, _)| position)
+    });
+
+    Ok(catalog)
+}
+
+fn choice(provider: AiProviderKind, listed: ListedModel, is_local: bool) -> CatalogModel {
+    let verified = capabilities::find_qualified(provider, listed.modality, &listed.model);
+    let suggested = capabilities::recommendation(provider, listed.modality, &listed.model).map(|(_, entry)| entry);
+    let price = capabilities::known_pricing(provider, listed.modality, &listed.model, is_local).or(listed.pricing);
+    let label = verified
+        .map(|entry| entry.label)
+        .or(suggested.map(|entry| entry.label))
+        .map_or(listed.label, str::to_owned);
+
+    CatalogModel {
+        provider,
+        modality: listed.modality,
+        capabilities: capabilities::capabilities_for(provider, listed.modality, &listed.model),
+        estimated_price: price.is_none(),
+        pricing: price.unwrap_or_else(|| capabilities::estimated_pricing(listed.modality)),
+        recommended: suggested.is_some(),
+        label,
+        model: listed.model,
+        retires_on: listed.retires_on,
+    }
+}
+
+pub async fn member_status() -> laravel::Result<MemberAiStatus> {
+    let policy = providers::live_policy().await?;
+    let loaded_connections = providers::load_all_connections().await?;
+    let loaded_slots = AiSettings::query()
+        .filter(AiSettings::slot.is_in([AiSlot::TextPrimary.as_str(), AiSlot::SpeechPrimary.as_str()]))
+        .get()
+        .await?;
+    let mut slots = Vec::with_capacity(2);
+    for slot in [AiSlot::TextPrimary, AiSlot::SpeechPrimary] {
+        let saved = loaded_slots.iter().find(|row| row.slot == slot.as_str());
+        slots.push(slot_status_from(slot, saved, &loaded_connections).await?);
+    }
+
+    Ok(MemberAiStatus {
+        enabled: policy.enabled,
+        destinations: DestinationsSummary {
+            local_only: policy.local_only,
+            failover_enabled: policy.failover_enabled,
+            text: destination_for(&slots, AiSlot::TextPrimary, policy.local_only),
+            speech: destination_for(&slots, AiSlot::SpeechPrimary, policy.local_only),
+        },
+    })
+}
+
+fn build_connections(loaded: &[(AiProviderKind, Option<AiConnection>)]) -> Vec<ConnectionStatus> {
+    loaded
+        .iter()
+        .map(|(provider, saved)| {
+            // Unreadable after APP_KEY rotation: the page stays open so an admin can reconnect or remove it.
+            let Some(saved) = saved else {
+                return ConnectionStatus {
+                    provider: *provider,
+                    credentials_unreadable: true,
+                    endpoint_blocked_reason: None,
+                    destination_label: None,
+                    base_url: None,
+                    is_local: false,
+                };
+            };
+            let (endpoint, blocked) = match egress::validate_endpoint(*provider, saved.base_url.as_deref(), false) {
+                Ok(endpoint) => (Some(endpoint), None),
+                Err(error) => (None, Some(error.code().to_owned())),
+            };
+
+            ConnectionStatus {
+                provider: *provider,
+                credentials_unreadable: false,
+                endpoint_blocked_reason: blocked,
+                destination_label: endpoint.as_ref().map(|endpoint| endpoint.destination_label.clone()),
+                base_url: saved.base_url.clone(),
+                is_local: endpoint.map_or(saved.is_local, |endpoint| endpoint.is_local),
+            }
+        })
+        .collect()
+}
+
+async fn slot_status_from(
+    slot: AiSlot,
+    saved: Option<&AiSettings>,
+    loaded_connections: &[(AiProviderKind, Option<AiConnection>)],
+) -> laravel::Result<SlotStatus> {
+    let mut status = SlotStatus {
+        slot,
+        modality: slot.modality(),
+        configured: false,
+        credentials_unreadable: false,
+        endpoint_blocked_reason: None,
+        provider: None,
+        model: None,
+        destination_label: None,
+        is_local: false,
+        capabilities: None,
+        pricing: None,
+        estimated_price: false,
+        last_tested_at: None,
+        last_test_ok: None,
+        last_test_error: None,
+        updated_at: None,
+    };
+    let Some(saved) = saved else {
+        return Ok(status);
+    };
+
+    let provider = AiProviderKind::from_str(&saved.provider).ok();
+    status.configured = true;
+    status.provider = provider;
+    status.model = Some(saved.model.clone());
+    status.last_tested_at = saved.last_tested_at;
+    status.last_test_ok = saved.last_test_ok;
+    status.last_test_error = saved.last_test_error.clone();
+    status.updated_at = Some(saved.updated_at);
+
+    let Some(provider) = provider else {
+        status.endpoint_blocked_reason = Some("not_configured".to_owned());
+        return Ok(status);
+    };
+    status.capabilities = Some(capabilities::capabilities_for(provider, slot.modality(), &saved.model));
+
+    let connection = match loaded_connections.iter().find(|(kind, _)| *kind == provider) {
+        Some((_, Some(connection))) => connection,
+        Some((_, None)) => {
+            status.credentials_unreadable = true;
+            return Ok(status);
+        }
+        None => {
+            status.endpoint_blocked_reason = Some("not_configured".to_owned());
+            return Ok(status);
+        }
+    };
+
+    match egress::validate_endpoint(provider, connection.base_url.as_deref(), false) {
+        Ok(endpoint) => {
+            // `overview()` already warmed the cache via `catalog_for()`; never trigger a duplicate
+            // upstream fetch here (or any upstream fetch during `member_status()`).
+            let (pricing, estimated) =
+                model_list::price(provider, slot.modality(), &saved.model, &endpoint, None).await?;
+            status.pricing = Some(pricing);
+            status.estimated_price = estimated;
+            status.is_local = endpoint.is_local;
+            status.destination_label = Some(endpoint.destination_label);
+        }
+        Err(error) => status.endpoint_blocked_reason = Some(error.code().to_owned()),
+    }
+
+    Ok(status)
+}
+
+fn destination_for(slots: &[SlotStatus], slot: AiSlot, local_only: bool) -> DestinationEntry {
+    let Some(status) = slots.iter().find(|entry| entry.slot == slot && entry.configured) else {
+        return DestinationEntry {
+            configured: false,
+            blocked_by_local_only: false,
+            unusable_reason: None,
+            provider: None,
+            model: None,
+            destination_kind: None,
+            destination_label: None,
+        };
+    };
+
+    if status.credentials_unreadable {
+        return DestinationEntry {
+            configured: true,
+            blocked_by_local_only: false,
+            unusable_reason: Some("credentials".to_owned()),
+            provider: None,
+            model: None,
+            destination_kind: None,
+            destination_label: None,
+        };
+    }
+
+    if let Some(reason) = &status.endpoint_blocked_reason {
+        return DestinationEntry {
+            configured: true,
+            blocked_by_local_only: false,
+            unusable_reason: Some(reason.clone()),
+            provider: status.provider,
+            model: status.model.clone(),
+            destination_kind: None,
+            destination_label: None,
+        };
+    }
+
+    let blocked = local_only && !status.is_local;
+
+    DestinationEntry {
+        configured: true,
+        blocked_by_local_only: blocked,
+        unusable_reason: None,
+        provider: status.provider,
+        model: status.model.clone(),
+        destination_kind: Some(if status.is_local { "local" } else { "external" }),
+        destination_label: status.destination_label.clone(),
+    }
+}
+
+/// AI-B02: connect a provider, or replace its key or endpoint. The provider is asked first, and nothing
+/// is saved unless it accepts.
+///
+/// - Keys are stored encrypted in `ai_providers` only, never read from `.env`.
+/// - A blank key keeps the saved one only for the same canonical endpoint, so a secret is never sent
+///   to a replacement destination.
+pub async fn connect(actor: &User, input: ConnectInput) -> laravel::Result<Result<(), ConnectError>> {
+    let policy = providers::live_policy().await?;
+    let custom_url = input
+        .base_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let validated = match egress::validate_endpoint(input.provider, custom_url, policy.local_only) {
+        Ok(endpoint) => endpoint,
+        Err(error) => return Ok(Err(ConnectError::Endpoint(error.code()))),
+    };
+    let stored_base_url = custom_url.map(|_| validated.canonical_url.clone());
+
+    let previous = providers::load_connection(input.provider).await?;
+    let replaces_unreadable = matches!(previous, Some(None));
+    let previous = previous.flatten();
+    let same_endpoint = previous.as_ref().is_some_and(|saved| {
+        egress::validate_endpoint(input.provider, saved.base_url.as_deref(), false)
+            .is_ok_and(|endpoint| endpoint.canonical_url == validated.canonical_url)
+    });
+    let kept = previous
+        .as_ref()
+        .filter(|_| same_endpoint)
+        .and_then(|saved| saved.api_key.clone())
+        .map(|sealed| sealed.into_inner());
+    let key = input
+        .api_key
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+        .or(kept);
+
+    if input.provider.requires_api_key() && key.is_none() {
+        return Ok(Err(ConnectError::ApiKeyRequired));
+    }
+    if let Err(code) = model_list::verify(input.provider, &validated, key.as_deref().unwrap_or_default()).await {
+        return Ok(Err(ConnectError::Refused(code)));
+    }
+
+    model_list::forget(input.provider, &validated).await?;
+    let name = input.provider.as_str();
+
+    db::transaction(async |_| {
+        if replaces_unreadable {
+            AiConnection::query()
+                .filter(AiConnection::provider.eq(name))
+                .delete()
+                .await?;
+        }
+
+        match previous {
+            Some(mut saved) => {
+                update!(saved {
+                    base_url: stored_base_url.clone(),
+                    api_key: key,
+                    is_local: validated.is_local,
+                    verified_at: Some(laravel::now()),
+                })
+                .await?;
+            }
+            None => {
+                create!(AiConnection {
+                    provider: name,
+                    base_url: stored_base_url.clone(),
+                    api_key: key,
+                    is_local: validated.is_local,
+                    verified_at: Some(laravel::now()),
+                })
+                .await?;
+            }
+        }
+
+        // A test result belongs to the key and endpoint it was run with.
+        for mut slot in AiSettings::query().filter(AiSettings::provider.eq(name)).get().await? {
+            update!(slot {
+                is_local: validated.is_local,
+                last_tested_at: None::<Timestamp>,
+                last_test_ok: None::<bool>,
+                last_test_error: None::<String>,
+            })
+            .await?;
+        }
+
+        // Audited strictly without the API key (AI-B10).
+        audit::record_change(
+            Some(actor),
+            "ai_settings.added",
+            AuditEntry::WORKSPACE,
+            json!({ "provider": name, "destination": validated.destination_label, "is_local": validated.is_local }),
+        )
+        .await?;
+
+        Ok(Ok(()))
+    })
+    .await
+}
+
+/// Forget a provider's key, and the models chosen from it.
+pub async fn disconnect(actor: &User, provider: AiProviderKind) -> laravel::Result<()> {
+    let name = provider.as_str();
+
+    db::transaction(async |_| {
+        for slot in AiSettings::query().filter(AiSettings::provider.eq(name)).get().await? {
+            notifications::clear(&[NotificationKind::AiModelRetiring], slot.id).await?;
+        }
+        AiSettings::query()
+            .filter(AiSettings::provider.eq(name))
+            .delete()
+            .await?;
+        AiConnection::query()
+            .filter(AiConnection::provider.eq(name))
+            .delete()
+            .await?;
+        follow_backups(actor).await?;
+
+        audit::record_change(
+            Some(actor),
+            "ai_settings.removed",
+            AuditEntry::WORKSPACE,
+            json!({ "provider": name }),
+        )
+        .await
+    })
+    .await
+}
+
+/// AI-B02, AI-B03: choose a connected provider's model for one job. Choosing a backup is the opt-in
+/// to failover.
+pub async fn choose_model(
+    actor: &User,
+    slot: AiSlot,
+    provider: AiProviderKind,
+    model: &str,
+) -> laravel::Result<Result<(), ChooseError>> {
+    if !provider.supports_modality(slot.modality()) {
+        return Ok(Err(ChooseError::UnsupportedModality));
+    }
+    let Some(Some(connection)) = providers::load_connection(provider).await? else {
+        return Ok(Err(ChooseError::NotConnected));
+    };
+    let policy = providers::live_policy().await?;
+    let validated = match egress::validate_endpoint(provider, connection.base_url.as_deref(), policy.local_only) {
+        Ok(endpoint) => endpoint,
+        Err(error) => return Ok(Err(ChooseError::Endpoint(error.code()))),
+    };
+
+    let model = model.trim().to_owned();
+    let slot_name = slot.as_str();
+
+    db::transaction(async |_| {
+        match providers::load_slot(slot).await? {
+            Some(mut saved) => {
+                if saved.provider != provider.as_str() || saved.model != model {
+                    Notification::query()
+                        .filter(
+                            Notification::kind.eq(NotificationKind::AiModelRetiring)
+                                & Notification::subject_id.eq(saved.id),
+                        )
+                        .delete()
+                        .await?;
+                }
+
+                update!(saved {
+                    provider: provider.as_str(),
+                    model: &model,
+                    is_local: validated.is_local,
+                    last_tested_at: None::<Timestamp>,
+                    last_test_ok: None::<bool>,
+                    last_test_error: None::<String>,
+                })
+                .await?;
+            }
+            None => {
+                create!(AiSettings {
+                    slot: slot_name,
+                    provider: provider.as_str(),
+                    model: &model,
+                    is_local: validated.is_local,
+                    last_tested_at: None::<Timestamp>,
+                    last_test_ok: None::<bool>,
+                    last_test_error: None::<String>,
+                })
+                .await?;
+            }
+        }
+        if slot.is_fallback() {
+            follow_backups(actor).await?;
+        }
+
+        audit::record_change(
+            Some(actor),
+            "ai_settings.saved",
+            AuditEntry::WORKSPACE,
+            json!({
+                "slot": slot_name,
+                "provider": provider.as_str(),
+                "model": model,
+                "destination": validated.destination_label,
+                "is_local": validated.is_local,
+            }),
+        )
+        .await?;
+
+        Ok(Ok(()))
+    })
+    .await
+}
+
+/// Failover is on exactly while a backup model is chosen.
+async fn follow_backups(actor: &User) -> laravel::Result<()> {
+    let chosen = AiSettings::query()
+        .filter(AiSettings::slot.is_in([AiSlot::TextFallback.as_str(), AiSlot::SpeechFallback.as_str()]))
+        .exists()
+        .await?;
+    settings::update(actor, "ai.failover_enabled", &json!(chosen))
+        .await?
+        .ok();
+
+    Ok(())
+}
+
+/// How far ahead of a shutdown administrators are told, and how often they are told again.
+const WARN_DAYS: i64 = 60;
+const REPEAT_DAYS: i64 = 14;
+
+/// AI-B12: a line for each active administrator about each selected model that its provider retires
+/// soon or no longer lists. A provider that cannot be listed says nothing.
+pub async fn warn_retiring_models() -> laravel::Result<()> {
+    if !enabled().await? {
+        return Ok(());
+    }
+
+    let lists = model_list::for_connections().await?;
+    let horizon = laravel::now().plus(WARN_DAYS.days()).in_tz("UTC")?.date().to_string();
+
+    for slot in AiSlot::ALL {
+        let Some(saved) = providers::load_slot(slot).await? else {
+            continue;
+        };
+        let Some((provider, models)) = lists.iter().find(|(provider, _)| provider.as_str() == saved.provider) else {
+            continue;
+        };
+        // A self-hosted server's list is not the whole of what it serves.
+        if !provider.requires_api_key() {
+            continue;
+        }
+        let listed = models
+            .iter()
+            .find(|entry| entry.modality == slot.modality() && entry.model == saved.model);
+        let retiring = listed.is_none_or(|entry| entry.retires_on.as_ref().is_some_and(|date| *date <= horizon));
+
+        if retiring {
+            tell_administrators(saved.id).await?;
+        }
+    }
+
+    Ok(())
+}
+
+async fn tell_administrators(slot_id: Uuid) -> laravel::Result<()> {
+    let told: Vec<Uuid> = Notification::query()
+        .filter(
+            Notification::kind.eq(NotificationKind::AiModelRetiring)
+                & Notification::subject_id.eq(slot_id)
+                & Notification::created_at.gt(laravel::now().minus(REPEAT_DAYS.days())),
+        )
+        .pluck(Notification::user_id)
+        .await?;
+    let admins: Vec<Uuid> = User::query().filter(User::active_admins()).pluck(User::id).await?;
+    let untold: Vec<Uuid> = admins.into_iter().filter(|id| !told.contains(id)).collect();
+
+    notifications::emit_to_users(
+        None,
+        NotificationKind::AiModelRetiring,
+        (NotificationSubject::AiSlot, slot_id),
+        &untold,
+    )
+    .await
+}
+
+/// Remove one job's model.
+pub async fn remove_slot(actor: &User, slot: AiSlot) -> laravel::Result<()> {
+    let slot_name = slot.as_str();
+
+    db::transaction(async |_| {
+        if let Some(saved) = providers::load_slot(slot).await? {
+            notifications::clear(&[NotificationKind::AiModelRetiring], saved.id).await?;
+        }
+        AiSettings::query()
+            .filter(AiSettings::slot.eq(slot_name))
+            .delete()
+            .await?;
+        if slot.is_fallback() {
+            follow_backups(actor).await?;
+        }
+
+        audit::record_change(
+            Some(actor),
+            "ai_settings.removed",
+            AuditEntry::WORKSPACE,
+            json!({ "slot": slot_name }),
+        )
+        .await
+    })
+    .await
+}
+
+/// Run an explicit administrator connection test on a slot and record the result.
+pub async fn test_slot(actor: &User, slot: AiSlot) -> laravel::Result<Result<ConnectionTestOutcome, &'static str>> {
+    let outcome = providers::run_connection_test(actor, slot).await?;
+    let now = laravel::now();
+
+    if let Some(mut saved) = providers::load_slot(slot).await? {
+        let (ok, err_code) = match &outcome {
+            Ok(_) => (true, None),
+            Err(reason) => (false, Some((*reason).to_owned())),
+        };
+
+        update!(saved {
+            last_tested_at: Some(now),
+            last_test_ok: Some(ok),
+            last_test_error: err_code,
+        })
+        .await?;
+    }
+
+    let details = match &outcome {
+        Ok(result) => json!({
+            "slot": slot.as_str(),
+            "provider": result.provider.as_str(),
+            "model": result.model,
+            "destination": result.destination_label,
+            "ok": true,
+        }),
+        Err(reason) => json!({
+            "slot": slot.as_str(),
+            "ok": false,
+            "reason": reason,
+        }),
+    };
+
+    audit::record_change(Some(actor), "ai_settings.tested", AuditEntry::WORKSPACE, details).await?;
+
+    Ok(outcome)
+}

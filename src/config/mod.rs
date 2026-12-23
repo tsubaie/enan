@@ -1,3 +1,4 @@
+pub mod ai;
 mod cache;
 mod database;
 pub mod filesystems;

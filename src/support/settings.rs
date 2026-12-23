@@ -14,6 +14,9 @@ pub const TASKS_VIEW: &str = "tasks.default_view";
 pub const ARABIC_NUMERALS: &str = "workspace.arabic_numerals";
 pub const THEME: &str = "user.theme";
 pub const USER_NUMERALS: &str = "user.numerals";
+pub const AI_ENABLED: &str = "ai.enabled";
+pub const AI_ACCESS: &str = "ai.access";
+pub const AI_ACCESS_MEMBERS: &str = "ai.access_members";
 
 /// ADMIN-B07: the settings registry. Keys are the contract: each has a default and a rule for what
 /// it accepts, and a key that is not here cannot be read or written.
@@ -35,6 +38,16 @@ pub const WORKSPACE_KEYS: &[&str] = &[
     "notifications.channels",
     "mcp.enabled",
     "mcp.read_only",
+    "ai.enabled",
+    "ai.access",
+    "ai.access_members",
+    "ai.local_only",
+    "ai.failover_enabled",
+    "ai.monthly_budget_micros",
+    "ai.budget_warning_percent",
+    "ai.voice_retention_mode",
+    "ai.voice_retention_days",
+    "ai.transcript_retention_days",
 ];
 
 /// ACCT-B04: a member's own preferences. With no value saved, the workspace's applies (ACCT-I03).
@@ -64,6 +77,16 @@ pub fn default_of(key: &str) -> Option<Value> {
         // MCP-B22: until an administrator saves one, the server's own variables say.
         "mcp.enabled" => json!(laravel::config().section::<Mcp>().enabled),
         "mcp.read_only" => json!(laravel::config().section::<Mcp>().read_only),
+        // AI-B01, AI-B03, AI-B04, VOICE-B05..B06: AI starts off; local-only and failover are off;
+        // monthly budget defaults to $50.00 (50,000,000 micro-dollars) with an 80% warning threshold.
+        "ai.enabled" | "ai.local_only" | "ai.failover_enabled" => json!(false),
+        // AI-B14: who may use AI while it is on; the list counts only when it is `selected`.
+        "ai.access" => json!("everyone"),
+        "ai.access_members" => json!([]),
+        "ai.monthly_budget_micros" => json!(50_000_000_u64),
+        "ai.budget_warning_percent" => json!(80_u64),
+        "ai.voice_retention_mode" => json!("review_or_days"),
+        "ai.voice_retention_days" | "ai.transcript_retention_days" => json!(7_u64),
         "auth.sign_in_methods" => json!(["password", "code", "google"]),
         "notes.types" | "notes.templates" => json!([]),
         "kpis.status_thresholds" => json!({
@@ -98,7 +121,20 @@ pub fn accept(key: &str, value: &Value) -> Option<Value> {
         "workspace.principal_person_id" => value.is_null() || value.as_str().is_some_and(is_uuid),
         "workspace.default_locale" | "user.locale" => one_of(value, &["en", "ar"]),
         "workspace.timezone" => value.as_str().is_some_and(is_timezone),
-        "workspace.arabic_numerals" | "mcp.enabled" | "mcp.read_only" => value.is_boolean(),
+        "workspace.arabic_numerals"
+        | "mcp.enabled"
+        | "mcp.read_only"
+        | "ai.enabled"
+        | "ai.local_only"
+        | "ai.failover_enabled" => value.is_boolean(),
+        "ai.access" => one_of(value, &["everyone", "admins", "selected"]),
+        "ai.access_members" => list(value)?.iter().all(|id| id.as_str().is_some_and(is_uuid)),
+        "ai.monthly_budget_micros" => value.is_null() || whole_within(value, 10_000_000_000),
+        "ai.budget_warning_percent" => value.as_u64().is_some_and(|percent| (1..=99).contains(&percent)),
+        "ai.voice_retention_mode" => one_of(value, &["review_or_days", "after_transcription", "days", "indefinite"]),
+        "ai.voice_retention_days" | "ai.transcript_retention_days" => {
+            value.as_u64().is_some_and(|days| (1..=3650).contains(&days))
+        }
         "workspace.wallpaper" => one_of(value, WALLPAPERS),
         // ADMIN-B48: 0 means never.
         "retention.trash_days" => whole_within(value, 3650),

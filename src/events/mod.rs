@@ -46,3 +46,15 @@ pub struct KpiLeftOffTarget {
 pub struct KpiReadingRecorded {
     pub kpi_id: Uuid,
 }
+
+/// AI-B13: this month's AI spending, held money included, is at or past the warning level.
+#[derive(Event)]
+pub struct AiBudgetNearlySpent {
+    pub month: String,
+}
+
+/// AI-B13: the monthly limit refused an AI call.
+#[derive(Event)]
+pub struct AiBudgetRefused {
+    pub month: String,
+}

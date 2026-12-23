@@ -2,6 +2,7 @@
 
 mod access_control;
 mod account;
+mod admin_ai;
 mod admin_backups;
 mod admin_jobs;
 mod admin_mail;

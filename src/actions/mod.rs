@@ -13,6 +13,7 @@ pub mod tasks;
 
 pub mod account;
 pub mod admin;
+pub mod ai_settings;
 pub mod backups;
 pub mod exports;
 pub mod jobs;

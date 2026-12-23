@@ -1,3 +1,5 @@
+mod ai_run;
+mod ai_settings;
 mod audit;
 mod comment;
 mod committee;
@@ -20,6 +22,8 @@ mod setting;
 mod update;
 mod workspace_setup;
 
+pub use ai_run::AiRun;
+pub use ai_settings::{AiConnection, AiModality, AiProviderKind, AiSettings, AiSettingsPolicy, AiSlot};
 pub use audit::{AuditEntry, AuditEntryPolicy};
 pub use comment::{Comment, CommentLike, CommentPolicy};
 pub use committee::{
