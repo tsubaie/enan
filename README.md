@@ -84,7 +84,7 @@ Every variable is documented in [`.env.example`](.env.example). The ones you are
 | `CACHE_STORE` | `database` | Where sign-in codes, rate limits and settings are cached. `redis_failover` uses Redis at `REDIS_URL` and falls back to the database while Redis is down. |
 | `QUEUE_CONNECTION` | `database` | Where queued jobs wait. `redis` keeps them in Redis at `REDIS_URL`; a worker takes each one the moment it is pushed. Failed jobs stay in the database. |
 | `BACKUP_DIR` | `storage/app/backups` | Where backups are written. |
-| `LOG_LEVEL` | `info` | How much the app logs. With `MCP_ENABLED`, use `info,rmcp=warn`: the MCP library otherwise adds lines of its own to every call. |
+| `LOG_LEVEL` | `info` | How much the app logs. With the connector on, use `info,rmcp=warn`: the MCP library otherwise adds lines of its own to every call. |
 
 ### Sending email
 

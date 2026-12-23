@@ -1,4 +1,4 @@
-use app::http::handlers::{account_connections, connector_settings, oauth_metadata, settings};
+use app::http::handlers::{account, account_connections, connector_settings, oauth_metadata, settings};
 use app::models::{AuditEntry, User};
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
@@ -18,6 +18,16 @@ async fn save(app: &Application, user: &User, key: &str, value: bool) -> laravel
         .json(json!({"key": key, "value": value}))
         .await
         .assert_redirect_back_without_errors();
+
+    Ok(())
+}
+
+async fn account_offers_the_connector(app: &Application, user: &User, offered: bool) -> laravel::Result<()> {
+    app.get(route!(account::show)?)
+        .acting_as(user)
+        .await
+        .assert_inertia()
+        .equals("connector", offered);
 
     Ok(())
 }
@@ -57,8 +67,10 @@ async fn mcp_b22_the_switch_opens_and_closes_every_address_at_once(app: Applicat
         .acting_as(&admin)
         .await
         .assert_not_found();
+    account_offers_the_connector(&app, &admin, false).await?;
 
     save(&app, &admin, "mcp.enabled", true).await?;
+    account_offers_the_connector(&app, &admin, true).await?;
     let tokens = connect(&admin).await?;
 
     app.get(route!(oauth_metadata::show)?).await.assert_ok();
@@ -76,6 +88,7 @@ async fn mcp_b22_the_switch_opens_and_closes_every_address_at_once(app: Applicat
     assert_eq!(tool_count(&app, &tokens.access_token).await, 20);
 
     save(&app, &admin, "mcp.enabled", false).await?;
+    account_offers_the_connector(&app, &admin, false).await?;
 
     app.get(route!(oauth_metadata::show)?).await.assert_not_found();
     app.get(route!(account_connections::index)?)

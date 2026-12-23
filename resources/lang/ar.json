@@ -743,7 +743,7 @@
         "connector": "موصل Claude",
         "connectorAccess": "الوصول",
         "connectorEnabled": "موصل Claude",
-        "connectorEnabledHelp": "يمكن للأعضاء ربط Claude بحساباتهم. إيقافه يعطّل كل الاتصالات إلى أن يُشغَّل من جديد.",
+        "connectorEnabledHelp": "يمكن للأعضاء ربط Claude بحساباتهم. إيقافه يعطّل كل الاتصالات إلى أن يُشغَّل من جديد. وينتهي مع ذلك أي اتصال لم يُستخدم مدة 30 يومًا.",
         "connectorReadOnly": "القراءة فقط",
         "connectorReadOnlyHelp": "تقتصر التطبيقات المتصلة على القراءة، مهما كانت صلاحيات أعضائها. لا يُحذف أي اتصال.",
         "connectorAddress": "العنوان:",

@@ -743,7 +743,7 @@
         "connector": "Claude connector",
         "connectorAccess": "Access",
         "connectorEnabled": "Claude connector",
-        "connectorEnabledHelp": "Members can connect Claude to their own account. Turning it off stops every connection until it is turned on again.",
+        "connectorEnabledHelp": "Members can connect Claude to their own account. Turning it off stops every connection until it is turned on again. A connection unused for 30 days still ends.",
         "connectorReadOnly": "Read-only",
         "connectorReadOnlyHelp": "Connected apps can only read, whatever their members allowed. No connection is removed.",
         "connectorAddress": "Address:",
