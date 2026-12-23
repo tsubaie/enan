@@ -40,6 +40,33 @@ pub struct QualifiedModel {
     pub pricing: ModelPricing,
 }
 
+const TEXT_CAPABILITIES: ModelCapabilities = ModelCapabilities {
+    streaming: true,
+    structured_output: true,
+    tools: true,
+    transcription: false,
+    mixed_ar_en: false,
+    diarization: false,
+};
+
+const SPEECH_CAPABILITIES: ModelCapabilities = ModelCapabilities {
+    streaming: false,
+    structured_output: false,
+    tools: false,
+    transcription: true,
+    mixed_ar_en: true,
+    diarization: false,
+};
+
+const SPEECH_DIARIZE_CAPABILITIES: ModelCapabilities = ModelCapabilities {
+    streaming: false,
+    structured_output: false,
+    tools: false,
+    transcription: true,
+    mixed_ar_en: true,
+    diarization: true,
+};
+
 pub const QUALIFIED_MODELS: &[QualifiedModel] = &[
     QualifiedModel {
         provider: AiProviderKind::Openrouter,
@@ -47,14 +74,7 @@ pub const QUALIFIED_MODELS: &[QualifiedModel] = &[
         model: "anthropic/claude-sonnet-4.6",
         label: "Claude Sonnet 4.6 (OpenRouter)",
         qualified_on: "2026-12-23",
-        capabilities: ModelCapabilities {
-            streaming: true,
-            structured_output: true,
-            tools: true,
-            transcription: false,
-            mixed_ar_en: false,
-            diarization: false,
-        },
+        capabilities: TEXT_CAPABILITIES,
         pricing: ModelPricing::TextTokens {
             input_micros_per_million: 3_000_000,
             output_micros_per_million: 15_000_000,
@@ -66,14 +86,7 @@ pub const QUALIFIED_MODELS: &[QualifiedModel] = &[
         model: "anthropic/claude-haiku-4.5",
         label: "Claude Haiku 4.5 (OpenRouter)",
         qualified_on: "2026-12-23",
-        capabilities: ModelCapabilities {
-            streaming: true,
-            structured_output: true,
-            tools: true,
-            transcription: false,
-            mixed_ar_en: false,
-            diarization: false,
-        },
+        capabilities: TEXT_CAPABILITIES,
         pricing: ModelPricing::TextTokens {
             input_micros_per_million: 1_000_000,
             output_micros_per_million: 5_000_000,
@@ -85,14 +98,7 @@ pub const QUALIFIED_MODELS: &[QualifiedModel] = &[
         model: "openai/gpt-4o-mini",
         label: "GPT-4o mini (OpenRouter)",
         qualified_on: "2026-12-23",
-        capabilities: ModelCapabilities {
-            streaming: true,
-            structured_output: true,
-            tools: true,
-            transcription: false,
-            mixed_ar_en: false,
-            diarization: false,
-        },
+        capabilities: TEXT_CAPABILITIES,
         pricing: ModelPricing::TextTokens {
             input_micros_per_million: 150_000,
             output_micros_per_million: 600_000,
@@ -104,14 +110,7 @@ pub const QUALIFIED_MODELS: &[QualifiedModel] = &[
         model: "google/gemini-2.5-flash",
         label: "Gemini 2.5 Flash (OpenRouter)",
         qualified_on: "2026-12-23",
-        capabilities: ModelCapabilities {
-            streaming: true,
-            structured_output: true,
-            tools: true,
-            transcription: false,
-            mixed_ar_en: false,
-            diarization: false,
-        },
+        capabilities: TEXT_CAPABILITIES,
         pricing: ModelPricing::TextTokens {
             input_micros_per_million: 300_000,
             output_micros_per_million: 2_500_000,
@@ -123,14 +122,7 @@ pub const QUALIFIED_MODELS: &[QualifiedModel] = &[
         model: "google/gemini-2.5-pro",
         label: "Gemini 2.5 Pro (OpenRouter)",
         qualified_on: "2026-12-23",
-        capabilities: ModelCapabilities {
-            streaming: true,
-            structured_output: true,
-            tools: true,
-            transcription: false,
-            mixed_ar_en: false,
-            diarization: false,
-        },
+        capabilities: TEXT_CAPABILITIES,
         pricing: ModelPricing::TextTokens {
             input_micros_per_million: 1_250_000,
             output_micros_per_million: 10_000_000,
@@ -142,14 +134,7 @@ pub const QUALIFIED_MODELS: &[QualifiedModel] = &[
         model: "openai/gpt-4o",
         label: "GPT-4o (OpenRouter)",
         qualified_on: "2026-12-23",
-        capabilities: ModelCapabilities {
-            streaming: true,
-            structured_output: true,
-            tools: true,
-            transcription: false,
-            mixed_ar_en: false,
-            diarization: false,
-        },
+        capabilities: TEXT_CAPABILITIES,
         pricing: ModelPricing::TextTokens {
             input_micros_per_million: 2_500_000,
             output_micros_per_million: 10_000_000,
@@ -161,14 +146,7 @@ pub const QUALIFIED_MODELS: &[QualifiedModel] = &[
         model: "gpt-4o-mini",
         label: "GPT-4o mini",
         qualified_on: "2026-12-23",
-        capabilities: ModelCapabilities {
-            streaming: true,
-            structured_output: true,
-            tools: true,
-            transcription: false,
-            mixed_ar_en: false,
-            diarization: false,
-        },
+        capabilities: TEXT_CAPABILITIES,
         pricing: ModelPricing::TextTokens {
             input_micros_per_million: 150_000,
             output_micros_per_million: 600_000,
@@ -180,14 +158,7 @@ pub const QUALIFIED_MODELS: &[QualifiedModel] = &[
         model: "gpt-4o",
         label: "GPT-4o",
         qualified_on: "2026-12-23",
-        capabilities: ModelCapabilities {
-            streaming: true,
-            structured_output: true,
-            tools: true,
-            transcription: false,
-            mixed_ar_en: false,
-            diarization: false,
-        },
+        capabilities: TEXT_CAPABILITIES,
         pricing: ModelPricing::TextTokens {
             input_micros_per_million: 2_500_000,
             output_micros_per_million: 10_000_000,
@@ -199,14 +170,7 @@ pub const QUALIFIED_MODELS: &[QualifiedModel] = &[
         model: "gpt-6-luna",
         label: "GPT-6 Luna",
         qualified_on: "2026-12-23",
-        capabilities: ModelCapabilities {
-            streaming: true,
-            structured_output: true,
-            tools: true,
-            transcription: false,
-            mixed_ar_en: false,
-            diarization: false,
-        },
+        capabilities: TEXT_CAPABILITIES,
         pricing: ModelPricing::TextTokens {
             input_micros_per_million: 100_000,
             output_micros_per_million: 500_000,
@@ -218,14 +182,7 @@ pub const QUALIFIED_MODELS: &[QualifiedModel] = &[
         model: "gpt-transcribe",
         label: "GPT Transcribe",
         qualified_on: "2026-12-23",
-        capabilities: ModelCapabilities {
-            streaming: false,
-            structured_output: false,
-            tools: false,
-            transcription: true,
-            mixed_ar_en: true,
-            diarization: false,
-        },
+        capabilities: SPEECH_CAPABILITIES,
         pricing: ModelPricing::AudioMinutes {
             micros_per_minute: 4_500,
         },
@@ -236,14 +193,7 @@ pub const QUALIFIED_MODELS: &[QualifiedModel] = &[
         model: "gpt-4o-transcribe-diarize",
         label: "GPT-4o Transcribe (Speaker separation)",
         qualified_on: "2026-12-23",
-        capabilities: ModelCapabilities {
-            streaming: false,
-            structured_output: false,
-            tools: false,
-            transcription: true,
-            mixed_ar_en: true,
-            diarization: true,
-        },
+        capabilities: SPEECH_DIARIZE_CAPABILITIES,
         pricing: ModelPricing::AudioMinutes {
             micros_per_minute: 6_000,
         },
@@ -254,14 +204,7 @@ pub const QUALIFIED_MODELS: &[QualifiedModel] = &[
         model: "whisper-1",
         label: "Whisper v1",
         qualified_on: "2026-12-23",
-        capabilities: ModelCapabilities {
-            streaming: false,
-            structured_output: false,
-            tools: false,
-            transcription: true,
-            mixed_ar_en: true,
-            diarization: false,
-        },
+        capabilities: SPEECH_CAPABILITIES,
         pricing: ModelPricing::AudioMinutes {
             micros_per_minute: 6_000,
         },
@@ -272,14 +215,7 @@ pub const QUALIFIED_MODELS: &[QualifiedModel] = &[
         model: "claude-sonnet-4-6",
         label: "Claude Sonnet 4.6",
         qualified_on: "2026-12-23",
-        capabilities: ModelCapabilities {
-            streaming: true,
-            structured_output: true,
-            tools: true,
-            transcription: false,
-            mixed_ar_en: false,
-            diarization: false,
-        },
+        capabilities: TEXT_CAPABILITIES,
         pricing: ModelPricing::TextTokens {
             input_micros_per_million: 3_000_000,
             output_micros_per_million: 15_000_000,
@@ -291,14 +227,7 @@ pub const QUALIFIED_MODELS: &[QualifiedModel] = &[
         model: "claude-haiku-4-5",
         label: "Claude Haiku 4.5",
         qualified_on: "2026-12-23",
-        capabilities: ModelCapabilities {
-            streaming: true,
-            structured_output: true,
-            tools: true,
-            transcription: false,
-            mixed_ar_en: false,
-            diarization: false,
-        },
+        capabilities: TEXT_CAPABILITIES,
         pricing: ModelPricing::TextTokens {
             input_micros_per_million: 1_000_000,
             output_micros_per_million: 5_000_000,
@@ -310,14 +239,7 @@ pub const QUALIFIED_MODELS: &[QualifiedModel] = &[
         model: "gemini-2.5-flash",
         label: "Gemini 2.5 Flash",
         qualified_on: "2026-12-23",
-        capabilities: ModelCapabilities {
-            streaming: true,
-            structured_output: true,
-            tools: true,
-            transcription: false,
-            mixed_ar_en: false,
-            diarization: false,
-        },
+        capabilities: TEXT_CAPABILITIES,
         pricing: ModelPricing::TextTokens {
             input_micros_per_million: 300_000,
             output_micros_per_million: 2_500_000,
@@ -329,14 +251,7 @@ pub const QUALIFIED_MODELS: &[QualifiedModel] = &[
         model: "gemini-2.5-pro",
         label: "Gemini 2.5 Pro",
         qualified_on: "2026-12-23",
-        capabilities: ModelCapabilities {
-            streaming: true,
-            structured_output: true,
-            tools: true,
-            transcription: false,
-            mixed_ar_en: false,
-            diarization: false,
-        },
+        capabilities: TEXT_CAPABILITIES,
         pricing: ModelPricing::TextTokens {
             input_micros_per_million: 1_250_000,
             output_micros_per_million: 10_000_000,
@@ -348,14 +263,7 @@ pub const QUALIFIED_MODELS: &[QualifiedModel] = &[
         model: "gemini-2.5-flash",
         label: "Gemini 2.5 Flash (Speech)",
         qualified_on: "2026-12-23",
-        capabilities: ModelCapabilities {
-            streaming: false,
-            structured_output: false,
-            tools: false,
-            transcription: true,
-            mixed_ar_en: true,
-            diarization: false,
-        },
+        capabilities: SPEECH_CAPABILITIES,
         pricing: ModelPricing::AudioMinutes {
             micros_per_minute: 2_000,
         },
@@ -366,14 +274,7 @@ pub const QUALIFIED_MODELS: &[QualifiedModel] = &[
         model: "scribe_v2",
         label: "ElevenLabs Scribe v2",
         qualified_on: "2026-12-23",
-        capabilities: ModelCapabilities {
-            streaming: false,
-            structured_output: false,
-            tools: false,
-            transcription: true,
-            mixed_ar_en: true,
-            diarization: true,
-        },
+        capabilities: SPEECH_DIARIZE_CAPABILITIES,
         pricing: ModelPricing::AudioMinutes {
             micros_per_minute: 6_700,
         },
@@ -394,6 +295,7 @@ pub struct Recommendation {
     pub modality: AiModality,
     pub model: &'static str,
     pub label: &'static str,
+    pub capabilities: ModelCapabilities,
     pub pricing: Option<ModelPricing>,
 }
 
@@ -402,6 +304,7 @@ const fn suggest(
     modality: AiModality,
     model: &'static str,
     label: &'static str,
+    capabilities: ModelCapabilities,
     pricing: Option<ModelPricing>,
 ) -> Recommendation {
     Recommendation {
@@ -409,6 +312,7 @@ const fn suggest(
         modality,
         model,
         label,
+        capabilities,
         pricing,
     }
 }
@@ -421,6 +325,7 @@ pub const RECOMMENDED: &[Recommendation] = &[
         AiModality::Text,
         "~anthropic/claude-sonnet-latest",
         "Claude Sonnet (latest)",
+        TEXT_CAPABILITIES,
         None,
     ),
     suggest(
@@ -428,6 +333,7 @@ pub const RECOMMENDED: &[Recommendation] = &[
         AiModality::Text,
         "~openai/gpt-terra-latest",
         "GPT Terra (latest)",
+        TEXT_CAPABILITIES,
         None,
     ),
     suggest(
@@ -435,6 +341,7 @@ pub const RECOMMENDED: &[Recommendation] = &[
         AiModality::Text,
         "~google/gemini-flash-latest",
         "Gemini Flash (latest)",
+        TEXT_CAPABILITIES,
         None,
     ),
     suggest(
@@ -442,6 +349,7 @@ pub const RECOMMENDED: &[Recommendation] = &[
         AiModality::Text,
         "gpt-6.1-terra",
         "GPT-6.1 Terra",
+        TEXT_CAPABILITIES,
         Some(ModelPricing::TextTokens {
             input_micros_per_million: 1_000_000,
             output_micros_per_million: 5_000_000,
@@ -452,6 +360,7 @@ pub const RECOMMENDED: &[Recommendation] = &[
         AiModality::Text,
         "gpt-6-luna",
         "GPT-6 Luna",
+        TEXT_CAPABILITIES,
         Some(ModelPricing::TextTokens {
             input_micros_per_million: 100_000,
             output_micros_per_million: 500_000,
@@ -462,6 +371,7 @@ pub const RECOMMENDED: &[Recommendation] = &[
         AiModality::Text,
         "gpt-6.2-sol",
         "GPT-6.2 Sol",
+        TEXT_CAPABILITIES,
         Some(ModelPricing::TextTokens {
             input_micros_per_million: 2_000_000,
             output_micros_per_million: 10_000_000,
@@ -472,6 +382,7 @@ pub const RECOMMENDED: &[Recommendation] = &[
         AiModality::Speech,
         "gpt-transcribe",
         "GPT Transcribe",
+        SPEECH_CAPABILITIES,
         None,
     ),
     suggest(
@@ -479,6 +390,7 @@ pub const RECOMMENDED: &[Recommendation] = &[
         AiModality::Speech,
         "gpt-4o-transcribe-diarize",
         "GPT-4o Transcribe (Speaker separation)",
+        SPEECH_DIARIZE_CAPABILITIES,
         None,
     ),
     suggest(
@@ -486,6 +398,7 @@ pub const RECOMMENDED: &[Recommendation] = &[
         AiModality::Text,
         "claude-sonnet-5-6",
         "Claude Sonnet 5.6",
+        TEXT_CAPABILITIES,
         Some(ModelPricing::TextTokens {
             input_micros_per_million: 2_000_000,
             output_micros_per_million: 10_000_000,
@@ -496,6 +409,7 @@ pub const RECOMMENDED: &[Recommendation] = &[
         AiModality::Text,
         "claude-haiku-5-5",
         "Claude Haiku 5.5",
+        TEXT_CAPABILITIES,
         Some(ModelPricing::TextTokens {
             input_micros_per_million: 500_000,
             output_micros_per_million: 2_500_000,
@@ -506,6 +420,7 @@ pub const RECOMMENDED: &[Recommendation] = &[
         AiModality::Text,
         "claude-opus-5-6",
         "Claude Opus 5.6",
+        TEXT_CAPABILITIES,
         Some(ModelPricing::TextTokens {
             input_micros_per_million: 4_000_000,
             output_micros_per_million: 20_000_000,
@@ -516,6 +431,7 @@ pub const RECOMMENDED: &[Recommendation] = &[
         AiModality::Text,
         "gemini-flash-latest",
         "Gemini Flash (latest)",
+        TEXT_CAPABILITIES,
         None,
     ),
     suggest(
@@ -523,6 +439,7 @@ pub const RECOMMENDED: &[Recommendation] = &[
         AiModality::Speech,
         "gemini-flash-latest",
         "Gemini Flash (latest)",
+        SPEECH_CAPABILITIES,
         None,
     ),
     suggest(
@@ -530,6 +447,7 @@ pub const RECOMMENDED: &[Recommendation] = &[
         AiModality::Speech,
         "scribe_v2",
         "Scribe v2",
+        SPEECH_DIARIZE_CAPABILITIES,
         None,
     ),
 ];
@@ -578,6 +496,9 @@ pub const fn estimated_pricing(modality: AiModality) -> ModelPricing {
 /// Resolve capability flags for a target. Unqualified models only expose conservative baseline flags.
 pub fn capabilities_for(provider: AiProviderKind, modality: AiModality, model: &str) -> ModelCapabilities {
     if let Some(entry) = find_qualified(provider, modality, model) {
+        return entry.capabilities;
+    }
+    if let Some((_, entry)) = recommendation(provider, modality, model) {
         return entry.capabilities;
     }
 

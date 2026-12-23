@@ -229,17 +229,19 @@ export function AiControlPlane({ settings, ai, save, disabled }: Props & { save:
                     {ai.connections.map((connection) => (
                         <ProviderRow key={connection.provider} connection={connection} />
                     ))}
-                    {adding ? (
+                    {adding && ai.connections.length < ALL_PROVIDERS.length ? (
                         <ConnectForm
                             connected={ai.connections.map((each) => each.provider)}
                             done={() => setAdding(false)}
                             cancel={ai.connections.length > 0 ? () => setAdding(false) : undefined}
                         />
                     ) : (
-                        <TextAction onClick={() => setAdding(true)}>
-                            <Plus className="size-4" aria-hidden={true} />
-                            {t('aiAddProvider')}
-                        </TextAction>
+                        ai.connections.length < ALL_PROVIDERS.length && (
+                            <TextAction onClick={() => setAdding(true)}>
+                                <Plus className="size-4" aria-hidden={true} />
+                                {t('aiAddProvider')}
+                            </TextAction>
+                        )
                     )}
                 </div>
             </RecordSection>

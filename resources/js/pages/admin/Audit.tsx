@@ -236,7 +236,7 @@ const icons: [RegExp, LucideIcon, 'danger' | 'success' | 'neutral'][] = [
     [/restore|undone|reopen|retried/u, RotateCcw, 'neutral'],
     [/complete/u, CircleCheck, 'success'],
     [/reorder|group|promot/u, ArrowUpDown, 'neutral'],
-    [/create|saved/u, Plus, 'success'],
+    [/create|saved|added/u, Plus, 'success'],
     [/update|change|link|reset/u, Pencil, 'neutral'],
 ];
 

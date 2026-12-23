@@ -331,3 +331,21 @@ test('AI-B14: selected access lists members and saves who is ticked', () => {
 
     expect(save).toHaveBeenCalledWith({ key: 'ai.access_members', value: ['m1'] });
 });
+
+test('AI-B02: Add provider is hidden once every supported provider is connected', () => {
+    show(
+        makeOverview({
+            connections: [
+                connection('anthropic', 'api.anthropic.com'),
+                connection('openai', 'api.openai.com'),
+                connection('gemini', 'generativelanguage.googleapis.com'),
+                connection('openrouter', 'openrouter.ai'),
+                connection('elevenlabs', 'api.elevenlabs.io'),
+                connection('ollama', '127.0.0.1:11434'),
+                connection('openai_compatible', 'gateway.example.com'),
+            ],
+        }),
+    );
+
+    expect(screen.queryByRole('button', { name: 'Add provider' })).toBeNull();
+});

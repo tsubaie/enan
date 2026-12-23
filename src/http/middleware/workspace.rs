@@ -8,7 +8,8 @@ use crate::ai::providers;
 use crate::http::handlers::sessions;
 use crate::models::User;
 use crate::support::settings::{
-    AI_ENABLED, ARABIC_NUMERALS, NAME, TASKS_VIEW, THEME, TIMEZONE, USER_NUMERALS, WALLPAPER,
+    AI_ACCESS, AI_ACCESS_MEMBERS, AI_ENABLED, ARABIC_NUMERALS, NAME, TASKS_VIEW, THEME, TIMEZONE, USER_NUMERALS,
+    WALLPAPER,
 };
 
 /// ADMIN-B07: what every page needs of the settings is read once a request, in one query, so
@@ -19,9 +20,28 @@ pub async fn apply_workspace_settings(
     request: Request,
     next: Next,
 ) -> laravel::Result<Response> {
-    let keys = [TIMEZONE, NAME, WALLPAPER, TASKS_VIEW, ARABIC_NUMERALS, AI_ENABLED];
+    let keys = [
+        TIMEZONE,
+        NAME,
+        WALLPAPER,
+        TASKS_VIEW,
+        ARABIC_NUMERALS,
+        AI_ENABLED,
+        AI_ACCESS,
+        AI_ACCESS_MEMBERS,
+    ];
+    let mut ai_access: Option<String> = None;
+    let mut ai_access_members: Option<serde_json::Value> = None;
 
     for (key, value) in settings::for_request(&keys, member.as_deref()).await? {
+        if key == AI_ACCESS {
+            ai_access = value.as_str().map(str::to_owned);
+            continue;
+        }
+        if key == AI_ACCESS_MEMBERS {
+            ai_access_members = Some(value);
+            continue;
+        }
         // A null is "not chosen" (the tasks view is then worked out), which is the same as no value.
         if !value.is_null()
             && let Some(key) = keys.iter().chain(&[THEME, USER_NUMERALS]).find(|known| **known == key)
@@ -33,7 +53,7 @@ pub async fn apply_workspace_settings(
     // AI-B14: the page is told AI is on only for a member who may use it.
     if context::get_hidden::<bool>(AI_ENABLED) == Some(true)
         && let Some(member) = member.as_deref()
-        && !providers::allows(member).await?
+        && !providers::allows_from(member, ai_access.as_deref(), ai_access_members.as_ref())
     {
         context::add_hidden(AI_ENABLED, false);
     }

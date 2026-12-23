@@ -88,17 +88,32 @@ pub async fn allows(user: &User) -> laravel::Result<bool> {
         return Ok(true);
     }
 
-    Ok(match settings::text("ai.access").await?.as_str() {
+    let access = settings::text("ai.access").await?;
+    let members = if access == "selected" {
+        Some(settings::get("ai.access_members").await?)
+    } else {
+        None
+    };
+
+    Ok(allows_from(user, Some(access.as_str()), members.as_ref()))
+}
+
+/// Evaluate AI-B14 access from already-fetched workspace settings (avoiding extra per-request queries).
+pub fn allows_from(user: &User, access: Option<&str>, access_members: Option<&serde_json::Value>) -> bool {
+    if user.is_admin() {
+        return true;
+    }
+
+    match access.unwrap_or("everyone") {
         "everyone" => true,
         "selected" => {
             let id = user.id.to_string();
-            settings::get("ai.access_members")
-                .await?
-                .as_array()
+            access_members
+                .and_then(serde_json::Value::as_array)
                 .is_some_and(|members| members.iter().any(|member| member.as_str() == Some(&id)))
         }
         _ => false,
-    })
+    }
 }
 
 pub async fn load_slot(slot: AiSlot) -> laravel::Result<Option<AiSettings>> {
@@ -106,6 +121,31 @@ pub async fn load_slot(slot: AiSlot) -> laravel::Result<Option<AiSettings>> {
         .filter(AiSettings::slot.eq(slot.as_str()))
         .first()
         .await
+}
+
+/// Load all connected providers in one query, falling back to per-provider isolation if any row
+/// cannot be decrypted after `APP_KEY` rotation (ADMIN-B60 / AI-B02).
+pub async fn load_all_connections() -> laravel::Result<Vec<(AiProviderKind, Option<AiConnection>)>> {
+    match AiConnection::query().get().await {
+        Ok(rows) => Ok(AiProviderKind::ALL
+            .into_iter()
+            .filter_map(|provider| {
+                rows.iter()
+                    .find(|row| row.provider == provider.as_str())
+                    .cloned()
+                    .map(|row| (provider, Some(row)))
+            })
+            .collect()),
+        Err(_) => {
+            let mut loaded = Vec::new();
+            for provider in AiProviderKind::ALL {
+                if let Some(saved) = load_connection(provider).await? {
+                    loaded.push((provider, saved));
+                }
+            }
+            Ok(loaded)
+        }
+    }
 }
 
 /// Load a provider's connection, distinguishing "missing" (`None`) from "present but undecryptable after
@@ -166,7 +206,8 @@ pub async fn resolve_slot(slot: AiSlot, local_only: bool) -> laravel::Result<Res
     }
 
     let target = build_runtime_target(provider, slot.modality(), &saved.model, &endpoint, api_key.as_deref());
-    let (pricing, _) = model_list::price(provider, slot.modality(), &saved.model, &endpoint).await?;
+    let (pricing, _) =
+        model_list::price(provider, slot.modality(), &saved.model, &endpoint, api_key.as_deref()).await?;
 
     Ok(Ok(ResolvedAttempt {
         slot,

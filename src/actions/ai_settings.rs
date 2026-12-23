@@ -140,10 +140,17 @@ pub async fn enabled() -> laravel::Result<bool> {
 /// Complete admin overview for `/admin/ai`.
 pub async fn overview() -> laravel::Result<AiOverview> {
     let policy = providers::live_policy().await?;
-    let mut slots = Vec::with_capacity(AiSlot::ALL.len());
+    let loaded_connections = providers::load_all_connections().await?;
+    let loaded_slots = AiSettings::query().get().await?;
+    let connections = build_connections(&loaded_connections);
+    // Populate provider model lists before reading slot prices so OpenRouter models never show
+    // estimated pricing on a cold cache.
+    let catalog = catalog_for(&loaded_connections, &connections, policy.local_only).await?;
 
+    let mut slots = Vec::with_capacity(AiSlot::ALL.len());
     for slot in AiSlot::ALL {
-        slots.push(slot_status(slot).await?);
+        let saved = loaded_slots.iter().find(|row| row.slot == slot.as_str());
+        slots.push(slot_status_from(slot, saved, &loaded_connections).await?);
     }
 
     let text_dest = destination_for(&slots, AiSlot::TextPrimary, policy.local_only);
@@ -153,7 +160,7 @@ pub async fn overview() -> laravel::Result<AiOverview> {
     let deployment = config.section::<AiDeployment>();
 
     Ok(AiOverview {
-        connections: connections().await?,
+        connections,
         members: User::query()
             .filter(User::is_active.eq(true))
             .order_by(User::name.asc())
@@ -174,7 +181,7 @@ pub async fn overview() -> laravel::Result<AiOverview> {
             speech: speech_dest,
         },
         usage,
-        catalog: catalog().await?,
+        catalog,
         allow_private: deployment.allow_private,
         approved_local_endpoints: deployment.approved_local_endpoints(),
     })
@@ -182,9 +189,18 @@ pub async fn overview() -> laravel::Result<AiOverview> {
 
 /// A provider's own list replaces the built-in models; the built-in entries still supply verified
 /// prices and capabilities, and stand in while a provider cannot be listed.
-async fn catalog() -> laravel::Result<Vec<CatalogModel>> {
-    let lists = model_list::for_connections().await?;
-    let connected: Vec<AiProviderKind> = connections().await?.iter().map(|each| each.provider).collect();
+async fn catalog_for(
+    loaded_connections: &[(AiProviderKind, Option<AiConnection>)],
+    connections: &[ConnectionStatus],
+    local_only: bool,
+) -> laravel::Result<Vec<CatalogModel>> {
+    let lists = model_list::for_loaded_connections(loaded_connections, local_only).await?;
+    let is_local_of = |provider: AiProviderKind| {
+        connections
+            .iter()
+            .find(|each| each.provider == provider)
+            .is_some_and(|each| each.is_local)
+    };
 
     let suggested = RECOMMENDED
         .iter()
@@ -195,7 +211,10 @@ async fn catalog() -> laravel::Result<Vec<CatalogModel>> {
         .map(|entry| (entry.provider, entry.modality, entry.model, entry.label));
     let mut catalog: Vec<CatalogModel> = suggested
         .chain(verified)
-        .filter(|(provider, ..)| connected.contains(provider) && lists.iter().all(|(listed, _)| listed != provider))
+        .filter(|(provider, ..)| {
+            connections.iter().any(|each| each.provider == *provider)
+                && lists.iter().all(|(listed, _)| listed != provider)
+        })
         .map(|(provider, modality, model, label)| {
             let listed = ListedModel {
                 modality,
@@ -204,12 +223,13 @@ async fn catalog() -> laravel::Result<Vec<CatalogModel>> {
                 retires_on: None,
                 pricing: None,
             };
-            choice(provider, listed)
+            choice(provider, listed, is_local_of(provider))
         })
         .collect();
 
     for (provider, models) in &lists {
-        catalog.extend(models.iter().cloned().map(|listed| choice(*provider, listed)));
+        let local = is_local_of(*provider);
+        catalog.extend(models.iter().cloned().map(|listed| choice(*provider, listed, local)));
     }
     catalog.sort_by_key(|entry| {
         capabilities::recommendation(entry.provider, entry.modality, &entry.model)
@@ -219,10 +239,10 @@ async fn catalog() -> laravel::Result<Vec<CatalogModel>> {
     Ok(catalog)
 }
 
-fn choice(provider: AiProviderKind, listed: ListedModel) -> CatalogModel {
+fn choice(provider: AiProviderKind, listed: ListedModel, is_local: bool) -> CatalogModel {
     let verified = capabilities::find_qualified(provider, listed.modality, &listed.model);
     let suggested = capabilities::recommendation(provider, listed.modality, &listed.model).map(|(_, entry)| entry);
-    let price = capabilities::known_pricing(provider, listed.modality, &listed.model, false).or(listed.pricing);
+    let price = capabilities::known_pricing(provider, listed.modality, &listed.model, is_local).or(listed.pricing);
     let label = verified
         .map(|entry| entry.label)
         .or(suggested.map(|entry| entry.label))
@@ -243,9 +263,16 @@ fn choice(provider: AiProviderKind, listed: ListedModel) -> CatalogModel {
 
 pub async fn member_status() -> laravel::Result<MemberAiStatus> {
     let policy = providers::live_policy().await?;
+    let loaded_connections = providers::load_all_connections().await?;
+    let loaded_slots = AiSettings::query()
+        .filter(AiSettings::slot.is_in([AiSlot::TextPrimary.as_str(), AiSlot::SpeechPrimary.as_str()]))
+        .get()
+        .await?;
     let mut slots = Vec::with_capacity(2);
-    slots.push(slot_status(AiSlot::TextPrimary).await?);
-    slots.push(slot_status(AiSlot::SpeechPrimary).await?);
+    for slot in [AiSlot::TextPrimary, AiSlot::SpeechPrimary] {
+        let saved = loaded_slots.iter().find(|row| row.slot == slot.as_str());
+        slots.push(slot_status_from(slot, saved, &loaded_connections).await?);
+    }
 
     Ok(MemberAiStatus {
         enabled: policy.enabled,
@@ -258,44 +285,43 @@ pub async fn member_status() -> laravel::Result<MemberAiStatus> {
     })
 }
 
-async fn connections() -> laravel::Result<Vec<ConnectionStatus>> {
-    let mut connected = Vec::new();
+fn build_connections(loaded: &[(AiProviderKind, Option<AiConnection>)]) -> Vec<ConnectionStatus> {
+    loaded
+        .iter()
+        .map(|(provider, saved)| {
+            // Unreadable after APP_KEY rotation: the page stays open so an admin can reconnect or remove it.
+            let Some(saved) = saved else {
+                return ConnectionStatus {
+                    provider: *provider,
+                    credentials_unreadable: true,
+                    endpoint_blocked_reason: None,
+                    destination_label: None,
+                    base_url: None,
+                    is_local: false,
+                };
+            };
+            let (endpoint, blocked) = match egress::validate_endpoint(*provider, saved.base_url.as_deref(), false) {
+                Ok(endpoint) => (Some(endpoint), None),
+                Err(error) => (None, Some(error.code().to_owned())),
+            };
 
-    for provider in AiProviderKind::ALL {
-        let Some(saved) = providers::load_connection(provider).await? else {
-            continue;
-        };
-        // Unreadable after APP_KEY rotation: the page stays open so an admin can reconnect or remove it.
-        let Some(saved) = saved else {
-            connected.push(ConnectionStatus {
-                provider,
-                credentials_unreadable: true,
-                endpoint_blocked_reason: None,
-                destination_label: None,
-                base_url: None,
-                is_local: false,
-            });
-            continue;
-        };
-        let (endpoint, blocked) = match egress::validate_endpoint(provider, saved.base_url.as_deref(), false) {
-            Ok(endpoint) => (Some(endpoint), None),
-            Err(error) => (None, Some(error.code().to_owned())),
-        };
-
-        connected.push(ConnectionStatus {
-            provider,
-            credentials_unreadable: false,
-            endpoint_blocked_reason: blocked,
-            destination_label: endpoint.map(|endpoint| endpoint.destination_label),
-            base_url: saved.base_url,
-            is_local: saved.is_local,
-        });
-    }
-
-    Ok(connected)
+            ConnectionStatus {
+                provider: *provider,
+                credentials_unreadable: false,
+                endpoint_blocked_reason: blocked,
+                destination_label: endpoint.as_ref().map(|endpoint| endpoint.destination_label.clone()),
+                base_url: saved.base_url.clone(),
+                is_local: endpoint.map_or(saved.is_local, |endpoint| endpoint.is_local),
+            }
+        })
+        .collect()
 }
 
-async fn slot_status(slot: AiSlot) -> laravel::Result<SlotStatus> {
+async fn slot_status_from(
+    slot: AiSlot,
+    saved: Option<&AiSettings>,
+    loaded_connections: &[(AiProviderKind, Option<AiConnection>)],
+) -> laravel::Result<SlotStatus> {
     let mut status = SlotStatus {
         slot,
         modality: slot.modality(),
@@ -314,7 +340,7 @@ async fn slot_status(slot: AiSlot) -> laravel::Result<SlotStatus> {
         last_test_error: None,
         updated_at: None,
     };
-    let Some(saved) = providers::load_slot(slot).await? else {
+    let Some(saved) = saved else {
         return Ok(status);
     };
 
@@ -324,7 +350,7 @@ async fn slot_status(slot: AiSlot) -> laravel::Result<SlotStatus> {
     status.model = Some(saved.model.clone());
     status.last_tested_at = saved.last_tested_at;
     status.last_test_ok = saved.last_test_ok;
-    status.last_test_error = saved.last_test_error;
+    status.last_test_error = saved.last_test_error.clone();
     status.updated_at = Some(saved.updated_at);
 
     let Some(provider) = provider else {
@@ -333,9 +359,9 @@ async fn slot_status(slot: AiSlot) -> laravel::Result<SlotStatus> {
     };
     status.capabilities = Some(capabilities::capabilities_for(provider, slot.modality(), &saved.model));
 
-    let connection = match providers::load_connection(provider).await? {
-        Some(Some(connection)) => connection,
-        Some(None) => {
+    let connection = match loaded_connections.iter().find(|(kind, _)| *kind == provider) {
+        Some((_, Some(connection))) => connection,
+        Some((_, None)) => {
             status.credentials_unreadable = true;
             return Ok(status);
         }
@@ -347,7 +373,10 @@ async fn slot_status(slot: AiSlot) -> laravel::Result<SlotStatus> {
 
     match egress::validate_endpoint(provider, connection.base_url.as_deref(), false) {
         Ok(endpoint) => {
-            let (pricing, estimated) = model_list::price(provider, slot.modality(), &saved.model, &endpoint).await?;
+            // `overview()` already warmed the cache via `catalog_for()`; never trigger a duplicate
+            // upstream fetch here (or any upstream fetch during `member_status()`).
+            let (pricing, estimated) =
+                model_list::price(provider, slot.modality(), &saved.model, &endpoint, None).await?;
             status.pricing = Some(pricing);
             status.estimated_price = estimated;
             status.is_local = endpoint.is_local;
@@ -569,7 +598,13 @@ pub async fn choose_model(
         match providers::load_slot(slot).await? {
             Some(mut saved) => {
                 if saved.provider != provider.as_str() || saved.model != model {
-                    notifications::clear(&[NotificationKind::AiModelRetiring], saved.id).await?;
+                    Notification::query()
+                        .filter(
+                            Notification::kind.eq(NotificationKind::AiModelRetiring)
+                                & Notification::subject_id.eq(saved.id),
+                        )
+                        .delete()
+                        .await?;
                 }
 
                 update!(saved {

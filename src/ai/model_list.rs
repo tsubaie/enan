@@ -2,14 +2,16 @@
 
 use laravel::cache;
 use laravel::http::client;
+use laravel::numeric::Decimal;
 use laravel::prelude::*;
+use laravel::task;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::ai::capabilities::{self, ModelPricing};
 use crate::ai::egress::{self, ValidatedEndpoint};
 use crate::ai::providers;
-use crate::models::{AiModality, AiProviderKind};
+use crate::models::{AiConnection, AiModality, AiProviderKind};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ListedModel {
@@ -25,35 +27,54 @@ pub struct ListedModel {
 /// A provider that cannot be listed is left out, so Administration falls back to the built-in models.
 pub async fn for_connections() -> laravel::Result<Vec<(AiProviderKind, Vec<ListedModel>)>> {
     let policy = providers::live_policy().await?;
-    let mut lists = Vec::new();
+    let loaded = providers::load_all_connections().await?;
 
-    for provider in AiProviderKind::ALL {
-        let Some(Some(connection)) = providers::load_connection(provider).await? else {
-            continue;
-        };
-        let Ok(endpoint) = egress::validate_endpoint(provider, connection.base_url.as_deref(), policy.local_only)
-        else {
-            continue;
-        };
-        let key = connection.api_key.map(|sealed| sealed.into_inner()).unwrap_or_default();
-        if provider == AiProviderKind::Elevenlabs || (provider.requires_api_key() && key.is_empty()) {
-            continue;
-        }
+    for_loaded_connections(&loaded, policy.local_only).await
+}
 
+/// Concurrent model-list fetch for already-loaded provider connections (AI-B11).
+pub async fn for_loaded_connections(
+    loaded: &[(AiProviderKind, Option<AiConnection>)],
+    local_only: bool,
+) -> laravel::Result<Vec<(AiProviderKind, Vec<ListedModel>)>> {
+    let targets: Vec<(AiProviderKind, ValidatedEndpoint, String)> = loaded
+        .iter()
+        .filter_map(|(provider, saved)| {
+            let connection = saved.as_ref()?;
+            let endpoint = egress::validate_endpoint(*provider, connection.base_url.as_deref(), local_only).ok()?;
+            let key = connection
+                .api_key
+                .as_ref()
+                .map(|sealed| sealed.clone().into_inner())
+                .unwrap_or_default();
+            if *provider == AiProviderKind::Elevenlabs || (provider.requires_api_key() && key.is_empty()) {
+                return None;
+            }
+            Some((*provider, endpoint, key))
+        })
+        .collect();
+
+    let fetched = task::map(targets, 6, async |(provider, endpoint, key)| {
         let cached = cache::remember(&cache_key(provider, &endpoint), 1.day(), async || {
             fetch(provider, &endpoint, &key).await
         })
         .await;
 
-        match cached {
-            Ok(models) if !models.is_empty() => lists.push((provider, models)),
-            Ok(_) => {}
+        let models = match cached {
+            Ok(models) if !models.is_empty() => Some(models),
+            Ok(_) => None,
             // AI-B10: no upstream body or key in the log.
-            Err(_) => tracing::warn!(provider = provider.as_str(), "AI model list unavailable"),
-        }
-    }
+            Err(_) => {
+                tracing::warn!(provider = provider.as_str(), "AI model list unavailable");
+                None
+            }
+        };
 
-    Ok(lists)
+        Ok::<_, laravel::Error>(models.map(|models| (provider, models)))
+    })
+    .await?;
+
+    Ok(fetched.into_iter().flatten().collect())
 }
 
 /// AI-B02: asks the provider whether it accepts this key, before anything is saved. The error is a
@@ -101,19 +122,32 @@ pub async fn forget(provider: AiProviderKind, endpoint: &ValidatedEndpoint) -> l
 }
 
 /// The price used for admission and accounting, and whether it is our high estimate.
+/// Refreshes a cold cache once for providers that publish prices in their model list (OpenRouter)
+/// so runtime admission never silently falls back to the high estimate after a cache expiry or flush.
 pub async fn price(
     provider: AiProviderKind,
     modality: AiModality,
     model: &str,
     endpoint: &ValidatedEndpoint,
+    api_key: Option<&str>,
 ) -> laravel::Result<(ModelPricing, bool)> {
     if let Some(known) = capabilities::known_pricing(provider, modality, model, endpoint.is_local) {
         return Ok((known, false));
     }
 
-    let listed = cache::get::<Vec<ListedModel>>(&cache_key(provider, endpoint))
-        .await?
-        .unwrap_or_default()
+    let key = cache_key(provider, endpoint);
+    let models = match cache::get::<Vec<ListedModel>>(&key).await? {
+        Some(models) => models,
+        None if provider == AiProviderKind::Openrouter => match api_key.filter(|k| !k.is_empty()) {
+            Some(secret) => cache::remember(&key, 1.day(), async || fetch(provider, endpoint, secret).await)
+                .await
+                .unwrap_or_default(),
+            None => Vec::new(),
+        },
+        None => Vec::new(),
+    };
+
+    let listed = models
         .into_iter()
         .find(|entry| entry.modality == modality && entry.model == model)
         .and_then(|entry| entry.pricing);
@@ -150,6 +184,9 @@ async fn fetch(provider: AiProviderKind, endpoint: &ValidatedEndpoint, key: &str
         .filter(|model| model.retires_on.as_deref().is_none_or(|date| date > today.as_str()))
         .collect();
     models.sort_by(|a, b| a.model.cmp(&b.model));
+    if models.is_empty() {
+        return Err(laravel::Error::msg("empty model list"));
+    }
 
     Ok(models)
 }
@@ -233,9 +270,21 @@ fn gemini_generates_text(id: &str, entry: &Value) -> bool {
 
 /// OpenRouter quotes dollars per token; a missing or negative figure means no fixed price.
 fn openrouter_pricing(entry: &Value) -> Option<ModelPricing> {
+    let scale = Decimal::from(1_000_000_000_000_u64);
+    let zero = Decimal::from(0_u64);
     let per_million = |field: &str| {
-        let dollars: f64 = entry["pricing"][field].as_str()?.parse().ok()?;
-        (dollars >= 0.0).then(|| (dollars * 1e12).ceil() as u64)
+        let dollars: Decimal = entry["pricing"][field].as_str()?.trim().parse().ok()?;
+        if dollars < zero {
+            return None;
+        }
+        let scaled = dollars * scale.clone();
+        let truncated = scaled.to_i64()?;
+        let micros = if scaled.is_integer() {
+            truncated
+        } else {
+            truncated.checked_add(1)?
+        };
+        u64::try_from(micros).ok()
     };
 
     Some(ModelPricing::TextTokens {

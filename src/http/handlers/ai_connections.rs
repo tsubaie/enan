@@ -1,6 +1,5 @@
 use std::str::FromStr;
 
-use laravel::inertia;
 use laravel::prelude::*;
 use laravel::validation::invalid;
 
@@ -39,10 +38,7 @@ pub async fn update(
     };
 
     match actions::ai_settings::connect(&user, input).await? {
-        Ok(()) => {
-            inertia::flash("ai_connected", provider.as_str())?;
-            Ok(Redirect::back())
-        }
+        Ok(()) => Ok(Redirect::back()),
         Err(ConnectError::Endpoint(code)) => invalid!(base_url => code),
         Err(ConnectError::ApiKeyRequired) => invalid!(api_key => "required"),
         Err(ConnectError::Refused(code)) => invalid!(api_key => code),

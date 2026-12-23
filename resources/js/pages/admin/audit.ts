@@ -28,6 +28,7 @@ export function spanOf(
 
 // The port writes an action as `subject.done`; these are the original's words for what was done.
 const verbs: Record<string, string> = {
+    added: 'add',
     created: 'create',
     updated: 'update',
     deleted: 'delete',

@@ -15,6 +15,8 @@ pub const ARABIC_NUMERALS: &str = "workspace.arabic_numerals";
 pub const THEME: &str = "user.theme";
 pub const USER_NUMERALS: &str = "user.numerals";
 pub const AI_ENABLED: &str = "ai.enabled";
+pub const AI_ACCESS: &str = "ai.access";
+pub const AI_ACCESS_MEMBERS: &str = "ai.access_members";
 
 /// ADMIN-B07: the settings registry. Keys are the contract: each has a default and a rule for what
 /// it accepts, and a key that is not here cannot be read or written.

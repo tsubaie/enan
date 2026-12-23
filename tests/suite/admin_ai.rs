@@ -101,6 +101,17 @@ async fn ai_b01_off_by_default_guards_routes_and_toggles_cleanly(app: Applicatio
         .acting_as(&member)
         .await
         .assert_status(403);
+    app.put(route!(ai_connections::update, "openrouter")?)
+        .from("/")
+        .acting_as(&member)
+        .form([("api_key", "sk-member-forbidden")])
+        .await
+        .assert_status(403);
+    app.delete(route!(ai_connections::destroy, "openrouter")?)
+        .from("/")
+        .acting_as(&member)
+        .await
+        .assert_status(403);
     app.put(route!(handler::update, "text_primary")?)
         .from("/")
         .acting_as(&member)
@@ -760,6 +771,7 @@ async fn ai_b10_secrets_and_ai_settings_never_appear_in_audit_runs_or_admin_expo
         let mut file = archive.by_index(i).expect("zip entry");
         let name = file.name().expect("zip entry name").into_owned();
         assert_ne!(name, "ai_settings.json");
+        assert_ne!(name, "ai_providers.json");
         assert_ne!(name, "ai_runs.json");
         let mut contents = String::new();
         file.read_to_string(&mut contents).expect("utf-8 export entry");
@@ -827,13 +839,105 @@ async fn ai_b11_model_list_comes_from_the_provider_and_unknown_prices_are_estima
     let names: Vec<_> = models[0].1.iter().map(|entry| entry.model.as_str()).collect();
     assert_eq!(names, ["gpt-6.1-terra", "gpt-7-nova", "gpt-transcribe"]);
 
-    // The recommended model comes first, at its published price.
+    // The recommended model comes first, at its published price, with real capabilities.
     let catalog = ai_actions::overview().await?.catalog;
     let first = catalog
         .iter()
         .find(|entry| entry.provider == AiProviderKind::Openai && entry.modality == AiModality::Text)
-        .map(|entry| (entry.model.as_str(), entry.recommended, entry.estimated_price));
-    assert_eq!(first, Some(("gpt-6.1-terra", true, false)));
+        .map(|entry| {
+            (
+                entry.model.as_str(),
+                entry.recommended,
+                entry.estimated_price,
+                entry.capabilities.streaming && entry.capabilities.structured_output && entry.capabilities.tools,
+            )
+        });
+    assert_eq!(first, Some(("gpt-6.1-terra", true, false, true)));
+    let sonnet = capabilities::capabilities_for(AiProviderKind::Anthropic, AiModality::Text, "claude-sonnet-5-6");
+    assert!(sonnet.streaming && sonnet.structured_output && sonnet.tools);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn ai_b11_openrouter_pricing_refreshes_cold_cache_and_empty_lists_are_not_cached(
+    app: Application,
+) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let http = client::fake()
+        .with("openrouter.ai/api/v1/key", json!({ "data": {} }))
+        .with(
+            "openrouter.ai/api/v1/models",
+            client::sequence().push(json!({ "data": [] })).push(json!({ "data": [
+                    {
+                        "id": "deepseek/deepseek-r1",
+                        "name": "DeepSeek R1",
+                        "pricing": { "prompt": "0.00000015", "completion": "0.0000006" }
+                    },
+                    {
+                        "id": "broken/inf-model",
+                        "name": "Broken",
+                        "pricing": { "prompt": "Infinity", "completion": "0.000001" }
+                    }
+                ] })),
+        );
+
+    save(
+        &app,
+        &admin,
+        "text_primary",
+        &[
+            ("provider", "openrouter"),
+            ("model", "deepseek/deepseek-r1"),
+            ("api_key", "sk-or-pricing-test"),
+        ],
+    )
+    .await?;
+
+    // First overview hits an empty list — must NOT be cached for 24h.
+    let first_overview = ai_actions::overview().await?;
+    assert!(first_overview.slots[0].estimated_price);
+
+    // Second overview retries, populates the cache BEFORE reading slot pricing, and gets exact Decimal pricing.
+    let second_overview = ai_actions::overview().await?;
+    assert!(!second_overview.slots[0].estimated_price);
+    assert_eq!(
+        second_overview.slots[0].pricing,
+        Some(ModelPricing::TextTokens {
+            input_micros_per_million: 150_000,
+            output_micros_per_million: 600_000,
+        })
+    );
+    let broken = second_overview
+        .catalog
+        .iter()
+        .find(|entry| entry.model == "broken/inf-model")
+        .expect("broken model listed");
+    assert!(broken.estimated_price);
+    drop(http);
+
+    // Flush cache (simulating expiry or backup restore) and verify runtime `resolve_slot` refreshes pricing.
+    laravel::cache::flush().await?;
+    let _refresh = client::fake().with(
+        "openrouter.ai/api/v1/models",
+        json!({ "data": [
+            {
+                "id": "deepseek/deepseek-r1",
+                "name": "DeepSeek R1",
+                "pricing": { "prompt": "0.00000015", "completion": "0.0000006" }
+            }
+        ] }),
+    );
+    let attempt = providers::resolve_slot(AiSlot::TextPrimary, false)
+        .await?
+        .expect("resolved openrouter slot");
+    assert_eq!(
+        attempt.pricing,
+        ModelPricing::TextTokens {
+            input_micros_per_million: 150_000,
+            output_micros_per_million: 600_000,
+        }
+    );
 
     Ok(())
 }
@@ -866,14 +970,15 @@ async fn ai_b12_administrators_are_told_once_of_a_retiring_model_until_it_is_cha
         "api.openai.com/v1/models",
         json!({ "data": [
             { "id": "gpt-4o-mini", "shutdown_date": soon },
+            { "id": "gpt-4o", "shutdown_date": soon },
             { "id": "gpt-6-luna", "shutdown_date": null },
         ] }),
     );
     save(&app, &admin, "text_primary", &OPENAI_TEXT).await?;
     set_setting(&app, &admin, "ai.enabled", json!(true)).await?;
 
-    WarnRetiringModels.handle().await?;
-    WarnRetiringModels.handle().await?;
+    app.job(WarnRetiringModels).await.assert_succeeded();
+    app.job(WarnRetiringModels).await.assert_succeeded();
 
     let lines = Notification::query()
         .filter(Notification::kind.eq(NotificationKind::AiModelRetiring))
@@ -883,6 +988,32 @@ async fn ai_b12_administrators_are_told_once_of_a_retiring_model_until_it_is_cha
     assert_eq!(lines[0].user_id, admin.id);
     assert_eq!(notifications::unread_count(member.id, None).await?, 0);
     assert_eq!(notifications::preview(&admin).await?[0].title, "gpt-4o-mini");
+
+    // Testing the retiring slot (which updates `ai_settings.updated_at`) does not reset the 14-day cooldown.
+    let fake_prompt = ai::fake().reply::<ai::AnonymousAgent>("OK");
+    app.travel(1.days());
+    app.post(route!(ai_tests::store, "text_primary")?)
+        .from("/")
+        .acting_as(&admin)
+        .await
+        .assert_redirect_back_without_errors();
+    drop(fake_prompt);
+    notifications::mark_read(&admin, &lines[0]).await?;
+    app.job(WarnRetiringModels).await.assert_succeeded();
+    assert_eq!(notifications::unread_count(admin.id, None).await?, 0);
+
+    // Switching to another retiring model clears the old warning, and the next job warns about the new one.
+    save(
+        &app,
+        &admin,
+        "text_primary",
+        &[("provider", "openai"), ("model", "gpt-4o")],
+    )
+    .await?;
+    assert_eq!(notifications::unread_count(admin.id, None).await?, 0);
+    app.job(WarnRetiringModels).await.assert_succeeded();
+    assert_eq!(notifications::unread_count(admin.id, None).await?, 1);
+    assert_eq!(notifications::preview(&admin).await?[0].title, "gpt-4o");
 
     save(
         &app,
