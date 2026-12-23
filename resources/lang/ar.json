@@ -1106,8 +1106,6 @@
         "aiTryAgain": "المحاولة مجددًا",
         "aiDiscard": "تجاهل",
         "aiNoChanges": "لا توجد تغييرات بعد.",
-        "aiDestinationLocal": "محلي",
-        "aiDestinationExternal": "خارجي",
         "aiStaleNote": "تغيّرت الملاحظة منذ بدء هذه المعاينة. تم الاحتفاظ بالنسختين.",
         "aiStreamInterrupted": "انقطع التوليد قبل الاكتمال. لم يُطبّق أي تغيير.",
         "aiImproveFailed": "تعذّر تحسين الملاحظة. حاول مجددًا.",

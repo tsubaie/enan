@@ -22,17 +22,10 @@ export type ParticipantDiff = {
     can_change_participants: boolean;
 };
 
-export type ImproveDestination = {
-    kind: 'local' | 'external';
-    label: string;
-    model: string;
-};
-
 type Tab = 'proposed' | 'changes' | 'original';
 
 type Props = {
     presetLabel: string;
-    destination: ImproveDestination | null;
     original: string;
     originalHtml: string | null;
     proposed: string;
@@ -58,7 +51,6 @@ type Props = {
 // Never mutates the note directly: reports edits, confirmation, and explicit apply/discard callbacks.
 export function NoteImprovePanel({
     presetLabel,
-    destination,
     original,
     originalHtml,
     proposed,
@@ -121,12 +113,6 @@ export function NoteImprovePanel({
                         <Sparkles className="size-4 shrink-0 text-accent" aria-hidden={true} />
                         {presetLabel}
                     </span>
-                    {destination && (
-                        <span className="rounded-full bg-text/[0.06] px-2.5 py-0.5 text-xs text-text-muted">
-                            {destination.kind === 'local' ? t('aiDestinationLocal') : t('aiDestinationExternal')}{' '}
-                            <bdi dir="ltr">{destination.label}</bdi>
-                        </span>
-                    )}
                     {streaming && (
                         <span role="status" className="text-xs text-accent">
                             {t('aiGenerating')}

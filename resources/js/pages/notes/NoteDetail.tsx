@@ -141,7 +141,6 @@ export function NoteDetail({ note, today, tags, people, committees, attachable, 
     const improvePanel = improve.open && (
         <NoteImprovePanel
             presetLabel={t(presetLabelKey(improve.request) as never)}
-            destination={improve.destination}
             original={improve.sourceContent}
             originalHtml={improve.sourceHtml}
             proposed={improve.proposed}

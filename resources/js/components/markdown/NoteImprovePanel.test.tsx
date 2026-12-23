@@ -10,7 +10,6 @@ afterEach(cleanup);
 function renderPanel(overrides: Partial<React.ComponentProps<typeof NoteImprovePanel>> = {}) {
     const props: React.ComponentProps<typeof NoteImprovePanel> = {
         presetLabel: 'Format as meeting minutes',
-        destination: { kind: 'external', label: 'openrouter.ai', model: 'anthropic/claude-sonnet-4.6' },
         original: 'Rough bullet about Q3 budget.',
         originalHtml: '<p>Rough bullet about Q3 budget.</p>',
         proposed: '## Discussion\n- Discussed Q3 budget.',

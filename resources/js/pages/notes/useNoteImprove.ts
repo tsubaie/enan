@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'use-intl';
 
-import type { ImproveApplyMode, ImproveDestination, ParticipantDiff } from '@/components/markdown/NoteImprovePanel';
+import type { ImproveApplyMode, ParticipantDiff } from '@/components/markdown/NoteImprovePanel';
 import { SaveError, useAction } from '@/entity/adapter/useAction';
 import type { RecordApi } from '@/entity/core/types';
 
@@ -17,7 +17,6 @@ export type ImproveRequest = {
 type Snapshot = {
     output: string;
     outputHtml: string | null;
-    destination: ImproveDestination | null;
     participantsByMode: Record<ImproveApplyMode, ParticipantDiff>;
 };
 
@@ -77,7 +76,6 @@ export function useNoteImprove(
     const [sourceRevision, setSourceRevision] = useState<number | null>(null);
     const [sourceContent, setSourceContent] = useState('');
     const [sourceHtml, setSourceHtml] = useState<string | null>(null);
-    const [destination, setDestination] = useState<ImproveDestination | null>(null);
     const [proposed, setProposed] = useState('');
     const [proposedHtml, setProposedHtml] = useState<string | null>(null);
     const [streaming, setStreaming] = useState(false);
@@ -122,7 +120,6 @@ export function useNoteImprove(
         setSourceRevision(null);
         setSourceContent('');
         setSourceHtml(null);
-        setDestination(null);
         setProposed('');
         setProposedHtml(null);
         setStreaming(false);
@@ -164,7 +161,6 @@ export function useNoteImprove(
                 if (previous) {
                     setProposed(previous.output);
                     setProposedHtml(previous.outputHtml);
-                    setDestination(previous.destination);
                     setParticipants(previous.participantsByMode[modeRef.current]);
                     setComplete(true);
                 } else {
@@ -211,7 +207,6 @@ export function useNoteImprove(
                 let buffer = '';
                 let streamed = '';
                 let finished = false;
-                let currentDestination: ImproveDestination | null = null;
 
                 while (true) {
                     const { value, done } = await reader.read();
@@ -222,14 +217,7 @@ export function useNoteImprove(
 
                     for (const frame of frames) {
                         const data = JSON.parse(frame.data) as Record<string, unknown>;
-                        if (frame.event === 'stream_start') {
-                            currentDestination = {
-                                kind: data.destination_kind === 'local' ? 'local' : 'external',
-                                label: typeof data.destination_label === 'string' ? data.destination_label : '',
-                                model: typeof data.model === 'string' ? data.model : '',
-                            };
-                            setDestination(currentDestination);
-                        } else if (frame.event === 'text_delta' && typeof data.delta === 'string') {
+                        if (frame.event === 'text_delta' && typeof data.delta === 'string') {
                             streamed += data.delta;
                             setProposed(streamed);
                         } else if (frame.event === 'finished') {
@@ -254,7 +242,6 @@ export function useNoteImprove(
                             lastCompleteRef.current = {
                                 output,
                                 outputHtml,
-                                destination: currentDestination,
                                 participantsByMode: byMode,
                             };
                             setProposed(output);
@@ -419,7 +406,6 @@ export function useNoteImprove(
         request,
         sourceContent,
         sourceHtml,
-        destination,
         proposed,
         proposedHtml,
         streaming,

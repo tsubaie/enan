@@ -1106,8 +1106,6 @@
         "aiTryAgain": "Try again",
         "aiDiscard": "Discard",
         "aiNoChanges": "No changes yet.",
-        "aiDestinationLocal": "Local",
-        "aiDestinationExternal": "External",
         "aiStaleNote": "The note changed since this preview started. Both versions are preserved.",
         "aiStreamInterrupted": "Generation was interrupted before finishing. Nothing was applied.",
         "aiImproveFailed": "Could not improve the note. Try again.",
