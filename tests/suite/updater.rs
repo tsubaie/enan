@@ -116,7 +116,7 @@ impl World {
             ("GET", ["containers", "json"]) => ok(self
                 .containers
                 .iter()
-                .filter(|(_, container)| container.service == "app")
+                .filter(|(_, container)| query.ends_with(&listing(container.service)))
                 .map(|(id, container)| json!({ "Id": id, "Names": [format!("/{}", container.name)] }))
                 .collect()),
             ("GET", ["containers", name, "json"]) => match self.id_of(name) {
@@ -146,7 +146,10 @@ impl World {
             ("GET", ["exec", _, "json"]) => ok(json!({ "ExitCode": i32::from(self.backup_fails) })),
             ("POST", ["containers", "create"]) => {
                 let name = query.trim_start_matches("name=").to_owned();
-                let service = if name.contains("updater") { "updater" } else { "app" };
+                let service = ["updater", "voice-worker"]
+                    .into_iter()
+                    .find(|service| name.contains(service))
+                    .unwrap_or("app");
                 let id = format!("{service}2");
 
                 assert_eq!(body.as_ref().map(|body| &body["Image"]), Some(&json!(CHANNEL)));
@@ -209,6 +212,11 @@ impl World {
 
         (container.running && starts).then(|| json!({ "db": true, "revision": revision_of(&container.image) }))
     }
+}
+
+/// How the query of a container list ends for a service: `…service%3D<name>%22%5D%7D`.
+fn listing(service: &str) -> String {
+    format!("service%3D{service}%22%5D%7D")
 }
 
 fn revision_of(image: &str) -> String {
@@ -401,6 +409,87 @@ async fn admin_b56_an_install_backs_up_swaps_and_verifies(_app: Application) -> 
     // The updater ran the old image too, so a new one was started to replace it.
     assert!(replaced);
     assert_eq!(world.containers["updater2"].name, "enan-updater-1-enan-next");
+
+    Ok(())
+}
+
+fn add_worker(world: &Arc<Mutex<World>>) {
+    world.lock().expect("the world").containers.insert(
+        "worker1".to_owned(),
+        Container {
+            name: "enan-voice-worker-1".to_owned(),
+            image: OLD.to_owned(),
+            service: "voice-worker",
+            running: true,
+            address: "10.0.0.4".to_owned(),
+        },
+    );
+}
+
+#[laravel::test]
+async fn admin_b56_an_install_moves_the_voice_worker_too(_app: Application) -> laravel::Result<()> {
+    let world = world_with_release();
+    add_worker(&world);
+    let _github = client::fake();
+    let (updater, _docker) = started("worker", &world);
+
+    updater.check().await?;
+    updater.install(NEW).await?;
+
+    let world = world.lock().expect("the world");
+    let worker = &world.containers["voice-worker2"];
+    assert_eq!(worker.name, "enan-voice-worker-1");
+    assert_eq!(worker.image, NEW);
+    assert!(worker.running);
+    assert!(!world.containers.contains_key("worker1"));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b56_a_rolled_back_update_leaves_the_voice_worker(_app: Application) -> laravel::Result<()> {
+    let world = world_with_release();
+    add_worker(&world);
+    world.lock().expect("the world").new_image_starts = false;
+    let _github = client::fake();
+    let (updater, _docker) = started("worker-rollback", &world);
+
+    updater.check().await?;
+    updater.install(NEW).await?;
+
+    let world = world.lock().expect("the world");
+    assert_eq!(world.containers["worker1"].image, OLD);
+    assert!(world.containers["worker1"].running);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b56_a_worker_left_behind_catches_up(_app: Application) -> laravel::Result<()> {
+    let world = Arc::new(Mutex::new(World::installed()));
+    add_worker(&world);
+    {
+        // The app was moved by an updater that did not know the worker.
+        let mut world = world.lock().expect("the world");
+        world.containers.get_mut("app1").expect("the app").image = NEW.to_owned();
+        world.channel = NEW.to_owned();
+    }
+    let (updater, _docker) = started("worker-behind", &world);
+
+    updater.move_workers().await?;
+    updater.move_workers().await?;
+
+    let world = world.lock().expect("the world");
+    assert_eq!(world.containers["voice-worker2"].image, NEW);
+    assert_eq!(world.containers["voice-worker2"].name, "enan-voice-worker-1");
+    assert!(world.containers["voice-worker2"].running);
+    // Once it has caught up, it is not made again.
+    let created = world
+        .calls
+        .iter()
+        .filter(|call| *call == "POST /containers/create")
+        .count();
+    assert_eq!(created, 1);
 
     Ok(())
 }
