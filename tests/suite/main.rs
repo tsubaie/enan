@@ -58,3 +58,4 @@ mod tasks;
 mod trash_purge;
 mod updater;
 mod voice_capture;
+mod voice_inbox;

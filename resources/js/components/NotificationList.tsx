@@ -4,6 +4,7 @@ import {
     ListChecks,
     type LucideIcon,
     MessageSquare,
+    Mic,
     NotebookPen,
     Target,
     TriangleAlert,
@@ -24,7 +25,8 @@ export type NoticeKind =
     | 'kpi.reading_due'
     | 'ai.model_retiring'
     | 'ai.budget_warning'
-    | 'ai.budget_reached';
+    | 'ai.budget_reached'
+    | 'voice.ready';
 
 export type Notice = {
     id: string;
@@ -48,7 +50,8 @@ type Sentence =
     | 'kpiReadingDue'
     | 'aiModelRetiring'
     | 'aiBudgetWarning'
-    | 'aiBudgetReached';
+    | 'aiBudgetReached'
+    | 'voiceReady';
 
 const tones = {
     danger: 'bg-danger-soft text-danger',
@@ -69,6 +72,7 @@ const looks: Record<NoticeKind, { icon: LucideIcon; tone: keyof typeof tones; se
     'ai.model_retiring': { icon: TriangleAlert, tone: 'warning', sentence: 'aiModelRetiring' },
     'ai.budget_warning': { icon: TriangleAlert, tone: 'warning', sentence: 'aiBudgetWarning' },
     'ai.budget_reached': { icon: TriangleAlert, tone: 'danger', sentence: 'aiBudgetReached' },
+    'voice.ready': { icon: Mic, tone: 'info', sentence: 'voiceReady' },
 };
 
 type Props = {

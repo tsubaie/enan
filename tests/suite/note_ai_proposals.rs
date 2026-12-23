@@ -339,6 +339,7 @@ async fn ai_b08_redraft_preserves_approved_rejects_stale_cross_run_cycles_and_un
             DraftProposal {
                 kind: ProposalKind::CreateTask,
                 depends_on_id: None,
+                depends_on_index: None,
                 payload: serde_json::to_value(TaskProposalPayload {
                     title: "Approved task from gen 1".to_owned(),
                     description: None,
@@ -348,6 +349,8 @@ async fn ai_b08_redraft_preserves_approved_rejects_stale_cross_run_cycles_and_un
                     priority: None,
                     source_note_id: Some(note.id),
                     committee_id: None,
+                    committee_name: None,
+                    evidence_timestamp_seconds: None,
                 })?,
                 source_quote: Some("Draft action items".to_owned()),
                 warnings: Vec::new(),
@@ -355,6 +358,7 @@ async fn ai_b08_redraft_preserves_approved_rejects_stale_cross_run_cycles_and_un
             DraftProposal {
                 kind: ProposalKind::CreateTask,
                 depends_on_id: None,
+                depends_on_index: None,
                 payload: serde_json::to_value(TaskProposalPayload {
                     title: "Pending task from gen 1".to_owned(),
                     description: None,
@@ -364,6 +368,8 @@ async fn ai_b08_redraft_preserves_approved_rejects_stale_cross_run_cycles_and_un
                     priority: None,
                     source_note_id: Some(note.id),
                     committee_id: None,
+                    committee_name: None,
+                    evidence_timestamp_seconds: None,
                 })?,
                 source_quote: None,
                 warnings: Vec::new(),
@@ -401,6 +407,7 @@ async fn ai_b08_redraft_preserves_approved_rejects_stale_cross_run_cycles_and_un
         vec![DraftProposal {
             kind: ProposalKind::CreateTask,
             depends_on_id: None,
+            depends_on_index: None,
             payload: serde_json::to_value(TaskProposalPayload {
                 title: "Gen 2 task".to_owned(),
                 description: None,
@@ -410,6 +417,8 @@ async fn ai_b08_redraft_preserves_approved_rejects_stale_cross_run_cycles_and_un
                 priority: None,
                 source_note_id: Some(note.id),
                 committee_id: None,
+                committee_name: None,
+                evidence_timestamp_seconds: None,
             })?,
             source_quote: None,
             warnings: Vec::new(),
@@ -471,6 +480,9 @@ async fn ai_b08_redraft_preserves_approved_rejects_stale_cross_run_cycles_and_un
             content: Some("Body".to_owned()),
             note_date: None,
             committee_id: None,
+            committee_name: None,
+            tags: Vec::new(),
+            evidence_timestamp_seconds: None,
         })?),
     })
     .await?;
@@ -493,6 +505,8 @@ async fn ai_b08_redraft_preserves_approved_rejects_stale_cross_run_cycles_and_un
             priority: None,
             source_note_id: None,
             committee_id: None,
+            committee_name: None,
+            evidence_timestamp_seconds: None,
         })?),
     })
     .await?;
@@ -622,6 +636,8 @@ async fn ai_b09_atomic_commit_rollback_idempotent_replay_and_private_proposal_is
             priority: None,
             source_note_id: Some(note.id),
             committee_id: None,
+            committee_name: None,
+            evidence_timestamp_seconds: None,
         })?),
     })
     .await?;
@@ -643,6 +659,8 @@ async fn ai_b09_atomic_commit_rollback_idempotent_replay_and_private_proposal_is
             priority: None,
             source_note_id: Some(note.id),
             committee_id: None,
+            committee_name: None,
+            evidence_timestamp_seconds: None,
         })?),
     })
     .await?;
@@ -803,6 +821,9 @@ async fn ai_b07_b08_enforces_five_tag_cap_archived_committee_notes_and_parent_be
             content: Some("Created first".to_owned()),
             note_date: None,
             committee_id: None,
+            committee_name: None,
+            tags: Vec::new(),
+            evidence_timestamp_seconds: None,
         })?),
     })
     .await?;
@@ -825,6 +846,8 @@ async fn ai_b07_b08_enforces_five_tag_cap_archived_committee_notes_and_parent_be
             priority: None,
             source_note_id: None,
             committee_id: None,
+            committee_name: None,
+            evidence_timestamp_seconds: None,
         })?),
     })
     .await?;

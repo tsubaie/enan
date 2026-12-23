@@ -1,3 +1,4 @@
+import { router } from '@inertiajs/react';
 import { createContext, use, useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { VoiceCaptureSheet } from '@/components/voice/VoiceCaptureSheet';
@@ -47,6 +48,14 @@ export function VoiceCaptureProvider({
 
     const handleClose = useCallback(() => handleOpenChange(false), [handleOpenChange]);
 
+    const handleOpenInbox = useCallback(
+        (captureId?: string) => {
+            handleClose();
+            router.visit(captureId ? `/voice?capture=${captureId}` : '/voice');
+        },
+        [handleClose],
+    );
+
     const value = useMemo<VoiceCaptureApi>(
         () => ({ enabled, open: handleOpen, close: handleClose }),
         [enabled, handleOpen, handleClose],
@@ -55,7 +64,14 @@ export function VoiceCaptureProvider({
     return (
         <VoiceCaptureContext value={value}>
             {children}
-            {enabled && <VoiceCaptureSheet open={open} onOpenChange={handleOpenChange} userKey={userKey} />}
+            {enabled && (
+                <VoiceCaptureSheet
+                    open={open}
+                    onOpenChange={handleOpenChange}
+                    userKey={userKey}
+                    onOpenInbox={handleOpenInbox}
+                />
+            )}
         </VoiceCaptureContext>
     );
 }

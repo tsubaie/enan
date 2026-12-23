@@ -103,6 +103,8 @@ type UndoToast = {
     labels: { undo: string; failed: string };
     /** The module's real restore. The toast only needs to know whether it landed. */
     undo: () => Promise<void>;
+    /** Called once when the toast closes without Undo being clicked (e.g. timeout or swipe). */
+    onCommit?: () => void;
 };
 
 // Ported from Enan's useUndoToast: the receipt for a reversible action. Undo is inert while the
@@ -110,7 +112,9 @@ type UndoToast = {
 export function useUndoToast() {
     const manager = ToastPrimitive.useToastManager();
 
-    return ({ message, labels, undo, completion }: UndoToast) => {
+    return ({ message, labels, undo, completion, onCommit }: UndoToast) => {
+        let undone = false;
+        let committed = false;
         const action = (
             <>
                 <Undo2 aria-hidden className="size-4 rtl:-scale-x-100" />
@@ -120,9 +124,16 @@ export function useUndoToast() {
         const id = manager.add({
             title: message,
             ...(completion && { type: 'completion', timeout: 0 }),
+            onClose: () => {
+                if (!undone && !committed) {
+                    committed = true;
+                    onCommit?.();
+                }
+            },
             actionProps: {
                 children: action,
                 onClick: () => {
+                    undone = true;
                     manager.update(id, { timeout: 0, actionProps: { children: action, disabled: true } });
                     void undo().then(
                         () => manager.close(id),

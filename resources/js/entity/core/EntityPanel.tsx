@@ -25,6 +25,8 @@ type Props = {
     menu?: ReactNode;
     /** EP-B57: the record this one was opened from, to go back to. */
     back?: Back | undefined;
+    /** Optional action bar anchored to the bottom of the drawer. */
+    footer?: ReactNode;
     children: ReactNode;
 };
 
@@ -61,6 +63,7 @@ export function EntityPanel({
     actions,
     menu,
     back,
+    footer,
     children,
 }: Props) {
     const t = useTranslations('common');
@@ -143,6 +146,11 @@ export function EntityPanel({
                     {children}
                 </div>
             </div>
+            {footer && (
+                <div className="relative z-20 shrink-0 border-t border-border/70 bg-surface/95 px-4 py-3 backdrop-blur-md lg:px-8">
+                    {footer}
+                </div>
+            )}
         </>
     );
 }

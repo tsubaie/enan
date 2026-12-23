@@ -1,5 +1,6 @@
 import { Head, Link, usePage } from '@inertiajs/react';
 import {
+    ArrowRight,
     CalendarDays,
     CircleCheck,
     NotebookPen,
@@ -51,7 +52,9 @@ export default function Home({ today, home: summary }: Props) {
     const format = useFormatter();
     const count = useCount();
     const locale = useLocale();
-    const name = usePage<SharedProps>().props.user?.name.trim();
+    const shared = usePage<SharedProps>().props;
+    const name = shared.user?.name.trim();
+    const voicePending = shared.ai_enabled ? (shared.nav?.voice ?? 0) : 0;
     const voice = useVoiceCapture();
     const [selected, select] = useState<Focus | null>(null);
     const [filtered, setFiltered] = useState(false);
@@ -121,6 +124,25 @@ export default function Home({ today, home: summary }: Props) {
                         {highlights.length ? t('summary', { items: list.format(highlights) }) : t('headline_clear')}
                     </p>
                 </header>
+                {voicePending > 0 && (
+                    <Link
+                        href="/voice"
+                        className="mt-4 flex items-center justify-between gap-3 rounded-2xl border border-accent/25 bg-surface px-4 py-3 text-sm transition-colors hover:border-accent/45 hover:bg-surface-raised/70 sm:px-5"
+                    >
+                        <span className="flex min-w-0 items-center gap-3">
+                            <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-accent/12 text-accent">
+                                <Mic className="size-4" aria-hidden />
+                            </span>
+                            <span className="truncate font-medium text-text">
+                                {t('voicePending', { count: voicePending })}
+                            </span>
+                        </span>
+                        <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-medium text-accent">
+                            <span>{t('openVoiceInbox')}</span>
+                            <ArrowRight className="size-3.5 rtl:rotate-180" aria-hidden />
+                        </span>
+                    </Link>
+                )}
                 <div
                     role="group"
                     aria-label={t('overview')}

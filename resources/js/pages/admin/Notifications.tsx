@@ -25,6 +25,7 @@ export const kinds = {
     'ai.model_retiring': 'aiModelRetiring',
     'ai.budget_warning': 'aiBudgetWarning',
     'ai.budget_reached': 'aiBudgetReached',
+    'voice.ready': 'voiceReady',
 } as const;
 
 // A kind nobody has chosen for shows in the app and is not emailed.

@@ -46,7 +46,7 @@ import { VoiceCaptureProvider, useVoiceCapture } from './voice-capture';
 
 type Destination = {
     href: string;
-    key: 'home' | 'tasks' | 'people' | 'notes' | 'committees' | 'kpis' | 'kpisShort';
+    key: 'home' | 'tasks' | 'people' | 'notes' | 'committees' | 'kpis' | 'kpisShort' | 'voiceInbox';
     icon: LucideIcon;
 };
 
@@ -210,6 +210,10 @@ function DesktopNavigation() {
     const [collapsed, setCollapsed] = useState(false);
     const Toggle = collapsed ? PanelLeftOpen : PanelLeftClose;
     const tasks = props.nav?.tasks ?? 0;
+    const voicePending = props.nav?.voice ?? 0;
+    const destinations: Destination[] = props.ai_enabled
+        ? [...primary, ...secondary, { href: '/voice', key: 'voiceInbox', icon: Mic }]
+        : [...primary, ...secondary];
     const label = t(collapsed ? 'expandNav' : 'collapseNav');
 
     return (
@@ -241,9 +245,10 @@ function DesktopNavigation() {
                 </button>
             </div>
             <nav id="desktop-links" className="grid grid-cols-1 gap-1.5">
-                {[...primary, ...secondary].map(({ href, key, icon: Icon }) => {
+                {destinations.map(({ href, key, icon: Icon }) => {
                     const current = isPathActive(path, href);
                     const name = t(key === 'kpisShort' ? 'kpis' : key);
+                    const badge = key === 'tasks' ? tasks : key === 'voiceInbox' ? voicePending : 0;
                     const link = (
                         <Link
                             key={href}
@@ -260,7 +265,7 @@ function DesktopNavigation() {
                                 aria-hidden
                             />
                             <span className={collapsed ? 'sr-only' : 'min-w-0 flex-1 truncate'}>{name}</span>
-                            {key === 'tasks' && tasks > 0 && (
+                            {badge > 0 && (
                                 <span className={collapsed ? 'absolute -end-1 -top-1 flex' : undefined}>
                                     <CountCircle
                                         current={current}
@@ -270,7 +275,7 @@ function DesktopNavigation() {
                                                 'h-4 min-w-4 bg-elevated px-1 text-[10px] leading-4 ring-1 ring-bg',
                                         )}
                                     >
-                                        {count(tasks)}
+                                        {count(badge)}
                                     </CountCircle>
                                 </span>
                             )}
@@ -311,9 +316,11 @@ function MobileNav() {
     const [moreOpen, setMoreOpen] = useState(false);
     const count = useCount();
     const unread = props.nav?.notifications ?? 0;
+    const voicePending = props.nav?.voice ?? 0;
     const path = url.split('?')[0] ?? '/';
     const inOverflow =
         secondary.some(({ href }) => isPathActive(path, href)) ||
+        (props.ai_enabled === true && isPathActive(path, '/voice')) ||
         isPathActive(path, '/notifications') ||
         isPathActive(path, '/admin') ||
         isPathActive(path, '/account');
@@ -383,6 +390,24 @@ function MobileNav() {
                                 <span className="min-w-0 truncate">{t(key)}</span>
                             </Link>
                         ))}
+                        {props.ai_enabled && (
+                            <Link
+                                href="/voice"
+                                aria-current={isPathActive(path, '/voice') ? 'page' : undefined}
+                                className={sheetLinkClass}
+                                onClick={() => setMoreOpen(false)}
+                            >
+                                <Mic
+                                    className="size-[19px] shrink-0 group-aria-[current=page]/nav:text-accent"
+                                    strokeWidth={1.75}
+                                    aria-hidden={true}
+                                />
+                                <span className="min-w-0 flex-1 truncate">{t('voiceInbox')}</span>
+                                {voicePending > 0 && (
+                                    <CountCircle key={voicePending}>{count(voicePending)}</CountCircle>
+                                )}
+                            </Link>
+                        )}
                         <Link
                             href="/notifications"
                             aria-current={isPathActive(path, '/notifications') ? 'page' : undefined}

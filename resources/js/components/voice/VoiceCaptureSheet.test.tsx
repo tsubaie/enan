@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import { resetVoiceDraftMemoryStore, saveVoiceDraft, type VoiceDraft } from '@/lib/voice-drafts';
@@ -76,7 +77,7 @@ beforeEach(() => {
                     JSON.stringify({
                         id: 'cap-1',
                         mode: 'meeting',
-                        status: 'transcribed',
+                        status: 'ready',
                         duration_seconds: 42,
                         captured_at: new Date().toISOString(),
                         captured_at_uncertain: false,
@@ -179,5 +180,101 @@ describe('VoiceCaptureSheet (VOICE-B01)', () => {
         expect(await screen.findByText('memo.m4a')).toBeTruthy();
         expect(screen.getByText(/recording date/i)).toBeTruthy();
         expect(screen.getByRole('button', { name: /upload & transcribe/i })).toBeTruthy();
+    });
+
+    it('VOICE-B09: Continue in background closes the sheet and resets to a fresh recorder on reopen', async () => {
+        const baseFetch = vi.mocked(fetch).getMockImplementation()!;
+        vi.mocked(fetch).mockImplementation(async (input, init) => {
+            const url = typeof input === 'string' ? input : input instanceof Request ? input.url : String(input);
+            if (url === '/api/v1/voice-uploads/up-1/commit') {
+                return new Response(
+                    JSON.stringify({
+                        id: 'cap-bg',
+                        mode: 'auto',
+                        status: 'transcribing',
+                        duration_seconds: 12,
+                        captured_at: new Date().toISOString(),
+                        captured_at_uncertain: false,
+                        has_audio: true,
+                        transcript: null,
+                        segments: [],
+                        error_code: null,
+                        transcribed_at: null,
+                        audio_expires_at: null,
+                        transcript_expires_at: null,
+                    }),
+                    { status: 200 },
+                );
+            }
+            return baseFetch(input, init);
+        });
+
+        await saveVoiceDraft(makeDraft({ id: 'bg-1', userKey: 'user-1' }));
+        const onOpenChange = vi.fn();
+
+        let setSheetOpen: (next: boolean) => void = () => {};
+        function Harness() {
+            const [open, setOpen] = useState(true);
+            setSheetOpen = setOpen;
+            return (
+                <VoiceCaptureSheet
+                    open={open}
+                    onOpenChange={(next) => {
+                        onOpenChange(next);
+                        setOpen(next);
+                    }}
+                    userKey="user-1"
+                />
+            );
+        }
+
+        renderWithMessages(<Harness />);
+
+        expect(await screen.findByText('briefing.wav')).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: /upload & transcribe/i }));
+
+        const continueBtn = await screen.findByRole('button', { name: /continue in background/i });
+        fireEvent.click(continueBtn);
+        expect(onOpenChange).toHaveBeenCalledWith(false);
+
+        // Reopening the mounted sheet starts fresh at the recorder instead of the old capture.
+        act(() => setSheetOpen(true));
+        expect(await screen.findByRole('button', { name: /start recording/i })).toBeTruthy();
+    });
+
+    it('resets to a fresh recorder when closed externally via Review in voice inbox', async () => {
+        await saveVoiceDraft(makeDraft({ id: 'res-1', userKey: 'user-1' }));
+        const openedInboxFor = vi.fn();
+
+        let setSheetOpen: (next: boolean) => void = () => {};
+        function Harness() {
+            const [open, setOpen] = useState(true);
+            setSheetOpen = setOpen;
+            return (
+                <VoiceCaptureSheet
+                    open={open}
+                    onOpenChange={setOpen}
+                    userKey="user-1"
+                    onOpenInbox={(captureId) => {
+                        openedInboxFor(captureId);
+                        setOpen(false);
+                    }}
+                />
+            );
+        }
+
+        renderWithMessages(<Harness />);
+
+        expect(await screen.findByText('briefing.wav')).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: /upload & transcribe/i }));
+
+        expect(await screen.findByText('Confirmed action plan for Q4.')).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: /review in recordings/i }));
+        expect(openedInboxFor).toHaveBeenCalledWith('cap-1');
+
+        // Reopening the persistently mounted sheet must start at the fresh recorder, never the previous transcript.
+        act(() => setSheetOpen(true));
+        expect(await screen.findByRole('button', { name: /start recording/i })).toBeTruthy();
+        expect(screen.queryByText('Confirmed action plan for Q4.')).toBeNull();
     });
 });

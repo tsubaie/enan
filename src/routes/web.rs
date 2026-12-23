@@ -8,8 +8,9 @@ use crate::http::handlers::{
     ai_settings, ai_status, ai_tests, audit_entries, backup_downloads, backups, connector_settings, exports, fonts,
     google_settings, google_sign_ins, health, job_retries, jobs, mail_settings, mail_tests, note_settings,
     oauth_consents, recovery, settings, sign_in_methods, task_settings, update_checks, update_statuses, updates,
-    user_password_resets, user_people, users, voice_capture_audio, voice_capture_retries, voice_captures,
-    voice_upload_chunks, voice_upload_commits, voice_upload_limits, voice_uploads, workspace_setup,
+    user_password_resets, user_people, users, voice_capture_audio, voice_capture_plans, voice_capture_retries,
+    voice_captures, voice_inbox, voice_upload_chunks, voice_upload_commits, voice_upload_limits, voice_uploads,
+    workspace_setup,
 };
 use crate::http::handlers::{
     code_logins, comment_likes, comment_pins, comments, committee_decision_tasks, committee_decisions,
@@ -180,7 +181,8 @@ pub fn routes(route: &mut Router) {
             route.post("/ai/proposals/commits", ai_proposal_commits::store);
             route.delete("/ai/proposals/{ai_proposal}", ai_proposals::destroy);
 
-            // VOICE-B02..VOICE-B06: resumable chunked voice upload and private transcription access.
+            // VOICE-B02..VOICE-B09: resumable chunked voice upload, private transcription, and personal /voice inbox.
+            route.get("/voice", voice_inbox::index);
             route.get("/api/v1/voice-uploads/limits", voice_upload_limits::show);
             route
                 .post("/api/v1/voice-uploads", voice_uploads::store)
@@ -201,10 +203,14 @@ pub fn routes(route: &mut Router) {
                 .middleware(Throttle::per_minute(20).bucket("voice-upload-commit"));
             route.delete("/api/v1/voice-uploads/{voice_upload}", voice_uploads::destroy);
             route.get("/voice/captures/{voice_capture}", voice_captures::show);
+            route.delete("/voice/captures/{voice_capture}", voice_captures::destroy);
             route.get("/voice/captures/{voice_capture}/audio", voice_capture_audio::show);
             route
                 .post("/voice/captures/{voice_capture}/retry", voice_capture_retries::store)
                 .middleware(Throttle::per_minute(10).bucket("voice-capture-retry"));
+            route
+                .post("/voice/captures/{voice_capture}/plans", voice_capture_plans::store)
+                .middleware(Throttle::per_minute(15).bucket("voice-capture-plan"));
         });
 
         route.prefix("/admin").group(|route| {

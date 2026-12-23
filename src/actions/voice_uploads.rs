@@ -508,7 +508,7 @@ pub async fn commit(user: &User, upload: &VoiceUpload, input: CommitUploadInput)
     }
 
     let now: Timestamp = laravel::now().into();
-    Ok(VoiceCaptureView::from_model(&capture, now))
+    Ok(VoiceCaptureView::from_model(&capture, now, Vec::new()))
 }
 
 /// VOICE-B02: abandon an open upload session and delete any staged chunk files.

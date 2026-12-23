@@ -8,10 +8,11 @@ use laravel::time::{Timestamp, ToSpan};
 use laravel::{notification, task};
 use serde::{Deserialize, Serialize};
 
-use crate::actions::{mail_settings, settings};
-use crate::http::handlers::{ai_settings, kpis, notes, people, tasks};
+use crate::actions::{ai_settings as ai_settings_actions, mail_settings, settings};
+use crate::http::handlers::{ai_settings, kpis, notes, people, tasks, voice_inbox};
 use crate::models::{
     AiSettings, Kpi, Note, Notification, NotificationKind, NotificationSubject, Person, Task, User, ViewerScope,
+    VoiceCapture, VoiceCaptureStatus,
 };
 use crate::notifications::Notified;
 use crate::support::locale::Locale;
@@ -211,9 +212,11 @@ async fn email(
     let fallback = settings::text("workspace.default_locale").await?;
     let url = record_url(subject_type, subject_id)?;
 
+    let ai_enabled = ai_settings_actions::enabled().await?;
+
     for user in users {
         if let Some(viewer) = user.viewer_scope().await?
-            && !shown(user.id, Some(viewer))
+            && !shown(user.id, Some(viewer), ai_enabled)
                 .filter(Notification::subject_type.eq(subject_type) & Notification::subject_id.eq(subject_id))
                 .exists()
                 .await?
@@ -280,6 +283,7 @@ pub fn record_url(subject_type: NotificationSubject, subject_id: Uuid) -> larave
         NotificationSubject::Kpi => route!(kpis::index, panel = panel.as_str()),
         NotificationSubject::Person => route!(people::index, panel = panel.as_str()),
         NotificationSubject::AiSlot | NotificationSubject::AiBudget => route!(ai_settings::show),
+        NotificationSubject::VoiceCapture => route!(voice_inbox::index, capture = panel.as_str()),
     }
 }
 
@@ -332,6 +336,19 @@ async fn title_of(subject_type: NotificationSubject, id: Uuid) -> laravel::Resul
             models.into_iter().next()
         }
         NotificationSubject::AiBudget => Some(budget_month(id)),
+        // VOICE-B06: never put private transcript text into notification titles.
+        NotificationSubject::VoiceCapture => {
+            let now: Timestamp = laravel::now().into();
+            VoiceCapture::query()
+                .filter(
+                    VoiceCapture::id.eq(id)
+                        & VoiceCapture::status.ne(VoiceCaptureStatus::Expired)
+                        & (VoiceCapture::transcript_expires_at.is_null() | VoiceCapture::transcript_expires_at.gt(now)),
+                )
+                .exists()
+                .await?
+                .then(|| "Voice".to_owned())
+        }
     })
 }
 
@@ -342,7 +359,8 @@ pub async fn feed(user: &User, query: FeedQuery) -> laravel::Result<Feed> {
         .filter(|kind| query.group.kinds().contains(kind))
         .collect();
     let viewer = user.viewer_scope().await?;
-    let rows = shown(user.id, viewer)
+    let ai_enabled = ai_settings_actions::enabled().await?;
+    let rows = shown(user.id, viewer, ai_enabled)
         .filter(Notification::kind.is_in(&kinds))
         .filter(query.unread.then(|| Notification::read_at.is_null()))
         .order_by(Notification::created_at.desc())
@@ -360,7 +378,8 @@ pub async fn feed(user: &User, query: FeedQuery) -> laravel::Result<Feed> {
 }
 
 pub async fn preview(user: &User) -> laravel::Result<Vec<Notice>> {
-    let rows = shown(user.id, user.viewer_scope().await?)
+    let ai_enabled = ai_settings_actions::enabled().await?;
+    let rows = shown(user.id, user.viewer_scope().await?, ai_enabled)
         .filter(Notification::kind.is_in(&in_app_kinds().await?))
         .order_by(db::raw!("read_at is not null"))
         .order_by(Notification::created_at.desc())
@@ -374,7 +393,8 @@ pub async fn preview(user: &User) -> laravel::Result<Vec<Notice>> {
 }
 
 pub async fn unread_count(user: Uuid, viewer: Option<ViewerScope>) -> laravel::Result<u64> {
-    shown(user, viewer)
+    let ai_enabled = ai_settings_actions::enabled().await?;
+    shown(user, viewer, ai_enabled)
         .filter(Notification::kind.is_in(&in_app_kinds().await?))
         .filter(Notification::read_at.is_null())
         .count()
@@ -382,7 +402,8 @@ pub async fn unread_count(user: Uuid, viewer: Option<ViewerScope>) -> laravel::R
 }
 
 pub async fn mark_read(user: &User, notification: &Notification) -> laravel::Result<()> {
-    shown(user.id, user.viewer_scope().await?)
+    let ai_enabled = ai_settings_actions::enabled().await?;
+    shown(user.id, user.viewer_scope().await?, ai_enabled)
         .filter(Notification::kind.is_in(&in_app_kinds().await?))
         .filter(Notification::id.eq(notification.id))
         .first_or_fail()
@@ -447,7 +468,8 @@ async fn active_users(users: &[Uuid], actor: Option<Uuid>) -> laravel::Result<Ve
 }
 
 /// NOTIF-B06: a line about a record in the trash is neither shown nor counted; it returns with the record.
-fn shown(user: Uuid, viewer: Option<ViewerScope>) -> Builder<Notification> {
+fn shown(user: Uuid, viewer: Option<ViewerScope>, ai_enabled: bool) -> Builder<Notification> {
+    let now: Timestamp = laravel::now().into();
     let related = |table, id| db::table(table).filter(db::col(id).eq(db::col("notifications.subject_id")));
     let tasks = related("tasks", "tasks.id")
         .filter(Task::live())
@@ -460,16 +482,29 @@ fn shown(user: Uuid, viewer: Option<ViewerScope>) -> Builder<Notification> {
         .filter(Kpi::visible_to(viewer));
     let people = related("people", "people.id").filter(Person::live());
     let ai_slots = related("ai_settings", "ai_settings.id");
+    let voice_captures = related("voice_captures", "voice_captures.id").filter(
+        VoiceCapture::owner_id.eq(user)
+            & VoiceCapture::status.ne(VoiceCaptureStatus::Expired)
+            & (VoiceCapture::transcript_expires_at.is_null() | VoiceCapture::transcript_expires_at.gt(now)),
+    );
     let subject = |kind| Notification::subject_type.eq(kind);
 
-    Notification::query().filter(Notification::user_id.eq(user)).filter(
-        (subject(NotificationSubject::Task) & db::exists(tasks))
-            | (subject(NotificationSubject::Note) & db::exists(notes))
-            | (subject(NotificationSubject::Kpi) & db::exists(kpis))
-            | (subject(NotificationSubject::Person) & db::exists(people))
-            | (subject(NotificationSubject::AiSlot) & db::exists(ai_slots))
-            | subject(NotificationSubject::AiBudget),
-    )
+    let visible = (subject(NotificationSubject::Task) & db::exists(tasks))
+        | (subject(NotificationSubject::Note) & db::exists(notes))
+        | (subject(NotificationSubject::Kpi) & db::exists(kpis))
+        | (subject(NotificationSubject::Person) & db::exists(people))
+        | (subject(NotificationSubject::AiSlot) & db::exists(ai_slots))
+        | subject(NotificationSubject::AiBudget);
+
+    let visible = if ai_enabled {
+        visible | (subject(NotificationSubject::VoiceCapture) & db::exists(voice_captures))
+    } else {
+        visible
+    };
+
+    Notification::query()
+        .filter(Notification::user_id.eq(user))
+        .filter(visible)
 }
 
 async fn notices(rows: Vec<Notification>) -> laravel::Result<Vec<Notice>> {
@@ -531,6 +566,12 @@ async fn notices(rows: Vec<Notification>) -> laravel::Result<Vec<Notice>> {
         of(NotificationSubject::AiBudget)
             .into_iter()
             .map(|id| (id, budget_month(id))),
+    );
+    // VOICE-B06: generic label — private transcript content never appears in notifications.
+    titles.extend(
+        of(NotificationSubject::VoiceCapture)
+            .into_iter()
+            .map(|id| (id, String::new())),
     );
 
     Ok(rows

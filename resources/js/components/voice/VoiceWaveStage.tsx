@@ -1,4 +1,4 @@
-import { LoaderCircle, Mic, Pause, Play, Send, Square, Trash2, Upload } from 'lucide-react';
+import { LoaderCircle, Mic, Pause, Send, Trash2, Upload } from 'lucide-react';
 import { memo, useId, type ReactNode } from 'react';
 
 import { cn } from '@/lib/cn';
@@ -109,7 +109,6 @@ export type VoiceWaveStageProps = {
         pause: string;
         resume: string;
         delete: string;
-        stop: string;
         send: string;
         discardPrompt: string;
         keep: string;
@@ -119,7 +118,6 @@ export type VoiceWaveStageProps = {
     onImport: () => void;
     onPause: () => void;
     onResume: () => void;
-    onStop: () => void;
     onSend: () => void;
     onDelete: () => void;
     onCancelDiscard: () => void;
@@ -127,8 +125,8 @@ export type VoiceWaveStageProps = {
 
 /**
  * Unified obsidian & champagne-gold wave capture canvas.
- * Keeps the primary Record/Stop orb anchored in the exact same optical center across
- * Idle, Preparing, Recording, and Paused states so tapping start and stop never moves.
+ * Keeps the primary Record / Pause / Resume orb anchored in the exact same optical center
+ * across all states, with a prominent Send button and a compact Delete control below.
  */
 export const VoiceWaveStage = memo(function VoiceWaveStage({
     state,
@@ -143,7 +141,6 @@ export const VoiceWaveStage = memo(function VoiceWaveStage({
     onImport,
     onPause,
     onResume,
-    onStop,
     onSend,
     onDelete,
     onCancelDiscard,
@@ -157,7 +154,7 @@ export const VoiceWaveStage = memo(function VoiceWaveStage({
     const ringScale = isRecording ? 1 + liveEnergy * 0.18 : 1;
 
     return (
-        <div className="relative -mx-6 -mb-6 mt-1 flex min-h-[348px] flex-col justify-between overflow-hidden rounded-b-2xl pt-1">
+        <div className="relative -mx-6 -mb-6 mt-1 flex min-h-[376px] flex-col justify-between overflow-hidden rounded-b-2xl pt-1">
             {/* Layered translucent champagne-gold -> bronze wave horizon anchored at bottom */}
             <svg
                 viewBox={`0 0 ${WAVE_WIDTH} ${WAVE_HEIGHT}`}
@@ -211,9 +208,9 @@ export const VoiceWaveStage = memo(function VoiceWaveStage({
                 )}
             </div>
 
-            {/* Anchored optical-center orb: same exact button starts AND stops recording */}
-            <div className="relative z-10 flex flex-1 flex-col items-center justify-center gap-3 px-6 py-3 text-center">
-                <div className="relative grid place-items-center">
+            {/* Anchored optical-center orb: starts recording, then toggles Pause / Resume in place */}
+            <div className="relative z-10 flex flex-1 flex-col items-center justify-center gap-4 px-6 py-4 text-center">
+                <div className="relative grid size-[120px] place-items-center">
                     <span
                         aria-hidden={true}
                         className="pointer-events-none absolute size-[110px] rounded-full border border-[var(--accent)]/20 bg-[var(--accent)]/7 transition-transform duration-100 ease-out"
@@ -221,15 +218,23 @@ export const VoiceWaveStage = memo(function VoiceWaveStage({
                     />
                     <button
                         type="button"
-                        aria-label={isStarting ? labels.preparingMic : isLive ? labels.stop : labels.startRecording}
+                        aria-label={
+                            isStarting
+                                ? labels.preparingMic
+                                : isRecording
+                                  ? labels.pause
+                                  : isLive
+                                    ? labels.resume
+                                    : labels.startRecording
+                        }
                         disabled={isStarting}
-                        onClick={isLive ? onStop : onStart}
+                        onClick={isRecording ? onPause : isLive ? onResume : onStart}
                         className="group press relative z-10 grid size-[84px] place-items-center rounded-full bg-[radial-gradient(circle_at_30%_26%,var(--voice-rec-crest),var(--voice-rec))] text-[var(--on-accent)] shadow-[inset_0_1px_1px_rgb(255_255_255/0.35),0_10px_24px_-8px_var(--voice-rec-glow)] ring-1 ring-[var(--voice-rec-crest)]/40 transition-all duration-150 outline-none hover:brightness-106 active:scale-95 focus-visible:ring-3 focus-visible:ring-ring/60 disabled:cursor-wait"
                     >
                         {isStarting ? (
                             <LoaderCircle className="size-7 animate-spin" strokeWidth={2.2} aria-hidden={true} />
-                        ) : isLive ? (
-                            <Square className="size-6 rounded-[3px] fill-current" aria-hidden={true} />
+                        ) : isRecording ? (
+                            <Pause className="size-7 fill-current" aria-hidden={true} />
                         ) : (
                             <Mic
                                 className="size-8 transition-transform duration-150 group-hover:scale-105"
@@ -241,11 +246,16 @@ export const VoiceWaveStage = memo(function VoiceWaveStage({
                 </div>
 
                 {isLive ? (
-                    <div className="grid gap-0.5 pt-0.5">
-                        <div className="text-3xl font-bold tracking-tight text-[var(--voice-rec-crest)] tabular-nums">
+                    <div className="grid gap-1 pt-1">
+                        <div
+                            dir="ltr"
+                            className="text-3xl leading-none font-bold tracking-tight text-[var(--voice-rec-crest)] tabular-nums"
+                        >
                             {clock}
                         </div>
-                        <span className="text-xs font-medium text-text-muted">{labels.stop}</span>
+                        <span className="text-xs font-medium text-text-muted">
+                            {isRecording ? labels.pause : labels.resume}
+                        </span>
                     </div>
                 ) : (
                     <div className="grid gap-1 pt-0.5">
@@ -268,8 +278,8 @@ export const VoiceWaveStage = memo(function VoiceWaveStage({
                 {hint && <p className="max-w-xs text-xs leading-relaxed text-text-muted tabular-nums">{hint}</p>}
             </div>
 
-            {/* Bottom wave dock: secondary obsidian-glass controls (Delete | Pause/Resume | Send) while live */}
-            <div className="relative z-10 min-h-[72px] w-full px-5 pb-5">
+            {/* Bottom wave dock: prominent primary Send button paired with a compact Delete control */}
+            <div className="relative z-10 min-h-[76px] w-full px-5 pb-5">
                 {isLive && confirmDiscard && (
                     <div className="flex items-center justify-between gap-2 rounded-2xl bg-[#101419]/80 px-4 py-2.5 text-xs text-text backdrop-blur-md ring-1 ring-white/14">
                         <span className="text-start font-medium">{labels.discardPrompt}</span>
@@ -293,44 +303,27 @@ export const VoiceWaveStage = memo(function VoiceWaveStage({
                 )}
 
                 {isLive && !confirmDiscard && (
-                    <div className="flex items-center justify-center gap-2.5">
-                        <button
-                            type="button"
-                            onClick={onDelete}
-                            className="press inline-flex h-10 min-w-[92px] items-center justify-center gap-1.5 rounded-full bg-[#101419]/70 px-3.5 text-xs font-medium text-[#f1f3f5] backdrop-blur-md ring-1 ring-white/14 transition-colors hover:bg-[#101419]/85 focus-visible:ring-3 focus-visible:ring-ring/60"
-                        >
-                            <Trash2 className="size-3.5 text-[#f1f3f5]/80" aria-hidden={true} />
-                            <span>{labels.delete}</span>
-                        </button>
-
-                        <button
-                            type="button"
-                            onClick={isRecording ? onPause : onResume}
-                            className="press inline-flex h-10 min-w-[104px] items-center justify-center gap-1.5 rounded-full bg-[#101419]/70 px-4 text-xs font-medium text-[#f1f3f5] backdrop-blur-md ring-1 ring-white/14 transition-colors hover:bg-[#101419]/85 focus-visible:ring-3 focus-visible:ring-ring/60"
-                        >
-                            {isRecording ? (
-                                <>
-                                    <Pause className="size-3.5 text-[var(--voice-rec-crest)]" aria-hidden={true} />
-                                    <span>{labels.pause}</span>
-                                </>
-                            ) : (
-                                <>
-                                    <Play className="size-3.5 text-[var(--voice-rec-crest)]" aria-hidden={true} />
-                                    <span>{labels.resume}</span>
-                                </>
-                            )}
-                        </button>
-
+                    <div className="mx-auto flex max-w-[296px] items-center justify-center gap-2.5">
                         <button
                             type="button"
                             onClick={onSend}
-                            className="press inline-flex h-10 min-w-[92px] items-center justify-center gap-1.5 rounded-full bg-[#101419]/70 px-3.5 text-xs font-medium text-[#f1f3f5] backdrop-blur-md ring-1 ring-white/14 transition-colors hover:bg-[#101419]/85 focus-visible:ring-3 focus-visible:ring-ring/60"
+                            className="press inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-full bg-[#101419]/88 px-6 text-sm font-semibold text-[#f8f9fa] shadow-[0_10px_24px_-8px_rgba(0,0,0,0.6)] backdrop-blur-md ring-1 ring-white/18 transition-all hover:bg-[#101419] focus-visible:ring-3 focus-visible:ring-ring/60"
                         >
                             <Send
-                                className="size-3.5 text-[var(--voice-rec-crest)] rtl:-scale-x-100"
+                                className="size-4 text-[var(--voice-rec-crest)] rtl:-scale-x-100"
                                 aria-hidden={true}
                             />
                             <span>{labels.send}</span>
+                        </button>
+
+                        <button
+                            type="button"
+                            onClick={onDelete}
+                            aria-label={labels.delete}
+                            title={labels.delete}
+                            className="press grid size-10 shrink-0 place-items-center rounded-full bg-[#101419]/60 text-[#f1f3f5]/80 backdrop-blur-md ring-1 ring-white/12 transition-colors hover:bg-danger/85 hover:text-white hover:ring-danger/50 focus-visible:ring-3 focus-visible:ring-ring/60"
+                        >
+                            <Trash2 className="size-4" aria-hidden={true} />
                         </button>
                     </div>
                 )}

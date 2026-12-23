@@ -1,10 +1,10 @@
 import {
     AlertCircle,
+    ArrowUpRight,
     Check,
     Copy,
     Download,
     FileAudio,
-    LoaderCircle,
     Mic,
     Pause,
     Play,
@@ -40,6 +40,7 @@ import {
     type VoiceUploadLimits,
 } from '@/lib/voice-upload-client';
 
+import { VoiceProgressStepper, type VoicePipelineStage } from './VoiceProgressStepper';
 import { VoiceWaveStage } from './VoiceWaveStage';
 import { WaveformStrip } from './WaveformStrip';
 
@@ -71,6 +72,7 @@ export type VoiceCaptureSheetProps = {
     onOpenChange: (open: boolean) => void;
     userKey: string | null;
     onNotice?: (message: string) => void;
+    onOpenInbox?: (captureId?: string) => void;
 };
 
 function pickRecordingMime(): { mimeType: string; extension: string } {
@@ -132,7 +134,7 @@ function dateInputToIso(dateValue: string, fallbackIso: string): string {
     return new Date(year, month - 1, day, hours, minutes, 0).toISOString();
 }
 
-export function VoiceCaptureSheet({ open, onOpenChange, userKey, onNotice }: VoiceCaptureSheetProps) {
+export function VoiceCaptureSheet({ open, onOpenChange, userKey, onNotice, onOpenInbox }: VoiceCaptureSheetProps) {
     const t = useTranslations('voice');
     const common = useTranslations('common');
 
@@ -166,6 +168,8 @@ export function VoiceCaptureSheet({ open, onOpenChange, userKey, onNotice }: Voi
 
     const fileInputRef = useRef<HTMLInputElement | null>(null);
     const mountedRef = useRef(true);
+    const openRef = useRef(open);
+    openRef.current = open;
     const autoUploadAfterStopRef = useRef(false);
     const waveEnergyRef = useRef(0);
     const wavePhaseRef = useRef(0);
@@ -330,6 +334,28 @@ export function VoiceCaptureSheet({ open, onOpenChange, userKey, onNotice }: Voi
         setRecoveredDrafts(drafts);
     }, [userKey]);
 
+    // Reset transient capture/result state whenever the sheet closes from any path
+    // (dialog dismiss, "Review in voice inbox", or programmatic close) so reopening always
+    // starts ready for a fresh recording.
+    useEffect(() => {
+        if (open) {
+            return;
+        }
+        uploadAbortRef.current?.abort();
+        setCapture(null);
+        setActiveDraft(null);
+        setErrorCode(null);
+        setNeedsDestinationConfirm(false);
+        setAutoPausedNotice(false);
+        setShortNotice(false);
+        setWaveformPeaks([]);
+        setConfirmDiscard(false);
+        setPlaybackSecond(null);
+        setPhase((current) =>
+            current === 'starting' || current === 'recording' || current === 'paused' ? current : 'idle',
+        );
+    }, [open]);
+
     // Load server limits and account-scoped local drafts whenever the sheet opens.
     useEffect(() => {
         if (!open) {
@@ -410,12 +436,18 @@ export function VoiceCaptureSheet({ open, onOpenChange, userKey, onNotice }: Voi
         return () => document.removeEventListener('visibilitychange', handleVisibility);
     }, [phase, stopTimer, stopAudioMeter, releaseWakeLock]);
 
-    // Poll capture transcription status until terminal state.
+    // Poll capture transcription & planning status only while the sheet is open.
     useEffect(() => {
-        if (phase !== 'transcribing' || !capture) {
+        if (!open || phase !== 'transcribing' || !capture) {
             return;
         }
-        if (capture.status !== 'pending_transcription' && capture.status !== 'transcribing') {
+        const inProgress = (status: VoiceCaptureView['status']) =>
+            status === 'pending_transcription' ||
+            status === 'transcribing' ||
+            status === 'transcribed' ||
+            status === 'planning';
+
+        if (!inProgress(capture.status)) {
             setPhase('result');
             return;
         }
@@ -427,7 +459,7 @@ export function VoiceCaptureSheet({ open, onOpenChange, userKey, onNotice }: Voi
                         return;
                     }
                     setCapture(next);
-                    if (next.status !== 'pending_transcription' && next.status !== 'transcribing') {
+                    if (!inProgress(next.status)) {
                         setPhase('result');
                     }
                 })
@@ -438,7 +470,7 @@ export function VoiceCaptureSheet({ open, onOpenChange, userKey, onNotice }: Voi
             cancelled = true;
             window.clearInterval(timer);
         };
-    }, [phase, capture]);
+    }, [open, phase, capture]);
 
     // Clean up active recording resources on unmount.
     useEffect(() => {
@@ -478,9 +510,15 @@ export function VoiceCaptureSheet({ open, onOpenChange, userKey, onNotice }: Voi
                 await deleteVoiceDraft(draft.id);
                 await refreshDrafts();
                 setActiveDraft(null);
+                if (!mountedRef.current || !openRef.current) {
+                    return;
+                }
                 setCapture(committed);
                 setPhase(
-                    committed.status === 'pending_transcription' || committed.status === 'transcribing'
+                    committed.status === 'pending_transcription' ||
+                        committed.status === 'transcribing' ||
+                        committed.status === 'transcribed' ||
+                        committed.status === 'planning'
                         ? 'transcribing'
                         : 'result',
                 );
@@ -909,6 +947,9 @@ export function VoiceCaptureSheet({ open, onOpenChange, userKey, onNotice }: Voi
         if (!nextOpen && phase === 'uploading') {
             uploadAbortRef.current?.abort();
         }
+        if (!nextOpen && (phase === 'transcribing' || phase === 'result')) {
+            resetToIdle();
+        }
         onOpenChange(nextOpen);
     };
 
@@ -1088,7 +1129,6 @@ export function VoiceCaptureSheet({ open, onOpenChange, userKey, onNotice }: Voi
                             pause: t('pause'),
                             resume: t('resume'),
                             delete: t('delete'),
-                            stop: t('stop'),
                             send: t('send'),
                             discardPrompt: t('discardPrompt'),
                             keep: t('keepRecording'),
@@ -1098,7 +1138,6 @@ export function VoiceCaptureSheet({ open, onOpenChange, userKey, onNotice }: Voi
                         onImport={() => fileInputRef.current?.click()}
                         onPause={handlePauseRecording}
                         onResume={handleResumeRecording}
-                        onStop={() => stopRecording(false)}
                         onSend={() => stopRecording(true)}
                         onDelete={handleCancelRecording}
                         onCancelDiscard={() => setConfirmDiscard(false)}
@@ -1234,41 +1273,73 @@ export function VoiceCaptureSheet({ open, onOpenChange, userKey, onNotice }: Voi
                     </div>
                 )}
 
-                {phase === 'uploading' && (
-                    <div className="flex flex-col items-center gap-3.5 py-5 text-center">
-                        <div className="grid size-16 place-items-center rounded-full bg-accent/12 text-accent ring-4 ring-accent/15">
-                            <LoaderCircle className="size-7 animate-spin" aria-hidden />
-                        </div>
-                        <p className="text-sm font-medium">{t('uploading')}</p>
-                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-raised">
-                            <div
-                                className="h-full bg-accent transition-[width] duration-200"
-                                style={{ width: `${uploadPercent}%` }}
-                            />
-                        </div>
-                        <p className="text-xs text-text-muted tabular-nums">
-                            {t('uploadProgress', {
-                                done: uploadProgress.done,
-                                total: uploadProgress.total,
-                            })}
-                        </p>
-                    </div>
-                )}
+                {(phase === 'uploading' || phase === 'transcribing') &&
+                    (() => {
+                        const effectiveMode = capture?.mode ?? activeDraft?.mode ?? mode;
+                        const includePlanning = effectiveMode !== 'transcript';
+                        const stage: VoicePipelineStage =
+                            phase === 'uploading'
+                                ? 'uploading'
+                                : capture?.status === 'transcribed' || capture?.status === 'planning'
+                                  ? 'planning'
+                                  : 'transcribing';
+                        const subtitle =
+                            stage === 'uploading'
+                                ? t('uploadProgress', { done: uploadProgress.done, total: uploadProgress.total })
+                                : stage === 'planning'
+                                  ? t('planning')
+                                  : t('transcribing');
 
-                {phase === 'transcribing' && (
-                    <div className="flex flex-col items-center gap-3 py-6 text-center">
-                        <div className="relative grid size-16 place-items-center rounded-full bg-accent/12 text-accent ring-4 ring-accent/15">
-                            <span aria-hidden className="absolute inset-0 animate-ping rounded-full bg-accent/12" />
-                            <LoaderCircle className="relative size-7 animate-spin" aria-hidden />
-                        </div>
-                        <p className="text-sm font-medium">{t('transcribing')}</p>
-                        <p className="max-w-xs text-xs leading-relaxed text-text-muted">{t('transcribingHint')}</p>
-                    </div>
-                )}
+                        return (
+                            <div className="grid justify-items-center gap-5 px-2 py-6">
+                                <VoiceProgressStepper
+                                    stage={stage}
+                                    includePlanning={includePlanning}
+                                    uploadPercent={stage === 'uploading' ? uploadPercent : undefined}
+                                    subtitle={subtitle}
+                                    labels={{
+                                        upload: t('steps.upload'),
+                                        transcribe: t('steps.transcribe'),
+                                        draft: t('steps.draft'),
+                                        ready: t('steps.ready'),
+                                    }}
+                                />
+                                {phase === 'transcribing' && (
+                                    <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            size="sm"
+                                            onClick={() => {
+                                                resetToIdle();
+                                                onOpenChange(false);
+                                            }}
+                                        >
+                                            {t('continueInBackground')}
+                                        </Button>
+                                        {onOpenInbox && capture && (
+                                            <Button
+                                                type="button"
+                                                variant="ghost"
+                                                size="sm"
+                                                onClick={() => onOpenInbox(capture.id)}
+                                            >
+                                                {t('openInbox')}
+                                                <ArrowUpRight className="size-3.5" aria-hidden />
+                                            </Button>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
+                        );
+                    })()}
 
                 {phase === 'result' && capture && (
                     <div className="grid gap-4">
-                        {capture.status === 'transcribed' || capture.status === 'ready' ? (
+                        {capture.status === 'transcribed' ||
+                        capture.status === 'ready' ||
+                        capture.status === 'partially_reviewed' ||
+                        capture.status === 'completed' ? (
                             <>
                                 {capture.has_audio && (
                                     <audio
@@ -1346,10 +1417,23 @@ export function VoiceCaptureSheet({ open, onOpenChange, userKey, onNotice }: Voi
                                         )}
                                         {copied ? t('copied') : t('copyTranscript')}
                                     </Button>
-                                    <Button type="button" size="sm" onClick={resetToIdle}>
-                                        <Mic className="size-3.5" aria-hidden />
-                                        {t('newRecording')}
-                                    </Button>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        {onOpenInbox && (
+                                            <Button type="button" size="sm" onClick={() => onOpenInbox(capture.id)}>
+                                                {t('reviewInInbox')}
+                                                <ArrowUpRight className="size-3.5" aria-hidden />
+                                            </Button>
+                                        )}
+                                        <Button
+                                            type="button"
+                                            variant={onOpenInbox ? 'outline' : 'primary'}
+                                            size="sm"
+                                            onClick={resetToIdle}
+                                        >
+                                            <Mic className="size-3.5" aria-hidden />
+                                            {t('newRecording')}
+                                        </Button>
+                                    </div>
                                 </div>
                             </>
                         ) : (

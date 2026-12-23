@@ -1,9 +1,9 @@
 use laravel::event::{Event, listener};
 
-use crate::actions::notifications::{clear, emit, tell_admins_of_budget};
+use crate::actions::notifications::{clear, emit, emit_to_users, tell_admins_of_budget};
 use crate::events::{
     AiBudgetNearlySpent, AiBudgetRefused, CommentMentioned, KpiLeftOffTarget, KpiReadingRecorded, KpiWentOffTarget,
-    NoteMentioned, TaskAssigned,
+    NoteMentioned, TaskAssigned, VoiceCaptureReady,
 };
 use crate::models::{Kpi, NotificationKind, NotificationSubject};
 
@@ -100,4 +100,18 @@ pub async fn tell_admins_the_budget_is_nearly_spent(event: Event<AiBudgetNearlyS
 #[listener]
 pub async fn tell_admins_the_budget_refused_a_call(event: Event<AiBudgetRefused>) {
     logged(tell_admins_of_budget(NotificationKind::AiBudgetReached, &event.month).await);
+}
+
+/// VOICE-B09: notify only the recorder when their private voice capture is ready in `/voice`.
+#[listener]
+pub async fn tell_the_recorder_voice_is_ready(event: Event<VoiceCaptureReady>) {
+    logged(
+        emit_to_users(
+            None,
+            NotificationKind::VoiceReady,
+            (NotificationSubject::VoiceCapture, event.capture_id),
+            &[event.owner_id],
+        )
+        .await,
+    );
 }
