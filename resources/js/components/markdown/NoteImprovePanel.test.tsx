@@ -12,7 +12,9 @@ function renderPanel(overrides: Partial<React.ComponentProps<typeof NoteImproveP
         presetLabel: 'Format as meeting minutes',
         destination: { kind: 'external', label: 'openrouter.ai', model: 'anthropic/claude-sonnet-4.6' },
         original: 'Rough bullet about Q3 budget.',
+        originalHtml: '<p>Rough bullet about Q3 budget.</p>',
         proposed: '## Discussion\n- Discussed Q3 budget.',
+        proposedHtml: '<h2>Discussion</h2><ul><li>Discussed Q3 budget.</li></ul>',
         onProposedChange: vi.fn(),
         streaming: false,
         complete: true,
@@ -36,13 +38,22 @@ function renderPanel(overrides: Partial<React.ComponentProps<typeof NoteImproveP
 }
 
 describe('NoteImprovePanel', () => {
-    it('AI-B05: switches between editable Proposed, Changes diff, and Original tabs and discards cleanly', () => {
+    it('AI-B05: opens in reading mode by default, edits on demand, switches tabs, and discards cleanly', () => {
         const props = renderPanel();
 
+        // Reading mode by default: rendered heading/list, no raw textarea until Edit is clicked.
+        expect(screen.queryByRole('textbox', { name: 'Proposed' })).toBeNull();
+        expect(screen.getByRole('heading', { level: 2, name: 'Discussion' })).toBeTruthy();
+        expect(screen.getByText('Discussed Q3 budget.')).toBeTruthy();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
         const editor = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Proposed' });
         expect(editor.value).toContain('Discussed Q3 budget.');
         fireEvent.change(editor, { target: { value: '## Discussion\n- Edited Q3 budget.' } });
         expect(props.onProposedChange).toHaveBeenCalledWith('## Discussion\n- Edited Q3 budget.');
+
+        fireEvent.click(screen.getByRole('button', { name: 'Read' }));
+        expect(screen.queryByRole('textbox', { name: 'Proposed' })).toBeNull();
 
         fireEvent.click(screen.getByRole('radio', { name: 'Changes' }));
         expect(screen.getByRole('region', { name: 'Changes' }).textContent).toContain('Rough');

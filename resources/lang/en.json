@@ -1092,6 +1092,8 @@
         "aiTabProposed": "Proposed",
         "aiTabChanges": "Changes",
         "aiTabOriginal": "Original",
+        "aiEditProposed": "Edit",
+        "aiPreviewProposed": "Read",
         "aiApplyMode": "Apply mode",
         "aiModeReplace": "Replace",
         "aiModeAppend": "Append",

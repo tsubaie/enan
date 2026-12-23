@@ -143,7 +143,9 @@ export function NoteDetail({ note, today, tags, people, committees, attachable, 
             presetLabel={t(presetLabelKey(improve.request) as never)}
             destination={improve.destination}
             original={improve.sourceContent}
+            originalHtml={improve.sourceHtml}
             proposed={improve.proposed}
+            proposedHtml={improve.proposedHtml}
             onProposedChange={improve.onProposedChange}
             streaming={improve.streaming}
             complete={improve.complete}

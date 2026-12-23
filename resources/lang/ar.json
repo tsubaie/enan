@@ -1092,6 +1092,8 @@
         "aiTabProposed": "المقترح",
         "aiTabChanges": "التغييرات",
         "aiTabOriginal": "الأصل",
+        "aiEditProposed": "تحرير",
+        "aiPreviewProposed": "قراءة",
         "aiApplyMode": "طريقة التطبيق",
         "aiModeReplace": "استبدال",
         "aiModeAppend": "إلحاق",

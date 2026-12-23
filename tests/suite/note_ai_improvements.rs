@@ -169,6 +169,7 @@ async fn ai_b05_streaming_reserves_budget_applies_replace_and_append_with_ai_via
     let body = response.text();
     assert!(body.contains("event: stream_start"));
     assert!(body.contains("event: finished"));
+    assert!(body.contains("output_html"));
     assert!(body.contains("Consider approving the budget next week."));
     fake.assert_prompted_times(1);
     drop(fake);

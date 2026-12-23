@@ -1,5 +1,5 @@
-import { AlertTriangle, RotateCcw, Sparkles, X } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { AlertTriangle, BookOpen, Pencil, RotateCcw, Sparkles, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { Button } from '../Button';
@@ -7,6 +7,7 @@ import { Checkbox } from '../Checkbox';
 import { Segmented } from '../Segmented';
 import { Textarea } from '../Textarea';
 import { diffText } from './diff';
+import { MarkdownView } from './MarkdownView';
 
 export type ImproveApplyMode = 'replace' | 'append';
 
@@ -33,7 +34,9 @@ type Props = {
     presetLabel: string;
     destination: ImproveDestination | null;
     original: string;
+    originalHtml: string | null;
     proposed: string;
+    proposedHtml: string | null;
     onProposedChange: (value: string) => void;
     streaming: boolean;
     complete: boolean;
@@ -57,7 +60,9 @@ export function NoteImprovePanel({
     presetLabel,
     destination,
     original,
+    originalHtml,
     proposed,
+    proposedHtml,
     onProposedChange,
     streaming,
     complete,
@@ -76,6 +81,14 @@ export function NoteImprovePanel({
 }: Props) {
     const t = useTranslations('notes');
     const [tab, setTab] = useState<Tab>('proposed');
+    // Show the finished enhancement in reading mode by default; writing mode opens on demand.
+    const [editing, setEditing] = useState(false);
+
+    useEffect(() => {
+        if (streaming) {
+            setEditing(false);
+        }
+    }, [streaming]);
 
     const diffParts = useMemo(() => (tab === 'changes' ? diffText(original, proposed) : []), [tab, original, proposed]);
 
@@ -155,16 +168,41 @@ export function NoteImprovePanel({
             )}
 
             <div className="flex flex-wrap items-center justify-between gap-2">
-                <Segmented
-                    label={t('aiPreviewView')}
-                    value={tab}
-                    onChange={setTab}
-                    options={[
-                        { value: 'proposed', label: t('aiTabProposed') },
-                        { value: 'changes', label: t('aiTabChanges') },
-                        { value: 'original', label: t('aiTabOriginal') },
-                    ]}
-                />
+                <div className="flex flex-wrap items-center gap-2">
+                    <Segmented
+                        label={t('aiPreviewView')}
+                        value={tab}
+                        onChange={(next) => {
+                            setTab(next);
+                            if (next !== 'proposed') setEditing(false);
+                        }}
+                        options={[
+                            { value: 'proposed', label: t('aiTabProposed') },
+                            { value: 'changes', label: t('aiTabChanges') },
+                            { value: 'original', label: t('aiTabOriginal') },
+                        ]}
+                    />
+                    {tab === 'proposed' && complete && !streaming && (
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setEditing((current) => !current)}
+                        >
+                            {editing ? (
+                                <>
+                                    <BookOpen className="size-3.5" aria-hidden={true} />
+                                    {t('aiPreviewProposed')}
+                                </>
+                            ) : (
+                                <>
+                                    <Pencil className="size-3.5" aria-hidden={true} />
+                                    {t('aiEditProposed')}
+                                </>
+                            )}
+                        </Button>
+                    )}
+                </div>
                 <Segmented
                     label={t('aiApplyMode')}
                     value={mode}
@@ -176,19 +214,37 @@ export function NoteImprovePanel({
                 />
             </div>
 
-            {tab === 'proposed' && (
-                <Textarea
-                    dir="auto"
-                    rows={10}
-                    maxLength={50000}
-                    aria-label={t('aiTabProposed')}
-                    value={proposed}
-                    readOnly={streaming || !complete}
-                    placeholder={streaming ? t('aiGenerating') : ''}
-                    onChange={(event) => onProposedChange(event.target.value)}
-                    className="min-h-44 max-h-96 resize-y bg-bg/70 text-sm leading-relaxed"
-                />
-            )}
+            {tab === 'proposed' &&
+                (editing && complete && !streaming ? (
+                    <Textarea
+                        dir="auto"
+                        rows={10}
+                        maxLength={50000}
+                        aria-label={t('aiTabProposed')}
+                        value={proposed}
+                        onChange={(event) => onProposedChange(event.target.value)}
+                        className="min-h-44 max-h-96 resize-y bg-bg/70 text-sm leading-relaxed"
+                    />
+                ) : (
+                    <div
+                        role="region"
+                        aria-label={t('aiTabProposed')}
+                        className="min-h-44 max-h-96 overflow-y-auto rounded-xl border border-border/60 bg-bg/70 p-4 text-sm leading-relaxed"
+                    >
+                        {complete && !streaming && proposedHtml ? (
+                            <MarkdownView
+                                source={proposed}
+                                html={proposedHtml}
+                                className="cursor-text"
+                                onEdit={() => setEditing(true)}
+                            />
+                        ) : (
+                            <div dir="auto" className="plaintext whitespace-pre-wrap">
+                                {proposed || (streaming ? t('aiGenerating') : '')}
+                            </div>
+                        )}
+                    </div>
+                ))}
 
             {tab === 'changes' && (
                 <div
@@ -232,9 +288,13 @@ export function NoteImprovePanel({
                     role="region"
                     dir="auto"
                     aria-label={t('aiTabOriginal')}
-                    className="min-h-44 max-h-96 overflow-y-auto rounded-xl border border-border/60 bg-bg/50 p-3 text-sm leading-relaxed whitespace-pre-wrap text-text-muted"
+                    className="min-h-44 max-h-96 overflow-y-auto rounded-xl border border-border/60 bg-bg/50 p-4 text-sm leading-relaxed text-text-muted"
                 >
-                    {original}
+                    {originalHtml ? (
+                        <MarkdownView source={original} html={originalHtml} />
+                    ) : (
+                        <div className="whitespace-pre-wrap">{original}</div>
+                    )}
                 </div>
             )}
 

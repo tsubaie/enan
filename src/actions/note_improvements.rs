@@ -75,19 +75,51 @@ pub fn combine_content(existing: Option<&str>, mode: ApplyMode, proposed: &str) 
     }
 }
 
-/// AI-B06: resolve participant changes on the server using the exact `NOTES-B08` mention parser.
+/// Server-resolved `NOTES-B08` participant access changes plus safe HTML preview (AI-B05, AI-B06).
+#[derive(Debug, Serialize)]
+pub struct ImprovementPreview {
+    #[serde(flatten)]
+    pub participants: ParticipantDiff,
+    /// Server-rendered, sanitized HTML (`support::markdown::render`) for reading-mode preview.
+    pub content_html: String,
+}
+
+/// AI-B06: resolve participant changes on the server using the exact `NOTES-B08` mention parser
+/// and render sanitized reading-mode HTML for the proposed text.
 pub async fn participant_diff(
     user: &User,
     note: &Note,
     mode: ApplyMode,
     proposed: &str,
-) -> laravel::Result<ParticipantDiff> {
+) -> laravel::Result<ImprovementPreview> {
     user.authorize(NotePolicy::update_content, note).await?;
 
     let final_content = combine_content(note.content.as_deref(), mode, proposed);
-    Ok(compute_participant_diff(user, note, final_content.as_deref())
-        .await?
-        .diff)
+    let raw = compute_participant_diff(user, note, final_content.as_deref()).await?;
+    let content_html = render_preview_html(proposed).await?;
+
+    Ok(ImprovementPreview {
+        participants: raw.diff,
+        content_html,
+    })
+}
+
+async fn render_preview_html(text: &str) -> laravel::Result<String> {
+    if !text.contains('@') {
+        return Ok(markdown::render(text, &[]));
+    }
+
+    let targets = db::query!("SELECT id, full_name FROM people WHERE deleted_at IS NULL")
+        .select_as::<MentionTarget>()
+        .await?;
+    let ids = mentioned(text, &targets);
+    let names: Vec<&str> = targets
+        .iter()
+        .filter(|person| ids.contains(&person.id))
+        .map(|person| person.full_name.as_str())
+        .collect();
+
+    Ok(markdown::render(text, &names))
 }
 
 async fn compute_participant_diff(
@@ -377,8 +409,10 @@ pub async fn stream_improvement(
                         .await?
                         .diff;
 
+                        let output_html = render_preview_html(&response.output).await?;
                         let payload = json!({
                             "output": response.output,
+                            "output_html": output_html,
                             "revision": revision,
                             "provider": attempt.provider.as_str(),
                             "model": attempt.model,

@@ -1,6 +1,6 @@
 use laravel::prelude::*;
 
-use crate::actions::note_improvements::{self, ApplyMode, ParticipantDiff};
+use crate::actions::note_improvements::{self, ApplyMode, ImprovementPreview};
 use crate::models::{Note, NotePolicy, User};
 
 #[laravel::input]
@@ -12,15 +12,15 @@ pub struct PreviewNoteImprovement {
     pub content: Option<String>,
 }
 
-/// AI-B06: server-side `NOTES-B08` participant access diff for an edited preview before applying.
+/// AI-B06: server-side `NOTES-B08` participant access diff and sanitized HTML for an edited preview.
 pub async fn store(
     user: Authenticated<User>,
     note: Note,
     Valid(input): Valid<PreviewNoteImprovement>,
-) -> laravel::Result<Json<ParticipantDiff>> {
-    let diff =
+) -> laravel::Result<Json<ImprovementPreview>> {
+    let preview =
         note_improvements::participant_diff(&user, &note, input.mode, input.content.as_deref().unwrap_or_default())
             .await?;
 
-    Ok(Json(diff))
+    Ok(Json(preview))
 }

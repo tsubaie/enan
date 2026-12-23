@@ -16,6 +16,7 @@ export type ImproveRequest = {
 
 type Snapshot = {
     output: string;
+    outputHtml: string | null;
     destination: ImproveDestination | null;
     participantsByMode: Record<ImproveApplyMode, ParticipantDiff>;
 };
@@ -75,8 +76,10 @@ export function useNoteImprove(
     const [request, setRequest] = useState<ImproveRequest | null>(null);
     const [sourceRevision, setSourceRevision] = useState<number | null>(null);
     const [sourceContent, setSourceContent] = useState('');
+    const [sourceHtml, setSourceHtml] = useState<string | null>(null);
     const [destination, setDestination] = useState<ImproveDestination | null>(null);
     const [proposed, setProposed] = useState('');
+    const [proposedHtml, setProposedHtml] = useState<string | null>(null);
     const [streaming, setStreaming] = useState(false);
     const [complete, setComplete] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -118,8 +121,10 @@ export function useNoteImprove(
         setRequest(null);
         setSourceRevision(null);
         setSourceContent('');
+        setSourceHtml(null);
         setDestination(null);
         setProposed('');
+        setProposedHtml(null);
         setStreaming(false);
         setComplete(false);
         setError(null);
@@ -134,7 +139,7 @@ export function useNoteImprove(
     useEffect(() => reset, [note.id, reset]);
 
     const runStream = useCallback(
-        async (nextRequest: ImproveRequest, revision: number, originalContent: string) => {
+        async (nextRequest: ImproveRequest, revision: number, originalContent: string, originalHtml: string | null) => {
             abortRef.current?.abort();
             const controller = new AbortController();
             abortRef.current = controller;
@@ -143,12 +148,14 @@ export function useNoteImprove(
             setRequest(nextRequest);
             setSourceRevision(revision);
             setSourceContent(originalContent);
+            setSourceHtml(originalHtml);
             setStreaming(true);
             setComplete(false);
             setError(null);
             setConfirmedParticipants(false);
             editedRef.current = false;
             setProposed('');
+            setProposedHtml(null);
 
             const restoreLastCompleteOnError = (message: string) => {
                 setStreaming(false);
@@ -156,6 +163,7 @@ export function useNoteImprove(
                 const previous = lastCompleteRef.current;
                 if (previous) {
                     setProposed(previous.output);
+                    setProposedHtml(previous.outputHtml);
                     setDestination(previous.destination);
                     setParticipants(previous.participantsByMode[modeRef.current]);
                     setComplete(true);
@@ -227,6 +235,7 @@ export function useNoteImprove(
                         } else if (frame.event === 'finished') {
                             finished = true;
                             const output = typeof data.output === 'string' ? data.output : streamed;
+                            const outputHtml = typeof data.output_html === 'string' ? data.output_html : null;
                             const participantsPayload = data.participants as
                                 | { replace?: ParticipantDiff; append?: ParticipantDiff }
                                 | undefined;
@@ -244,10 +253,12 @@ export function useNoteImprove(
                             };
                             lastCompleteRef.current = {
                                 output,
+                                outputHtml,
                                 destination: currentDestination,
                                 participantsByMode: byMode,
                             };
                             setProposed(output);
+                            setProposedHtml(outputHtml);
                             setParticipants(byMode[modeRef.current]);
                             setComplete(true);
                             setStreaming(false);
@@ -280,15 +291,18 @@ export function useNoteImprove(
             api.settled(() => {
                 const latestRevision = api.revision();
                 const latestContent = flushed ?? noteRef.current.content ?? '';
+                const latestHtml =
+                    latestContent === (noteRef.current.content ?? '') ? noteRef.current.content_html : null;
                 if (!latestContent.trim()) {
                     setOpen(true);
                     setRequest(nextRequest);
                     setSourceRevision(latestRevision);
                     setSourceContent('');
+                    setSourceHtml(null);
                     setError(t('aiError_empty'));
                     return;
                 }
-                void runStream(nextRequest, latestRevision, latestContent);
+                void runStream(nextRequest, latestRevision, latestContent, latestHtml);
             });
         },
         [api, flushDraft, runStream, t],
@@ -314,8 +328,15 @@ export function useNoteImprove(
                 signal: controller.signal,
             });
             if (response.ok) {
-                const diff = (await response.json()) as ParticipantDiff;
-                setParticipants(diff);
+                const payload = (await response.json()) as ParticipantDiff & { content_html?: string };
+                setParticipants({
+                    added: payload.added,
+                    removed: payload.removed,
+                    can_change_participants: payload.can_change_participants,
+                });
+                if (typeof payload.content_html === 'string') {
+                    setProposedHtml(payload.content_html);
+                }
             }
         } catch (err: unknown) {
             if (err instanceof DOMException && err.name === 'AbortError') return;
@@ -338,6 +359,7 @@ export function useNoteImprove(
     const handleProposedChange = useCallback((next: string) => {
         editedRef.current = true;
         setConfirmedParticipants(false);
+        setProposedHtml(null);
         setProposed(next);
     }, []);
 
@@ -396,8 +418,10 @@ export function useNoteImprove(
         open,
         request,
         sourceContent,
+        sourceHtml,
         destination,
         proposed,
+        proposedHtml,
         streaming,
         complete,
         stale,
