@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use crate::actions::audit;
 use crate::config::services::Operations;
 use crate::models::{AuditEntry, User};
+use crate::support::markdown;
 use crate::support::updater::{Command, Image, Status, Store, UpdateEvent};
 
 /// Where the app and the updater meet: `storage/app/updater` by default.
@@ -16,6 +17,24 @@ pub fn dir() -> PathBuf {
 /// ADMIN-B56: what the updater last reported; `None` where no updater runs.
 pub fn status() -> Option<Status> {
     Store { dir: dir() }.status()
+}
+
+/// ADMIN-B79: the status as the page reads it: notes about the announced image only, as safe HTML.
+pub fn shown() -> Option<Status> {
+    let mut status = status()?;
+    let about_these = status.release_notes.take().filter(|notes| {
+        matches!((&status.running, &status.candidate), (Some(running), Some(candidate)) if notes.is_about(running, candidate))
+    });
+
+    status.release_notes = about_these.map(|mut notes| {
+        for release in &mut notes.releases {
+            let body = std::mem::take(&mut release.body);
+            release.html = Some(markdown::render(&body, &[]));
+        }
+        notes
+    });
+
+    Some(status)
 }
 
 /// ADMIN-B58: a new release waits for Install now.

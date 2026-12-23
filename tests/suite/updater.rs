@@ -5,7 +5,8 @@ use std::sync::{Arc, Mutex};
 use app::http::handlers::{home, sessions, update_checks, update_statuses, updates};
 use app::models::{AuditEntry, User};
 use app::services::updater::Updater;
-use app::support::updater::{Command, Image, PREVIOUS, Phase, State, Status, Store, recreation};
+use app::support::updater::{Command, Image, PREVIOUS, Phase, Release, ReleaseNotes, State, Status, Store, recreation};
+use laravel::http::client;
 use laravel::process::{self, Invocation};
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
@@ -30,6 +31,8 @@ struct World {
     /// What the channel's tag names locally, and what a pull moves it to.
     channel: String,
     registry: String,
+    /// The tag the app follows; `CHANNEL` unless a test says otherwise.
+    tag: Option<&'static str>,
     /// Whether a container made on the new image answers `/health`.
     new_image_starts: bool,
     backup_fails: bool,
@@ -62,6 +65,10 @@ impl World {
         }
     }
 
+    fn tag(&self) -> &'static str {
+        self.tag.unwrap_or(CHANNEL)
+    }
+
     fn id_of(&self, name_or_id: &str) -> Option<String> {
         self.containers
             .iter()
@@ -78,7 +85,7 @@ impl World {
             "Image": container.image,
             "State": { "Running": container.running },
             "Config": {
-                "Image": CHANNEL,
+                "Image": self.tag(),
                 "Hostname": id,
                 "Env": ["APP_URL=https://office.example", "SERVER_PORT=8000"],
                 "Cmd": ["sh", "-c", "serve"],
@@ -119,13 +126,13 @@ impl World {
             ("GET", ["containers", _, "logs"]) => (200, "the new app said why it stopped".to_owned()),
             ("GET", ["images", name @ .., "json"]) => {
                 let name = name.join("/");
-                let id = if name == CHANNEL { self.channel.clone() } else { name };
+                let id = if name == self.tag() { self.channel.clone() } else { name };
 
                 ok(json!({ "Id": id, "Config": {
                     "Cmd": ["sh", "-c", "serve"],
                     "Env": ["SERVER_PORT=8000"],
                     "Labels": {
-                        "org.opencontainers.image.version": "2026.12.0",
+                        "org.opencontainers.image.version": if id == OLD { "2026.12.1" } else { "2026.12.3" },
                         "org.opencontainers.image.revision": revision_of(&id),
                     },
                 } }))
@@ -205,7 +212,8 @@ impl World {
 }
 
 fn revision_of(image: &str) -> String {
-    format!("commit-of-{}", image.trim_start_matches("sha256:"))
+    let digit = if image == OLD { "a" } else { "b" };
+    digit.repeat(40)
 }
 
 /// Answers every `curl` the updater runs from the world, and gives the updater a folder of its own.
@@ -338,6 +346,7 @@ async fn admin_b57_a_request_reaches_the_updater_once(_app: Application) {
 #[laravel::test]
 async fn admin_b56_a_check_announces_a_new_image_and_nothing_else(_app: Application) -> laravel::Result<()> {
     let world = Arc::new(Mutex::new(World::installed()));
+    let _github = client::fake();
     let (updater, _docker) = started("check", &world);
 
     updater.check().await?;
@@ -354,8 +363,9 @@ async fn admin_b56_a_check_announces_a_new_image_and_nothing_else(_app: Applicat
         status.candidate,
         Some(Image {
             id: NEW.to_owned(),
-            version: Some("2026.12.0".to_owned()),
+            version: Some("2026.12.3".to_owned()),
             revision: Some(revision_of(NEW)),
+            source: None,
         })
     );
     // Announcing changes nothing that runs.
@@ -367,6 +377,7 @@ async fn admin_b56_a_check_announces_a_new_image_and_nothing_else(_app: Applicat
 #[laravel::test]
 async fn admin_b56_an_install_backs_up_swaps_and_verifies(_app: Application) -> laravel::Result<()> {
     let world = world_with_release();
+    let _github = client::fake();
     let (updater, _docker) = started("install", &world);
 
     updater.check().await?;
@@ -398,6 +409,7 @@ async fn admin_b56_an_install_backs_up_swaps_and_verifies(_app: Application) -> 
 async fn admin_b56_an_image_that_does_not_come_up_is_rolled_back(_app: Application) -> laravel::Result<()> {
     let world = world_with_release();
     world.lock().expect("the world").new_image_starts = false;
+    let _github = client::fake();
     let (updater, _docker) = started("rollback", &world);
 
     updater.check().await?;
@@ -426,6 +438,7 @@ async fn admin_b56_an_image_that_does_not_come_up_is_rolled_back(_app: Applicati
 async fn admin_b56_a_failed_backup_leaves_the_app_running(_app: Application) -> laravel::Result<()> {
     let world = world_with_release();
     world.lock().expect("the world").backup_fails = true;
+    let _github = client::fake();
     let (updater, _docker) = started("backup", &world);
 
     updater.check().await?;
@@ -445,6 +458,7 @@ async fn admin_b56_a_failed_backup_leaves_the_app_running(_app: Application) -> 
 #[laravel::test]
 async fn admin_b56_only_the_announced_image_is_installed(_app: Application) -> laravel::Result<()> {
     let world = world_with_release();
+    let _github = client::fake();
     let (updater, _docker) = started("stale", &world);
 
     updater.check().await?;
@@ -471,6 +485,7 @@ async fn admin_b56_an_interrupted_update_is_finished_or_reversed(_app: Applicati
                 id: NEW.to_owned(),
                 version: None,
                 revision: Some(revision_of(NEW)),
+                source: None,
             }),
             previous: Some(Image {
                 id: OLD.to_owned(),
@@ -484,6 +499,7 @@ async fn admin_b56_an_interrupted_update_is_finished_or_reversed(_app: Applicati
 
     // Stopped after the old container was set aside and before a new one was made: put it back.
     let world = world_with_release();
+    let _github = client::fake();
     let (updater, docker) = started("recover-switching", &world);
     updater
         .state_store
@@ -496,6 +512,7 @@ async fn admin_b56_an_interrupted_update_is_finished_or_reversed(_app: Applicati
 
     // Stopped while the new container was being checked, and it is healthy: finish.
     let world = world_with_release();
+    let _github = client::fake();
     let (updater, _docker) = started("recover-verifying", &world);
     updater
         .state_store
@@ -652,6 +669,7 @@ async fn admin_b57_admin_b77_administration_asks_and_the_updater_answers(app: Ap
 #[laravel::test]
 async fn admin_b56_recover_rejects_invalid_container_identifiers_in_state(_app: Application) -> laravel::Result<()> {
     let world = world_with_release();
+    let _github = client::fake();
     let (updater, _docker) = started("invalid-state", &world);
 
     updater.state_store.write(
@@ -689,6 +707,7 @@ async fn admin_b56_stop_and_start_treat_304_not_modified_as_success(_app: Applic
         .get_mut("app1")
         .expect("app")
         .running = false;
+    let _github = client::fake();
     let (updater, docker) = started("stop-304", &world);
 
     updater.check().await?;
@@ -698,6 +717,7 @@ async fn admin_b56_stop_and_start_treat_304_not_modified_as_success(_app: Applic
 
     // Rollback when the previous container was never stopped: Docker answers 304 to /start, and rollback still succeeds.
     let world = world_with_release();
+    let _github = client::fake();
     let (updater, _docker) = started("start-304", &world);
     updater.state_store.write(
         "state.json",
@@ -736,6 +756,7 @@ async fn admin_b56_rollback_rename_failure_marks_rollback_failed_and_keeps_state
         app.name = format!("enan-app-1{PREVIOUS}");
         world.rename_fails = true;
     }
+    let _github = client::fake();
     let (updater, _docker) = started("rename-fail", &world);
 
     updater.state_store.write(
@@ -766,6 +787,7 @@ async fn admin_b56_rollback_rename_failure_marks_rollback_failed_and_keeps_state
 #[laravel::test]
 async fn admin_b77_results_survive_later_checks_without_repeating(_app: Application) -> laravel::Result<()> {
     let world = world_with_release();
+    let _github = client::fake();
     let (updater, _docker) = started("history", &world);
     updater.check().await?;
     assert!(updater.store.history().is_empty());
@@ -776,5 +798,238 @@ async fn admin_b77_results_survive_later_checks_without_repeating(_app: Applicat
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].event, "updated");
     assert_eq!(events[0].image.as_ref().unwrap().id, NEW);
+    Ok(())
+}
+
+const STABLE: &str = "ghcr.io/tsubaie/enan:latest";
+const RELEASES: &str = "api.github.com/repos/tsubaie/enan/releases*";
+
+fn following(tag: &'static str) -> Arc<Mutex<World>> {
+    let world = world_with_release();
+    world.lock().expect("the world").tag = Some(tag);
+    world
+}
+
+fn notes(updater: &Updater) -> ReleaseNotes {
+    updater
+        .store
+        .status()
+        .expect("a status")
+        .release_notes
+        .expect("release notes")
+}
+
+fn release(tag: &str, body: &str) -> Value {
+    json!({ "tag_name": tag, "body": body, "published_at": "2026-12-20T10:00:00Z" })
+}
+
+#[laravel::test]
+async fn admin_b79_a_release_channel_reads_every_release_since_the_running_one(
+    _app: Application,
+) -> laravel::Result<()> {
+    let github = client::fake().with(
+        RELEASES,
+        json!([
+            release("v2026.12.4", "not yet ours"),
+            release("v2026.12.2", "two"),
+            release("v2026.12.3", "three"),
+            release("v2026.12.1", "already running"),
+        ]),
+    );
+    let (updater, _docker) = started("notes-releases", &following(STABLE));
+
+    updater.check().await?;
+    updater.check().await?;
+
+    let notes = notes(&updater);
+    let versions: Vec<&str> = notes.releases.iter().map(|release| release.version.as_str()).collect();
+    assert_eq!(versions, ["2026.12.3", "2026.12.2"]);
+    assert_eq!(notes.releases[0].body, "three");
+    assert!(notes.commits.is_empty());
+    // The second check found the same images, so GitHub was asked once.
+    github.assert_sent_count(1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b79_edge_reads_commits_even_when_a_release_has_its_version(_app: Application) -> laravel::Result<()> {
+    let github = client::fake().with(
+        "api.github.com/repos/tsubaie/enan/compare/*",
+        json!({ "total_commits": 2, "commits": [
+            { "commit": { "message": "fix: older\n\nwhy" } },
+            { "commit": { "message": "feat: newer" } },
+        ] }),
+    );
+    let (updater, _docker) = started("notes-edge", &following(CHANNEL));
+
+    updater.check().await?;
+
+    let notes = notes(&updater);
+    assert_eq!(notes.commits, ["feat: newer", "fix: older"]);
+    assert!(notes.releases.is_empty());
+    assert!(
+        notes
+            .url
+            .ends_with(&format!("/compare/{}...{}", revision_of(OLD), revision_of(NEW)))
+    );
+    github.assert_sent_count(1);
+    // GitHub refuses a request that does not say who asks.
+    github.assert_sent(|request| request.has_header("user-agent", "enan-updater"));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b79_missing_notes_never_fail_a_check_and_are_asked_for_again(_app: Application) -> laravel::Result<()> {
+    let github = client::fake().with(
+        RELEASES,
+        client::sequence()
+            .push(client::failed_connection())
+            .push(403)
+            // The image is tagged before its release is made.
+            .push(json!([release("v2026.12.2", "two")]))
+            .push(json!([release("v2026.12.3", "three")])),
+    );
+    let (updater, _docker) = started("notes-retry", &following(STABLE));
+
+    for _ in 0..3 {
+        updater.check().await?;
+        let status = updater.store.status().expect("a status");
+        assert_eq!(status.state, "available");
+        assert_eq!(status.error, None);
+        assert!(notes(&updater).is_empty());
+    }
+    updater.check().await?;
+
+    assert_eq!(notes(&updater).releases.len(), 1);
+    github.assert_sent_count(4);
+
+    Ok(())
+}
+
+#[laravel::test(app = app_showing_notes)]
+async fn admin_b79_the_page_gets_safe_html_for_the_announced_image_only(app: Application) -> laravel::Result<()> {
+    let store = Store { dir: notes_folder() };
+    let _ = std::fs::remove_dir_all(&store.dir);
+    let admin = User::factory().admin().create().await?;
+    let image = |id: &str| Image {
+        id: id.to_owned(),
+        ..Image::default()
+    };
+    let mut status = Status {
+        state: "available".to_owned(),
+        running: Some(image(OLD)),
+        candidate: Some(image(NEW)),
+        release_notes: Some(ReleaseNotes {
+            running: OLD.to_owned(),
+            candidate: NEW.to_owned(),
+            releases: vec![Release {
+                version: "2026.12.3".to_owned(),
+                published_at: None,
+                body: "**New** <script>alert(1)</script> ![x](https://example.com/x.png)".to_owned(),
+                html: None,
+            }],
+            ..ReleaseNotes::default()
+        }),
+        ..Status::default()
+    };
+    store.write("status.json", &status)?;
+
+    let shown: Value = app.get(route!(update_statuses::show)?).acting_as(&admin).await.json();
+    let release = &shown["release_notes"]["releases"][0];
+    let html = release["html"].as_str().expect("html");
+    assert!(html.contains(">New</strong>"), "{html}");
+    assert!(!html.contains("<script") && !html.contains("<img"), "{html}");
+    assert_eq!(release.get("body"), None);
+
+    app.get(route!(updates::index)?)
+        .acting_as(&admin)
+        .await
+        .assert_inertia()
+        .equals("update.release_notes.releases.0.html", html);
+
+    status.candidate = Some(image("sha256:newer"));
+    store.write("status.json", &status)?;
+    let shown: Value = app.get(route!(update_statuses::show)?).acting_as(&admin).await.json();
+    assert_eq!(shown.get("release_notes"), None);
+
+    Ok(())
+}
+
+fn notes_folder() -> PathBuf {
+    std::env::temp_dir().join(format!("enan-updater-test-{}-notes", std::process::id()))
+}
+
+fn app_showing_notes() -> Application {
+    app::testing::configure()
+        .with_env("ENAN_UPDATER_DIR", notes_folder().to_string_lossy())
+        .create()
+}
+
+#[laravel::test]
+async fn admin_b79_release_notes_stop_at_ten_releases_and_50_kb(_app: Application) -> laravel::Result<()> {
+    // One byte, then two-byte letters: the limit falls inside a letter.
+    let long = format!("a{}", "ع".repeat(30_000));
+    let mut found: Vec<Value> = (1..=10)
+        .map(|patch| release(&format!("v2026.12.2.{patch}"), "older"))
+        .collect();
+    found.push(release("v2026.12.3", &long));
+    let _github = client::fake().with(RELEASES, Value::Array(found));
+    let (updater, _docker) = started("notes-limits", &following(STABLE));
+
+    updater.check().await?;
+
+    let notes = notes(&updater);
+    assert!(notes.truncated);
+    assert_eq!(notes.releases.len(), 10);
+    assert_eq!(notes.releases[0].body.len(), 50 * 1024 - 1);
+    let kept: usize = notes.releases.iter().map(|release| release.body.len()).sum();
+    assert_eq!(kept, 50 * 1024);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b79_edge_stops_at_25_commits(_app: Application) -> laravel::Result<()> {
+    let commits: Vec<Value> = (1..=26)
+        .map(|number| json!({ "commit": { "message": format!("commit {number}") } }))
+        .collect();
+    let _github = client::fake().with(
+        "api.github.com/repos/tsubaie/enan/compare/*",
+        json!({ "total_commits": 26, "commits": commits }),
+    );
+    let (updater, _docker) = started("notes-many-commits", &following(CHANNEL));
+
+    updater.check().await?;
+
+    let notes = notes(&updater);
+    assert!(notes.truncated);
+    assert_eq!(notes.commits.len(), 25);
+    assert_eq!(notes.commits.first().map(String::as_str), Some("commit 26"));
+    assert_eq!(notes.commits.last().map(String::as_str), Some("commit 2"));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b79_check_now_reads_rewritten_notes_and_keeps_them_when_it_cannot(
+    _app: Application,
+) -> laravel::Result<()> {
+    let _github = client::fake().with(
+        RELEASES,
+        client::sequence()
+            .push(json!([release("v2026.12.3", "generated")]))
+            .push(json!([release("v2026.12.3", "rewritten")]))
+            .push(503),
+    );
+    let (updater, _docker) = started("notes-again", &following(STABLE));
+
+    updater.check().await?;
+    updater.check_now().await?;
+    assert_eq!(notes(&updater).releases[0].body, "rewritten");
+    updater.check_now().await?;
+    assert_eq!(notes(&updater).releases[0].body, "rewritten");
+
     Ok(())
 }

@@ -13,6 +13,7 @@ use laravel::time::{Span, ToSpan};
 use serde_json::{Value, json};
 
 use crate::config::services::Operations;
+use crate::services::release_notes;
 use crate::support::updater::{
     Command, Image, NEXT, PREVIOUS, Phase, State, Status, Store, is_valid_container_ref, recreation,
 };
@@ -83,7 +84,7 @@ impl Updater {
 
             for command in self.store.take_commands() {
                 match command {
-                    Command::Check => self.check().await?,
+                    Command::Check => self.check_now().await?,
                     Command::Install { id } => {
                         if self.install(&id).await? {
                             // Replaced by a new updater: it stops this one.
@@ -104,6 +105,15 @@ impl Updater {
     /// Pulls the app's channel and announces an image that is not the running one. A failure is
     /// reported in the status, never raised: the next check tries again.
     pub async fn check(&self) -> laravel::Result<()> {
+        self.checked(false).await
+    }
+
+    /// Check now: the same, and reads the release notes again in case they were rewritten.
+    pub async fn check_now(&self) -> laravel::Result<()> {
+        self.checked(true).await
+    }
+
+    async fn checked(&self, reread: bool) -> laravel::Result<()> {
         let mut status = self.store.status().unwrap_or_default();
         self.store.remember(&status);
 
@@ -111,7 +121,25 @@ impl Updater {
         status.last_check_at = Some(laravel::now().timestamp());
 
         match self.look().await {
-            Ok((running, candidate)) => {
+            Ok((reference, running, candidate)) => {
+                // Kept while the images stay the same; an empty answer is asked for again.
+                let kept = status.release_notes.take();
+                status.release_notes = match &candidate {
+                    Some(candidate) => {
+                        let kept = kept.filter(|notes| !notes.is_empty() && notes.is_about(&running, candidate));
+
+                        Some(match kept {
+                            Some(notes) if !reread => notes,
+                            kept => {
+                                let read = release_notes::between(&reference, &running, candidate).await;
+
+                                // A failed second reading does not lose the first.
+                                kept.filter(|_| read.is_empty()).unwrap_or(read)
+                            }
+                        })
+                    }
+                    None => None,
+                };
                 status.running = Some(running);
                 // A finished update's outcome stays until there is something new to say.
                 if candidate.is_some() {
@@ -137,8 +165,8 @@ impl Updater {
         Ok(())
     }
 
-    /// The running image and, when the channel has moved, the image it moved to.
-    async fn look(&self) -> laravel::Result<(Image, Option<Image>)> {
+    /// The tag the app follows, the running image and, when the tag has moved, the image it moved to.
+    async fn look(&self) -> laravel::Result<(String, Image, Option<Image>)> {
         let app = self.app().await?;
         let reference = app["Config"]["Image"].as_str().unwrap_or_default().to_owned();
         let running = Image::of(&self.image(app["Image"].as_str().unwrap_or_default()).await?);
@@ -147,11 +175,9 @@ impl Updater {
 
         let latest = Image::of(&self.image(&reference).await?);
 
-        Ok(if latest.id == running.id {
-            (running, None)
-        } else {
-            (running, Some(latest))
-        })
+        let candidate = (latest.id != running.id).then_some(latest);
+
+        Ok((reference, running, candidate))
     }
 
     /// Installs the announced image. `true` when a new updater was started to replace this one.
@@ -356,6 +382,7 @@ impl Updater {
         status.error = None;
         status.running = state.target.clone();
         status.candidate = None;
+        status.release_notes = None;
         status.finished_at = Some(laravel::now().timestamp());
         self.store.write("status.json", &status)?;
         self.store.remember(&status);
