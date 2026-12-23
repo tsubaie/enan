@@ -65,20 +65,93 @@ pub struct PlannedVoiceTask {
     pub evidence_timestamp_seconds: Option<f64>,
 }
 
+/// Structured committee decision draft extracted from a private voice capture (`COMM-B09`).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, Schema)]
+pub struct PlannedVoiceDecision {
+    /// Clear, formal decision statement in the speaker's language (max 500 chars).
+    pub title: String,
+    /// Optional rationale, conditions, or context explicitly spoken.
+    pub rationale: Option<String>,
+    /// Decision date as YYYY-MM-DD anchored to Recording Date, if stated or implied by meeting date.
+    pub decision_date: Option<String>,
+    /// Existing editable committee name explicitly referenced, if any.
+    #[serde(default)]
+    pub committee_name: Option<String>,
+    /// Matching workspace committee UUID string if uniquely identified, otherwise null.
+    #[serde(default)]
+    pub committee_id: Option<String>,
+    /// True when this decision belongs under the drafted note from the same capture.
+    #[serde(default)]
+    pub link_to_note: bool,
+    /// True when wording was tentative/exploratory ("we might", "اقترحنا", "ننظر في") rather than formally approved.
+    #[serde(default)]
+    pub tentative: bool,
+    /// Verbatim excerpt from the transcript supporting this decision.
+    pub source_quote: String,
+    /// Approximate start timestamp in seconds from the transcript segments, if known.
+    pub evidence_timestamp_seconds: Option<f64>,
+}
+
+/// Structured KPI reading draft extracted from a private voice capture (`KPIS-I01`).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, Schema)]
+pub struct PlannedVoiceKpiReading {
+    /// Existing visible KPI name referenced in speech.
+    pub kpi_name: Option<String>,
+    /// Matching workspace KPI UUID string if uniquely identified, otherwise null.
+    pub kpi_id: Option<String>,
+    /// Exact numeric reading value spoken (Western or Arabic-Indic digits, e.g. "92.5" or "2400000").
+    pub value: String,
+    /// Reading date as YYYY-MM-DD anchored to Recording Date (defaults to Recording Date when current).
+    pub reading_date: Option<String>,
+    /// Optional brief context note spoken alongside the figure (max 2000 chars).
+    pub note: Option<String>,
+    /// True when the date was vague or the recording date was uncertain.
+    #[serde(default)]
+    pub date_unclear: bool,
+    /// Verbatim excerpt from the transcript supporting this reading.
+    pub source_quote: String,
+    /// Approximate start timestamp in seconds from the transcript segments, if known.
+    pub evidence_timestamp_seconds: Option<f64>,
+}
+
+/// Structured comment draft targeting an existing visible task, person, or KPI.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, Schema)]
+pub struct PlannedVoiceComment {
+    /// Target record type: strictly "task", "person", or "kpi".
+    pub entity_type: String,
+    /// Matching target record UUID string if uniquely identified, otherwise null.
+    pub entity_id: Option<String>,
+    /// Spoken name/title of the target task, person, or KPI.
+    pub entity_label: Option<String>,
+    /// Concise comment text in the speaker's language (max 1000 chars).
+    pub body: String,
+    /// Verbatim excerpt from the transcript supporting this comment.
+    pub source_quote: String,
+    /// Approximate start timestamp in seconds from the transcript segments, if known.
+    pub evidence_timestamp_seconds: Option<f64>,
+}
+
 /// Structured output returned by [`VoicePlannerAgent`] (`VOICE-B08`, `VOICE-B09`).
 #[derive(Clone, Debug, Default, Serialize, Deserialize, Schema)]
 pub struct VoicePlanOutput {
     pub note: Option<PlannedVoiceNote>,
     #[serde(default)]
     pub tasks: Vec<PlannedVoiceTask>,
+    #[serde(default)]
+    pub decisions: Vec<PlannedVoiceDecision>,
+    #[serde(default)]
+    pub kpi_readings: Vec<PlannedVoiceKpiReading>,
+    #[serde(default)]
+    pub comments: Vec<PlannedVoiceComment>,
 }
 
-/// VOICE-B08: Grounded bilingual executive voice planner drafting reviewable Note and Task proposals
-/// anchored to capture time and workspace timezone.
+/// VOICE-B08: Grounded bilingual executive voice planner drafting reviewable Note, Task,
+/// Committee Decision, KPI Reading, and Comment proposals anchored to capture time and context.
 pub struct VoicePlannerAgent {
     pub mode: VoiceCaptureMode,
     pub viewer: Option<ViewerScope>,
     pub speaker: Option<(Option<Uuid>, String)>,
+    pub open_context: Option<String>,
     pub capture_local_date: Date,
     pub capture_local_time: String,
     pub workspace_timezone: String,
@@ -86,6 +159,9 @@ pub struct VoicePlannerAgent {
     pub workspace_tags: Vec<String>,
     pub assignable_people: Vec<(Uuid, String)>,
     pub active_committees: Vec<(Uuid, String)>,
+    pub editable_committees: Vec<(Uuid, String)>,
+    pub visible_kpis: Vec<(Uuid, String, String)>,
+    pub comment_targets: Vec<(String, Uuid, String)>,
 }
 
 #[ai::agent(output = VoicePlanOutput, max_steps = 4, timeout = 90.seconds())]
@@ -160,9 +236,48 @@ impl Agent for VoicePlannerAgent {
                 .join(", ")
         };
 
+        let editable_committees_hint = if self.editable_committees.is_empty() {
+            "None (caller cannot log formal committee decisions — ALWAYS leave `decisions: []`).".to_owned()
+        } else {
+            self.editable_committees
+                .iter()
+                .take(40)
+                .map(|(id, name)| format!("{name} ({id})"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+
+        let kpis_hint = if self.visible_kpis.is_empty() {
+            "None listed.".to_owned()
+        } else {
+            self.visible_kpis
+                .iter()
+                .take(40)
+                .map(|(id, name, unit)| format!("{name} [{unit}] ({id})"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+
+        let comment_targets_hint = if self.comment_targets.is_empty() {
+            "None listed.".to_owned()
+        } else {
+            self.comment_targets
+                .iter()
+                .take(40)
+                .map(|(kind, id, label)| format!("{kind}:{label} ({id})"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+
+        let context_line = match &self.open_context {
+            Some(ctx) => format!("Active open context (user tapped Dictate inside this record): {ctx}\n"),
+            None => String::new(),
+        };
+
         format!(
-            "You are an executive assistant planning reviewable Notes and Tasks from a private voice transcript for Enan.\n\
+            "You are an executive assistant planning reviewable Notes, Tasks, Committee Decisions, KPI Readings, and Comments from a private voice transcript for Enan.\n\
              Speaker (recorder): {speaker_hint}\n\
+             {context_line}\
              Recording date (workspace timezone {}): {} at {}\n\n\
              14-day bilingual calendar anchored to Recording Date:\n{}\n\n\
              Mode rule: {mode_rule}\n\n\
@@ -171,7 +286,7 @@ impl Agent for VoicePlannerAgent {
              Grounding, bilingual & zero-fabrication rules:\n\
              - Preserve the speaker's language (Saudi Arabic, Modern Standard Arabic, English, or mixed AR+EN). \
                Keep proper nouns, English acronyms, exact numbers, percentages, and currency amounts verbatim.\n\
-             - Every note and task MUST include a verbatim `source_quote` copied from the transcript.\n\
+             - Every drafted item MUST include a verbatim `source_quote` copied from the transcript.\n\
              - When speaker timestamps (e.g. [00:12]) appear in the transcript, set `evidence_timestamp_seconds` \
                to the matching second offset (e.g. 12.0).\n\
              - For task owners: check the Assignable people list below. If the speaker assigns a task to themselves \
@@ -182,15 +297,25 @@ impl Agent for VoicePlannerAgent {
                If two or more people could match or no close match exists, leave `owner_id: null` and keep the spoken name \
                in `owner_name`.\n\
              - For committees: check the Active committees list below. Only set `committee_id` / `committee_name` when \
-               the speaker explicitly references a committee or council. Tolerate minor 1-2 letter STT phonetic slips \
-               when uniquely matching one active committee, and set `committee_id` to its UUID and `committee_name` to \
-               its exact directory name. If ambiguous or not listed, leave `committee_id: null` and keep the spoken \
-               name in `committee_name`. Never invent a committee.\n\
+               the speaker explicitly references a committee or council (or when Active open context names a committee). \
+               Tolerate minor 1-2 letter STT phonetic slips when uniquely matching one active committee. Never invent a committee.\n\
+             - For committee `decisions`: ONLY draft decisions for committees in the Editable committees list below, and \
+               ONLY when a decision or resolution was actually discussed/approved. Distinguish formal approvals \
+               (\"approved\", \"decided\", \"تم اعتماد\", \"قررت اللجنة\") with `tentative: false` from tentative \
+               ideas (\"maybe\", \"we could\", \"اقترحنا\", \"ننظر في\") with `tentative: true`.\n\
+             - For `kpi_readings`: ONLY extract readings for KPIs in the Visible KPIs list below when the speaker states \
+               a concrete metric value/update (preserve exact numbers in Western or Arabic-Indic digits; convert phrases \
+               like \"2.4 million\" to \"2400000\" only when unambiguous, and never invent a KPI).\n\
+             - For `comments`: ONLY draft a comment when the speaker explicitly asks to add a comment/update on an \
+               existing Task, Person, or KPI from the Commentable targets list (`entity_type` must be \"task\", \"person\", or \"kpi\").\n\
              - For note `tags`: prefer reusing exact existing workspace tags when relevant; only invent concise new \
                tags when clearly warranted.\n\
-             - Never invent tasks, owners, dates, priorities, or formal decisions not explicitly spoken.\n\n\
+             - Never invent tasks, owners, dates, priorities, readings, comments, or formal decisions not explicitly spoken.\n\n\
              Assignable people in caller's workspace: {people_hint}\n\
              Active committees in caller's workspace: {committees_hint}\n\
+             Editable committees (decisions allowed): {editable_committees_hint}\n\
+             Visible KPIs (readings allowed): {kpis_hint}\n\
+             Commentable targets (task/person/kpi): {comment_targets_hint}\n\
              Existing workspace tags (prefer reusing exact wording): {tags_hint}",
             self.workspace_timezone,
             self.capture_local_date,

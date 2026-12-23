@@ -14,8 +14,8 @@ use crate::ai::providers;
 use crate::config::filesystems::VOICE_DISK;
 use crate::jobs::TranscribeVoiceCapture;
 use crate::models::{
-    AiModality, User, VoiceCapture, VoiceCaptureMode, VoiceCaptureStatus, VoiceChunkMeta, VoiceUpload,
-    VoiceUploadPolicy, VoiceUploadStatus,
+    AiModality, Committee, CommitteePolicy, Note, NotePolicy, User, VoiceCapture, VoiceCaptureMode, VoiceCaptureStatus,
+    VoiceChunkMeta, VoiceUpload, VoiceUploadPolicy, VoiceUploadStatus,
 };
 use crate::support::digest::sha256;
 
@@ -153,6 +153,8 @@ pub async fn open(user: &User, input: OpenUploadInput) -> laravel::Result<VoiceU
         invalid!(duration_seconds => "max_duration");
     }
 
+    let (target_type, target_id) = validate_target(user, input.target_type.as_deref(), input.target_id).await?;
+
     let now: Timestamp = laravel::now().into();
     let key = input
         .idempotency_key
@@ -193,8 +195,8 @@ pub async fn open(user: &User, input: OpenUploadInput) -> laravel::Result<VoiceU
         owner_id: user.id,
         idempotency_key: key.clone(),
         mode: input.mode,
-        target_type: input.target_type,
-        target_id: input.target_id,
+        target_type,
+        target_id,
         declared_mime: base_mime,
         filename: input.filename,
         expected_bytes: input.expected_bytes,
@@ -576,4 +578,43 @@ fn chunk_path(upload_id: Uuid, seq: u32) -> String {
 
 fn normalize_mime(raw: &str) -> String {
     raw.split(';').next().unwrap_or_default().trim().to_ascii_lowercase()
+}
+
+/// Validates contextual dictation targets (`note` or `committee`) strictly against the caller's live access policy.
+async fn validate_target(
+    user: &User,
+    raw_type: Option<&str>,
+    raw_id: Option<Uuid>,
+) -> laravel::Result<(Option<String>, Option<Uuid>)> {
+    let target_type = raw_type.map(str::trim).filter(|value| !value.is_empty());
+    match (target_type, raw_id) {
+        (None, None) => Ok((None, None)),
+        (Some("note"), Some(id)) => {
+            let viewer = user.viewer_scope().await?;
+            let Some(note) = Note::query()
+                .filter(Note::id.eq(id) & Note::live())
+                .filter(Note::visible_to(viewer))
+                .first()
+                .await?
+            else {
+                return Err(laravel::abort(404));
+            };
+            user.authorize(NotePolicy::update, &note).await?;
+            Ok((Some("note".to_owned()), Some(note.id)))
+        }
+        (Some("committee"), Some(id)) => {
+            let viewer = user.viewer_scope().await?;
+            let Some(committee) = Committee::query()
+                .filter(Committee::id.eq(id) & Committee::active())
+                .filter(Committee::visible_to(viewer))
+                .first()
+                .await?
+            else {
+                return Err(laravel::abort(404));
+            };
+            user.authorize(CommitteePolicy::view, &committee).await?;
+            Ok((Some("committee".to_owned()), Some(committee.id)))
+        }
+        _ => invalid!(target_type => "invalid"),
+    }
 }

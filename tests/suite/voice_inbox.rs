@@ -1,15 +1,19 @@
 use app::actions::{backups, notifications as notifications_actions, settings as settings_actions, voice_captures};
-use app::ai::agents::{PlannedVoiceNote, PlannedVoiceTask, VoicePlanOutput, VoicePlannerAgent};
+use app::ai::agents::{
+    PlannedVoiceComment, PlannedVoiceDecision, PlannedVoiceKpiReading, PlannedVoiceNote, PlannedVoiceTask,
+    VoicePlanOutput, VoicePlannerAgent,
+};
 use app::config::filesystems::VOICE_DISK;
 use app::http::handlers::{
     ai_connections, ai_proposal_commits, ai_proposals, ai_settings as admin_ai_handler, notes as notes_handler,
     voice_capture_audio, voice_capture_plans, voice_capture_retries, voice_captures as voice_captures_handler,
-    voice_inbox,
+    voice_inbox, voice_uploads,
 };
 use app::jobs::{PlanVoiceCapture, ReconcileVoiceCaptures, TranscribeVoiceCapture};
 use app::models::{
-    AiProposal, Committee, CommitteeStatus, Note, Notification, NotificationKind, Person, ProposalKind, ProposalStatus,
-    Task, TranscriptSegment, User, VoiceCapture, VoiceCaptureMode, VoiceCaptureStatus,
+    AiProposal, Comment, Committee, CommitteeDecision, CommitteeStatus, Kpi, KpiReading, Note, Notification,
+    NotificationKind, Person, ProposalKind, ProposalStatus, Task, TranscriptSegment, Unit, User, VoiceCapture,
+    VoiceCaptureMode, VoiceCaptureStatus,
 };
 use laravel::ai::{self, Agent};
 use laravel::db::{self, Json};
@@ -135,6 +139,7 @@ async fn voice_b08_recording_time_timezone_anchoring_uncertain_dates_and_modes(
                 date_unclear: false,
                 ..Default::default()
             }],
+            ..Default::default()
         })
         .prevent_stray_prompts();
 
@@ -233,6 +238,7 @@ async fn voice_b08_recording_time_timezone_anchoring_uncertain_dates_and_modes(
                 date_unclear: false,
                 ..Default::default()
             }],
+            ..Default::default()
         })
         .prevent_stray_prompts();
 
@@ -355,6 +361,7 @@ async fn voice_b09_partial_approval_redraft_without_retranscription_audio_deleti
                     ..Default::default()
                 },
             ],
+            ..Default::default()
         })
         .prevent_stray_prompts();
 
@@ -493,6 +500,7 @@ async fn voice_b09_partial_approval_redraft_without_retranscription_audio_deleti
                 date_unclear: false,
                 ..Default::default()
             }],
+            ..Default::default()
         })
         .prevent_stray_prompts();
 
@@ -607,6 +615,7 @@ async fn voice_b03_b07_b09_edited_segments_stale_commit_retry_guard_reconcile_an
                 date_unclear: false,
                 ..Default::default()
             }],
+            ..Default::default()
         })
         .prevent_stray_prompts();
     PlanVoiceCapture {
@@ -682,6 +691,7 @@ async fn voice_b03_b07_b09_edited_segments_stale_commit_retry_guard_reconcile_an
                 date_unclear: false,
                 ..Default::default()
             }],
+            ..Default::default()
         })
         .prevent_stray_prompts();
     PlanVoiceCapture {
@@ -894,6 +904,7 @@ async fn voice_b08_b09_committee_matching_and_note_commit_guards(app: Applicatio
                 evidence_timestamp_seconds: None,
             }),
             tasks: vec![],
+            ..Default::default()
         })
         .prevent_stray_prompts();
     PlanVoiceCapture {
@@ -947,6 +958,550 @@ async fn voice_b08_b09_committee_matching_and_note_commit_guards(app: Applicatio
     let created_note_id: laravel::str::Uuid = committed["committed"][0]["entity_id"].as_str().unwrap().parse()?;
     let created_note = Note::find_or_fail(created_note_id).await?;
     assert_eq!(created_note.committee_id, Some(financial_audit.id));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn stage6_decisions_policy_gating_kpi_readings_numerals_comments_and_contextual_dictation(
+    app: Application,
+) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let scoped = User::factory().scoped().create().await?;
+    configure_ai_voice_and_text(&app, &admin).await?;
+
+    let committee = create!(Committee::factory().named("لجنة التحول الرقمي") {
+        created_by: admin.id,
+        updated_by: admin.id,
+    })
+    .await?;
+    let kpi = create!(Kpi::factory().named("نسبة الإنجاز") {
+        unit: Unit::Percent,
+        created_by: admin.id,
+        updated_by: admin.id,
+    })
+    .await?;
+    let task = create!(Task::factory().titled("مراجعة خطة الربع الرابع") {
+        created_by: admin.id,
+        updated_by: admin.id,
+    })
+    .await?;
+    let open_note = create!(Note::factory()
+        .titled("محضر اجتماع التحول")
+        .of_committee(&committee) {
+        created_by: admin.id,
+        updated_by: admin.id,
+    })
+    .await?;
+
+    // 1. Contextual dictation upload validates target policy: scoped user gets 404 on admin's note, admin succeeds.
+    app.post(route!(voice_uploads::store)?)
+        .acting_as(&scoped)
+        .json(json!({
+            "mode": "auto",
+            "declared_mime": "audio/wav",
+            "target_type": "note",
+            "target_id": open_note.id,
+        }))
+        .await
+        .assert_not_found();
+
+    app.post(route!(voice_uploads::store)?)
+        .acting_as(&admin)
+        .json(json!({
+            "mode": "auto",
+            "declared_mime": "audio/wav",
+            "target_type": "note",
+            "target_id": open_note.id,
+        }))
+        .await
+        .assert_ok();
+
+    // 2. PlanVoiceCapture with open Note context drafts:
+    //    - Task linked to open_note & inheriting committee
+    //    - Formal Committee Decision (COMM-B09) + tentative decision (tentative_proposal warning, unselected)
+    //    - KPI Reading with Arabic-Indic numerals ("٩٢٫٥٪" -> 92.5)
+    //    - Comment on an existing visible Task
+    let capture = create!(VoiceCapture::factory().transcribed("تم اعتماد خطة التحول بنسبة ٩٢٫٥٪ مع تعليق على المهمة") {
+        owner_id: admin.id,
+        mode: VoiceCaptureMode::Auto,
+        target_type: "note".to_owned(),
+        target_id: open_note.id,
+        approved_destination_label: "api.openai.com".to_owned(),
+        approved_destination_local: false,
+    })
+    .await?;
+
+    let fake_plan = VoicePlannerAgent::fake()
+        .reply(VoicePlanOutput {
+            note: None,
+            tasks: vec![PlannedVoiceTask {
+                title: "تحديث مؤشرات التحول".to_owned(),
+                source_quote: "خطة التحول".to_owned(),
+                ..Default::default()
+            }],
+            decisions: vec![
+                PlannedVoiceDecision {
+                    title: "اعتماد خارطة طريق التحول الرقمي".to_owned(),
+                    rationale: Some("توافق الأعضاء".to_owned()),
+                    decision_date: Some("2026-12-23".to_owned()),
+                    committee_name: Some("لجنة التحول الرقمي".to_owned()),
+                    tentative: false,
+                    source_quote: "تم اعتماد خطة التحول".to_owned(),
+                    ..Default::default()
+                },
+                PlannedVoiceDecision {
+                    title: "النظر في توسعة الميزانية".to_owned(),
+                    committee_name: Some("لجنة التحول الرقمي".to_owned()),
+                    tentative: true,
+                    source_quote: "النظر في توسعة الميزانية".to_owned(),
+                    ..Default::default()
+                },
+            ],
+            kpi_readings: vec![PlannedVoiceKpiReading {
+                kpi_name: Some("نسبة الإنجاز".to_owned()),
+                value: "٩٢٫٥٪".to_owned(),
+                reading_date: Some("2026-12-23".to_owned()),
+                note: Some("تحديث نهاية الربع".to_owned()),
+                source_quote: "بنسبة ٩٢٫٥٪".to_owned(),
+                ..Default::default()
+            }],
+            comments: vec![PlannedVoiceComment {
+                entity_type: "task".to_owned(),
+                entity_id: Some(task.id.to_string()),
+                entity_label: Some(task.title.clone()),
+                body: "جاهز للعرض الأسبوع القادم".to_owned(),
+                source_quote: "مع تعليق على المهمة".to_owned(),
+                ..Default::default()
+            }],
+        })
+        .prevent_stray_prompts();
+
+    PlanVoiceCapture {
+        capture_id: capture.id,
+        generation: 1,
+    }
+    .handle()
+    .await?;
+    drop(fake_plan);
+
+    let view: Value = app
+        .get(route!(voice_captures_handler::show, &capture)?)
+        .acting_as(&admin)
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(view["target_type"], json!("note"));
+    assert_eq!(view["target_label"], json!("محضر اجتماع التحول"));
+
+    let cards = view["proposals"].as_array().unwrap();
+    assert_eq!(cards.len(), 5);
+
+    // Task inherited contextual open_note & committee.
+    assert_eq!(cards[0]["kind"], json!("create_task"));
+    assert_eq!(cards[0]["payload"]["source_note_id"], json!(open_note.id.to_string()));
+    assert_eq!(cards[0]["payload"]["committee_id"], json!(committee.id.to_string()));
+
+    // Formal decision is selected by default; tentative decision has warning and default_selected = false.
+    assert_eq!(cards[1]["kind"], json!("create_committee_decision"));
+    assert_eq!(cards[1]["default_selected"], json!(true));
+    assert_eq!(cards[2]["kind"], json!("create_committee_decision"));
+    assert_eq!(cards[2]["default_selected"], json!(false));
+    assert_eq!(cards[2]["warnings"][0]["code"], json!("tentative_proposal"));
+
+    // KPI reading normalized Arabic-Indic digits ("٩٢٫٥٪" -> "92.5").
+    assert_eq!(cards[3]["kind"], json!("create_kpi_reading"));
+    assert_eq!(cards[3]["payload"]["kpi_id"], json!(kpi.id.to_string()));
+    assert_eq!(cards[3]["payload"]["value"], json!("92.5"));
+    assert_eq!(cards[3]["default_selected"], json!(true));
+
+    // Comment resolved to visible task.
+    assert_eq!(cards[4]["kind"], json!("create_comment"));
+    assert_eq!(cards[4]["payload"]["entity_id"], json!(task.id.to_string()));
+    assert_eq!(cards[4]["default_selected"], json!(true));
+
+    // Commit formal decision + KPI reading + comment in one batch.
+    let run_id = cards[0]["run_id"].as_str().unwrap();
+    app.post(route!(ai_proposal_commits::store)?)
+        .acting_as(&admin)
+        .json(json!({
+            "run_id": run_id,
+            "items": [
+                { "id": cards[1]["id"] },
+                { "id": cards[3]["id"] },
+                { "id": cards[4]["id"] },
+            ]
+        }))
+        .await
+        .assert_ok();
+
+    assert_eq!(
+        CommitteeDecision::query()
+            .filter(CommitteeDecision::committee_id.eq(committee.id) & CommitteeDecision::live())
+            .count()
+            .await?,
+        1
+    );
+    let reading = KpiReading::query()
+        .filter(KpiReading::kpi_id.eq(kpi.id) & KpiReading::live())
+        .first()
+        .await?
+        .expect("KPI reading created");
+    assert_eq!(reading.value.to_string(), "92.5000");
+    assert_eq!(
+        Comment::query()
+            .filter(Comment::entity_type.eq("task") & Comment::entity_id.eq(task.id))
+            .count()
+            .await?,
+        1
+    );
+
+    // 3. KPIS-I01 duplicate-date check: a second voice reading on 2026-12-23 gets `duplicate_kpi_reading`,
+    //    refuses commit without overwrite (422), and updates cleanly when `overwrite: true`.
+    let dup_capture = create!(VoiceCapture::factory().transcribed("تحديث نسبة الإنجاز إلى 95%") {
+        owner_id: admin.id,
+        mode: VoiceCaptureMode::Auto,
+        approved_destination_label: "api.openai.com".to_owned(),
+        approved_destination_local: false,
+    })
+    .await?;
+    let fake_dup = VoicePlannerAgent::fake()
+        .reply(VoicePlanOutput {
+            kpi_readings: vec![PlannedVoiceKpiReading {
+                kpi_name: Some("نسبة الإنجاز".to_owned()),
+                value: "95".to_owned(),
+                reading_date: Some("2026-12-23".to_owned()),
+                source_quote: "إلى 95%".to_owned(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        })
+        .prevent_stray_prompts();
+    PlanVoiceCapture {
+        capture_id: dup_capture.id,
+        generation: 1,
+    }
+    .handle()
+    .await?;
+    drop(fake_dup);
+
+    let dup_prop = AiProposal::query()
+        .filter(AiProposal::for_source(
+            admin.id,
+            AiProposal::SOURCE_VOICE_CAPTURE,
+            dup_capture.id,
+        ))
+        .first()
+        .await?
+        .expect("duplicate kpi proposal");
+    assert!(dup_prop.warnings.0.iter().any(|w| w.code == "duplicate_kpi_reading"));
+
+    // Without overwrite: refused (422).
+    app.post(route!(ai_proposal_commits::store)?)
+        .acting_as(&admin)
+        .json(json!({
+            "run_id": dup_prop.run_id,
+            "items": [{ "id": dup_prop.id }]
+        }))
+        .await
+        .assert_status(422);
+
+    // With explicit overwrite: true -> succeeds and replaces value on 2026-12-23.
+    let mut overwrite_payload = dup_prop.payload.0.clone();
+    overwrite_payload["overwrite"] = json!(true);
+    app.post(route!(ai_proposal_commits::store)?)
+        .acting_as(&admin)
+        .json(json!({
+            "run_id": dup_prop.run_id,
+            "items": [{ "id": dup_prop.id, "payload": overwrite_payload }]
+        }))
+        .await
+        .assert_ok();
+
+    let updated_reading = KpiReading::find_or_fail(reading.id).await?;
+    assert_eq!(updated_reading.value.to_string(), "95.0000");
+
+    // 4. Policy gating (COMM-B09): scoped member without CommitteePolicy::update gets zero decision proposals.
+    let scoped_capture = create!(VoiceCapture::factory().transcribed("قررت لجنة التحول الرقمي اعتماد المشروع") {
+        owner_id: scoped.id,
+        mode: VoiceCaptureMode::Auto,
+        approved_destination_label: "api.openai.com".to_owned(),
+        approved_destination_local: false,
+    })
+    .await?;
+    let fake_scoped = VoicePlannerAgent::fake()
+        .reply(VoicePlanOutput {
+            decisions: vec![PlannedVoiceDecision {
+                title: "قرار غير مصرح".to_owned(),
+                committee_id: Some(committee.id.to_string()),
+                committee_name: Some(committee.name.clone()),
+                source_quote: "اعتماد المشروع".to_owned(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        })
+        .prevent_stray_prompts();
+    PlanVoiceCapture {
+        capture_id: scoped_capture.id,
+        generation: 1,
+    }
+    .handle()
+    .await?;
+    drop(fake_scoped);
+
+    let scoped_props = AiProposal::query()
+        .filter(AiProposal::for_source(
+            scoped.id,
+            AiProposal::SOURCE_VOICE_CAPTURE,
+            scoped_capture.id,
+        ))
+        .get()
+        .await?;
+    assert!(scoped_props.is_empty());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn stage6_boundary_and_negative_paths(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let scoped = User::factory().scoped().create().await?;
+    configure_ai_voice_and_text(&app, &admin).await?;
+
+    let committee = create!(Committee::factory().named("Board Committee") {
+        created_by: Some(admin.id),
+    })
+    .await?;
+    let archived_committee = create!(Committee::factory().named("Archived Committee").archived() {
+        created_by: Some(admin.id),
+    })
+    .await?;
+    let unlinked_note = create!(Note::factory().titled("Personal Scratchpad") {
+        created_by: Some(admin.id),
+        committee_id: None,
+    })
+    .await?;
+    let trashed_note = create!(Note::factory().titled("Deleted Note").trashed() {
+        created_by: Some(admin.id),
+    })
+    .await?;
+    let kpi = create!(Kpi::factory().named("Quarterly Budget") {
+        unit: Unit::Sar,
+        created_by: Some(admin.id),
+    })
+    .await?;
+    let external_contact = create!(Person::factory().named("External Advisor") {
+        is_assignable: false,
+    })
+    .await?;
+
+    // 1. validate_target rejects archived committee (404), trashed note (404), and hidden/read-only note (404).
+    app.post(route!(voice_uploads::store)?)
+        .acting_as(&admin)
+        .json(json!({
+            "mode": "meeting",
+            "declared_mime": "audio/webm",
+            "target_type": "committee",
+            "target_id": archived_committee.id,
+        }))
+        .await
+        .assert_status(404);
+
+    app.post(route!(voice_uploads::store)?)
+        .acting_as(&admin)
+        .json(json!({
+            "mode": "auto",
+            "declared_mime": "audio/webm",
+            "target_type": "note",
+            "target_id": trashed_note.id,
+        }))
+        .await
+        .assert_status(404);
+
+    app.post(route!(voice_uploads::store)?)
+        .acting_as(&scoped)
+        .json(json!({
+            "mode": "auto",
+            "declared_mime": "audio/webm",
+            "target_type": "note",
+            "target_id": unlinked_note.id,
+        }))
+        .await
+        .assert_status(404);
+
+    // 2. Unlinking a committee decision from an unselected/dismissed parent note succeeds (`unlink_orphaned_children: true`),
+    //    AND an unlinked task (`link_to_note: false`) does NOT inherit the drafted note's committee.
+    let unlink_capture = create!(VoiceCapture::factory().transcribed("Board meeting plus personal reminder") {
+        owner_id: admin.id,
+        mode: VoiceCaptureMode::Auto,
+        approved_destination_label: "api.openai.com".to_owned(),
+        approved_destination_local: false,
+    })
+    .await?;
+    let fake_unlink = VoicePlannerAgent::fake()
+        .reply(VoicePlanOutput {
+            note: Some(PlannedVoiceNote {
+                title: "Board Notes".to_owned(),
+                content: "Discussed Q4.".to_owned(),
+                committee_id: Some(committee.id.to_string()),
+                committee_name: Some(committee.name.clone()),
+                source_quote: "Board meeting".to_owned(),
+                ..Default::default()
+            }),
+            tasks: vec![PlannedVoiceTask {
+                title: "Renew passport".to_owned(),
+                link_to_note: false,
+                source_quote: "personal reminder".to_owned(),
+                ..Default::default()
+            }],
+            decisions: vec![PlannedVoiceDecision {
+                title: "Approve Q4 expansion".to_owned(),
+                committee_id: Some(committee.id.to_string()),
+                committee_name: Some(committee.name.clone()),
+                link_to_note: true,
+                source_quote: "Approve Q4".to_owned(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        })
+        .prevent_stray_prompts();
+    PlanVoiceCapture {
+        capture_id: unlink_capture.id,
+        generation: 1,
+    }
+    .handle()
+    .await?;
+    drop(fake_unlink);
+
+    let unlink_props = AiProposal::query()
+        .filter(AiProposal::for_source(
+            admin.id,
+            AiProposal::SOURCE_VOICE_CAPTURE,
+            unlink_capture.id,
+        ))
+        .order_by(AiProposal::position)
+        .get()
+        .await?;
+    assert_eq!(unlink_props.len(), 3);
+    // Unlinked task must NOT inherit the drafted note's committee.
+    assert!(unlink_props[1].payload.0["committee_id"].is_null());
+    // Decision depends on the drafted note.
+    assert_eq!(unlink_props[2].depends_on_id, Some(unlink_props[0].id));
+
+    // Committing only the decision without unlink_orphaned_children fails (422 parent_unselected).
+    app.post(route!(ai_proposal_commits::store)?)
+        .acting_as(&admin)
+        .json(json!({
+            "run_id": unlink_props[2].run_id,
+            "items": [{ "id": unlink_props[2].id }]
+        }))
+        .await
+        .assert_status(422);
+
+    // Committing only the decision WITH unlink_orphaned_children: true succeeds and clears source_note_id.
+    app.post(route!(ai_proposal_commits::store)?)
+        .acting_as(&admin)
+        .json(json!({
+            "run_id": unlink_props[2].run_id,
+            "items": [{ "id": unlink_props[2].id }],
+            "unlink_orphaned_children": true
+        }))
+        .await
+        .assert_ok();
+    let unlinked_decision = CommitteeDecision::query()
+        .filter(CommitteeDecision::committee_id.eq(committee.id) & CommitteeDecision::live())
+        .first()
+        .await?
+        .expect("unlinked decision created");
+    assert_eq!(unlinked_decision.source_note_id, None);
+
+    // 3. Dictating a committee decision inside an unlinked note leaves source_note_id = None so commit succeeds,
+    //    external non-assignable contacts resolve for comments, and out-of-range KPI readings are rejected (422).
+    let mixed_capture = create!(VoiceCapture::factory().transcribed("Board decision, external comment, huge KPI") {
+        owner_id: admin.id,
+        mode: VoiceCaptureMode::Auto,
+        target_type: Some("note".to_owned()),
+        target_id: Some(unlinked_note.id),
+        approved_destination_label: "api.openai.com".to_owned(),
+        approved_destination_local: false,
+    })
+    .await?;
+    let fake_mixed = VoicePlannerAgent::fake()
+        .reply(VoicePlanOutput {
+            decisions: vec![PlannedVoiceDecision {
+                title: "Authorize hiring plan".to_owned(),
+                committee_id: Some(committee.id.to_string()),
+                committee_name: Some(committee.name.clone()),
+                source_quote: "Board decision".to_owned(),
+                ..Default::default()
+            }],
+            kpi_readings: vec![PlannedVoiceKpiReading {
+                kpi_id: Some(kpi.id.to_string()),
+                value: "99999999999".to_owned(),
+                reading_date: Some("2026-12-23".to_owned()),
+                source_quote: "huge KPI".to_owned(),
+                ..Default::default()
+            }],
+            comments: vec![PlannedVoiceComment {
+                entity_type: "person".to_owned(),
+                entity_label: Some("External Advisor".to_owned()),
+                body: "Follow up on legal review.".to_owned(),
+                source_quote: "external comment".to_owned(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        })
+        .prevent_stray_prompts();
+    PlanVoiceCapture {
+        capture_id: mixed_capture.id,
+        generation: 1,
+    }
+    .handle()
+    .await?;
+    drop(fake_mixed);
+
+    let mixed_props = AiProposal::query()
+        .filter(AiProposal::for_source(
+            admin.id,
+            AiProposal::SOURCE_VOICE_CAPTURE,
+            mixed_capture.id,
+        ))
+        .order_by(AiProposal::position)
+        .get()
+        .await?;
+    assert_eq!(mixed_props.len(), 3);
+    assert!(mixed_props[0].payload.0["source_note_id"].is_null());
+    assert_eq!(
+        mixed_props[2].payload.0["entity_id"],
+        json!(external_contact.id.to_string())
+    );
+
+    // Decision + external-person comment commit cleanly.
+    app.post(route!(ai_proposal_commits::store)?)
+        .acting_as(&admin)
+        .json(json!({
+            "run_id": mixed_props[0].run_id,
+            "items": [{ "id": mixed_props[0].id }, { "id": mixed_props[2].id }]
+        }))
+        .await
+        .assert_ok();
+    assert_eq!(
+        Comment::query()
+            .filter(Comment::entity_type.eq("person") & Comment::entity_id.eq(external_contact.id))
+            .count()
+            .await?,
+        1
+    );
+
+    // Out-of-range KPI reading (> 9_999_999_999) is rejected with 422.
+    app.post(route!(ai_proposal_commits::store)?)
+        .acting_as(&admin)
+        .json(json!({
+            "run_id": mixed_props[1].run_id,
+            "items": [{ "id": mixed_props[1].id }]
+        }))
+        .await
+        .assert_status(422);
 
     Ok(())
 }

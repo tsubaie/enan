@@ -7,12 +7,14 @@ import {
     Flag,
     Landmark,
     Link2,
+    MessageSquare,
     NotebookPen,
     Pencil,
     Play,
     RotateCcw,
     Sparkles,
     Tag,
+    Target,
     User,
     X,
 } from 'lucide-react';
@@ -30,7 +32,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { TagField } from '../TagField';
 import { Textarea } from '../Textarea';
 
-export type ProposalKind = 'create_task' | 'create_committee_decision' | 'note_tags' | 'create_note';
+export type ProposalKind =
+    | 'create_task'
+    | 'create_committee_decision'
+    | 'note_tags'
+    | 'create_note'
+    | 'create_kpi_reading'
+    | 'create_comment';
 export type ProposalStatus = 'pending' | 'approved' | 'dismissed' | 'superseded' | 'expired';
 
 export type ProposalWarning = {
@@ -68,6 +76,26 @@ export type DecisionProposalPayload = {
     rationale?: string | null;
     decision_date?: string | null;
     source_note_id?: string | null;
+    evidence_timestamp_seconds?: number | null;
+};
+
+export type KpiReadingProposalPayload = {
+    kpi_id?: string | null;
+    kpi_name?: string | null;
+    kpi_unit?: 'count' | 'percent' | 'sar' | 'usd' | 'points' | null;
+    reading_date?: string | null;
+    value: string;
+    note?: string | null;
+    overwrite?: boolean;
+    evidence_timestamp_seconds?: number | null;
+};
+
+export type CommentProposalPayload = {
+    entity_type: 'task' | 'person' | 'kpi';
+    entity_id?: string | null;
+    entity_label?: string | null;
+    body: string;
+    evidence_timestamp_seconds?: number | null;
 };
 
 export type TagSuggestion = {
@@ -116,6 +144,18 @@ export type CommitteeOption = {
     name: string;
 };
 
+export type KpiOption = {
+    id: string;
+    name: string;
+    unit: 'count' | 'percent' | 'sar' | 'usd' | 'points';
+};
+
+export type CommentTargetOption = {
+    entity_type: 'task' | 'person' | 'kpi';
+    id: string;
+    label: string;
+};
+
 type Props = {
     title: string;
     today: string;
@@ -123,6 +163,8 @@ type Props = {
     selectedIds: ReadonlySet<string>;
     people: AssigneeOption[];
     committees?: CommitteeOption[];
+    kpis?: KpiOption[];
+    commentTargets?: CommentTargetOption[];
     availableTags?: string[];
     loading: boolean;
     committing: boolean;
@@ -150,6 +192,25 @@ function formatTimestamp(seconds: number): string {
     return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+function formatReadingValue(value: string, unit: KpiReadingProposalPayload['kpi_unit']): string {
+    const trimmed = value.trim();
+    if (!trimmed) {
+        return '';
+    }
+    switch (unit) {
+        case 'percent':
+            return `${trimmed}%`;
+        case 'sar':
+            return `${trimmed} SAR`;
+        case 'usd':
+            return `$${trimmed}`;
+        case 'points':
+            return `${trimmed} pts`;
+        default:
+            return trimmed;
+    }
+}
+
 // Pure reusable Proposal Review UI (AI-B07, AI-B08, AI-B09, ADR 0085).
 // Shows calm, scan-first proposal rows in reading mode; editing fields opens only on demand.
 export function ProposalReviewPanel({
@@ -159,6 +220,8 @@ export function ProposalReviewPanel({
     selectedIds,
     people,
     committees = [],
+    kpis = [],
+    commentTargets = [],
     availableTags = [],
     loading,
     committing,
@@ -180,6 +243,16 @@ export function ProposalReviewPanel({
     const plainDate = usePlainDate();
     const [editingIds, setEditingIds] = useState<ReadonlySet<string>>(() => new Set());
     const [openQuotes, setOpenQuotes] = useState<ReadonlySet<string>>(() => new Set());
+    const [confirmedDateIds, setConfirmedDateIds] = useState<ReadonlySet<string>>(() => new Set());
+
+    const markDateConfirmed = (id: string) => {
+        setConfirmedDateIds((prev) => {
+            if (prev.has(id)) return prev;
+            const next = new Set(prev);
+            next.add(id);
+            return next;
+        });
+    };
 
     const pendingProposals = proposals.filter((proposal) => proposal.status === 'pending');
     const selectedCount = pendingProposals.filter((proposal) => selectedIds.has(proposal.id)).length;
@@ -306,7 +379,9 @@ export function ProposalReviewPanel({
                         const editable =
                             proposal.kind === 'create_task' ||
                             proposal.kind === 'create_committee_decision' ||
-                            proposal.kind === 'create_note';
+                            proposal.kind === 'create_note' ||
+                            proposal.kind === 'create_kpi_reading' ||
+                            proposal.kind === 'create_comment';
 
                         const taskPayload =
                             proposal.kind === 'create_task'
@@ -324,12 +399,25 @@ export function ProposalReviewPanel({
                             proposal.kind === 'note_tags'
                                 ? (proposal.payload as unknown as NoteTagsProposalPayload)
                                 : null;
+                        const kpiPayload =
+                            proposal.kind === 'create_kpi_reading'
+                                ? (proposal.payload as unknown as KpiReadingProposalPayload)
+                                : null;
+                        const commentPayload =
+                            proposal.kind === 'create_comment'
+                                ? (proposal.payload as unknown as CommentProposalPayload)
+                                : null;
 
                         const parentProposal = proposal.depends_on_id
                             ? proposals.find((item) => item.id === proposal.depends_on_id)
                             : null;
                         const evidenceSeconds =
-                            taskPayload?.evidence_timestamp_seconds ?? notePayload?.evidence_timestamp_seconds ?? null;
+                            taskPayload?.evidence_timestamp_seconds ??
+                            notePayload?.evidence_timestamp_seconds ??
+                            decisionPayload?.evidence_timestamp_seconds ??
+                            kpiPayload?.evidence_timestamp_seconds ??
+                            commentPayload?.evidence_timestamp_seconds ??
+                            null;
 
                         // Filter out warnings already resolved by user edits.
                         const activeWarnings = isApproved
@@ -337,9 +425,7 @@ export function ProposalReviewPanel({
                             : proposal.warnings.filter((warning) => {
                                   if (
                                       warning.code === 'unclear_date' &&
-                                      (taskPayload?.due_date ||
-                                          decisionPayload?.decision_date ||
-                                          notePayload?.note_date)
+                                      (Boolean(taskPayload?.due_date) || confirmedDateIds.has(proposal.id))
                                   ) {
                                       return false;
                                   }
@@ -353,6 +439,22 @@ export function ProposalReviewPanel({
                                       (warning.code === 'ambiguous_committee' ||
                                           warning.code === 'unknown_committee') &&
                                       (taskPayload?.committee_id || notePayload?.committee_id)
+                                  ) {
+                                      return false;
+                                  }
+                                  if (
+                                      (warning.code === 'ambiguous_kpi' || warning.code === 'unknown_kpi') &&
+                                      kpiPayload?.kpi_id
+                                  ) {
+                                      return false;
+                                  }
+                                  if (warning.code === 'duplicate_kpi_reading' && kpiPayload?.overwrite) {
+                                      return false;
+                                  }
+                                  if (
+                                      (warning.code === 'ambiguous_comment_target' ||
+                                          warning.code === 'unknown_comment_target') &&
+                                      commentPayload?.entity_id
                                   ) {
                                       return false;
                                   }
@@ -372,8 +474,36 @@ export function ProposalReviewPanel({
                               null)
                             : null;
 
+                        const resolvedKpi = kpiPayload?.kpi_id
+                            ? kpis.find((item) => item.id === kpiPayload.kpi_id)
+                            : null;
+                        const resolvedKpiName = resolvedKpi?.name ?? kpiPayload?.kpi_name ?? null;
+                        const resolvedKpiUnit = resolvedKpi?.unit ?? kpiPayload?.kpi_unit ?? null;
+
+                        const resolvedCommentTarget = commentPayload?.entity_id
+                            ? commentTargets.find(
+                                  (target) =>
+                                      target.entity_type === commentPayload.entity_type &&
+                                      target.id === commentPayload.entity_id,
+                              )
+                            : null;
+                        const resolvedCommentLabel =
+                            resolvedCommentTarget?.label ?? commentPayload?.entity_label ?? null;
+
                         const heading =
-                            notePayload?.title ?? taskPayload?.title ?? decisionPayload?.title ?? t('aiKindTags');
+                            notePayload?.title ??
+                            taskPayload?.title ??
+                            decisionPayload?.title ??
+                            (kpiPayload
+                                ? [
+                                      resolvedKpiName ?? t('aiKindKpiReading'),
+                                      formatReadingValue(kpiPayload.value, resolvedKpiUnit),
+                                  ]
+                                      .filter(Boolean)
+                                      .join(' · ')
+                                : commentPayload
+                                  ? (resolvedCommentLabel ?? t('aiKindComment'))
+                                  : t('aiKindTags'));
 
                         return (
                             <article
@@ -421,10 +551,17 @@ export function ProposalReviewPanel({
                                                                 <button
                                                                     type="button"
                                                                     onClick={() =>
-                                                                        onOpenEntity(
-                                                                            proposal.result_entity_type!,
-                                                                            proposal.result_entity_id!,
-                                                                        )
+                                                                        proposal.result_entity_type ===
+                                                                            'committee_decision' &&
+                                                                        decisionPayload?.committee_id
+                                                                            ? onOpenEntity(
+                                                                                  'committee',
+                                                                                  decisionPayload.committee_id,
+                                                                              )
+                                                                            : onOpenEntity(
+                                                                                  proposal.result_entity_type!,
+                                                                                  proposal.result_entity_id!,
+                                                                              )
                                                                     }
                                                                     className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium text-accent transition-colors hover:bg-accent/10"
                                                                 >
@@ -525,6 +662,21 @@ export function ProposalReviewPanel({
                                                             {t('aiKindTags')}
                                                         </>
                                                     )}
+                                                    {proposal.kind === 'create_kpi_reading' && (
+                                                        <>
+                                                            <Target className="size-3 text-accent" aria-hidden={true} />
+                                                            {t('aiKindKpiReading')}
+                                                        </>
+                                                    )}
+                                                    {proposal.kind === 'create_comment' && (
+                                                        <>
+                                                            <MessageSquare
+                                                                className="size-3 text-accent"
+                                                                aria-hidden={true}
+                                                            />
+                                                            {t('aiKindComment')}
+                                                        </>
+                                                    )}
                                                 </span>
 
                                                 {parentProposal && (
@@ -553,7 +705,8 @@ export function ProposalReviewPanel({
 
                                                 {(taskPayload?.due_date ||
                                                     decisionPayload?.decision_date ||
-                                                    notePayload?.note_date) && (
+                                                    notePayload?.note_date ||
+                                                    kpiPayload?.reading_date) && (
                                                     <span className="inline-flex items-center gap-1 text-text">
                                                         <CalendarDays
                                                             className="size-3 text-text-muted"
@@ -562,7 +715,8 @@ export function ProposalReviewPanel({
                                                         {plainDate(
                                                             (taskPayload?.due_date ??
                                                                 decisionPayload?.decision_date ??
-                                                                notePayload?.note_date)!,
+                                                                notePayload?.note_date ??
+                                                                kpiPayload?.reading_date)!,
                                                         )}
                                                     </span>
                                                 )}
@@ -703,6 +857,112 @@ export function ProposalReviewPanel({
                                                 </div>
                                             )}
 
+                                        {/* Quick 1-click KPI candidates directly in reading mode when ambiguous. */}
+                                        {!isEditing &&
+                                            kpiPayload &&
+                                            !kpiPayload.kpi_id &&
+                                            activeWarnings.some(
+                                                (w) =>
+                                                    w.code === 'ambiguous_kpi' &&
+                                                    w.candidates &&
+                                                    w.candidates.length > 0,
+                                            ) && (
+                                                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                                                    {activeWarnings
+                                                        .filter((w) => w.code === 'ambiguous_kpi')
+                                                        .flatMap((w) => w.candidates ?? [])
+                                                        .map((candidate) => (
+                                                            <button
+                                                                key={candidate}
+                                                                type="button"
+                                                                disabled={committing}
+                                                                onClick={() => {
+                                                                    const matched = kpis.find(
+                                                                        (item) => item.name === candidate,
+                                                                    );
+                                                                    if (!matched) return;
+                                                                    onUpdatePayload(proposal.id, {
+                                                                        ...kpiPayload,
+                                                                        kpi_id: matched.id,
+                                                                        kpi_name: matched.name,
+                                                                        kpi_unit: matched.unit,
+                                                                    });
+                                                                }}
+                                                                className="inline-flex items-center gap-1 rounded-md border border-warning/40 bg-warning/10 px-2 py-0.5 text-xs text-text transition-colors hover:bg-warning/20"
+                                                            >
+                                                                <Target
+                                                                    className="size-3 text-warning"
+                                                                    aria-hidden={true}
+                                                                />
+                                                                {candidate}
+                                                            </button>
+                                                        ))}
+                                                </div>
+                                            )}
+
+                                        {/* Quick 1-click comment target candidates directly in reading mode when ambiguous. */}
+                                        {!isEditing &&
+                                            commentPayload &&
+                                            !commentPayload.entity_id &&
+                                            activeWarnings.some(
+                                                (w) =>
+                                                    w.code === 'ambiguous_comment_target' &&
+                                                    w.candidates &&
+                                                    w.candidates.length > 0,
+                                            ) && (
+                                                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                                                    {activeWarnings
+                                                        .filter((w) => w.code === 'ambiguous_comment_target')
+                                                        .flatMap((w) => w.candidates ?? [])
+                                                        .map((candidate) => (
+                                                            <button
+                                                                key={candidate}
+                                                                type="button"
+                                                                disabled={committing}
+                                                                onClick={() => {
+                                                                    const matched = commentTargets.find(
+                                                                        (target) =>
+                                                                            target.entity_type ===
+                                                                                commentPayload.entity_type &&
+                                                                            target.label === candidate,
+                                                                    );
+                                                                    if (!matched) return;
+                                                                    onUpdatePayload(proposal.id, {
+                                                                        ...commentPayload,
+                                                                        entity_id: matched.id,
+                                                                        entity_label: matched.label,
+                                                                    });
+                                                                }}
+                                                                className="inline-flex items-center gap-1 rounded-md border border-warning/40 bg-warning/10 px-2 py-0.5 text-xs text-text transition-colors hover:bg-warning/20"
+                                                            >
+                                                                <MessageSquare
+                                                                    className="size-3 text-warning"
+                                                                    aria-hidden={true}
+                                                                />
+                                                                {candidate}
+                                                            </button>
+                                                        ))}
+                                                </div>
+                                            )}
+
+                                        {!isEditing && kpiPayload?.note && (
+                                            <p
+                                                dir="auto"
+                                                className="line-clamp-2 text-xs leading-relaxed text-text-muted"
+                                            >
+                                                {kpiPayload.note}
+                                            </p>
+                                        )}
+
+                                        {!isEditing && commentPayload?.body && (
+                                            <p
+                                                dir="auto"
+                                                className="line-clamp-3 text-xs leading-relaxed text-text-muted"
+                                            >
+                                                {commentPayload.body}
+                                            </p>
+                                        )}
+
                                         {!isEditing && notePayload?.content && (
                                             <p
                                                 dir="auto"
@@ -734,6 +994,7 @@ export function ProposalReviewPanel({
                                                 today={today}
                                                 disabled={committing}
                                                 onChange={(next) => onUpdatePayload(proposal.id, next)}
+                                                onConfirmDate={() => markDateConfirmed(proposal.id)}
                                                 onDone={() => toggleEdit(proposal.id)}
                                             />
                                         )}
@@ -754,6 +1015,29 @@ export function ProposalReviewPanel({
                                             <DecisionProposalEditor
                                                 payload={decisionPayload}
                                                 today={today}
+                                                disabled={committing}
+                                                onChange={(next) => onUpdatePayload(proposal.id, next)}
+                                                onConfirmDate={() => markDateConfirmed(proposal.id)}
+                                                onDone={() => toggleEdit(proposal.id)}
+                                            />
+                                        )}
+
+                                        {isEditing && kpiPayload && (
+                                            <KpiReadingProposalEditor
+                                                payload={kpiPayload}
+                                                kpis={kpis}
+                                                today={today}
+                                                disabled={committing}
+                                                onChange={(next) => onUpdatePayload(proposal.id, next)}
+                                                onConfirmDate={() => markDateConfirmed(proposal.id)}
+                                                onDone={() => toggleEdit(proposal.id)}
+                                            />
+                                        )}
+
+                                        {isEditing && commentPayload && (
+                                            <CommentProposalEditor
+                                                payload={commentPayload}
+                                                commentTargets={commentTargets}
                                                 disabled={committing}
                                                 onChange={(next) => onUpdatePayload(proposal.id, next)}
                                                 onDone={() => toggleEdit(proposal.id)}
@@ -963,12 +1247,14 @@ function DecisionProposalEditor({
     today,
     disabled,
     onChange,
+    onConfirmDate,
     onDone,
 }: {
     payload: DecisionProposalPayload;
     today: string;
     disabled: boolean;
     onChange: (next: Record<string, unknown>) => void;
+    onConfirmDate: () => void;
     onDone: () => void;
 }) {
     const t = useTranslations('notes');
@@ -1010,7 +1296,10 @@ function DecisionProposalEditor({
                         id={dateId}
                         size="sm"
                         value={payload.decision_date ?? null}
-                        onChange={(nextDate) => onChange({ ...payload, decision_date: nextDate })}
+                        onChange={(nextDate) => {
+                            if (nextDate) onConfirmDate();
+                            onChange({ ...payload, decision_date: nextDate });
+                        }}
                         label={t('aiProposalDecisionDate')}
                         today={today}
                         clearable={true}
@@ -1089,6 +1378,7 @@ function CreateNoteProposalEditor({
     today,
     disabled,
     onChange,
+    onConfirmDate,
     onDone,
 }: {
     payload: CreateNoteProposalPayload;
@@ -1097,6 +1387,7 @@ function CreateNoteProposalEditor({
     today: string;
     disabled: boolean;
     onChange: (next: Record<string, unknown>) => void;
+    onConfirmDate: () => void;
     onDone: () => void;
 }) {
     const t = useTranslations('notes');
@@ -1143,7 +1434,10 @@ function CreateNoteProposalEditor({
                         id={dateId}
                         size="sm"
                         value={payload.note_date ?? null}
-                        onChange={(nextDate) => onChange({ ...payload, note_date: nextDate })}
+                        onChange={(nextDate) => {
+                            if (nextDate) onConfirmDate();
+                            onChange({ ...payload, note_date: nextDate });
+                        }}
                         label={t('aiProposalNoteDate')}
                         today={today}
                         clearable={true}
@@ -1191,6 +1485,198 @@ function CreateNoteProposalEditor({
                         save={(nextTags) => onChange({ ...payload, tags: nextTags })}
                     />
                 </fieldset>
+            </div>
+
+            <div className="flex justify-end">
+                <Button type="button" variant="ghost" size="sm" onClick={onDone}>
+                    {t('aiDoneEditing')}
+                </Button>
+            </div>
+        </div>
+    );
+}
+
+function KpiReadingProposalEditor({
+    payload,
+    kpis,
+    today,
+    disabled,
+    onChange,
+    onConfirmDate,
+    onDone,
+}: {
+    payload: KpiReadingProposalPayload;
+    kpis: KpiOption[];
+    today: string;
+    disabled: boolean;
+    onChange: (next: Record<string, unknown>) => void;
+    onConfirmDate: () => void;
+    onDone: () => void;
+}) {
+    const t = useTranslations('notes');
+    const kpiSelectId = useId();
+    const valueId = useId();
+    const dateId = useId();
+    const noteId = useId();
+
+    const selectedKpi = kpis.find((item) => item.id === payload.kpi_id);
+
+    return (
+        <div className="grid gap-3 border-t border-border/50 pt-3">
+            <div className="grid gap-2.5 sm:grid-cols-2">
+                <div className="grid gap-1">
+                    <FieldLabel htmlFor={kpiSelectId}>{t('aiProposalKpi')}</FieldLabel>
+                    <Select
+                        value={payload.kpi_id ?? ''}
+                        disabled={disabled}
+                        onValueChange={(nextId) => {
+                            const matched = kpis.find((item) => item.id === nextId);
+                            onChange({
+                                ...payload,
+                                kpi_id: matched?.id ?? null,
+                                kpi_name: matched?.name ?? null,
+                                kpi_unit: matched?.unit ?? null,
+                            });
+                        }}
+                    >
+                        <SelectTrigger id={kpiSelectId} size="sm" aria-label={t('aiProposalKpi')}>
+                            <SelectValue>{selectedKpi?.name ?? t('aiProposalChooseKpi')}</SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                            {kpis.map((item) => (
+                                <SelectItem key={item.id} value={item.id}>
+                                    {item.name}
+                                </SelectItem>
+                            ))}
+                        </SelectContent>
+                    </Select>
+                </div>
+
+                <div className="grid gap-1">
+                    <FieldLabel htmlFor={dateId}>{t('aiProposalReadingDate')}</FieldLabel>
+                    <DatePicker
+                        id={dateId}
+                        size="sm"
+                        value={payload.reading_date ?? null}
+                        onChange={(nextDate) => {
+                            if (nextDate) onConfirmDate();
+                            onChange({ ...payload, reading_date: nextDate });
+                        }}
+                        label={t('aiProposalReadingDate')}
+                        today={today}
+                        clearable={false}
+                    />
+                </div>
+            </div>
+
+            <div className="grid gap-2.5 sm:grid-cols-[11rem_minmax(0,1fr)]">
+                <div className="grid gap-1">
+                    <FieldLabel htmlFor={valueId}>{t('aiProposalReadingValue')}</FieldLabel>
+                    <Input
+                        id={valueId}
+                        dir="ltr"
+                        inputMode="decimal"
+                        aria-label={t('aiProposalReadingValue')}
+                        value={payload.value ?? ''}
+                        disabled={disabled}
+                        onChange={(event) => onChange({ ...payload, value: event.target.value })}
+                    />
+                </div>
+                <div className="grid gap-1">
+                    <FieldLabel htmlFor={noteId}>{t('aiProposalReadingNote')}</FieldLabel>
+                    <Input
+                        id={noteId}
+                        dir="auto"
+                        aria-label={t('aiProposalReadingNote')}
+                        value={payload.note ?? ''}
+                        disabled={disabled}
+                        maxLength={2000}
+                        onChange={(event) => onChange({ ...payload, note: event.target.value || null })}
+                    />
+                </div>
+            </div>
+
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-text">
+                <Checkbox
+                    checked={Boolean(payload.overwrite)}
+                    disabled={disabled}
+                    onCheckedChange={(checked) => onChange({ ...payload, overwrite: checked === true })}
+                />
+                <span>{t('aiProposalReplaceReading')}</span>
+            </label>
+
+            <div className="flex justify-end">
+                <Button type="button" variant="ghost" size="sm" onClick={onDone}>
+                    {t('aiDoneEditing')}
+                </Button>
+            </div>
+        </div>
+    );
+}
+
+function CommentProposalEditor({
+    payload,
+    commentTargets,
+    disabled,
+    onChange,
+    onDone,
+}: {
+    payload: CommentProposalPayload;
+    commentTargets: CommentTargetOption[];
+    disabled: boolean;
+    onChange: (next: Record<string, unknown>) => void;
+    onDone: () => void;
+}) {
+    const t = useTranslations('notes');
+    const targetId = useId();
+    const bodyId = useId();
+
+    const scopedTargets = commentTargets.filter((item) => item.entity_type === payload.entity_type);
+    const selectedTarget = scopedTargets.find((item) => item.id === payload.entity_id);
+
+    return (
+        <div className="grid gap-3 border-t border-border/50 pt-3">
+            {scopedTargets.length > 0 && (
+                <div className="grid gap-1">
+                    <FieldLabel htmlFor={targetId}>{t('aiProposalCommentTarget')}</FieldLabel>
+                    <Select
+                        value={payload.entity_id ?? ''}
+                        disabled={disabled}
+                        onValueChange={(nextId) => {
+                            const matched = scopedTargets.find((item) => item.id === nextId);
+                            onChange({
+                                ...payload,
+                                entity_id: matched?.id ?? null,
+                                entity_label: matched?.label ?? null,
+                            });
+                        }}
+                    >
+                        <SelectTrigger id={targetId} size="sm" aria-label={t('aiProposalCommentTarget')}>
+                            <SelectValue>{selectedTarget?.label ?? t('aiProposalChooseTarget')}</SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                            {scopedTargets.map((item) => (
+                                <SelectItem key={item.id} value={item.id}>
+                                    {item.label}
+                                </SelectItem>
+                            ))}
+                        </SelectContent>
+                    </Select>
+                </div>
+            )}
+
+            <div className="grid gap-1">
+                <FieldLabel htmlFor={bodyId}>{t('aiProposalCommentBody')}</FieldLabel>
+                <Textarea
+                    id={bodyId}
+                    dir="auto"
+                    rows={3}
+                    maxLength={1000}
+                    aria-label={t('aiProposalCommentBody')}
+                    value={payload.body ?? ''}
+                    disabled={disabled}
+                    onChange={(event) => onChange({ ...payload, body: event.target.value })}
+                />
             </div>
 
             <div className="flex justify-end">

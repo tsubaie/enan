@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use laravel::ai::TranscriptionSegment as SdkSegment;
 use laravel::auth::Authorizable;
 use laravel::prelude::*;
@@ -14,8 +16,8 @@ use crate::ai::providers;
 use crate::config::filesystems::VOICE_DISK;
 use crate::jobs::{PlanVoiceCapture, TranscribeVoiceCapture};
 use crate::models::{
-    AiModality, AiProposal, AiRun, NotificationKind, ProposalStatus, TranscriptSegment, User, VoiceCapture,
-    VoiceCaptureMode, VoiceCapturePolicy, VoiceCaptureStatus, VoiceUpload, VoiceUploadStatus,
+    AiModality, AiProposal, AiRun, Committee, Note, NotificationKind, ProposalStatus, TranscriptSegment, User,
+    VoiceCapture, VoiceCaptureMode, VoiceCapturePolicy, VoiceCaptureStatus, VoiceUpload, VoiceUploadStatus,
 };
 
 const DEFAULT_AUDIO_RETENTION_DAYS: i64 = 7;
@@ -26,6 +28,9 @@ const MAX_TRANSCRIPT_CHARS: usize = 50_000;
 pub struct VoiceCaptureView {
     pub id: Uuid,
     pub mode: VoiceCaptureMode,
+    pub target_type: Option<String>,
+    pub target_id: Option<Uuid>,
+    pub target_label: Option<String>,
     pub status: VoiceCaptureStatus,
     pub duration_seconds: i32,
     pub captured_at: Timestamp,
@@ -44,10 +49,22 @@ pub struct VoiceCaptureView {
 
 impl VoiceCaptureView {
     pub fn from_model(capture: &VoiceCapture, now: Timestamp, proposals: Vec<ProposalCard>) -> Self {
+        Self::from_model_with_target(capture, now, proposals, None)
+    }
+
+    pub fn from_model_with_target(
+        capture: &VoiceCapture,
+        now: Timestamp,
+        proposals: Vec<ProposalCard>,
+        target_label: Option<String>,
+    ) -> Self {
         let expired = capture.is_transcript_expired(now);
         Self {
             id: capture.id,
             mode: capture.mode,
+            target_type: capture.target_type.clone(),
+            target_id: capture.target_id,
+            target_label,
             status: if expired {
                 VoiceCaptureStatus::Expired
             } else {
@@ -93,7 +110,18 @@ pub async fn show(user: &User, capture: &VoiceCapture) -> laravel::Result<VoiceC
     let now: Timestamp = laravel::now().into();
     let mut map = proposals::list_for_voice_captures(user.id, &[capture.id]).await?;
     let cards = map.remove(&capture.id).unwrap_or_default();
-    Ok(VoiceCaptureView::from_model(capture, now, cards))
+    let mut labels = resolve_target_labels(user, std::slice::from_ref(capture)).await?;
+    let target_label = capture
+        .target_type
+        .as_deref()
+        .zip(capture.target_id)
+        .and_then(|(kind, id)| labels.remove(&(kind.to_owned(), id)));
+    Ok(VoiceCaptureView::from_model_with_target(
+        capture,
+        now,
+        cards,
+        target_label,
+    ))
 }
 
 /// VOICE-B09: list the caller's personal voice inbox captures (strictly scoped to `owner_id`).
@@ -109,14 +137,65 @@ pub async fn inbox(user: &User) -> laravel::Result<Vec<VoiceCaptureView>> {
 
     let ids: Vec<Uuid> = captures.iter().map(|capture| capture.id).collect();
     let mut proposals_by_capture = proposals::list_for_voice_captures(user.id, &ids).await?;
+    let labels = resolve_target_labels(user, &captures).await?;
 
     Ok(captures
         .iter()
         .map(|capture| {
             let cards = proposals_by_capture.remove(&capture.id).unwrap_or_default();
-            VoiceCaptureView::from_model(capture, now, cards)
+            let target_label = capture
+                .target_type
+                .as_deref()
+                .zip(capture.target_id)
+                .and_then(|(kind, id)| labels.get(&(kind.to_owned(), id)).cloned());
+            VoiceCaptureView::from_model_with_target(capture, now, cards, target_label)
         })
         .collect())
+}
+
+async fn resolve_target_labels(
+    user: &User,
+    captures: &[VoiceCapture],
+) -> laravel::Result<HashMap<(String, Uuid), String>> {
+    let mut note_ids = Vec::new();
+    let mut committee_ids = Vec::new();
+
+    for capture in captures {
+        match (capture.target_type.as_deref(), capture.target_id) {
+            (Some("note"), Some(id)) => note_ids.push(id),
+            (Some("committee"), Some(id)) => committee_ids.push(id),
+            _ => {}
+        }
+    }
+
+    let mut labels = HashMap::new();
+    if note_ids.is_empty() && committee_ids.is_empty() {
+        return Ok(labels);
+    }
+
+    let viewer = user.viewer_scope().await?;
+    if !note_ids.is_empty() {
+        let notes = Note::query()
+            .filter(Note::id.is_in(&note_ids) & Note::live())
+            .filter(Note::visible_to(viewer))
+            .get()
+            .await?;
+        for note in notes {
+            labels.insert(("note".to_owned(), note.id), note.title);
+        }
+    }
+    if !committee_ids.is_empty() {
+        let committees = Committee::query()
+            .filter(Committee::id.is_in(&committee_ids) & Committee::live())
+            .filter(Committee::visible_to(viewer))
+            .get()
+            .await?;
+        for committee in committees {
+            labels.insert(("committee".to_owned(), committee.id), committee.name);
+        }
+    }
+
+    Ok(labels)
 }
 
 /// VOICE-B09: count the caller's active, failed, or awaiting-review voice captures.

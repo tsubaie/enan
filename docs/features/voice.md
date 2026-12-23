@@ -1,6 +1,6 @@
 # Feature: Executive voice capture
 
-**Status:** Stages 4 and 5 (`VOICE-B01`–`VOICE-B09`: capture, resumable verified upload, private transcription, retention, restore cancellation, supervised worker, grounded voice planning, and personal `/voice` inbox review for notes and tasks) implemented under the [single AI and voice implementation plan in #170](https://github.com/tsubaie/enan/issues/170). Stage 6 extends interpretation to committee decisions, KPI readings, comments, and contextual dictation.
+**Status:** All six stages (`VOICE-B01`–`VOICE-B09`, `COMM-B09`, `KPIS-I01`, comments, and contextual dictation inside Notes & Committees) implemented under the [single AI and voice implementation plan in #170](https://github.com/tsubaie/enan/issues/170).
 
 Each planned test uses its requirement ID. Exercise recovery with independent worker processes on PostgreSQL and Redis as well as the default database queue before release. Before enabling long jobs, verify direct signal delivery and a sufficient shutdown allowance in the deployed worker. The original 35-second app grace period cannot cover a 360-second job.
 

@@ -1,5 +1,11 @@
 export type VoiceCaptureMode = 'auto' | 'task' | 'note' | 'meeting' | 'transcript';
 
+export type VoiceCaptureTarget = {
+    type: 'note' | 'committee';
+    id: string;
+    label: string;
+};
+
 export type VoiceDraft = {
     id: string;
     userKey: string;
@@ -11,6 +17,7 @@ export type VoiceDraft = {
     capturedAtUncertain: boolean;
     mode: VoiceCaptureMode;
     diarize: boolean;
+    target?: VoiceCaptureTarget;
     uploadId?: string;
     createdAt: number;
     updatedAt: number;

@@ -8,12 +8,16 @@ import {
     CheckSquare,
     Clock,
     Copy,
+    Landmark,
+    Link2,
+    MessageSquare,
     Mic,
     NotebookPen,
     Pencil,
     RotateCcw,
     Sparkles,
     Tag,
+    Target,
     Trash2,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -22,7 +26,9 @@ import { useTranslations } from 'use-intl';
 import {
     ProposalReviewPanel,
     type AssigneeOption,
+    type CommentTargetOption,
     type CommitteeOption,
+    type KpiOption,
     type ProposalCard,
 } from '@/components/ai/ProposalReviewPanel';
 import { Button } from '@/components/Button';
@@ -60,13 +66,25 @@ type Props = {
     capture: VoiceCaptureView;
     people: AssigneeOption[];
     committees?: CommitteeOption[];
+    kpis?: KpiOption[];
+    commentTargets?: CommentTargetOption[];
     tags?: string[];
     today: string;
     onClose: () => void;
     onDelete: (id: string) => void;
 };
 
-export function VoiceDetail({ capture, people, committees = [], tags = [], today, onClose, onDelete }: Props) {
+export function VoiceDetail({
+    capture,
+    people,
+    committees = [],
+    kpis = [],
+    commentTargets = [],
+    tags = [],
+    today,
+    onClose,
+    onDelete,
+}: Props) {
     const t = useTranslations('voice');
     const notesT = useTranslations('notes');
     const common = useTranslations('common');
@@ -142,18 +160,22 @@ export function VoiceDetail({ capture, people, committees = [], tags = [], today
             if (code === 'stale' || code === 'expired' || code === 'cross_run') {
                 return t('errors.stale_proposal');
             }
+            if (code === 'duplicate') {
+                return notesT('aiWarning_duplicate_kpi_reading');
+            }
             if (
                 code === 'required' ||
                 code === 'invalid' ||
                 code === 'max_length' ||
                 code === 'rule_violation' ||
-                code === 'parent_unselected'
+                code === 'parent_unselected' ||
+                code === 'parent_required'
             ) {
                 return t('errors.invalid_proposal');
             }
             return common('error');
         },
-        [t, common],
+        [t, notesT, common],
     );
 
     const handleToggleProposal = (proposalId: string) => {
@@ -188,13 +210,20 @@ export function VoiceDetail({ capture, people, committees = [], tags = [], today
         void audio.play().catch(() => undefined);
     };
 
-    const handleOpenEntity = (entityType: string, entityId: string) => {
+    const handleOpenEntity = (entityType: string, entityId: string, proposal?: ProposalCard) => {
         if (entityType === 'note') {
             router.visit(`/notes?panel=${entityId}`);
         } else if (entityType === 'task') {
             router.visit(`/tasks?view=all&panel=${entityId}`);
+        } else if (entityType === 'kpi') {
+            router.visit(`/kpis?panel=${entityId}`);
+        } else if (entityType === 'person') {
+            router.visit(`/people?panel=${entityId}`);
+        } else if (entityType === 'committee') {
+            router.visit(`/committees?panel=${entityId}`);
         } else if (entityType === 'committee_decision') {
-            router.visit('/committees');
+            const committeeId = typeof proposal?.payload.committee_id === 'string' ? proposal.payload.committee_id : '';
+            router.visit(committeeId ? `/committees?panel=${committeeId}` : '/committees');
         }
     };
 
@@ -412,6 +441,18 @@ export function VoiceDetail({ capture, people, committees = [], tags = [], today
                     <Property icon={Tag} label={t('modeLabel')}>
                         <span className="text-sm text-text">{t(`modes.${capture.mode}`)}</span>
                     </Property>
+                    {capture.target_type && capture.target_id && capture.target_label && (
+                        <Property icon={Link2} label={t('inbox.targetLabel')}>
+                            <button
+                                type="button"
+                                onClick={() => handleOpenEntity(capture.target_type!, capture.target_id!)}
+                                className="inline-flex items-center gap-1.5 text-sm font-medium text-accent hover:underline"
+                            >
+                                <bdi className="truncate">{capture.target_label}</bdi>
+                                <ArrowUpRight className="size-3.5 shrink-0" aria-hidden />
+                            </button>
+                        </Property>
+                    )}
                     <Property icon={CalendarDays} label={t('inbox.recordedLabel')}>
                         <div className="flex flex-wrap items-center gap-2 text-sm text-text">
                             <time dateTime={capture.captured_at}>{moment(capture.captured_at)}</time>
@@ -603,16 +644,46 @@ export function VoiceDetail({ capture, people, committees = [], tags = [], today
                     <RecordSection title={t('inbox.createdHeading')}>
                         <ul className="grid gap-2">
                             {approvedProposals.map((item) => {
+                                const kindKey =
+                                    item.kind === 'create_note'
+                                        ? 'aiKindNote'
+                                        : item.kind === 'create_committee_decision'
+                                          ? 'aiKindDecision'
+                                          : item.kind === 'create_kpi_reading'
+                                            ? 'aiKindKpiReading'
+                                            : item.kind === 'create_comment'
+                                              ? 'aiKindComment'
+                                              : 'aiKindTask';
                                 const title =
-                                    typeof item.payload.title === 'string' && item.payload.title.trim()
-                                        ? item.payload.title.trim()
-                                        : notesT(item.kind === 'create_note' ? 'aiKindNote' : 'aiKindTask');
+                                    (typeof item.payload.title === 'string' && item.payload.title.trim()) ||
+                                    (item.kind === 'create_kpi_reading' &&
+                                        typeof item.payload.kpi_name === 'string' &&
+                                        [
+                                            item.payload.kpi_name.trim(),
+                                            typeof item.payload.value === 'string' ? item.payload.value.trim() : '',
+                                        ]
+                                            .filter(Boolean)
+                                            .join(' · ')) ||
+                                    (item.kind === 'create_comment' &&
+                                        typeof item.payload.entity_label === 'string' &&
+                                        item.payload.entity_label.trim()) ||
+                                    notesT(kindKey);
                                 const rawDate =
                                     (typeof item.payload.note_date === 'string' && item.payload.note_date) ||
                                     (typeof item.payload.due_date === 'string' && item.payload.due_date) ||
+                                    (typeof item.payload.decision_date === 'string' && item.payload.decision_date) ||
+                                    (typeof item.payload.reading_date === 'string' && item.payload.reading_date) ||
                                     null;
-                                const isNote = item.kind === 'create_note';
-                                const Icon = isNote ? NotebookPen : CheckSquare;
+                                const Icon =
+                                    item.kind === 'create_note'
+                                        ? NotebookPen
+                                        : item.kind === 'create_committee_decision'
+                                          ? Landmark
+                                          : item.kind === 'create_kpi_reading'
+                                            ? Target
+                                            : item.kind === 'create_comment'
+                                              ? MessageSquare
+                                              : CheckSquare;
                                 const canOpen = Boolean(item.result_entity_type && item.result_entity_id);
 
                                 return (
@@ -622,7 +693,7 @@ export function VoiceDetail({ capture, people, committees = [], tags = [], today
                                             disabled={!canOpen}
                                             onClick={() =>
                                                 canOpen &&
-                                                handleOpenEntity(item.result_entity_type!, item.result_entity_id!)
+                                                handleOpenEntity(item.result_entity_type!, item.result_entity_id!, item)
                                             }
                                             className="group flex w-full items-center gap-3 rounded-2xl border border-border/60 bg-bg/45 px-3.5 py-3 text-start transition-colors hover:border-accent/40 hover:bg-surface-raised/60 disabled:cursor-default disabled:hover:border-border/60 disabled:hover:bg-bg/45"
                                         >
@@ -637,7 +708,7 @@ export function VoiceDetail({ capture, people, committees = [], tags = [], today
                                                     {title}
                                                 </span>
                                                 <span className="flex flex-wrap items-center gap-1.5 text-xs text-text-muted">
-                                                    <span>{notesT(isNote ? 'aiKindNote' : 'aiKindTask')}</span>
+                                                    <span>{notesT(kindKey)}</span>
                                                     {rawDate && (
                                                         <>
                                                             <span aria-hidden className="opacity-50">
@@ -708,6 +779,8 @@ export function VoiceDetail({ capture, people, committees = [], tags = [], today
                                 selectedIds={selectedProposalIds}
                                 people={people}
                                 committees={committees}
+                                kpis={kpis}
+                                commentTargets={commentTargets}
                                 availableTags={tags}
                                 loading={redrafting}
                                 committing={committing}

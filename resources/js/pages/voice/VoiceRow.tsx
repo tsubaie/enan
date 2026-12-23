@@ -49,8 +49,17 @@ export function voiceCaptureHeading(capture: VoiceCaptureView, fallback: string)
         return noteCard.payload.title.trim();
     }
     const firstCard = proposals[0];
-    if (firstCard && typeof firstCard.payload.title === 'string' && firstCard.payload.title.trim()) {
-        return firstCard.payload.title.trim();
+    if (firstCard) {
+        if (typeof firstCard.payload.title === 'string' && firstCard.payload.title.trim()) {
+            return firstCard.payload.title.trim();
+        }
+        if (firstCard.kind === 'create_kpi_reading' && typeof firstCard.payload.kpi_name === 'string') {
+            const val = typeof firstCard.payload.value === 'string' ? firstCard.payload.value.trim() : '';
+            return val ? `${firstCard.payload.kpi_name.trim()} · ${val}` : firstCard.payload.kpi_name.trim();
+        }
+        if (firstCard.kind === 'create_comment' && typeof firstCard.payload.entity_label === 'string') {
+            return firstCard.payload.entity_label.trim();
+        }
     }
     if (capture.transcript && capture.transcript.trim()) {
         return truncateHeading(capture.transcript);
