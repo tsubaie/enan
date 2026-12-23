@@ -1,7 +1,7 @@
 //! ADMIN-B56: the update cycle. The `updater` service runs the app's own image with the Docker
 //! socket and `updater:run`; the app never talks to Docker. It announces a new image of the app's
 //! channel, and installs it when Administration asks: back up, swap the container, verify, and put
-//! the previous container back when the new one does not come up.
+//! the previous container back when the new one does not come up. The voice worker follows the app.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -17,6 +17,9 @@ use crate::services::release_notes;
 use crate::support::updater::{
     Command, Image, NEXT, PREVIOUS, Phase, State, Status, Store, is_valid_container_ref, recreation,
 };
+
+/// The compose service that works the `voice` queue on the app's image (VOICE-B04).
+const WORKER: &str = "voice-worker";
 
 pub struct Updater {
     pub store: Store,
@@ -74,6 +77,7 @@ impl Updater {
 
         self.take_over().await?;
         self.recover().await?;
+        self.follow_app().await;
         self.check().await?;
 
         let mut since_check = 0;
@@ -282,6 +286,7 @@ impl Updater {
         match switched {
             Ok(()) => {
                 self.complete(&state, status).await?;
+                self.follow_app().await;
                 self.succeed_self(&target).await
             }
             Err(error) => {
@@ -323,6 +328,92 @@ impl Updater {
                     .await
             }
         }
+    }
+
+    /// A worker that stays behind never fails the app's update: the next start tries again.
+    async fn follow_app(&self) {
+        if self.state_store.state().phase != Phase::Idle {
+            return;
+        }
+        if let Err(error) = self.move_workers().await {
+            tracing::warn!(%error, "the voice worker was not moved to the app's image");
+        }
+    }
+
+    /// Makes the worker again on the image the app runs, and finishes a move a restart interrupted.
+    /// The new container is made before the old one goes, so a failure leaves the old one working.
+    pub async fn move_workers(&self) -> laravel::Result<()> {
+        let app = self.app().await?;
+        let target = Image::of(&self.image(app["Image"].as_str().unwrap_or_default()).await?);
+
+        let mut workers = Vec::new();
+        for listed in self.listed(WORKER).await? {
+            let id = listed["Id"].as_str().unwrap_or_default();
+            workers.push(self.docker("GET", &format!("/containers/{id}/json"), None).await?);
+        }
+        let name_of = |worker: &Value| {
+            worker["Name"]
+                .as_str()
+                .unwrap_or_default()
+                .trim_start_matches('/')
+                .to_owned()
+        };
+        // A worker someone gave another tag is left alone.
+        let (current, behind): (Vec<_>, Vec<_>) = workers
+            .into_iter()
+            .filter(|worker| worker["Config"]["Image"] == app["Config"]["Image"])
+            .partition(|worker| worker["Image"] == app["Image"]);
+        let behind: Vec<_> = behind
+            .into_iter()
+            .filter(|worker| !name_of(worker).ends_with(NEXT))
+            .collect();
+
+        for worker in &behind {
+            let (id, name) = (worker["Id"].as_str().unwrap_or_default(), name_of(worker));
+            let image = self.image(worker["Image"].as_str().unwrap_or_default()).await?;
+            let _ = self
+                .docker("DELETE", &format!("/containers/{name}{NEXT}?force=1"), None)
+                .await;
+            let created = self
+                .docker(
+                    "POST",
+                    &format!("/containers/create?name={name}{NEXT}"),
+                    Some(recreation(worker, &image, &target)),
+                )
+                .await?;
+            let new_id = created["Id"].as_str().unwrap_or_default();
+
+            // No `t`: Docker waits the worker's own grace period, so a running job can finish.
+            let (code, text) = self
+                .request("POST", &format!("/containers/{id}/stop"), None, 15.minutes())
+                .await?;
+            if code >= 300 && code != 304 {
+                return Err(laravel::Error::msg(format!("stopping {name} failed: {text}")));
+            }
+            self.docker("DELETE", &format!("/containers/{id}?force=1"), None)
+                .await?;
+            self.take_name(new_id, &name).await?;
+        }
+
+        for worker in &current {
+            let name = name_of(worker);
+            if let Some(base) = name.strip_suffix(NEXT)
+                && !behind.iter().any(|old| name_of(old) == base)
+            {
+                self.take_name(worker["Id"].as_str().unwrap_or_default(), base).await?;
+            }
+        }
+
+        Ok(())
+    }
+
+    async fn take_name(&self, id: &str, name: &str) -> laravel::Result<()> {
+        self.docker("POST", &format!("/containers/{id}/rename?name={name}"), None)
+            .await?;
+        self.docker_allow_not_modified("POST", &format!("/containers/{id}/start"), None)
+            .await?;
+
+        Ok(())
     }
 
     /// Waits until the container runs and its `/health` reaches the database and names the image.
@@ -517,28 +608,10 @@ impl Updater {
 
     /// The app's container: the compose service beside this one.
     async fn app(&self) -> laravel::Result<Value> {
-        let own = self
-            .docker("GET", &format!("/containers/{}/json", self.own), None)
-            .await?;
-        let project = own["Config"]["Labels"]["com.docker.compose.project"]
-            .as_str()
-            .ok_or_else(|| laravel::Error::msg("the updater is not a compose service; it cannot find the app"))?;
-        let filters = json!({ "label": [
-            format!("com.docker.compose.project={project}"),
-            format!("com.docker.compose.service={}", self.service),
-        ]});
-        let found = self
-            .docker(
-                "GET",
-                &format!("/containers/json?all=1&filters={}", urlencode(&filters.to_string())),
-                None,
-            )
-            .await?;
+        let found = self.listed(&self.service).await?;
         // Not the container an unfinished update set aside.
         let id = found
-            .as_array()
-            .into_iter()
-            .flatten()
+            .iter()
             .find(|container| {
                 !container["Names"]
                     .as_array()
@@ -550,6 +623,29 @@ impl Updater {
             .ok_or_else(|| laravel::Error::msg(format!("no container of the service {}", self.service)))?;
 
         self.docker("GET", &format!("/containers/{id}/json"), None).await
+    }
+
+    /// Every container of a service in this updater's compose project.
+    async fn listed(&self, service: &str) -> laravel::Result<Vec<Value>> {
+        let own = self
+            .docker("GET", &format!("/containers/{}/json", self.own), None)
+            .await?;
+        let project = own["Config"]["Labels"]["com.docker.compose.project"]
+            .as_str()
+            .ok_or_else(|| laravel::Error::msg("the updater is not a compose service; it cannot find the app"))?;
+        let filters = json!({ "label": [
+            format!("com.docker.compose.project={project}"),
+            format!("com.docker.compose.service={service}"),
+        ]});
+        let found = self
+            .docker(
+                "GET",
+                &format!("/containers/json?all=1&filters={}", urlencode(&filters.to_string())),
+                None,
+            )
+            .await?;
+
+        Ok(found.as_array().cloned().unwrap_or_default())
     }
 
     async fn image(&self, name: &str) -> laravel::Result<Value> {
