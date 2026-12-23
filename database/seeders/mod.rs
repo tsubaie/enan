@@ -1,6 +1,8 @@
 mod kpis;
+mod members;
 
 pub use kpis::kpis;
+pub use members::members;
 
 use laravel::db::seeder;
 use laravel::model::create;
