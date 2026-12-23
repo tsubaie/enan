@@ -43,7 +43,7 @@ pub async fn create(request: Request) -> laravel::Result<Response> {
 pub async fn store(auth: Auth<User>, login: ValidRequest<Login>) -> laravel::Result<Redirect> {
     let limit = Limit::per_minute(5);
     let email_limit = Limit::per(20, 15.minutes());
-    let key = format!("login:{}|{}", login.email, login.request().ip());
+    let key = format!("login:{}|{}", login.email, login.request().ip_network());
     let email_key = format!("login-email:{}", login.email);
 
     // Counted before checking, so guesses sent all at once stay within the limit...

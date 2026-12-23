@@ -39,9 +39,9 @@ pub async fn store(input: ValidRequest<Recovery>) -> laravel::Result<Redirect> {
         laravel::abort!(404);
     }
 
-    // ADMIN-B22: throttled on the client's address alone. The secret guessed is the installation's
+    // ADMIN-B22: throttled on the client's network alone. The secret guessed is the installation's
     // token, so an email bucket would only let a stranger lock a named administrator out.
-    let key = format!("recovery:{}", input.request().ip());
+    let key = format!("recovery:{}", input.request().ip_network());
 
     if rate_limit::attempt(&key, Limit::per(5, 15.minutes())).await?.is_err() {
         invalid!(token => "rate_limited");

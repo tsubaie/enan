@@ -46,7 +46,7 @@ Status: **done**, **partly** (what is missing), **left out** (why).
 
 - ADMIN-B01 **done.** A workspace with no user sends every sign-in page to `/setup`. The first visit makes a random token, logs `SETUP_TOKEN=…` once and stores only its hash. The form takes the token, the administrator's name, email and password (12 characters or more), the workspace's name, time zone and language, and the principal's name if that is someone else. It makes the administrator, the principal as a person (linked to the administrator unless someone else is named) and the settings in one transaction, and signs the administrator in. A second attempt is refused; the same submission within 15 minutes replays. A database the seeder filled counts as set up.
 - ADMIN-B02 **done.** `/recovery` answers 404 unless `RECOVERY_TOKEN` is set. It takes the token, an active administrator's email and a new password, ends that administrator's sessions, disconnects their apps (MCP-B11), and records the token's hash so it works once.
-- ADMIN-B22 **done.** Recovery is throttled on the client's address alone, five tries in 15 minutes.
+- ADMIN-B22 **done.** Recovery is throttled on the client's network alone (an IPv4 address, or an IPv6 `/64`), five tries in 15 minutes.
 
 ### Sign-in
 
