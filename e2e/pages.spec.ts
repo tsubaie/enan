@@ -21,6 +21,7 @@ const pages = [
     ['/admin/users', 'Members'],
     ['/admin/signin', 'Sign-in'],
     ['/admin/mail', 'Email'],
+    ['/admin/connector', 'Claude connector'],
     ['/admin/tasks', 'Tasks'],
     ['/admin/notes', 'Notes'],
     ['/admin/objectives', 'Objectives and KPIs'],

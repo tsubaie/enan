@@ -8,6 +8,7 @@ import {
     Mail,
     RefreshCw,
     NotebookTabs,
+    Plug,
     SlidersHorizontal,
     Target,
     Users,
@@ -20,6 +21,7 @@ export type AdminPage =
     | 'signin'
     | 'mail'
     | 'notifications'
+    | 'connector'
     | 'tasks'
     | 'notes'
     | 'objectives'
@@ -40,6 +42,7 @@ export const adminSections: { group: AdminGroup; pages: { page: AdminPage; icon:
             { page: 'signin', icon: KeyRound },
             { page: 'mail', icon: Mail },
             { page: 'notifications', icon: Bell },
+            { page: 'connector', icon: Plug },
         ],
     },
     {

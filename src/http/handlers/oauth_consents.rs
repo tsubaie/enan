@@ -47,7 +47,7 @@ pub async fn show(
     let (Some(client), Some(redirect_uri)) = (client, asked.redirect_uri) else {
         return Ok((StatusCode::BAD_REQUEST, page(&request, Value::Null)).into_response());
     };
-    let scopes = oauth::scopes(asked.scope.as_deref());
+    let scopes = oauth::scopes(asked.scope.as_deref()).await?;
     let challenge = asked.code_challenge.filter(|challenge| oauth::is_challenge(challenge));
 
     let refused = if asked.response_type.as_deref() != Some("code") {
@@ -111,7 +111,7 @@ pub async fn store(
         ("error", "access_denied")
     } else {
         // MCP-B20: the member may allow less than the app asked for, and read-only mode strips writes.
-        if input.decision == "read" || !mcp::writable() {
+        if input.decision == "read" || !oauth::writable().await? {
             consent.scopes.retain(|scope| scope != oauth::WRITE);
         }
         code = oauth::approve(&user, &consent).await?;

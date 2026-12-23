@@ -40,11 +40,11 @@ pub async fn connect_reading(user: &User) -> laravel::Result<oauth::Tokens> {
         .await?
         .expect("Claude may register");
 
-    connect_for(&client, user, oauth::scopes(Some("enan.read offline_access"))).await
+    connect_for(&client, user, oauth::scopes(Some("enan.read offline_access")).await?).await
 }
 
 async fn connect_with(client: &OAuthClient, user: &User) -> laravel::Result<oauth::Tokens> {
-    connect_for(client, user, oauth::scopes(None)).await
+    connect_for(client, user, oauth::scopes(None).await?).await
 }
 
 async fn connect_for(client: &OAuthClient, user: &User, scopes: Vec<String>) -> laravel::Result<oauth::Tokens> {
@@ -393,7 +393,7 @@ async fn mcp_b07_a_code_needs_its_proof_and_works_once(app: Application) -> lara
         client_id: client.id,
         redirect_uri: CALLBACK.to_owned(),
         code_challenge: CHALLENGE.to_owned(),
-        scopes: oauth::scopes(None),
+        scopes: oauth::scopes(None).await?,
         state: None,
     };
 
