@@ -18,6 +18,8 @@ pub mod kpi_targets;
 pub mod kpis;
 pub mod locale;
 pub mod login_codes;
+pub mod note_ai_improvement_previews;
+pub mod note_ai_improvements;
 pub mod note_archives;
 pub mod note_bulk_archives;
 pub mod note_bulk_tags;

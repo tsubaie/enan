@@ -4,6 +4,7 @@ pub mod committees;
 pub mod home;
 pub mod kpis;
 pub mod login_codes;
+pub mod note_improvements;
 pub mod notes;
 pub mod notifications;
 pub mod objectives;
