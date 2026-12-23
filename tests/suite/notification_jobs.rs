@@ -298,3 +298,20 @@ async fn notif_b21_a_snoozed_task_stays_quiet_until_it_wakes_and_notifies_once(
 
     Ok(())
 }
+
+#[laravel::test]
+async fn notif_b18_kpis_b30_a_reminder_run_that_is_waiting_is_not_queued_twice(
+    _app: Application,
+) -> laravel::Result<()> {
+    let queue = laravel::queue::fake();
+
+    for _ in 0..2 {
+        laravel::queue::dispatch(SendTaskReminders).await?;
+        laravel::queue::dispatch(SendKpiReminders).await?;
+    }
+
+    queue.assert_pushed_times::<SendTaskReminders>(1);
+    queue.assert_pushed_times::<SendKpiReminders>(1);
+
+    Ok(())
+}
