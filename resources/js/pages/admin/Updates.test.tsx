@@ -18,6 +18,7 @@ afterEach(() => {
     cleanup();
     vi.useRealTimers();
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
 });
 
 test('ADMIN-B77: requests and confirmed results are distinct, with older events available on demand', () => {
@@ -79,4 +80,51 @@ test('ADMIN-B77: the history reloads once for each finished update, not on every
 
     expect(reload).toHaveBeenCalledTimes(1);
     expect(reload).toHaveBeenCalledWith({ only: ['history'] });
+});
+
+const available = {
+    state: 'available',
+    running: null,
+    candidate: { id: 'sha256:new', version: '2026.12.3' },
+    started_at: null,
+    finished_at: null,
+    last_check_at: null,
+    interval_seconds: 3600,
+};
+
+test('ADMIN-B79: long notes are folded until asked for, or until a link in them is reached', () => {
+    // jsdom lays nothing out, so the heights are given.
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(400);
+    const release_notes = {
+        url: 'https://github.com/tsubaie/enan/releases',
+        releases: [{ version: '2026.12.3', published_at: null, html: '<a href="https://github.com">a change</a>' }],
+        truncated: false,
+    };
+    renderWithMessages(<Updates update={{ ...available, release_notes } as never} history={[]} />);
+
+    expect(screen.getByText('a change')).toBeTruthy();
+    const toggle = screen.getByRole('button', { name: 'Show full release notes' });
+    fireEvent.click(toggle);
+    expect(screen.getByRole('button', { name: 'Show less' }).getAttribute('aria-expanded')).toBe('true');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show less' }));
+    fireEvent.focus(screen.getByRole('link', { name: 'a change' }));
+    expect(screen.getByRole('button', { name: 'Show less' })).toBeTruthy();
+});
+
+test('ADMIN-B79: notes that fit have no button to open them', () => {
+    const release_notes = { url: 'https://github.com/tsubaie/enan/releases', commits: ['fix: one'], truncated: false };
+    renderWithMessages(<Updates update={{ ...available, release_notes } as never} history={[]} />);
+
+    expect(screen.getByText('fix: one')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Show full release notes' })).toBeNull();
+});
+
+test('ADMIN-B79: missing notes are said plainly, with the way to GitHub', () => {
+    const release_notes = { url: 'https://github.com/tsubaie/enan/releases', truncated: false };
+    renderWithMessages(<Updates update={{ ...available, release_notes } as never} history={[]} />);
+
+    expect(screen.getByText('Release notes unavailable.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'View on GitHub' }).getAttribute('href')).toBe(release_notes.url);
+    expect(screen.getByRole('button', { name: 'Install now' })).toBeTruthy();
 });

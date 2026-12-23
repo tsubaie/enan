@@ -1,10 +1,11 @@
 import { Head, router } from '@inertiajs/react';
 import { CircleCheck, Download, LoaderCircle, RefreshCw, TriangleAlert } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { ShowMore } from '@/components/ShowMore';
 import { Button } from '@/components/Button';
+import { MarkdownView } from '@/components/markdown/MarkdownView';
 import { adminLayout } from '@/layouts/AdminLayout';
 import { cn } from '@/lib/cn';
 import { useDateTime, useRelativeTime } from '@/lib/format';
@@ -13,11 +14,14 @@ import { useWrite } from './write';
 
 type Image = { id: string; version?: string; revision?: string };
 type Step = 'backup' | 'switch' | 'verify';
+type Release = { version: string; published_at: string | null; html?: string };
+type ReleaseNotes = { url: string; releases?: Release[]; commits?: string[]; truncated: boolean };
 type Status = {
     state: 'checking' | 'checked' | 'available' | 'updating' | 'updated' | 'rolled_back' | 'rollback_failed' | '';
     step?: Step;
     running: Image | null;
     candidate: Image | null;
+    release_notes?: ReleaseNotes;
     error?: string;
     backup?: string;
     restore_command?: string;
@@ -282,6 +286,10 @@ export default function Updates({ update, history }: Props) {
                         >
                             {t('updateInstallNow')}
                         </Button>
+                        {status.release_notes && (
+                            // Keyed, so the notes of a newer image start folded again.
+                            <WhatsNew key={status.candidate.id} notes={status.release_notes} />
+                        )}
                     </section>
                 )}
 
@@ -381,6 +389,78 @@ export default function Updates({ update, history }: Props) {
 }
 
 Updates.layout = adminLayout;
+
+// ADMIN-B79: what changed, folded when it is long so Install now stays in view.
+function WhatsNew({ notes }: { notes: ReleaseNotes }) {
+    const t = useTranslations('admin');
+    const [open, setOpen] = useState(false);
+    const releases = notes.releases ?? [];
+    const commits = notes.commits ?? [];
+    const content = useRef<HTMLDivElement>(null);
+    const [long, setLong] = useState(false);
+
+    // Measured, because how much fits depends on the screen. Opened notes keep their answer.
+    useLayoutEffect(() => {
+        const measure = () => {
+            const box = content.current;
+
+            if (box && !open) {
+                setLong(box.scrollHeight > box.clientHeight);
+            }
+        };
+
+        measure();
+        window.addEventListener('resize', measure);
+
+        return () => window.removeEventListener('resize', measure);
+    }, [notes, open]);
+
+    return (
+        <div className="mt-4 border-t border-border/60 pt-4">
+            <h3 className="text-sm font-medium">{t('updateWhatsNew')}</h3>
+            {!releases.length && !commits.length && (
+                <p className="mt-1 text-sm text-text-muted">{t('updateNotesUnavailable')}</p>
+            )}
+            <div
+                ref={content}
+                className={cn('mt-2 grid gap-3 text-sm', !open && 'max-h-48 overflow-hidden')}
+                // A link below the fold must not take the keyboard out of sight.
+                onFocus={() => setOpen(true)}
+            >
+                {releases.map(({ version, html }) => (
+                    <div key={version}>
+                        {releases.length > 1 && (
+                            <h4 className="font-medium">
+                                <bdi dir="ltr">{version}</bdi>
+                            </h4>
+                        )}
+                        <MarkdownView source="" html={html ?? ''} />
+                    </div>
+                ))}
+                {commits.length > 0 && (
+                    <ul className="grid list-disc gap-1 ps-5 text-text-muted">
+                        {commits.map((title, index) => (
+                            <li key={index} dir="auto">
+                                {title}
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </div>
+            {notes.truncated && <p className="mt-2 text-sm text-text-muted">{t('updateNotesTruncated')}</p>}
+            <div className="mt-2 flex flex-wrap items-center gap-4 text-sm">
+                {long && (
+                    <button type="button" className="text-accent" aria-expanded={open} onClick={() => setOpen(!open)}>
+                        {open ? t('updateNotesLess') : t('updateNotesMore')}
+                    </button>
+                )}
+                <a className="text-accent" href={notes.url} target="_blank" rel="noopener noreferrer">
+                    {t('updateNotesOnGitHub')}
+                </a>
+            </div>
+        </div>
+    );
+}
 
 function Notice({ title, body, command }: { title: string; body: string; command: string }) {
     return (

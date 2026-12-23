@@ -21,7 +21,7 @@ pub async fn index(user: Authenticated<User>, request: Request) -> laravel::Resu
     Ok(inertia::render(
         "admin/Updates",
         props! {
-            update => updater::status(),
+            update => updater::shown(),
             history => updater::history().await?,
             messages => Locale::of(&request).messages(&["common", "admin", "errors"]),
         },

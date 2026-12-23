@@ -9,5 +9,5 @@ use crate::support::updater::Status;
 pub async fn show(user: Authenticated<User>) -> laravel::Result<Json<Option<Status>>> {
     user.authorize(UpdatePolicy::view_any, ()).await?;
 
-    Ok(Json(updater::status()))
+    Ok(Json(updater::shown()))
 }

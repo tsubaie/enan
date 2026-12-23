@@ -17,6 +17,9 @@ pub struct Image {
     pub version: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revision: Option<String>,
+    /// The repository the image was built from, as its label says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
 }
 
 impl Image {
@@ -33,8 +36,48 @@ impl Image {
             id: inspected["Id"].as_str().unwrap_or_default().to_owned(),
             version: label("org.opencontainers.image.version"),
             revision: label("org.opencontainers.image.revision"),
+            source: label("org.opencontainers.image.source"),
         }
     }
+}
+
+/// ADMIN-B79: what changed between the running image and the announced one.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReleaseNotes {
+    /// The images compared, so notes are never shown for another pair.
+    pub running: String,
+    pub candidate: String,
+    /// Where to read the changes on GitHub.
+    pub url: String,
+    /// Official releases, newest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub releases: Vec<Release>,
+    /// `edge`: the titles of the new commits, newest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commits: Vec<String>,
+    #[serde(default)]
+    pub truncated: bool,
+}
+
+impl ReleaseNotes {
+    pub fn is_empty(&self) -> bool {
+        self.releases.is_empty() && self.commits.is_empty()
+    }
+
+    pub fn is_about(&self, running: &Image, candidate: &Image) -> bool {
+        self.running == running.id && self.candidate == candidate.id
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Release {
+    pub version: String,
+    pub published_at: Option<Timestamp>,
+    /// Markdown, as GitHub has it. The app renders it; the file never holds HTML.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub body: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub html: Option<String>,
 }
 
 /// Where an update stands. Anything but idle at start means the updater stopped during an update,
@@ -76,6 +119,8 @@ pub struct Status {
     pub step: Option<String>,
     pub running: Option<Image>,
     pub candidate: Option<Image>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release_notes: Option<ReleaseNotes>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     /// The backup taken before the last update, and how to restore it by hand.
