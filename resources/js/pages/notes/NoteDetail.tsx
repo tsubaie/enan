@@ -112,7 +112,7 @@ export function NoteDetail({ note, today, tags, people, committees, attachable, 
     const flushDraft = useCallback(() => flushRef.current?.() ?? null, []);
     const improve = useNoteImprove(note, api, flushDraft, draftDirty);
 
-    const improveMenu = aiEnabled && !deleted && (
+    const improveMenu = aiEnabled && !deleted && !improve.open && (
         <Menu>
             <MenuTrigger
                 render={

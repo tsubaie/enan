@@ -133,9 +133,8 @@ export function NoteImprovePanel({
                         </span>
                     )}
                 </div>
-                <Button type="button" variant="ghost" size="sm" onClick={onDiscard} aria-label={t('aiDiscard')}>
+                <Button type="button" variant="ghost" size="icon-sm" onClick={onDiscard} aria-label={t('aiDiscard')}>
                     <X className="size-4" aria-hidden={true} />
-                    {t('aiDiscard')}
                 </Button>
             </header>
 
