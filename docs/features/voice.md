@@ -1,8 +1,8 @@
 # Feature: Executive voice capture
 
-**Status:** planned. [#5](https://github.com/tsubaie/enan/issues/5) owns capture through durable transcription. [#170](https://github.com/tsubaie/enan/issues/170) owns interpretation, review and approved records under the [AI requirements](ai.md). [#171](https://github.com/tsubaie/enan/issues/171) records the architecture checks.
+**Status:** planned under the [single AI and voice implementation plan in #170](https://github.com/tsubaie/enan/issues/170). Capture through durable transcription is stage 4. Interpretation and review follow the [AI requirements](ai.md) in stages 5 and 6.
 
-Each planned test uses its requirement ID. Exercise recovery with independent worker processes on PostgreSQL and Redis as well as the default database queue before release.
+Each planned test uses its requirement ID. Exercise recovery with independent worker processes on PostgreSQL and Redis as well as the default database queue before release. Before enabling long jobs, verify direct signal delivery and a sufficient shutdown allowance in the deployed worker. The original 35-second app grace period cannot cover a 360-second job.
 
 | ID | Requirement | Planned test |
 | --- | --- | --- |
