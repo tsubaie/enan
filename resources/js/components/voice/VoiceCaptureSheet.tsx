@@ -40,18 +40,17 @@ import {
     type VoiceUploadLimits,
 } from '@/lib/voice-upload-client';
 
-import { RadialVoiceMeter } from './RadialVoiceMeter';
+import { VoiceWaveStage } from './VoiceWaveStage';
 import { WaveformStrip } from './WaveformStrip';
 
 const DEFAULT_MAX_BYTES = 25 * 1024 * 1024;
 const DEFAULT_STOP_BYTES = 24 * 1024 * 1024;
 const DEFAULT_STOP_SECONDS = 899;
 const RECORDING_TIMESLICE_MS = 250;
+const MIN_RECORDING_MS = 1000;
 const MIC_UNMUTE_TIMEOUT_MS = 1200;
 const RECORDING_BITRATE = 64_000;
 const POLL_INTERVAL_MS = 2000;
-const METER_BAR_COUNT = 48;
-const EMPTY_LEVELS: number[] = Array.from({ length: METER_BAR_COUNT }, () => 0);
 
 const MODES: VoiceCaptureMode[] = ['auto', 'task', 'note', 'meeting', 'transcript'];
 
@@ -99,6 +98,13 @@ function formatClock(totalSeconds: number): string {
     return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 }
 
+function formatShortClock(totalSeconds: number): string {
+    const safe = Math.max(0, Math.floor(totalSeconds));
+    const minutes = Math.floor(safe / 60);
+    const seconds = safe % 60;
+    return `${minutes}:${String(seconds).padStart(2, '0')}`;
+}
+
 function formatMegabytes(bytes: number): string {
     const mb = bytes / (1024 * 1024);
     return mb < 0.1 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${mb.toFixed(1)} MB`;
@@ -144,9 +150,11 @@ export function VoiceCaptureSheet({ open, onOpenChange, userKey, onNotice }: Voi
     const [needsDestinationConfirm, setNeedsDestinationConfirm] = useState(false);
     const [copied, setCopied] = useState(false);
     const [autoPausedNotice, setAutoPausedNotice] = useState(false);
+    const [shortNotice, setShortNotice] = useState(false);
     const [dateConfirmed, setDateConfirmed] = useState(true);
     const [importDateValue, setImportDateValue] = useState('');
-    const [audioLevels, setAudioLevels] = useState<number[]>(EMPTY_LEVELS);
+    const [waveEnergy, setWaveEnergy] = useState(0);
+    const [wavePhase, setWavePhase] = useState(0);
     const [waveformPeaks, setWaveformPeaks] = useState<number[]>([]);
     const [confirmDiscard, setConfirmDiscard] = useState(false);
     const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -158,6 +166,9 @@ export function VoiceCaptureSheet({ open, onOpenChange, userKey, onNotice }: Voi
 
     const fileInputRef = useRef<HTMLInputElement | null>(null);
     const mountedRef = useRef(true);
+    const autoUploadAfterStopRef = useRef(false);
+    const waveEnergyRef = useRef(0);
+    const wavePhaseRef = useRef(0);
     const previewAudioRef = useRef<HTMLAudioElement | null>(null);
     const resultAudioRef = useRef<HTMLAudioElement | null>(null);
     const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -169,6 +180,8 @@ export function VoiceCaptureSheet({ open, onOpenChange, userKey, onNotice }: Voi
     const chunksRef = useRef<Blob[]>([]);
     const bytesRef = useRef(0);
     const secondsRef = useRef(0);
+    const activeMsRef = useRef(0);
+    const segmentStartMsRef = useRef<number | null>(null);
     const timerRef = useRef<number | null>(null);
     const wakeLockRef = useRef<WakeLockSentinelLike | null>(null);
     const uploadAbortRef = useRef<AbortController | null>(null);
@@ -207,7 +220,8 @@ export function VoiceCaptureSheet({ open, onOpenChange, userKey, onNotice }: Voi
             window.cancelAnimationFrame(meterRafRef.current);
             meterRafRef.current = null;
         }
-        setAudioLevels(EMPTY_LEVELS);
+        waveEnergyRef.current = 0;
+        setWaveEnergy(0);
         if (closeContext) {
             analyserRef.current = null;
             const ctx = audioContextRef.current;
@@ -220,41 +234,45 @@ export function VoiceCaptureSheet({ open, onOpenChange, userKey, onNotice }: Voi
 
     const startAudioMeterLoop = useCallback(() => {
         const analyser = analyserRef.current;
-        if (!analyser) {
-            return;
-        }
-        const bins = new Uint8Array(analyser.frequencyBinCount);
+        const bins = analyser ? new Uint8Array(analyser.frequencyBinCount) : null;
         const reducedMotion =
             typeof window !== 'undefined' &&
             typeof window.matchMedia === 'function' &&
             window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         let lastFrame = 0;
-        const minIntervalMs = reducedMotion ? 160 : 40;
+        const minIntervalMs = reducedMotion ? 160 : 33;
 
         const tick = (now: number) => {
             if (now - lastFrame >= minIntervalMs) {
+                const dt = lastFrame > 0 ? Math.min(0.1, (now - lastFrame) / 1000) : 0.033;
                 lastFrame = now;
-                analyser.getByteFrequencyData(bins);
-                // Map the speech-rich lower/mid frequency bins evenly around the ring.
-                const usableBins = Math.max(1, Math.floor(bins.length * 0.72));
-                const next = Array.from({ length: METER_BAR_COUNT }, (_, i) => {
-                    const binIndex = Math.floor((i * 7) % usableBins);
-                    const raw = bins[binIndex] / 255;
-                    // Keep quiet room noise calm while speech spikes clearly.
-                    return raw < 0.08 ? 0 : Math.min(1, Math.pow(raw, 1.35) * 1.25);
-                });
-                setAudioLevels(next);
 
-                // Push one scrolling history bar every ~180ms so the user sees persistent speech capture.
+                let targetEnergy = 0;
+                if (analyser && bins) {
+                    analyser.getByteFrequencyData(bins);
+                    const usableBins = Math.max(1, Math.floor(bins.length * 0.65));
+                    let sum = 0;
+                    for (let i = 0; i < usableBins; i += 1) {
+                        sum += bins[i] / 255;
+                    }
+                    const avg = sum / usableBins;
+                    targetEnergy = avg < 0.04 ? 0 : Math.min(1, Math.pow(avg * 1.9, 1.15));
+                }
+
+                // Smooth attack / gentle release so the crimson waves ripple fluidly with speech.
+                const prev = waveEnergyRef.current;
+                const smoothed =
+                    targetEnergy > prev ? prev + (targetEnergy - prev) * 0.42 : prev + (targetEnergy - prev) * 0.16;
+                waveEnergyRef.current = smoothed;
+                wavePhaseRef.current += dt * (reducedMotion ? 0.5 : 2.1 + smoothed * 2.6);
+                setWaveEnergy(smoothed);
+                setWavePhase(wavePhaseRef.current);
+
                 if (now - lastPeakPushRef.current >= 180) {
                     lastPeakPushRef.current = now;
-                    let peak = 0;
-                    for (let i = 0; i < next.length; i += 1) {
-                        if (next[i] > peak) {
-                            peak = next[i];
-                        }
-                    }
-                    setWaveformPeaks((prev) => (prev.length >= 96 ? [...prev.slice(-95), peak] : [...prev, peak]));
+                    setWaveformPeaks((existing) =>
+                        existing.length >= 96 ? [...existing.slice(-95), smoothed] : [...existing, smoothed],
+                    );
                 }
             }
             meterRafRef.current = window.requestAnimationFrame(tick);
@@ -375,6 +393,10 @@ export function VoiceCaptureSheet({ open, onOpenChange, userKey, onNotice }: Voi
             if (document.visibilityState === 'hidden') {
                 const recorder = mediaRecorderRef.current;
                 if (recorder && recorder.state === 'recording' && typeof recorder.pause === 'function') {
+                    if (segmentStartMsRef.current !== null) {
+                        activeMsRef.current += Date.now() - segmentStartMsRef.current;
+                        segmentStartMsRef.current = null;
+                    }
                     recorder.pause();
                     stopTimer();
                     stopAudioMeter(false);
@@ -484,10 +506,25 @@ export function VoiceCaptureSheet({ open, onOpenChange, userKey, onNotice }: Voi
         releaseWakeLock();
         stopMediaTracks();
 
+        if (segmentStartMsRef.current !== null) {
+            activeMsRef.current += Date.now() - segmentStartMsRef.current;
+            segmentStartMsRef.current = null;
+        }
+
+        const totalMs = activeMsRef.current;
         const blob = new Blob(chunksRef.current, { type: recordingMetaRef.current.mimeType });
         chunksRef.current = [];
 
         if (blob.size === 0 || !userKey) {
+            autoUploadAfterStopRef.current = false;
+            setPhase('idle');
+            return;
+        }
+
+        // Drop accidental sub-1-second taps quietly without saving a draft or spending AI budget.
+        if (totalMs < MIN_RECORDING_MS) {
+            autoUploadAfterStopRef.current = false;
+            setShortNotice(true);
             setPhase('idle');
             return;
         }
@@ -513,10 +550,17 @@ export function VoiceCaptureSheet({ open, onOpenChange, userKey, onNotice }: Voi
         setActiveDraft(draft);
         setDateConfirmed(true);
         setImportDateValue(toLocalDateInput(draft.capturedAt));
-        setPhase('draft_review');
-    }, [diarize, mode, refreshDrafts, releaseWakeLock, stopMediaTracks, stopTimer, userKey]);
 
-    const stopRecording = useCallback(() => {
+        if (autoUploadAfterStopRef.current) {
+            autoUploadAfterStopRef.current = false;
+            await beginUpload(draft);
+            return;
+        }
+        setPhase('draft_review');
+    }, [beginUpload, diarize, mode, refreshDrafts, releaseWakeLock, stopMediaTracks, stopTimer, userKey]);
+
+    const stopRecording = useCallback((sendImmediately = false) => {
+        autoUploadAfterStopRef.current = sendImmediately;
         const recorder = mediaRecorderRef.current;
         if (!recorder) {
             return;
@@ -555,6 +599,7 @@ export function VoiceCaptureSheet({ open, onOpenChange, userKey, onNotice }: Voi
     const handleStartRecording = async () => {
         setErrorCode(null);
         setAutoPausedNotice(false);
+        setShortNotice(false);
         setCapture(null);
 
         if (
@@ -633,6 +678,8 @@ export function VoiceCaptureSheet({ open, onOpenChange, userKey, onNotice }: Voi
                     extension: chosen.extension,
                     startedAt: new Date().toISOString(),
                 };
+                activeMsRef.current = 0;
+                segmentStartMsRef.current = Date.now();
                 setElapsedSeconds(0);
                 setRecordedBytes(0);
                 setWaveformPeaks([]);
@@ -664,6 +711,10 @@ export function VoiceCaptureSheet({ open, onOpenChange, userKey, onNotice }: Voi
     const handlePauseRecording = () => {
         const recorder = mediaRecorderRef.current;
         if (recorder && recorder.state === 'recording' && typeof recorder.pause === 'function') {
+            if (segmentStartMsRef.current !== null) {
+                activeMsRef.current += Date.now() - segmentStartMsRef.current;
+                segmentStartMsRef.current = null;
+            }
             recorder.pause();
             stopTimer();
             stopAudioMeter(false);
@@ -675,6 +726,7 @@ export function VoiceCaptureSheet({ open, onOpenChange, userKey, onNotice }: Voi
     const handleResumeRecording = () => {
         const recorder = mediaRecorderRef.current;
         if (recorder && recorder.state === 'paused' && typeof recorder.resume === 'function') {
+            segmentStartMsRef.current = Date.now();
             recorder.resume();
             setAutoPausedNotice(false);
             setPhase('recording');
@@ -947,194 +999,110 @@ export function VoiceCaptureSheet({ open, onOpenChange, userKey, onNotice }: Voi
                     </div>
                 )}
 
-                {phase === 'idle' && (
-                    <div className="grid gap-5">
-                        {recoveredDrafts.length > 0 && (
-                            <section
-                                aria-label={t('recoveredHeading')}
-                                className="grid gap-2.5 rounded-2xl border border-accent/25 bg-accent/6 p-3.5"
-                            >
-                                <p className="text-xs font-medium text-accent">{t('recoveredHeading')}</p>
-                                {recoveredDrafts.map((draft) => (
-                                    <div key={draft.id} className="grid gap-2.5 rounded-xl bg-surface/80 p-3">
-                                        <div className="flex items-center justify-between gap-2 text-xs text-text-muted">
-                                            <span className="flex items-center gap-1.5 truncate font-medium text-text">
-                                                <FileAudio className="size-3.5 shrink-0 text-accent" aria-hidden />
-                                                <span className="truncate">{draft.filename}</span>
-                                            </span>
-                                            <span className="shrink-0 tabular-nums">
-                                                {draft.durationSeconds > 0
-                                                    ? `${formatClock(draft.durationSeconds)} · `
-                                                    : ''}
-                                                {formatMegabytes(draft.blob.size)}
-                                            </span>
-                                        </div>
-                                        <div className="flex flex-wrap items-center gap-1.5">
-                                            <Button size="sm" onClick={() => void handleUploadDraftClick(draft)}>
-                                                <Upload className="size-3.5" aria-hidden />
-                                                {t('uploadAndTranscribe')}
-                                            </Button>
-                                            <Button
-                                                size="sm"
-                                                variant="outline"
-                                                onClick={() => downloadVoiceDraft(draft)}
-                                            >
-                                                <Download className="size-3.5" aria-hidden />
-                                                {t('download')}
-                                            </Button>
-                                            <Button
-                                                size="sm"
-                                                variant="ghost"
-                                                onClick={() => void handleDiscardDraft(draft)}
-                                            >
-                                                <Trash2 className="size-3.5" aria-hidden />
-                                                {t('discard')}
-                                            </Button>
-                                        </div>
-                                    </div>
-                                ))}
-                            </section>
-                        )}
-
-                        <div className="flex flex-col items-center gap-2 text-center">
-                            <RadialVoiceMeter
-                                state="idle"
-                                levels={EMPTY_LEVELS}
-                                label={t('startRecording')}
-                                onPress={() => void handleStartRecording()}
-                            />
-                            <span className="-mt-2 text-sm font-medium text-text">{t('tapToRecord')}</span>
-                            <button
-                                type="button"
-                                onClick={() => fileInputRef.current?.click()}
-                                className="mt-1 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs text-text-muted transition-colors hover:bg-muted hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50"
-                            >
-                                <Upload className="size-3.5" aria-hidden />
-                                <span>{t('importAudio')}</span>
-                            </button>
-                        </div>
-
-                        <div className="grid justify-items-center gap-3 border-t border-border/70 pt-4">
-                            <Segmented
-                                label={t('modeLabel')}
-                                value={mode}
-                                options={modeOptions}
-                                onChange={(next) => {
-                                    setMode(next);
-                                    setDiarize(next === 'meeting');
-                                }}
-                                className="max-w-full overflow-x-auto justify-self-center"
-                            />
-                            {mode === 'meeting' && (
-                                <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-text-muted select-none hover:text-text">
-                                    <Checkbox
-                                        checked={diarize}
-                                        onCheckedChange={(checked) => setDiarize(checked === true)}
-                                    />
-                                    <span>{t('diarizeLabel')}</span>
-                                </label>
-                            )}
-                        </div>
-
-                        {limits && !limits.speech_configured && (
-                            <p className="text-center text-xs leading-relaxed text-text-muted">
-                                {t('speechUnconfigured')}
-                            </p>
-                        )}
-                    </div>
-                )}
-
-                {phase === 'starting' && (
-                    <div className="flex flex-col items-center gap-3 py-4 text-center">
-                        <RadialVoiceMeter
-                            state="starting"
-                            levels={EMPTY_LEVELS}
-                            label={t('preparingMic')}
-                            onPress={() => undefined}
-                        />
-                        <span className="-mt-2 text-sm font-medium text-text-muted">{t('preparingMic')}</span>
-                    </div>
-                )}
-
-                {(phase === 'recording' || phase === 'paused') && (
-                    <div className="flex flex-col items-center gap-3 py-1 text-center">
-                        <span
-                            aria-live="polite"
-                            className="inline-flex items-center gap-2 rounded-full bg-[var(--voice-rec)]/12 px-3 py-1 text-xs font-medium text-[var(--voice-rec-hi)] ring-1 ring-[var(--voice-rec)]/25"
-                        >
-                            <span
-                                aria-hidden
-                                className={
-                                    phase === 'recording'
-                                        ? 'size-2 animate-pulse rounded-full bg-[var(--voice-rec-hi)]'
-                                        : 'size-2 rounded-full bg-[var(--voice-rec-hi)]/45'
-                                }
-                            />
-                            <span>{phase === 'recording' ? t('listening') : t('paused')}</span>
-                        </span>
-
-                        <RadialVoiceMeter
-                            state={phase}
-                            levels={audioLevels}
-                            label={t('stop')}
-                            onPress={stopRecording}
-                        />
-
-                        <div className="-mt-2 grid justify-items-center gap-1.5">
-                            <div className="rounded-full bg-surface-raised/80 px-5 py-1.5 text-3xl font-bold tracking-tight text-[var(--voice-rec-hi)] tabular-nums ring-1 ring-border/70">
-                                {formatClock(elapsedSeconds)}
-                            </div>
-                            <span className="text-xs font-medium text-text-muted">
-                                {phase === 'recording' ? t('tapToStop') : t('paused')}
-                            </span>
-                        </div>
-
-                        {(elapsedSeconds >= stopSeconds - 60 || recordedBytes >= stopBytes * 0.85) && (
-                            <p className="text-xs text-text-muted tabular-nums">
-                                {formatClock(stopSeconds - elapsedSeconds)} · {formatMegabytes(recordedBytes)} /{' '}
-                                {formatMegabytes(stopBytes)}
-                            </p>
-                        )}
-
-                        {autoPausedNotice && <p className="text-xs text-text-muted">{t('autoPausedHint')}</p>}
-
-                        {confirmDiscard ? (
-                            <div className="flex w-full items-center justify-between gap-2 rounded-xl border border-danger/30 bg-danger/8 px-3.5 py-2.5 text-xs">
-                                <span className="text-start font-medium text-danger">{t('discardPrompt')}</span>
-                                <div className="flex shrink-0 items-center gap-1.5">
-                                    <Button
-                                        type="button"
-                                        variant="secondary"
-                                        size="sm"
-                                        onClick={() => setConfirmDiscard(false)}
-                                    >
-                                        {t('keepRecording')}
+                {phase === 'idle' && recoveredDrafts.length > 0 && (
+                    <section
+                        aria-label={t('recoveredHeading')}
+                        className="grid gap-2.5 rounded-2xl border border-accent/25 bg-accent/6 p-3.5"
+                    >
+                        <p className="text-xs font-medium text-accent">{t('recoveredHeading')}</p>
+                        {recoveredDrafts.map((draft) => (
+                            <div key={draft.id} className="grid gap-2.5 rounded-xl bg-surface/80 p-3">
+                                <div className="flex items-center justify-between gap-2 text-xs text-text-muted">
+                                    <span className="flex items-center gap-1.5 truncate font-medium text-text">
+                                        <FileAudio className="size-3.5 shrink-0 text-accent" aria-hidden />
+                                        <span className="truncate">{draft.filename}</span>
+                                    </span>
+                                    <span className="shrink-0 tabular-nums">
+                                        {draft.durationSeconds > 0 ? `${formatClock(draft.durationSeconds)} · ` : ''}
+                                        {formatMegabytes(draft.blob.size)}
+                                    </span>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                    <Button size="sm" onClick={() => void handleUploadDraftClick(draft)}>
+                                        <Upload className="size-3.5" aria-hidden />
+                                        {t('uploadAndTranscribe')}
                                     </Button>
-                                    <Button type="button" variant="outline" size="sm" onClick={handleCancelRecording}>
+                                    <Button size="sm" variant="outline" onClick={() => downloadVoiceDraft(draft)}>
+                                        <Download className="size-3.5" aria-hidden />
+                                        {t('download')}
+                                    </Button>
+                                    <Button size="sm" variant="ghost" onClick={() => void handleDiscardDraft(draft)}>
+                                        <Trash2 className="size-3.5" aria-hidden />
                                         {t('discard')}
                                     </Button>
                                 </div>
                             </div>
-                        ) : (
-                            <div className="grid w-full grid-cols-2 gap-2.5 pt-2">
-                                {phase === 'recording' ? (
-                                    <Button type="button" variant="secondary" onClick={handlePauseRecording}>
-                                        <Pause className="size-4" aria-hidden />
-                                        {t('pause')}
-                                    </Button>
-                                ) : (
-                                    <Button type="button" variant="secondary" onClick={handleResumeRecording}>
-                                        <Play className="size-4" aria-hidden />
-                                        {t('resume')}
-                                    </Button>
+                        ))}
+                    </section>
+                )}
+
+                {(phase === 'idle' || phase === 'starting' || phase === 'recording' || phase === 'paused') && (
+                    <VoiceWaveStage
+                        state={phase}
+                        clock={formatShortClock(phase === 'idle' || phase === 'starting' ? 0 : elapsedSeconds)}
+                        energy={waveEnergy}
+                        phase={wavePhase}
+                        controls={
+                            <div className="grid justify-items-center gap-2.5">
+                                <Segmented
+                                    label={t('modeLabel')}
+                                    value={mode}
+                                    options={modeOptions}
+                                    onChange={(next) => {
+                                        setMode(next);
+                                        setDiarize(next === 'meeting');
+                                    }}
+                                    className="max-w-full overflow-x-auto justify-self-center"
+                                />
+                                {mode === 'meeting' && (
+                                    <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-text-muted select-none hover:text-text">
+                                        <Checkbox
+                                            checked={diarize}
+                                            onCheckedChange={(checked) => setDiarize(checked === true)}
+                                        />
+                                        <span>{t('diarizeLabel')}</span>
+                                    </label>
                                 )}
-                                <Button type="button" variant="outline" onClick={handleCancelRecording}>
-                                    <Trash2 className="size-4" aria-hidden />
-                                    {common('cancel')}
-                                </Button>
                             </div>
-                        )}
-                    </div>
+                        }
+                        hint={
+                            phase === 'idle'
+                                ? shortNotice
+                                    ? t('tooShort')
+                                    : limits && !limits.speech_configured
+                                      ? t('speechUnconfigured')
+                                      : null
+                                : autoPausedNotice
+                                  ? t('autoPausedHint')
+                                  : elapsedSeconds >= stopSeconds - 60 || recordedBytes >= stopBytes * 0.85
+                                    ? `${formatClock(stopSeconds - elapsedSeconds)} · ${formatMegabytes(recordedBytes)} / ${formatMegabytes(stopBytes)}`
+                                    : null
+                        }
+                        confirmDiscard={confirmDiscard}
+                        labels={{
+                            startRecording: t('startRecording'),
+                            preparingMic: t('preparingMic'),
+                            importAudio: t('importAudio'),
+                            listening: t('listening'),
+                            paused: t('paused'),
+                            pause: t('pause'),
+                            resume: t('resume'),
+                            delete: t('delete'),
+                            stop: t('stop'),
+                            send: t('send'),
+                            discardPrompt: t('discardPrompt'),
+                            keep: t('keepRecording'),
+                            discard: t('discard'),
+                        }}
+                        onStart={() => void handleStartRecording()}
+                        onImport={() => fileInputRef.current?.click()}
+                        onPause={handlePauseRecording}
+                        onResume={handleResumeRecording}
+                        onStop={() => stopRecording(false)}
+                        onSend={() => stopRecording(true)}
+                        onDelete={handleCancelRecording}
+                        onCancelDiscard={() => setConfirmDiscard(false)}
+                    />
                 )}
 
                 {phase === 'draft_review' && activeDraft && (
