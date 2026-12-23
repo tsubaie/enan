@@ -1,3 +1,4 @@
+pub mod agents;
 pub mod budget;
 pub mod capabilities;
 pub mod egress;

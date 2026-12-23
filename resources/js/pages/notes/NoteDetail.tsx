@@ -1,6 +1,6 @@
-import { Link, router } from '@inertiajs/react';
-import { Archive, ArchiveRestore, Download, FileText, CalendarDays, Landmark, Tags } from 'lucide-react';
-import { useRef } from 'react';
+import { Link, router, usePage } from '@inertiajs/react';
+import { Archive, ArchiveRestore, Download, FileText, CalendarDays, Landmark, Sparkles, Tags } from 'lucide-react';
+import { useCallback, useRef, useState } from 'react';
 import { useTranslations, useLocale } from 'use-intl';
 
 import { Avatar } from '@/components/Avatar';
@@ -8,6 +8,7 @@ import { useReturnTo } from '@/entity/adapter/useReturnTo';
 import { Button } from '@/components/Button';
 import { DatePicker } from '@/components/DatePicker';
 import { MarkdownField } from '@/components/markdown/MarkdownField';
+import { NoteImprovePanel } from '@/components/markdown/NoteImprovePanel';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/Menu';
 import { NoteWindow } from '@/components/NoteWindow';
 import { Property, PropertySheet } from '@/components/Property';
@@ -27,6 +28,7 @@ import type { CommitteeChoice } from '@/pages/committees/types';
 import { TemplateSelect, TypeSelect } from './pickers';
 import { templateBody } from './templates';
 import { type NotePatch, type NotePerson, type NoteRecord } from './types';
+import { useNoteImprove, type ImproveRequest } from './useNoteImprove';
 
 type Props = {
     note: NoteRecord;
@@ -45,6 +47,24 @@ const EXPORTS = [
     { format: 'pdf', name: 'PDF' },
     { format: 'docx', name: 'Microsoft Word' },
 ] as const;
+
+const IMPROVE_PRESETS: { key: string; request: ImproveRequest }[] = [
+    { key: 'aiPresetMinutes', request: { preset: 'minutes' } },
+    { key: 'aiPresetCleanUp', request: { preset: 'clean_up' } },
+    { key: 'aiPresetSummarize', request: { preset: 'summarize' } },
+    { key: 'aiPresetTranslateAr', request: { preset: 'translate', targetLocale: 'ar' } },
+    { key: 'aiPresetTranslateEn', request: { preset: 'translate', targetLocale: 'en' } },
+];
+
+function presetLabelKey(request: ImproveRequest | null): string {
+    if (!request) return 'aiImprove';
+    if (request.preset === 'minutes') return 'aiPresetMinutes';
+    if (request.preset === 'clean_up') return 'aiPresetCleanUp';
+    if (request.preset === 'summarize') return 'aiPresetSummarize';
+    if (request.targetLocale === 'ar') return 'aiPresetTranslateAr';
+    if (request.targetLocale === 'en') return 'aiPresetTranslateEn';
+    return 'aiPresetTranslate';
+}
 
 /** One write to a note outside its fields, at the revision on screen; a refusal is said in a toast. */
 function useNoteAction() {
@@ -86,6 +106,61 @@ export function NoteDetail({ note, today, tags, people, committees, attachable, 
     const [maximized, setMaximized] = useFocus('content');
     const deleted = note.deleted_at !== null;
     const lockedMeta = deleted || note.can_edit === false;
+    const aiEnabled = usePage().props.ai_enabled === true;
+    const flushRef = useRef<(() => string) | null>(null);
+    const [draftDirty, setDraftDirty] = useState(false);
+    const flushDraft = useCallback(() => flushRef.current?.() ?? null, []);
+    const improve = useNoteImprove(note, api, flushDraft, draftDirty);
+
+    const improveMenu = aiEnabled && !deleted && (
+        <Menu>
+            <MenuTrigger
+                render={
+                    <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-9 gap-1.5 px-2.5 text-sm"
+                        disabled={improve.streaming || improve.applying}
+                    />
+                }
+            >
+                <Sparkles className="size-4 text-accent" aria-hidden={true} />
+                {t('aiImprove')}
+            </MenuTrigger>
+            <MenuContent>
+                {IMPROVE_PRESETS.map(({ key, request }) => (
+                    <MenuItem key={key} onClick={() => improve.start(request)}>
+                        {t(key as never)}
+                    </MenuItem>
+                ))}
+            </MenuContent>
+        </Menu>
+    );
+
+    const improvePanel = improve.open && (
+        <NoteImprovePanel
+            presetLabel={t(presetLabelKey(improve.request) as never)}
+            destination={improve.destination}
+            original={improve.sourceContent}
+            proposed={improve.proposed}
+            onProposedChange={improve.onProposedChange}
+            streaming={improve.streaming}
+            complete={improve.complete}
+            stale={improve.stale}
+            error={improve.error}
+            applying={improve.applying}
+            mode={improve.mode}
+            onModeChange={improve.onModeChange}
+            participants={improve.participants}
+            participantsChecking={improve.participantsChecking}
+            confirmedParticipants={improve.confirmedParticipants}
+            onConfirmedParticipantsChange={improve.setConfirmedParticipants}
+            onApply={() => void improve.apply()}
+            onRegenerate={improve.regenerate}
+            onDiscard={improve.discard}
+        />
+    );
 
     return (
         <div className="grid min-w-0 gap-7">
@@ -137,78 +212,95 @@ export function NoteDetail({ note, today, tags, people, committees, attachable, 
             </fieldset>
             <RecordSection
                 title={t('content')}
-                // NOTES-B27: an empty note can still start from a template.
+                // NOTES-B27: an empty note can still start from a template; AI-B05: Improve menu when AI is enabled.
                 aside={
-                    !note.content &&
                     !deleted && (
-                        <span className="ms-auto">
-                            <TemplateSelect
-                                value=""
-                                size="sm"
-                                label={t('insertTemplate')}
-                                onChange={(id) => id && api.save({ content: templateBody(id, locale) })}
-                            />
+                        <span className="ms-auto flex items-center gap-1.5">
+                            {!note.content && (
+                                <TemplateSelect
+                                    value=""
+                                    size="sm"
+                                    label={t('insertTemplate')}
+                                    onChange={(id) => id && api.save({ content: templateBody(id, locale) })}
+                                />
+                            )}
+                            {(Boolean(note.content) || draftDirty) && improveMenu}
                         </span>
                     )
                 }
             >
+                {!maximized && improvePanel}
                 <NoteWindow title={note.title} maximized={maximized} onMaximizedChange={setMaximized}>
                     {(expanded) => (
-                        <MarkdownField
-                            value={note.content ?? ''}
-                            html={note.content_html}
-                            label={t('content')}
-                            placeholder={t('contentPlaceholder')}
-                            readOnly={deleted}
-                            toolbar={expanded}
-                            mentions={{
-                                people,
-                                add: lockedMeta
-                                    ? undefined
-                                    : (full_name) =>
-                                          write('post', `/notes/${note.id}/people`, { full_name })
-                                              // The next @ offers the person just added.
-                                              .then(() => router.reload({ only: ['people'] }))
-                                              .catch((error: unknown) => {
-                                                  notice(common('error'));
+                        <>
+                            {expanded && improvePanel && <div className="p-4 pb-0">{improvePanel}</div>}
+                            <MarkdownField
+                                value={note.content ?? ''}
+                                html={note.content_html}
+                                label={t('content')}
+                                placeholder={t('contentPlaceholder')}
+                                readOnly={deleted}
+                                toolbar={expanded}
+                                flushRef={flushRef}
+                                onDirtyChange={setDraftDirty}
+                                mentions={{
+                                    people,
+                                    add: lockedMeta
+                                        ? undefined
+                                        : (full_name) =>
+                                              write('post', `/notes/${note.id}/people`, { full_name })
+                                                  // The next @ offers the person just added.
+                                                  .then(() => router.reload({ only: ['people'] }))
+                                                  .catch((error: unknown) => {
+                                                      notice(common('error'));
 
-                                                  throw error;
-                                              }),
-                            }}
-                            toolbarEnd={
-                                <Menu>
-                                    <MenuTrigger
-                                        render={
-                                            <Button variant="ghost" size="sm" className="h-10 gap-2 px-3 text-sm" />
-                                        }
-                                    >
-                                        <Download className="size-4.5" aria-hidden={true} />
-                                        {t('export')}
-                                    </MenuTrigger>
-                                    <MenuContent>
-                                        {EXPORTS.map(({ format, name }) => (
-                                            <MenuItem
-                                                key={format}
-                                                // NOTES-B29: the file holds what is on screen, so it waits for the save.
-                                                onClick={() =>
-                                                    api.settled(() =>
-                                                        window.location.assign(`/notes/${note.id}/exports/${format}`),
-                                                    )
+                                                      throw error;
+                                                  }),
+                                }}
+                                toolbarEnd={
+                                    <div className="flex items-center gap-1">
+                                        {improveMenu}
+                                        <Menu>
+                                            <MenuTrigger
+                                                render={
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        className="h-10 gap-2 px-3 text-sm"
+                                                    />
                                                 }
                                             >
-                                                {name}
-                                            </MenuItem>
-                                        ))}
-                                    </MenuContent>
-                                </Menu>
-                            }
-                            save={(content) => api.save({ content })}
-                            toggle={(index) =>
-                                api.settled(() =>
-                                    act('patch', `/notes/${note.id}/checklist-items/${index}`, api.revision()),
-                                )
-                            }
-                        />
+                                                <Download className="size-4.5" aria-hidden={true} />
+                                                {t('export')}
+                                            </MenuTrigger>
+                                            <MenuContent>
+                                                {EXPORTS.map(({ format, name }) => (
+                                                    <MenuItem
+                                                        key={format}
+                                                        // NOTES-B29: the file holds what is on screen, so it waits for the save.
+                                                        onClick={() =>
+                                                            api.settled(() =>
+                                                                window.location.assign(
+                                                                    `/notes/${note.id}/exports/${format}`,
+                                                                ),
+                                                            )
+                                                        }
+                                                    >
+                                                        {name}
+                                                    </MenuItem>
+                                                ))}
+                                            </MenuContent>
+                                        </Menu>
+                                    </div>
+                                }
+                                save={(content) => api.save({ content })}
+                                toggle={(index) =>
+                                    api.settled(() =>
+                                        act('patch', `/notes/${note.id}/checklist-items/${index}`, api.revision()),
+                                    )
+                                }
+                            />
+                        </>
                     )}
                 </NoteWindow>
             </RecordSection>

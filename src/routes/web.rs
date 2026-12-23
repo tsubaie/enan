@@ -13,10 +13,11 @@ use crate::http::handlers::{
 use crate::http::handlers::{
     code_logins, comment_likes, comment_pins, comments, committee_decision_tasks, committee_decisions,
     committee_members, committee_orders, committee_restorations, committee_tasks, committees, home, locale,
-    login_codes, note_archives, note_bulk_archives, note_bulk_tags, note_checklist_items, note_deletions, note_exports,
-    note_people, note_restorations, note_tasks, notes, people, person_deletions, person_restorations, person_users,
-    search, sessions, task_closures, task_completions, task_deletions, task_groups, task_promotions, task_reopenings,
-    task_restorations, task_snoozes, task_subtask_orders, tasks,
+    login_codes, note_ai_improvement_previews, note_ai_improvements, note_archives, note_bulk_archives, note_bulk_tags,
+    note_checklist_items, note_deletions, note_exports, note_people, note_restorations, note_tasks, notes, people,
+    person_deletions, person_restorations, person_users, search, sessions, task_closures, task_completions,
+    task_deletions, task_groups, task_promotions, task_reopenings, task_restorations, task_snoozes,
+    task_subtask_orders, tasks,
 };
 use crate::http::handlers::{
     kpi_orders, kpi_readings, kpi_restorations, kpi_targets, kpis, notification_read_all, notification_reads,
@@ -163,6 +164,14 @@ pub fn routes(route: &mut Router) {
 
         route.middleware(ensure_ai_enabled).group(|route| {
             route.get("/ai/status", ai_status::show);
+            route
+                .post("/notes/{note}/ai/improvements", note_ai_improvements::store)
+                .middleware(Throttle::per_minute(15).bucket("ai-note-improve"));
+            route.put("/notes/{note}/ai/improvements", note_ai_improvements::update);
+            route.post(
+                "/notes/{note}/ai/improvement-previews",
+                note_ai_improvement_previews::store,
+            );
         });
 
         route.prefix("/admin").group(|route| {

@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { cn } from '@/lib/cn';
@@ -33,6 +33,10 @@ type Props = {
     toolbarEnd?: ReactNode;
     /** NOTES-B08: the people a typed `@` offers, and how a name that is not among them is added. */
     mentions?: Mentions | undefined;
+    /** AI-B05: lets the host flush an unsaved draft immediately before starting AI generation. */
+    flushRef?: RefObject<(() => string) | null>;
+    /** AI-B05: reports when local typing differs from the last saved note value. */
+    onDirtyChange?: (dirty: boolean) => void;
 };
 
 // Ported from Enan's MarkdownField. The content reads as formatted text; a click on it, or the
@@ -50,6 +54,8 @@ export function MarkdownField({
     toolbar = false,
     toolbarEnd,
     mentions,
+    flushRef,
+    onDirtyChange,
 }: Props) {
     const t = useTranslations('common');
     const names = mentions?.people.map((person) => person.full_name) ?? [];
@@ -82,6 +88,22 @@ export function MarkdownField({
             save(next || null);
         }
     });
+    const dirty = written !== value;
+
+    useEffect(() => {
+        if (!flushRef) return;
+        flushRef.current = () => {
+            commit();
+            return written;
+        };
+        return () => {
+            flushRef.current = null;
+        };
+    }, [flushRef, written]);
+
+    useEffect(() => {
+        onDirtyChange?.(dirty);
+    }, [dirty, onDirtyChange]);
     const moved = editing && written !== sent.at(-1);
 
     // The clock starts when the draft first differs, and typing does not restart it.

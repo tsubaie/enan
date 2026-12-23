@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { ToastHost } from '@/components/Toast';
 import { renderWithMessages } from '@/testing/render';
 
+let pageProps: Record<string, unknown> = {};
+
 vi.mock('@inertiajs/react', async () => ({
     Form: (await import('@/testing/inertia')).Form,
     Link: ({ href, children, ...rest }: { href: string; children?: React.ReactNode }) => (
@@ -12,7 +14,7 @@ vi.mock('@inertiajs/react', async () => ({
         </a>
     ),
     router: { reload: vi.fn() },
-    usePage: () => ({ props: {} }),
+    usePage: () => ({ props: pageProps }),
 }));
 
 vi.mock('@/entity/adapter/useAction', () => ({
@@ -29,7 +31,10 @@ vi.mock('@/entity/adapter/useFocus', () => ({
 import { NoteDetail } from './NoteDetail';
 import type { NoteRecord } from './types';
 
-afterEach(cleanup);
+afterEach(() => {
+    pageProps = {};
+    cleanup();
+});
 
 globalThis.ResizeObserver ??= class {
     observe() {}
@@ -84,5 +89,38 @@ describe('NoteDetail', () => {
         const content = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Content' });
         expect(content.disabled).toBe(false);
         expect(content.readOnly).toBe(false);
+        // AI-B01: Improve menu stays hidden while ai_enabled is false.
+        expect(screen.queryByRole('button', { name: 'Improve with AI' })).toBeNull();
+    });
+
+    it('AI-B01 AI-B05: shows Improve with AI when ai_enabled is true and flushes unsaved typing before starting', () => {
+        pageProps = { ai_enabled: true };
+        const save = vi.fn();
+        const settled = vi.fn();
+
+        renderWithMessages(
+            <ToastHost label="Notices" closeLabel="Close">
+                <NoteDetail
+                    note={{ ...note, can_edit: true }}
+                    today="2026-12-05"
+                    tags={['board']}
+                    people={[]}
+                    committees={[]}
+                    api={{ save, errors: {}, close: () => {}, settled, revision: () => 2 }}
+                />
+            </ToastHost>,
+        );
+
+        // Type locally within the 5-second NOTES-B24 autosave window.
+        fireEvent.click(screen.getByText('Initial body @Noura'));
+        const content = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Content' });
+        fireEvent.change(content, { target: { value: 'Initial body @Noura\n- Unsaved bullet' } });
+
+        // Open Improve menu and trigger Format as meeting minutes.
+        fireEvent.click(screen.getByRole('button', { name: 'Improve with AI' }));
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Format as meeting minutes' }));
+
+        expect(save).toHaveBeenCalledWith({ content: 'Initial body @Noura\n- Unsaved bullet' });
+        expect(settled).toHaveBeenCalledTimes(1);
     });
 });
