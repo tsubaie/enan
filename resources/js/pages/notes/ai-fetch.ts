@@ -1,7 +1,6 @@
-export function readXsrfToken(): string | null {
-    const match = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/u);
-    return match ? decodeURIComponent(match[1]) : null;
-}
+import { readXsrfToken } from '@/lib/xsrf';
+
+export { readXsrfToken };
 
 export function jsonHeaders(): Record<string, string> {
     const headers: Record<string, string> = {

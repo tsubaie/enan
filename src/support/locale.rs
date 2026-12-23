@@ -1,8 +1,11 @@
 use std::sync::LazyLock;
 
+use laravel::context;
 use laravel::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+
+use crate::support::settings::AI_ENABLED;
 
 static ENGLISH: LazyLock<Value> = LazyLock::new(|| load(include_str!("../../resources/lang/en.json")));
 static ARABIC: LazyLock<Value> = LazyLock::new(|| load(include_str!("../../resources/lang/ar.json")));
@@ -44,10 +47,20 @@ impl Locale {
         let live = self.live_catalog();
         let catalog = live.as_ref().unwrap_or_else(|| self.catalog());
 
-        let picked: Map<String, Value> = sections
+        let mut picked: Map<String, Value> = sections
             .iter()
             .filter_map(|section| Some(((*section).to_owned(), catalog.get(section)?.clone())))
             .collect();
+
+        // VOICE-B01, AI-B01: the voice capture sheet lives in AppShell across every page,
+        // so include its messages whenever `common` is requested and AI is enabled.
+        if sections.contains(&"common")
+            && !picked.contains_key("voice")
+            && context::get_hidden::<bool>(AI_ENABLED).unwrap_or(false)
+            && let Some(voice) = catalog.get("voice")
+        {
+            picked.insert("voice".to_owned(), voice.clone());
+        }
 
         Value::Object(picked)
     }

@@ -6,6 +6,7 @@ import {
     UserPlus,
     ClockAlert,
     ListChecks,
+    Mic,
     Plus,
     Target,
     UsersRound,
@@ -15,6 +16,7 @@ import { useFormatter, useLocale, useTranslations } from 'use-intl';
 
 import { buttonClass } from '@/components/Button';
 import { AppShell } from '@/layouts/AppShell';
+import { useVoiceCapture } from '@/layouts/voice-capture';
 import { cn } from '@/lib/cn';
 import { atUtc } from '@/lib/days';
 import { useCount } from '@/lib/format';
@@ -50,6 +52,7 @@ export default function Home({ today, home: summary }: Props) {
     const count = useCount();
     const locale = useLocale();
     const name = usePage<SharedProps>().props.user?.name.trim();
+    const voice = useVoiceCapture();
     const [selected, select] = useState<Focus | null>(null);
     const [filtered, setFiltered] = useState(false);
     const focus =
@@ -97,10 +100,23 @@ export default function Home({ today, home: summary }: Props) {
                     <h1 className="home-headline text-2xl leading-relaxed font-semibold wrap-anywhere sm:text-3xl sm:leading-relaxed">
                         {name ? t(greeting, { name }) : t('title')}
                     </h1>
-                    <Link href={links.addTask} className={cn(buttonClass(), 'h-[46px] px-3 sm:px-5 rtl:text-nav')}>
-                        <Plus aria-hidden className="size-[18px]" />
-                        {t('addTask')}
-                    </Link>
+                    <div className="flex items-center gap-2">
+                        {voice?.enabled && (
+                            <button
+                                type="button"
+                                onClick={() => voice.open()}
+                                aria-label={t('recordVoice')}
+                                className={cn(buttonClass('outline'), 'h-[46px] px-3 sm:px-4 rtl:text-nav')}
+                            >
+                                <Mic aria-hidden className="size-[18px] text-accent" />
+                                <span className="hidden sm:inline">{t('recordVoice')}</span>
+                            </button>
+                        )}
+                        <Link href={links.addTask} className={cn(buttonClass(), 'h-[46px] px-3 sm:px-5 rtl:text-nav')}>
+                            <Plus aria-hidden className="size-[18px]" />
+                            {t('addTask')}
+                        </Link>
+                    </div>
                     <p className="col-span-2 text-base leading-relaxed text-text-muted rtl:text-[17px]">
                         {highlights.length ? t('summary', { items: list.format(highlights) }) : t('headline_clear')}
                     </p>

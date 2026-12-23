@@ -12,6 +12,7 @@ import {
     ListTodo,
     LogOut,
     type LucideIcon,
+    Mic,
     NotebookPen,
     Search,
     Settings,
@@ -41,6 +42,7 @@ import type { SharedProps } from '@/types/shared';
 
 import { PageSkeleton, useArriving } from './PageSkeleton';
 import { SearchPaletteProvider, useGlobalSearch } from './search-palette';
+import { VoiceCaptureProvider, useVoiceCapture } from './voice-capture';
 
 type Destination = {
     href: string;
@@ -107,7 +109,7 @@ export function ShellTitle({ children, after }: { children: ReactNode; after?: R
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
-    const { locale, dir, messages, numerals, user } = usePage<SharedProps>().props;
+    const { locale, dir, messages, numerals, user, ai_enabled } = usePage<SharedProps>().props;
 
     const [title, setTitle] = useState<HTMLElement | null>(null);
     const pagePoll = useRef<PollExtras | null>(null);
@@ -118,25 +120,30 @@ export function AppShell({ children }: { children: ReactNode }) {
     return (
         <IntlProvider locale={intlLocale(locale, numerals)} messages={messages} timeZone="UTC">
             <SearchPaletteProvider enabled={user !== null} userKey={user?.email ?? null}>
-                <div className="flex h-dvh flex-col overflow-hidden bg-bg lg:flex-row">
-                    <DesktopNavigation />
-                    <div className="app-canvas flex min-h-0 min-w-0 flex-1 flex-col bg-surface overflow-hidden">
-                        <Header title={setTitle} />
-                        <main
-                            id="content"
-                            className="min-h-0 min-w-0 flex-1 overflow-y-auto pb-[var(--mobile-nav-clear)] lg:pb-0"
-                        >
-                            <PollSlot value={pagePoll}>
-                                <TitleSlot value={title}>
-                                    <Toasts>
-                                        <Arriving>{children}</Arriving>
-                                    </Toasts>
-                                </TitleSlot>
-                            </PollSlot>
-                        </main>
+                <VoiceCaptureProvider
+                    enabled={user !== null && ai_enabled === true}
+                    userKey={user?.id ?? user?.email ?? null}
+                >
+                    <div className="flex h-dvh flex-col overflow-hidden bg-bg lg:flex-row">
+                        <DesktopNavigation />
+                        <div className="app-canvas flex min-h-0 min-w-0 flex-1 flex-col bg-surface overflow-hidden">
+                            <Header title={setTitle} />
+                            <main
+                                id="content"
+                                className="min-h-0 min-w-0 flex-1 overflow-y-auto pb-[var(--mobile-nav-clear)] lg:pb-0"
+                            >
+                                <PollSlot value={pagePoll}>
+                                    <TitleSlot value={title}>
+                                        <Toasts>
+                                            <Arriving>{children}</Arriving>
+                                        </Toasts>
+                                    </TitleSlot>
+                                </PollSlot>
+                            </main>
+                        </div>
+                        <MobileNav />
                     </div>
-                    <MobileNav />
-                </div>
+                </VoiceCaptureProvider>
             </SearchPaletteProvider>
         </IntlProvider>
     );
@@ -478,6 +485,7 @@ function Header({ title }: { title: (slot: HTMLElement | null) => void }) {
             {user && (
                 <>
                     <div className="ms-auto flex shrink-0 items-center gap-1 sm:gap-2">
+                        <VoiceCaptureLauncher />
                         <SearchLauncher />
                         <NotificationBell />
                         <span aria-hidden className="mx-1 h-5 w-px bg-border" />
@@ -491,6 +499,28 @@ function Header({ title }: { title: (slot: HTMLElement | null) => void }) {
 
 function isMacPlatform() {
     return typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform);
+}
+
+// VOICE-B01, AI-B01: header microphone trigger shown only while workspace AI is enabled.
+function VoiceCaptureLauncher() {
+    const t = useTranslations('common');
+    const voice = useVoiceCapture();
+
+    if (!voice?.enabled) {
+        return null;
+    }
+
+    return (
+        <button
+            type="button"
+            aria-label={t('voiceCapture')}
+            title={t('voiceCapture')}
+            className="inline-flex size-11 shrink-0 items-center justify-center rounded-xl text-text-muted transition-colors duration-150 outline-none hover:bg-muted hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50"
+            onClick={() => voice.open()}
+        >
+            <Mic aria-hidden={true} className="size-[21px]" strokeWidth={1.8} />
+        </button>
+    );
 }
 
 // SEARCH-B11: a compact pill beside the bell (icon + label + shortcut hint on desktop, icon alone on

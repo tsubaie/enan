@@ -55,7 +55,7 @@ impl inertia::Middleware for HandleInertiaRequests {
             // ADMIN-B07: the workspace's name is a setting once an administrator saved one.
             name => setting(NAME, &laravel::config().app.name),
             user => user.as_ref().map(|user| serde_json::json!({
-                "name": user.name, "email": user.email, "can_administer": can_administer,
+                "id": user.id, "name": user.name, "email": user.email, "can_administer": can_administer,
                 // ADMIN-B58: an administrator sees in the sidebar that a new release waits.
                 "update_available": can_administer && actions::updater::announced(),
             })),

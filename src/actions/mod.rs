@@ -29,3 +29,5 @@ pub mod sign_in_methods;
 pub mod trash;
 pub mod updater;
 pub mod users;
+pub mod voice_captures;
+pub mod voice_uploads;

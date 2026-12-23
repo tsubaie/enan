@@ -91,6 +91,13 @@ pub mod updates;
 pub mod user_password_resets;
 pub mod user_people;
 pub mod users;
+pub mod voice_capture_audio;
+pub mod voice_capture_retries;
+pub mod voice_captures;
+pub mod voice_upload_chunks;
+pub mod voice_upload_commits;
+pub mod voice_upload_limits;
+pub mod voice_uploads;
 pub mod workspace_setup;
 
 pub mod account_connections;

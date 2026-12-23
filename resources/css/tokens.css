@@ -92,6 +92,11 @@
     --warning-soft: #f4e9cb;
     --danger: #b03a3a;
     --danger-soft: #f5e0de;
+    --voice-rec: #b88224;
+    --voice-rec-hi: #d49b35;
+    --voice-rec-crest: #e6b85c;
+    --voice-rec-deep: #7a5210;
+    --voice-rec-glow: rgb(184 130 36 / 0.18);
     --scrim: #1b1e1c99;
     --elevated: #fcfbf8;
     --canvas: var(--surface);
@@ -171,6 +176,11 @@
     --warning-soft: rgb(232 184 102 / 0.13);
     --danger: #f28b82;
     --danger-soft: rgb(242 139 130 / 0.12);
+    --voice-rec: #d4a13e;
+    --voice-rec-hi: #e2b75c;
+    --voice-rec-crest: #f2cf7e;
+    --voice-rec-deep: #5e3d0d;
+    --voice-rec-glow: rgb(226 183 92 / 0.18);
     --status-good: var(--success);
     --status-warn: #ffb020;
     --status-bad: var(--danger);

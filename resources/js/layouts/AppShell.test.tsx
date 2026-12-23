@@ -22,6 +22,10 @@ const poll = vi.hoisted(() => ({
     options: null as null | (() => PollOptions),
 }));
 
+const shellState = vi.hoisted(() => ({
+    aiEnabled: false,
+}));
+
 vi.mock('@/entity/adapter/useBreakpoint', () => ({ useBreakpoint: () => true }));
 
 vi.mock('@inertiajs/react', () => ({
@@ -44,6 +48,7 @@ vi.mock('@inertiajs/react', () => ({
             user: { name: 'Ali', email: 'ali@example.com', can_administer: false },
             theme: 'dark',
             wallpaper: 'none',
+            ai_enabled: shellState.aiEnabled,
             numerals: 'western',
             locale: 'en',
             dir: 'ltr',
@@ -61,6 +66,7 @@ afterEach(() => {
     cleanup();
     poll.interval = 0;
     poll.options = null;
+    shellState.aiEnabled = false;
     listeners.httpException.clear();
 });
 
@@ -170,4 +176,23 @@ it('shows a toast notice and cancels Inertia modal on CSRF token mismatch, ignor
     expect(csrfPrevent).toHaveBeenCalledTimes(1);
     const notices = screen.getByRole('region', { name: en.common.notices });
     expect(within(notices).getByText(en.errors.expired)).toBeTruthy();
+});
+
+it('AI-B01, VOICE-B01: hides the header voice capture button while AI is off and shows it when enabled', () => {
+    shellState.aiEnabled = false;
+    const view = render(
+        <AppShell>
+            <p>Home</p>
+        </AppShell>,
+    );
+    const bar = within(screen.getByRole('banner'));
+    expect(bar.queryByRole('button', { name: en.common.voiceCapture })).toBeNull();
+
+    shellState.aiEnabled = true;
+    view.rerender(
+        <AppShell>
+            <p>Home</p>
+        </AppShell>,
+    );
+    expect(bar.getByRole('button', { name: en.common.voiceCapture })).toBeTruthy();
 });

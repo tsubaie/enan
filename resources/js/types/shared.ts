@@ -6,11 +6,13 @@ import type { Notice } from '@/components/NotificationList';
 /** The props HandleInertiaRequests::share sends with every page. */
 export type SharedProps = {
     name: string;
-    user: { name: string; email: string; can_administer: boolean; update_available?: boolean } | null;
+    user: { id?: string; name: string; email: string; can_administer: boolean; update_available?: boolean } | null;
     /** ACCT-B04: the member's theme, dark until they choose. */
     theme: 'dark' | 'light';
     /** ADMIN-B42: the workspace's wallpaper. */
     wallpaper: string;
+    /** AI-B01: workspace AI master toggle; member AI/voice UI stays hidden while false. */
+    ai_enabled?: boolean;
     /** ADMIN-B07 / ACCT-B04: whether numbers render as Western (123) or Arabic-Indic (١٢٣). */
     numerals?: 'western' | 'arabic';
     locale: Language;

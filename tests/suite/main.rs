@@ -57,3 +57,4 @@ mod task_views;
 mod tasks;
 mod trash_purge;
 mod updater;
+mod voice_capture;
