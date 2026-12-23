@@ -44,37 +44,6 @@ pub struct ParticipantDiff {
     pub can_change_participants: bool,
 }
 
-impl ParticipantDiff {
-    pub fn has_changes(&self) -> bool {
-        !self.added.is_empty() || !self.removed.is_empty()
-    }
-}
-
-struct RawParticipantDiff {
-    added_ids: Vec<Uuid>,
-    removed_ids: Vec<Uuid>,
-    diff: ParticipantDiff,
-}
-
-impl RawParticipantDiff {
-    fn has_any_change(&self) -> bool {
-        !self.added_ids.is_empty() || !self.removed_ids.is_empty()
-    }
-}
-
-/// Combined Markdown body for Replace or Append, settled with Enan's Markdown rules.
-pub fn combine_content(existing: Option<&str>, mode: ApplyMode, proposed: &str) -> Option<String> {
-    let settled_proposed = markdown::settle(proposed)?;
-
-    match mode {
-        ApplyMode::Replace => Some(settled_proposed),
-        ApplyMode::Append => match existing.and_then(markdown::settle) {
-            Some(base) => markdown::settle(&format!("{}\n\n{}", base.trim_end(), settled_proposed)),
-            None => Some(settled_proposed),
-        },
-    }
-}
-
 /// Server-resolved `NOTES-B08` participant access changes plus safe HTML preview (AI-B05, AI-B06).
 #[derive(Debug, Serialize)]
 pub struct ImprovementPreview {
@@ -84,156 +53,15 @@ pub struct ImprovementPreview {
     pub content_html: String,
 }
 
-/// AI-B06: resolve participant changes on the server using the exact `NOTES-B08` mention parser
-/// and render sanitized reading-mode HTML for the proposed text.
-pub async fn participant_diff(
-    user: &User,
-    note: &Note,
-    mode: ApplyMode,
-    proposed: &str,
-) -> laravel::Result<ImprovementPreview> {
-    user.authorize(NotePolicy::update_content, note).await?;
-
-    let final_content = combine_content(note.content.as_deref(), mode, proposed);
-    let raw = compute_participant_diff(user, note, final_content.as_deref()).await?;
-    let content_html = render_preview_html(proposed).await?;
-
-    Ok(ImprovementPreview {
-        participants: raw.diff,
-        content_html,
-    })
-}
-
-async fn render_preview_html(text: &str) -> laravel::Result<String> {
-    if !text.contains('@') {
-        return Ok(markdown::render(text, &[]));
-    }
-
-    let targets = db::query!("SELECT id, full_name FROM people WHERE deleted_at IS NULL")
-        .select_as::<MentionTarget>()
-        .await?;
-    let ids = mentioned(text, &targets);
-    let names: Vec<&str> = targets
-        .iter()
-        .filter(|person| ids.contains(&person.id))
-        .map(|person| person.full_name.as_str())
-        .collect();
-
-    Ok(markdown::render(text, &names))
-}
-
-async fn compute_participant_diff(
-    user: &User,
-    note: &Note,
-    final_content: Option<&str>,
-) -> laravel::Result<RawParticipantDiff> {
-    let before_text = note.content.as_deref().unwrap_or_default();
-    let after_text = final_content.unwrap_or_default();
-    let can_change_participants = user.can(NotePolicy::update, note).await?;
-
-    if !before_text.contains('@') && !after_text.contains('@') {
-        return Ok(RawParticipantDiff {
-            added_ids: Vec::new(),
-            removed_ids: Vec::new(),
-            diff: ParticipantDiff {
-                added: Vec::new(),
-                removed: Vec::new(),
-                can_change_participants,
-            },
-        });
-    }
-
-    let targets = db::query!("SELECT id, full_name FROM people")
-        .select_as::<MentionTarget>()
-        .await?;
-
-    let before: BTreeSet<Uuid> = mentioned(before_text, &targets).into_iter().collect();
-    let after: BTreeSet<Uuid> = mentioned(after_text, &targets).into_iter().collect();
-
-    let added_ids: Vec<Uuid> = after.difference(&before).copied().collect();
-    let removed_ids: Vec<Uuid> = before.difference(&after).copied().collect();
-
-    if added_ids.is_empty() && removed_ids.is_empty() {
-        return Ok(RawParticipantDiff {
-            added_ids,
-            removed_ids,
-            diff: ParticipantDiff {
-                added: Vec::new(),
-                removed: Vec::new(),
-                can_change_participants,
-            },
-        });
-    }
-
-    let changed_ids: Vec<Uuid> = added_ids.iter().chain(&removed_ids).copied().collect();
-    let people = Person::query()
-        .filter(Person::id.is_in(&changed_ids) & Person::deleted_at.is_null())
-        .order_by(db::raw!("lower(full_name)"))
-        .order_by(Person::id)
-        .get()
-        .await?;
-
-    let added = people
-        .iter()
-        .filter(|person| added_ids.contains(&person.id))
-        .cloned()
-        .map(Assignee::from)
-        .collect();
-    let removed = people
-        .iter()
-        .filter(|person| removed_ids.contains(&person.id))
-        .cloned()
-        .map(Assignee::from)
-        .collect();
-
-    Ok(RawParticipantDiff {
-        added_ids,
-        removed_ids,
-        diff: ParticipantDiff {
-            added,
-            removed,
-            can_change_participants,
-        },
-    })
-}
-
-/// Ensures an aborted SSE stream (client disconnect or dropped future) always settles its budget hold.
-struct StreamSettlementGuard {
-    run_id: Uuid,
-    reserved_micros: u64,
-    settled: bool,
-    saw_delta: bool,
-    attempts: i32,
-}
-
-impl Drop for StreamSettlementGuard {
-    fn drop(&mut self) {
-        if self.settled {
-            return;
-        }
-        let run_id = self.run_id;
-        let held_micros = self.reserved_micros;
-        let saw_delta = self.saw_delta;
-        let attempts = self.attempts.max(1);
-
-        let _ = task::background(async move {
-            let settlement = if saw_delta {
-                Settlement::Uncertain {
-                    held_micros,
-                    attempts,
-                    error_code: "aborted",
-                }
-            } else {
-                Settlement::Cancelled { attempts }
-            };
-            let _ = budget::settle(run_id, settlement).await;
-            Ok(())
-        });
-    }
+pub struct ApplyImprovement {
+    pub revision: i64,
+    pub mode: ApplyMode,
+    pub content: String,
+    pub confirm_participant_changes: bool,
 }
 
 /// AI-B05, AI-B06: stream an editable note improvement bound to the note's current saved revision.
-pub async fn stream_improvement(
+pub async fn stream(
     user: &User,
     note: &Note,
     revision: i64,
@@ -264,8 +92,7 @@ pub async fn stream_improvement(
         Err(refusal) => invalid!(ai => refusal.code()),
     };
 
-    // Bounded worst-case cost across all planned attempts (primary + optional fallback).
-    // Arabic characters can average ~2 chars per token, so `chars / 2 + overhead` stays conservative.
+    // Bounded worst-case cost across all planned attempts (Arabic averages ~2 chars per token)...
     let estimated_input_tokens = (content.chars().count() as u64).div_ceil(2) + PROMPT_OVERHEAD_TOKENS;
     let max_cost_micros = attempts.iter().try_fold(0_u64, |sum, attempt| {
         capabilities::text_cost_micros(attempt.pricing, estimated_input_tokens, u64::from(MAX_OUTPUT_TOKENS))
@@ -335,40 +162,15 @@ pub async fn stream_improvement(
                 .timeout(60.seconds())
                 .stream();
 
-            let mut announced_start = false;
             let mut failed_reason: Option<&'static str> = None;
 
             while let Some(item) = stream.next().await {
                 match item {
-                    Ok(Event::StreamStart { .. }) => {
-                        if !announced_start {
-                            announced_start = true;
-                            let payload = json!({
-                                "revision": revision,
-                                "provider": attempt.provider.as_str(),
-                                "model": attempt.model,
-                                "destination_kind": attempt.endpoint.destination_kind(),
-                                "destination_label": attempt.endpoint.destination_label,
-                            });
-                            sse.send(SseEvent::new("stream_start", payload.to_string())).await?;
-                        }
-                    }
                     Ok(Event::TextDelta { delta, .. }) => {
-                        if !announced_start {
-                            announced_start = true;
-                            let payload = json!({
-                                "revision": revision,
-                                "provider": attempt.provider.as_str(),
-                                "model": attempt.model,
-                                "destination_kind": attempt.endpoint.destination_kind(),
-                                "destination_label": attempt.endpoint.destination_label,
-                            });
-                            sse.send(SseEvent::new("stream_start", payload.to_string())).await?;
-                        }
                         if !delta.is_empty() {
                             guard.saw_delta = true;
-                            let payload = json!({ "delta": delta });
-                            sse.send(SseEvent::new("text_delta", payload.to_string())).await?;
+                            sse.send(SseEvent::new("text_delta", Json(json!({ "delta": delta }))))
+                                .await?;
                         }
                     }
                     Ok(Event::Finished(response)) => {
@@ -392,38 +194,43 @@ pub async fn stream_improvement(
                         .await?;
                         guard.settled = true;
 
-                        let replace_diff = compute_participant_diff(
-                            &user_owned,
-                            &note_owned,
-                            combine_content(note_owned.content.as_deref(), ApplyMode::Replace, &response.output)
-                                .as_deref(),
-                        )
-                        .await?
-                        .diff;
-                        let append_diff = compute_participant_diff(
-                            &user_owned,
-                            &note_owned,
-                            combine_content(note_owned.content.as_deref(), ApplyMode::Append, &response.output)
-                                .as_deref(),
-                        )
-                        .await?
-                        .diff;
+                        let before_text = note_owned.content.as_deref().unwrap_or_default();
+                        let replace_content =
+                            combine_content(note_owned.content.as_deref(), ApplyMode::Replace, &response.output);
+                        let append_content =
+                            combine_content(note_owned.content.as_deref(), ApplyMode::Append, &response.output);
+                        let catalog = load_mention_catalog(&[before_text, &response.output]).await?;
+                        let can_change_participants = user_owned.can(NotePolicy::update, &note_owned).await?;
 
-                        let output_html = render_preview_html(&response.output).await?;
-                        let payload = json!({
-                            "output": response.output,
-                            "output_html": output_html,
-                            "revision": revision,
-                            "provider": attempt.provider.as_str(),
-                            "model": attempt.model,
-                            "destination_kind": attempt.endpoint.destination_kind(),
-                            "destination_label": attempt.endpoint.destination_label,
-                            "participants": {
-                                "replace": replace_diff,
-                                "append": append_diff,
-                            },
-                        });
-                        sse.send(SseEvent::new("finished", payload.to_string())).await?;
+                        let replace_diff = compute_participant_diff(
+                            can_change_participants,
+                            before_text,
+                            replace_content.as_deref().unwrap_or_default(),
+                            &catalog.all,
+                        )
+                        .await?;
+                        let append_diff = compute_participant_diff(
+                            can_change_participants,
+                            before_text,
+                            append_content.as_deref().unwrap_or_default(),
+                            &catalog.all,
+                        )
+                        .await?;
+
+                        let output_html = render_preview_html(&response.output, &catalog.live);
+                        sse.send(SseEvent::new(
+                            "finished",
+                            Json(json!({
+                                "output": response.output,
+                                "output_html": output_html,
+                                "revision": revision,
+                                "participants": {
+                                    "replace": replace_diff,
+                                    "append": append_diff,
+                                },
+                            })),
+                        ))
+                        .await?;
                         return Ok(());
                     }
                     Ok(_) => {}
@@ -434,7 +241,7 @@ pub async fn stream_improvement(
                 }
             }
 
-            // AI-B03: failover is allowed only before any token has reached the browser.
+            // AI-B03: failover is allowed only before any token has reached the browser...
             let reason = failed_reason.unwrap_or("provider_error");
             if !guard.saw_delta && !is_last {
                 tracing::warn!(
@@ -465,7 +272,7 @@ pub async fn stream_improvement(
             budget::settle(guard.run_id, settlement).await?;
             guard.settled = true;
 
-            // AI-B10: log only opaque metadata and safe error code, never note content or upstream bodies.
+            // AI-B10: log only opaque metadata and safe error code, never note content...
             tracing::warn!(
                 preset = preset.as_str(),
                 provider = attempt.provider.as_str(),
@@ -473,8 +280,8 @@ pub async fn stream_improvement(
                 "AI note improvement failed"
             );
 
-            let payload = json!({ "code": reason });
-            sse.send(SseEvent::new("error", payload.to_string())).await?;
+            sse.send(SseEvent::new("error", Json(json!({ "code": reason }))))
+                .await?;
             return Ok(());
         }
 
@@ -483,17 +290,29 @@ pub async fn stream_improvement(
     .without_end_event())
 }
 
-pub struct ApplyImprovement {
-    pub revision: i64,
-    pub mode: ApplyMode,
-    pub content: String,
-    pub confirm_participant_changes: bool,
+/// AI-B06: resolve participant changes on the server using the exact `NOTES-B08` mention parser
+/// and render sanitized reading-mode HTML for the proposed text.
+pub async fn preview(user: &User, note: &Note, mode: ApplyMode, proposed: &str) -> laravel::Result<ImprovementPreview> {
+    user.authorize(NotePolicy::update_content, note).await?;
+
+    let before_text = note.content.as_deref().unwrap_or_default();
+    let final_content = combine_content(note.content.as_deref(), mode, proposed);
+    let after_text = final_content.as_deref().unwrap_or_default();
+    let catalog = load_mention_catalog(&[before_text, after_text, proposed]).await?;
+    let can_change_participants = user.can(NotePolicy::update, note).await?;
+    let participants = compute_participant_diff(can_change_participants, before_text, after_text, &catalog.all).await?;
+    let content_html = render_preview_html(proposed, &catalog.live);
+
+    Ok(ImprovementPreview {
+        participants,
+        content_html,
+    })
 }
 
 /// AI-B05, AI-B06: apply an approved AI refinement against an unchanged note revision, enforcing
 /// `NOTES-B08` participant confirmation and content-only participant protection, and recording
 /// `audit_log.via = "AI"`.
-pub async fn apply_improvement(user: &User, note: &Note, input: ApplyImprovement) -> laravel::Result<i64> {
+pub async fn apply(user: &User, note: &Note, input: ApplyImprovement) -> laravel::Result<i64> {
     user.authorize(NotePolicy::update_content, note).await?;
 
     if note.deleted_at.is_some() {
@@ -510,12 +329,12 @@ pub async fn apply_improvement(user: &User, note: &Note, input: ApplyImprovement
         invalid!(content => "max_length");
     }
 
-    let raw = compute_participant_diff(user, note, Some(&final_content)).await?;
-    if raw.has_any_change() {
-        // AI-B06: content-only participants (`can_edit: false`) cannot change note participants through AI.
-        if !raw.diff.can_change_participants {
-            return Err(laravel::abort(403));
-        }
+    let before_text = note.content.as_deref().unwrap_or_default();
+    let catalog = load_mention_catalog(&[before_text, &final_content]).await?;
+    let (added_ids, removed_ids) = diff_mention_ids(before_text, &final_content, &catalog.all);
+    if !added_ids.is_empty() || !removed_ids.is_empty() {
+        // AI-B06: content-only participants cannot change note participants through AI...
+        user.authorize(NotePolicy::update, note).await?;
         if !input.confirm_participant_changes {
             invalid!(participants => "confirmation_required");
         }
@@ -537,4 +356,167 @@ pub async fn apply_improvement(user: &User, note: &Note, input: ApplyImprovement
         },
     )
     .await
+}
+
+#[derive(db::FromRow)]
+struct MentionRow {
+    id: Uuid,
+    full_name: String,
+    is_live: bool,
+}
+
+struct MentionCatalog {
+    all: Vec<MentionTarget>,
+    live: Vec<MentionTarget>,
+}
+
+fn combine_content(existing: Option<&str>, mode: ApplyMode, proposed: &str) -> Option<String> {
+    let settled_proposed = markdown::settle(proposed)?;
+
+    match mode {
+        ApplyMode::Replace => Some(settled_proposed),
+        ApplyMode::Append => match existing.and_then(markdown::settle) {
+            Some(base) => markdown::settle(&format!("{}\n\n{}", base.trim_end(), settled_proposed)),
+            None => Some(settled_proposed),
+        },
+    }
+}
+
+async fn load_mention_catalog(texts: &[&str]) -> laravel::Result<MentionCatalog> {
+    if !texts.iter().any(|text| text.contains('@')) {
+        return Ok(MentionCatalog {
+            all: Vec::new(),
+            live: Vec::new(),
+        });
+    }
+
+    let rows = db::query!("SELECT id, full_name, deleted_at IS NULL AS is_live FROM people")
+        .select_as::<MentionRow>()
+        .await?;
+
+    let mut all = Vec::with_capacity(rows.len());
+    let mut live = Vec::with_capacity(rows.len());
+    for row in rows {
+        if row.is_live {
+            live.push(MentionTarget {
+                id: row.id,
+                full_name: row.full_name.clone(),
+            });
+        }
+        all.push(MentionTarget {
+            id: row.id,
+            full_name: row.full_name,
+        });
+    }
+
+    Ok(MentionCatalog { all, live })
+}
+
+fn render_preview_html(text: &str, live: &[MentionTarget]) -> String {
+    if live.is_empty() || !text.contains('@') {
+        return markdown::render(text, &[]);
+    }
+
+    let ids = mentioned(text, live);
+    let names: Vec<&str> = live
+        .iter()
+        .filter(|person| ids.contains(&person.id))
+        .map(|person| person.full_name.as_str())
+        .collect();
+
+    markdown::render(text, &names)
+}
+
+fn diff_mention_ids(before_text: &str, after_text: &str, targets: &[MentionTarget]) -> (Vec<Uuid>, Vec<Uuid>) {
+    if targets.is_empty() || (!before_text.contains('@') && !after_text.contains('@')) {
+        return (Vec::new(), Vec::new());
+    }
+
+    let before: BTreeSet<Uuid> = mentioned(before_text, targets).into_iter().collect();
+    let after: BTreeSet<Uuid> = mentioned(after_text, targets).into_iter().collect();
+
+    (
+        after.difference(&before).copied().collect(),
+        before.difference(&after).copied().collect(),
+    )
+}
+
+async fn compute_participant_diff(
+    can_change_participants: bool,
+    before_text: &str,
+    after_text: &str,
+    targets: &[MentionTarget],
+) -> laravel::Result<ParticipantDiff> {
+    let (added_ids, removed_ids) = diff_mention_ids(before_text, after_text, targets);
+
+    if added_ids.is_empty() && removed_ids.is_empty() {
+        return Ok(ParticipantDiff {
+            added: Vec::new(),
+            removed: Vec::new(),
+            can_change_participants,
+        });
+    }
+
+    // Include trashed people matched under NOTES-I04 so the UI banner and server guard agree...
+    let changed_ids: Vec<Uuid> = added_ids.iter().chain(&removed_ids).copied().collect();
+    let people = Person::query()
+        .filter(Person::id.is_in(&changed_ids))
+        .order_by(db::raw!("lower(full_name)"))
+        .order_by(Person::id)
+        .get()
+        .await?;
+
+    let added = people
+        .iter()
+        .filter(|person| added_ids.contains(&person.id))
+        .cloned()
+        .map(Assignee::from)
+        .collect();
+    let removed = people
+        .iter()
+        .filter(|person| removed_ids.contains(&person.id))
+        .cloned()
+        .map(Assignee::from)
+        .collect();
+
+    Ok(ParticipantDiff {
+        added,
+        removed,
+        can_change_participants,
+    })
+}
+
+/// Ensures an aborted SSE stream (client disconnect or dropped future) always settles its budget hold.
+struct StreamSettlementGuard {
+    run_id: Uuid,
+    reserved_micros: u64,
+    settled: bool,
+    saw_delta: bool,
+    attempts: i32,
+}
+
+impl Drop for StreamSettlementGuard {
+    fn drop(&mut self) {
+        if self.settled {
+            return;
+        }
+        let run_id = self.run_id;
+        let held_micros = self.reserved_micros;
+        let saw_delta = self.saw_delta;
+        let attempts = self.attempts.max(1);
+
+        let _ = task::background(async move {
+            let settlement = if saw_delta {
+                Settlement::Uncertain {
+                    held_micros,
+                    attempts,
+                    error_code: "aborted",
+                }
+            } else {
+                Settlement::Cancelled { attempts }
+            };
+            let _ = budget::settle(run_id, settlement).await;
+            Ok(())
+        });
+    }
 }

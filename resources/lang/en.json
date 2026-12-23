@@ -1115,6 +1115,7 @@
         "aiParticipantConfirm": "Confirm these participant access changes",
         "aiParticipantForbidden": "Only the note creator can change who has access. Keep the original @mentions to apply.",
         "aiError_empty": "Write something in the note before using AI.",
+        "aiError_max_length": "The combined note would exceed the 50,000-character limit. Use Replace or shorten the text.",
         "aiError_conflict": "The note changed on the server. Regenerate from the latest version.",
         "aiError_trashed": "Restore this note from the trash before improving it.",
         "aiError_confirmation_required": "Confirm the participant access changes before applying.",

@@ -98,6 +98,7 @@ export function NoteImprovePanel({
         !stale &&
         !applying &&
         !participantsChecking &&
+        participants !== null &&
         proposed.trim().length > 0 &&
         !participantBlocked &&
         !needsParticipantConfirm;

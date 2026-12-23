@@ -167,7 +167,6 @@ async fn ai_b05_streaming_reserves_budget_applies_replace_and_append_with_ai_via
         .await;
     response.assert_ok();
     let body = response.text();
-    assert!(body.contains("event: stream_start"));
     assert!(body.contains("event: finished"));
     assert!(body.contains("output_html"));
     assert!(body.contains("Consider approving the budget next week."));
@@ -380,6 +379,100 @@ async fn ai_b06_participant_diff_longest_name_translation_confirmation_and_conte
     assert!(linked.contains(&ali_hassan.id));
     assert!(linked.contains(&sara.id));
     assert!(!linked.contains(&ali.id));
+
+    // NOTES-I04 + AI-B06: a trashed mentioned person stays surfaced in preview diffs so the UI
+    // confirmation banner and server guard always agree.
+    let trashed = Person::factory().named("Former Member").trashed().create().await?;
+    let trashed_note = create!(Note::factory().titled("Legacy").written("History with @Former Member") {
+        created_by: creator.id,
+        updated_by: creator.id,
+    })
+    .await?;
+    trashed_note.people().sync([trashed.id]).await?;
+
+    app.post(route!(note_ai_improvement_previews::store, &trashed_note)?)
+        .acting_as(&creator)
+        .json(json!({
+            "mode": "replace",
+            "content": "History without mentions"
+        }))
+        .await
+        .assert_ok()
+        .assert_json_path("removed.0.id", json!(trashed.id));
+
+    app.put(route!(note_ai_improvements::update, &trashed_note)?)
+        .acting_as(&creator)
+        .json(json!({
+            "revision": trashed_note.revision,
+            "mode": "replace",
+            "content": "History without mentions",
+            "confirm_participant_changes": false,
+        }))
+        .await
+        .assert_status(422);
+
+    app.put(route!(note_ai_improvements::update, &trashed_note)?)
+        .from("/")
+        .acting_as(&creator)
+        .json(json!({
+            "revision": trashed_note.revision,
+            "mode": "replace",
+            "content": "History without mentions",
+            "confirm_participant_changes": true,
+        }))
+        .await
+        .assert_redirect_back_without_errors();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn ai_b05_stream_error_settles_budget_and_append_enforces_max_length(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    configure_ai_text(&app, &admin).await?;
+
+    let long_body = "a".repeat(49_990);
+    let note = create!(Note::factory().titled("Long note") {
+        content: Some(long_body),
+        created_by: admin.id,
+        updated_by: admin.id,
+    })
+    .await?;
+
+    // Stream error before output emits a safe `event: error` and settles `ai_runs` as `failed`.
+    let fake_err = NoteImproverAgent::fake().prevent_stray_prompts();
+    let response = app
+        .post(route!(note_ai_improvements::store, &note)?)
+        .acting_as(&admin)
+        .json(json!({ "revision": note.revision, "preset": "summarize" }))
+        .await;
+    response.assert_ok();
+    let body = response.text();
+    assert!(body.contains("event: error"));
+    assert!(!body.contains("event: finished"));
+    drop(fake_err);
+
+    let failed_run = AiRun::query()
+        .filter(AiRun::capability.eq("note_improve") & AiRun::source_id.eq(note.id))
+        .order_by(AiRun::created_at.desc())
+        .first()
+        .await?
+        .expect("settled failed note_improve run");
+    assert_eq!(failed_run.status, AiRun::STATUS_FAILED);
+    assert!(failed_run.settled_at.is_some());
+
+    // Append that pushes the combined note over 50,000 characters is rejected cleanly.
+    app.put(route!(note_ai_improvements::update, &note)?)
+        .acting_as(&admin)
+        .json(json!({
+            "revision": note.revision,
+            "mode": "append",
+            "content": "b".repeat(50),
+        }))
+        .await
+        .assert_status(422)
+        .assert_json_path("errors.content.0", json!("max_length"));
+    assert_eq!(Note::find_or_fail(note.id).await?.revision, note.revision);
 
     Ok(())
 }

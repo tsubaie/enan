@@ -107,5 +107,10 @@ describe('NoteImprovePanel', () => {
         });
         expect(screen.getByText(/Only the note creator can change who has access/i)).toBeTruthy();
         expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Apply' }).disabled).toBe(true);
+        cleanup();
+
+        // Failed participant preview check (`participants: null`) also blocks Apply.
+        renderPanel({ participants: null });
+        expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Apply' }).disabled).toBe(true);
     });
 });

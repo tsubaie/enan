@@ -15,6 +15,9 @@ export type ImproveRequest = {
 };
 
 type Snapshot = {
+    sourceRevision: number;
+    sourceContent: string;
+    sourceHtml: string | null;
     output: string;
     outputHtml: string | null;
     participantsByMode: Record<ImproveApplyMode, ParticipantDiff>;
@@ -60,6 +63,16 @@ function jsonHeaders(): Record<string, string> {
         headers['X-XSRF-TOKEN'] = token;
     }
     return headers;
+}
+
+async function readErrorCode(response: Response): Promise<string | undefined> {
+    try {
+        const payload = (await response.json()) as { errors?: Record<string, string | string[]> };
+        const first = Object.values(payload.errors ?? {})[0];
+        return Array.isArray(first) ? first[0] : first;
+    } catch {
+        return undefined;
+    }
 }
 
 export function useNoteImprove(
@@ -138,6 +151,8 @@ export function useNoteImprove(
     const runStream = useCallback(
         async (nextRequest: ImproveRequest, revision: number, originalContent: string, originalHtml: string | null) => {
             abortRef.current?.abort();
+            previewAbortRef.current?.abort();
+            previewAbortRef.current = null;
             const controller = new AbortController();
             abortRef.current = controller;
 
@@ -149,6 +164,7 @@ export function useNoteImprove(
             setStreaming(true);
             setComplete(false);
             setError(null);
+            setParticipantsChecking(false);
             setConfirmedParticipants(false);
             editedRef.current = false;
             setProposed('');
@@ -159,6 +175,9 @@ export function useNoteImprove(
                 setError(message);
                 const previous = lastCompleteRef.current;
                 if (previous) {
+                    setSourceRevision(previous.sourceRevision);
+                    setSourceContent(previous.sourceContent);
+                    setSourceHtml(previous.sourceHtml);
                     setProposed(previous.output);
                     setProposedHtml(previous.outputHtml);
                     setParticipants(previous.participantsByMode[modeRef.current]);
@@ -185,15 +204,7 @@ export function useNoteImprove(
                 });
 
                 if (!response.ok) {
-                    let code: string | undefined;
-                    try {
-                        const payload = (await response.json()) as { errors?: Record<string, string | string[]> };
-                        const first = Object.values(payload.errors ?? {})[0];
-                        code = Array.isArray(first) ? first[0] : first;
-                    } catch {
-                        code = undefined;
-                    }
-                    restoreLastCompleteOnError(mapErrorCode(code));
+                    restoreLastCompleteOnError(mapErrorCode(await readErrorCode(response)));
                     return;
                 }
 
@@ -240,6 +251,9 @@ export function useNoteImprove(
                                 },
                             };
                             lastCompleteRef.current = {
+                                sourceRevision: revision,
+                                sourceContent: originalContent,
+                                sourceHtml: originalHtml,
                                 output,
                                 outputHtml,
                                 participantsByMode: byMode,
@@ -300,22 +314,28 @@ export function useNoteImprove(
         start(request);
     }, [request, start]);
 
-    const checkParticipants = useCallback(async (nextMode: ImproveApplyMode, nextContent: string) => {
-        previewAbortRef.current?.abort();
-        const controller = new AbortController();
-        previewAbortRef.current = controller;
-        setParticipantsChecking(true);
+    const checkParticipants = useCallback(
+        async (nextMode: ImproveApplyMode, nextContent: string) => {
+            previewAbortRef.current?.abort();
+            const controller = new AbortController();
+            previewAbortRef.current = controller;
+            setParticipantsChecking(true);
 
-        try {
-            const response = await fetch(`/notes/${noteRef.current.id}/ai/improvement-previews`, {
-                method: 'POST',
-                credentials: 'same-origin',
-                headers: jsonHeaders(),
-                body: JSON.stringify({ mode: nextMode, content: nextContent }),
-                signal: controller.signal,
-            });
-            if (response.ok) {
+            try {
+                const response = await fetch(`/notes/${noteRef.current.id}/ai/improvement-previews`, {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: jsonHeaders(),
+                    body: JSON.stringify({ mode: nextMode, content: nextContent }),
+                    signal: controller.signal,
+                });
+                if (!response.ok) {
+                    setParticipants(null);
+                    setError(mapErrorCode(await readErrorCode(response)));
+                    return;
+                }
                 const payload = (await response.json()) as ParticipantDiff & { content_html?: string };
+                setError(null);
                 setParticipants({
                     added: payload.added,
                     removed: payload.removed,
@@ -324,15 +344,18 @@ export function useNoteImprove(
                 if (typeof payload.content_html === 'string') {
                     setProposedHtml(payload.content_html);
                 }
+            } catch (err: unknown) {
+                if (err instanceof DOMException && err.name === 'AbortError') return;
+                setParticipants(null);
+                setError(t('aiImproveFailed'));
+            } finally {
+                if (previewAbortRef.current === controller) {
+                    setParticipantsChecking(false);
+                }
             }
-        } catch (err: unknown) {
-            if (err instanceof DOMException && err.name === 'AbortError') return;
-        } finally {
-            if (previewAbortRef.current === controller) {
-                setParticipantsChecking(false);
-            }
-        }
-    }, []);
+        },
+        [mapErrorCode, t],
+    );
 
     // Re-resolve `NOTES-B08` participants on the server whenever the user edits the proposed text.
     useEffect(() => {
@@ -344,24 +367,27 @@ export function useNoteImprove(
     }, [open, complete, mode, proposed, checkParticipants]);
 
     const handleProposedChange = useCallback((next: string) => {
+        previewAbortRef.current?.abort();
+        previewAbortRef.current = null;
         editedRef.current = true;
         setConfirmedParticipants(false);
         setProposedHtml(null);
+        setParticipantsChecking(true);
         setProposed(next);
     }, []);
 
-    const handleModeChange = useCallback(
-        (nextMode: ImproveApplyMode) => {
-            setMode(nextMode);
-            setConfirmedParticipants(false);
-            if (!editedRef.current && lastCompleteRef.current) {
-                setParticipants(lastCompleteRef.current.participantsByMode[nextMode]);
-            } else if (complete) {
-                void checkParticipants(nextMode, proposed);
-            }
-        },
-        [checkParticipants, complete, proposed],
-    );
+    const handleModeChange = useCallback((nextMode: ImproveApplyMode) => {
+        if (nextMode === modeRef.current) return;
+        setMode(nextMode);
+        setConfirmedParticipants(false);
+        if (!editedRef.current && lastCompleteRef.current) {
+            setParticipants(lastCompleteRef.current.participantsByMode[nextMode]);
+        } else if (editedRef.current) {
+            previewAbortRef.current?.abort();
+            previewAbortRef.current = null;
+            setParticipantsChecking(true);
+        }
+    }, []);
 
     const stale = open && sourceRevision !== null && (draftDirty || note.revision !== sourceRevision);
 

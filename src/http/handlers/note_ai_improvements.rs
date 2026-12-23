@@ -34,7 +34,7 @@ pub async fn store(
     note: Note,
     Valid(input): Valid<StreamNoteImprovement>,
 ) -> laravel::Result<EventStream> {
-    note_improvements::stream_improvement(&user, &note, input.revision, input.preset, input.target_locale).await
+    note_improvements::stream(&user, &note, input.revision, input.preset, input.target_locale).await
 }
 
 /// AI-B05, AI-B06: apply an approved note refinement with revision and `NOTES-B08` participant checks.
@@ -43,7 +43,7 @@ pub async fn update(
     note: Note,
     Valid(input): Valid<ApplyNoteImprovement>,
 ) -> laravel::Result<Redirect> {
-    note_improvements::apply_improvement(
+    note_improvements::apply(
         &user,
         &note,
         ApplyImprovement {

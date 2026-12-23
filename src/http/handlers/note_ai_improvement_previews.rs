@@ -19,8 +19,7 @@ pub async fn store(
     Valid(input): Valid<PreviewNoteImprovement>,
 ) -> laravel::Result<Json<ImprovementPreview>> {
     let preview =
-        note_improvements::participant_diff(&user, &note, input.mode, input.content.as_deref().unwrap_or_default())
-            .await?;
+        note_improvements::preview(&user, &note, input.mode, input.content.as_deref().unwrap_or_default()).await?;
 
     Ok(Json(preview))
 }
