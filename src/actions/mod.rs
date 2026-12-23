@@ -9,6 +9,7 @@ pub mod notes;
 pub mod notifications;
 pub mod objectives;
 pub mod people;
+pub mod proposals;
 pub mod search;
 pub mod tasks;
 

@@ -1,5 +1,5 @@
 import { AlertTriangle, BookOpen, Pencil, RotateCcw, Sparkles, X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { Button } from '../Button';
@@ -45,6 +45,7 @@ type Props = {
     onApply: () => void;
     onRegenerate: () => void;
     onDiscard: () => void;
+    extraAction?: ReactNode;
 };
 
 // Pure preview and review surface for AI note improvements (AI-B05, AI-B06, ADR 0085).
@@ -70,6 +71,7 @@ export function NoteImprovePanel({
     onApply,
     onRegenerate,
     onDiscard,
+    extraAction,
 }: Props) {
     const t = useTranslations('notes');
     const [tab, setTab] = useState<Tab>('proposed');
@@ -331,10 +333,19 @@ export function NoteImprovePanel({
             )}
 
             <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
-                <Button type="button" variant="ghost" size="sm" disabled={streaming || applying} onClick={onRegenerate}>
-                    <RotateCcw className="size-3.5" aria-hidden={true} />
-                    {t('aiRegenerate')}
-                </Button>
+                <div className="flex flex-wrap items-center gap-1.5">
+                    <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={streaming || applying}
+                        onClick={onRegenerate}
+                    >
+                        <RotateCcw className="size-3.5" aria-hidden={true} />
+                        {t('aiRegenerate')}
+                    </Button>
+                    {extraAction}
+                </div>
                 <div className="flex items-center gap-2">
                     <Button type="button" variant="ghost" size="sm" disabled={applying} onClick={onDiscard}>
                         {t('aiDiscard')}

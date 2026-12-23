@@ -1,0 +1,1650 @@
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+
+use laravel::ai::Agent;
+use laravel::auth::Authorizable;
+use laravel::context;
+use laravel::db::{self, Json};
+use laravel::model::create;
+use laravel::prelude::*;
+use laravel::str::Uuid;
+use laravel::time::Timestamp;
+use laravel::time::civil::Date;
+use laravel::validation::{Sometimes, invalid};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::actions::ai_settings;
+use crate::actions::audit;
+use crate::actions::committees::{self, DecisionWrite, NewCommitteeDecision};
+use crate::actions::notes::{self, EditNote, NewNote};
+use crate::actions::settings as settings_actions;
+use crate::actions::tasks::{self, NewTask};
+use crate::ai::agents::{NotePlanMode, NotePlanOutput, NotePlannerAgent, PlannedDecision, PlannedTag, PlannedTask};
+use crate::ai::budget::{self, ReservationRequest, Settlement};
+use crate::ai::capabilities;
+use crate::ai::providers;
+use crate::models::{
+    AiModality, AiProposal, AiProposalPolicy, Committee, CommitteeDecision, CommitteePolicy, CommitteeStatus,
+    DecisionStatus, Note, NotePolicy, Person, ProposalKind, ProposalStatus, ProposalWarning, Task, TaskPolicy,
+    TaskPriority, TaskStatus, User,
+};
+use crate::support::search::normalize;
+use crate::support::tasks::today;
+
+const MAX_OUTPUT_TOKENS: u32 = 4096;
+const PROMPT_OVERHEAD_TOKENS: u64 = 1200;
+const NOTE_TAG_LIMIT: usize = 5;
+const MAX_TAG_CHARS: usize = 50;
+const MAX_TITLE_CHARS: usize = 500;
+const MAX_BODY_CHARS: usize = 50_000;
+const DEFAULT_PROPOSAL_RETENTION_DAYS: i64 = 7;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct TaskProposalPayload {
+    pub title: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub owner_id: Option<Uuid>,
+    #[serde(default)]
+    pub owner_name: Option<String>,
+    #[serde(default)]
+    pub due_date: Option<String>,
+    #[serde(default)]
+    pub priority: Option<TaskPriority>,
+    #[serde(default)]
+    pub source_note_id: Option<Uuid>,
+    #[serde(default)]
+    pub committee_id: Option<Uuid>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DecisionProposalPayload {
+    pub committee_id: Uuid,
+    #[serde(default)]
+    pub committee_name: Option<String>,
+    pub title: String,
+    #[serde(default)]
+    pub rationale: Option<String>,
+    #[serde(default)]
+    pub decision_date: Option<String>,
+    #[serde(default)]
+    pub source_note_id: Option<Uuid>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct TagSuggestion {
+    pub name: String,
+    pub is_existing: bool,
+    pub selected: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct NoteTagsProposalPayload {
+    pub note_id: Uuid,
+    pub tags: Vec<TagSuggestion>,
+    #[serde(default)]
+    pub remaining_slots: usize,
+    #[serde(default)]
+    pub current_tag_count: usize,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CreateNoteProposalPayload {
+    pub title: String,
+    #[serde(default)]
+    pub content: Option<String>,
+    #[serde(default)]
+    pub note_date: Option<String>,
+    #[serde(default)]
+    pub committee_id: Option<Uuid>,
+}
+
+/// Serialized proposal card rendered by the pure Proposal Review UI (`AI-B07`).
+#[derive(Clone, Debug, Serialize)]
+pub struct ProposalCard {
+    pub id: Uuid,
+    pub run_id: Uuid,
+    pub generation: i32,
+    pub kind: ProposalKind,
+    pub status: ProposalStatus,
+    pub position: i32,
+    pub depends_on_id: Option<Uuid>,
+    pub payload: Value,
+    pub source_quote: Option<String>,
+    pub warnings: Vec<ProposalWarning>,
+    pub default_selected: bool,
+    pub result_entity_type: Option<String>,
+    pub result_entity_id: Option<Uuid>,
+}
+
+impl From<AiProposal> for ProposalCard {
+    fn from(proposal: AiProposal) -> Self {
+        let default_selected =
+            proposal.status == ProposalStatus::Pending && !has_blocking_warning(&proposal.warnings.0);
+        Self {
+            id: proposal.id,
+            run_id: proposal.run_id,
+            generation: proposal.generation,
+            kind: proposal.kind,
+            status: proposal.status,
+            position: proposal.position,
+            depends_on_id: proposal.depends_on_id,
+            payload: proposal.payload.0,
+            source_quote: proposal.source_quote,
+            warnings: proposal.warnings.0,
+            default_selected,
+            result_entity_type: proposal.result_entity_type,
+            result_entity_id: proposal.result_entity_id,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ProposalBatch {
+    pub run_id: Uuid,
+    pub generation: i32,
+    pub source_revision: Option<i64>,
+    pub proposals: Vec<ProposalCard>,
+}
+
+#[laravel::input]
+#[derive(Clone, Debug)]
+pub struct CommitItem {
+    #[validate(required)]
+    pub id: Uuid,
+    pub payload: Option<Value>,
+    pub source_revision: Option<i64>,
+}
+
+#[derive(Clone, Debug)]
+pub struct CommitInput {
+    pub run_id: Uuid,
+    pub items: Vec<CommitItem>,
+    pub unlink_orphaned_children: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct CommittedItem {
+    pub proposal_id: Uuid,
+    pub kind: ProposalKind,
+    pub entity_type: String,
+    pub entity_id: Uuid,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct CommitOutcome {
+    pub committed: Vec<CommittedItem>,
+    /// Updated note revisions after checkbox reconciliation or tag writes, so remaining
+    /// pending proposals in the same run stay actionable without a forced re-draft.
+    pub note_revisions: HashMap<Uuid, i64>,
+}
+
+/// AI-B06, AI-B07, AI-B08: generate grounded, reviewable task/decision/tag proposals for an editable note.
+pub async fn draft_for_note(
+    user: &User,
+    note: &Note,
+    revision: i64,
+    mode: NotePlanMode,
+) -> laravel::Result<ProposalBatch> {
+    // AI-B06: content-only editors cannot suggest tags or create linked tasks/decisions through AI.
+    user.authorize(NotePolicy::update, note).await?;
+
+    if note.deleted_at.is_some() {
+        invalid!(note => "trashed");
+    }
+    if note.revision != revision {
+        invalid!(revision => "conflict");
+    }
+
+    let content = note
+        .content
+        .as_deref()
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(str::to_owned);
+    let Some(content) = content else {
+        invalid!(content => "empty");
+    };
+
+    let attempts = match providers::plan_attempts(AiModality::Text, Some(user), None).await? {
+        Ok(attempts) => attempts,
+        Err(refusal) => invalid!(ai => refusal.code()),
+    };
+
+    let estimated_input_tokens = (content.chars().count() as u64).div_ceil(2) + PROMPT_OVERHEAD_TOKENS;
+    let max_cost_micros = attempts.iter().try_fold(0_u64, |sum, attempt| {
+        capabilities::text_cost_micros(attempt.pricing, estimated_input_tokens, u64::from(MAX_OUTPUT_TOKENS))
+            .map(|cost| sum.saturating_add(cost))
+    });
+
+    let generation = next_generation(user.id, AiProposal::SOURCE_NOTE, note.id).await?;
+    let primary = &attempts[0];
+    let reservation = match budget::reserve(ReservationRequest {
+        actor_id: Some(user.id),
+        capability: "note_plan".to_owned(),
+        source_type: Some(AiProposal::SOURCE_NOTE.to_owned()),
+        source_id: Some(note.id),
+        source_revision: Some(note.revision),
+        generation,
+        provider: primary.provider.as_str().to_owned(),
+        model: primary.model.clone(),
+        destination_kind: primary.endpoint.destination_kind().to_owned(),
+        destination_label: primary.endpoint.destination_label.clone(),
+        max_cost_micros,
+    })
+    .await?
+    {
+        Ok(reservation) => reservation,
+        Err(refusal) => invalid!(ai => refusal.code()),
+    };
+
+    let viewer = user.viewer_scope().await?;
+    let workspace_today = today()?;
+
+    let assignable_people = Person::query()
+        .filter(Person::assignable())
+        .order_by(Person::full_name)
+        .order_by(Person::id)
+        .get()
+        .await?;
+
+    let existing_tasks = note
+        .tasks()
+        .filter(Task::directly_visible_to(viewer))
+        .order_by(Task::created_at)
+        .order_by(Task::id)
+        .get()
+        .await?;
+
+    let workspace_tags: Vec<String> = notes::tags(viewer).await?.into_iter().map(|entry| entry.tag).collect();
+
+    let committee = match note.committee_id {
+        Some(committee_id) => {
+            Committee::query()
+                .filter(Committee::id.eq(committee_id) & Committee::live())
+                .filter(Committee::visible_to(viewer))
+                .first()
+                .await?
+        }
+        None => None,
+    };
+    let allow_decisions = match &committee {
+        Some(committee) => user.can(CommitteePolicy::update, committee).await?,
+        None => false,
+    };
+    let existing_decision_titles: Vec<String> = match (&committee, allow_decisions) {
+        (Some(committee), true) => {
+            CommitteeDecision::query()
+                .filter(CommitteeDecision::committee_id.eq(committee.id) & CommitteeDecision::live())
+                .order_by(CommitteeDecision::decision_date.desc())
+                .order_by(CommitteeDecision::id)
+                .pluck(CommitteeDecision::title)
+                .await?
+        }
+        _ => Vec::new(),
+    };
+
+    let mut plan_output: Option<NotePlanOutput> = None;
+    let total_attempts = attempts.len();
+
+    for (index, attempt) in attempts.into_iter().enumerate() {
+        let attempt_num = i32::try_from(index + 1).unwrap_or(i32::MAX);
+        let is_last = index + 1 == total_attempts;
+
+        let agent = NotePlannerAgent {
+            mode,
+            note_id: note.id,
+            viewer,
+            committee_id: committee.as_ref().map(|item| item.id),
+            committee_name: committee.as_ref().map(|item| item.name.clone()),
+            allow_decisions,
+            note_title: note.title.clone(),
+            note_date: note.note_date,
+            today: workspace_today,
+            existing_tags: note.tags.0.clone(),
+            workspace_tags: workspace_tags.clone(),
+            existing_task_titles: existing_tasks.iter().map(|task| task.title.clone()).collect(),
+            assignable_people: assignable_people
+                .iter()
+                .map(|person| (person.id, person.full_name.clone()))
+                .collect(),
+        };
+
+        match agent
+            .prompt(&content)
+            .provider(attempt.target.clone())
+            .model(attempt.model.as_str())
+            .max_tokens(MAX_OUTPUT_TOKENS)
+            .timeout(90.seconds())
+            .await
+        {
+            Ok(response) => {
+                let actual_micros = capabilities::text_cost_micros(
+                    attempt.pricing,
+                    response.usage.input_tokens,
+                    response.usage.output_tokens,
+                )
+                .unwrap_or(0);
+
+                budget::settle(
+                    reservation.run_id,
+                    Settlement::Completed {
+                        actual_micros,
+                        input_tokens: response.usage.input_tokens,
+                        output_tokens: response.usage.output_tokens,
+                        audio_seconds: 0,
+                        attempts: attempt_num,
+                    },
+                )
+                .await?;
+                plan_output = Some(response.output);
+                break;
+            }
+            Err(error) => {
+                let reason = providers::classify_provider_error(&error);
+                if !is_last {
+                    tracing::warn!(
+                        mode = mode.as_str(),
+                        provider = attempt.provider.as_str(),
+                        reason,
+                        "Primary AI note planner failed; trying fallback"
+                    );
+                    continue;
+                }
+
+                let settlement = if reason == "timeout" {
+                    Settlement::Uncertain {
+                        held_micros: reservation.reserved_micros,
+                        attempts: attempt_num,
+                        error_code: reason,
+                    }
+                } else {
+                    Settlement::Failed {
+                        actual_micros: 0,
+                        input_tokens: 0,
+                        output_tokens: 0,
+                        audio_seconds: 0,
+                        attempts: attempt_num,
+                        error_code: reason,
+                    }
+                };
+                budget::settle(reservation.run_id, settlement).await?;
+
+                tracing::warn!(
+                    mode = mode.as_str(),
+                    provider = attempt.provider.as_str(),
+                    reason,
+                    "AI note planner failed"
+                );
+                invalid!(ai => reason);
+            }
+        }
+    }
+
+    let output = plan_output.unwrap_or_default();
+    let active_committee_id = committee
+        .as_ref()
+        .filter(|item| item.status == CommitteeStatus::Active)
+        .map(|item| item.id);
+    let drafts = ground_note_plan(
+        note,
+        mode,
+        output,
+        &assignable_people,
+        &existing_tasks,
+        &workspace_tags,
+        active_committee_id,
+        committee.as_ref().filter(|_| allow_decisions),
+        &existing_decision_titles,
+    );
+
+    persist_generation(
+        user.id,
+        reservation.run_id,
+        AiProposal::SOURCE_NOTE,
+        note.id,
+        Some(note.revision),
+        generation,
+        drafts,
+    )
+    .await
+}
+
+/// Lists the caller's latest non-expired proposal batch for a note (`AI-B07`, `AI-B08`).
+pub async fn list_for_note(user: &User, note: &Note) -> laravel::Result<Option<ProposalBatch>> {
+    user.authorize(NotePolicy::view, note).await?;
+
+    let now: Timestamp = laravel::now().into();
+    let latest_run: Option<AiProposal> = AiProposal::query()
+        .filter(
+            AiProposal::for_source(user.id, AiProposal::SOURCE_NOTE, note.id)
+                & (AiProposal::status.eq(ProposalStatus::Pending) | AiProposal::status.eq(ProposalStatus::Approved)),
+        )
+        .order_by(AiProposal::generation.desc())
+        .order_by(AiProposal::created_at.desc())
+        .first()
+        .await?;
+
+    let Some(latest) = latest_run else {
+        return Ok(None);
+    };
+
+    let rows = AiProposal::query()
+        .filter(AiProposal::run_id.eq(latest.run_id) & AiProposal::owner_id.eq(user.id))
+        .order_by(AiProposal::position)
+        .order_by(AiProposal::id)
+        .get()
+        .await?;
+
+    let proposals: Vec<ProposalCard> = rows
+        .into_iter()
+        .filter(|proposal| match proposal.status {
+            ProposalStatus::Pending => !proposal.is_expired(now),
+            ProposalStatus::Approved => true,
+            _ => false,
+        })
+        .map(ProposalCard::from)
+        .collect();
+
+    if proposals.is_empty() {
+        return Ok(None);
+    }
+
+    Ok(Some(ProposalBatch {
+        run_id: latest.run_id,
+        generation: latest.generation,
+        source_revision: latest.source_revision,
+        proposals,
+    }))
+}
+
+/// Marks a pending proposal as dismissed (`AI-B08`). Never affects already-approved items.
+pub async fn dismiss(user: &User, proposal: &AiProposal) -> laravel::Result<()> {
+    user.authorize(AiProposalPolicy::update, proposal).await?;
+
+    match proposal.status {
+        ProposalStatus::Pending => {
+            AiProposal::query()
+                .filter(AiProposal::id.eq(proposal.id) & AiProposal::pending())
+                .update()
+                .status(ProposalStatus::Dismissed)
+                .await?;
+            Ok(())
+        }
+        ProposalStatus::Dismissed => Ok(()),
+        ProposalStatus::Approved => invalid!(proposal => "already_approved"),
+        ProposalStatus::Superseded | ProposalStatus::Expired => invalid!(proposal => "stale"),
+    }
+}
+
+/// AI-B08, AI-B09: lock selected proposals in consistent ID order, validate live policies,
+/// revisions, dependencies, and typed fields, commit atomically with `audit_log.via = "AI"`,
+/// and return deterministic IDs on idempotent replays.
+pub async fn commit(user: &User, input: CommitInput) -> laravel::Result<CommitOutcome> {
+    if !user.is_active {
+        return Err(laravel::abort(403));
+    }
+    if !ai_settings::enabled().await? || !providers::allows(user).await? {
+        return Err(laravel::abort(404));
+    }
+    if input.items.is_empty() {
+        invalid!(items => "required");
+    }
+
+    let mut requested_by_id: HashMap<Uuid, CommitItem> = HashMap::with_capacity(input.items.len());
+    for item in input.items {
+        if requested_by_id.insert(item.id, item).is_some() {
+            invalid!(items => "duplicate");
+        }
+    }
+
+    let mut sorted_ids: Vec<Uuid> = requested_by_id.keys().copied().collect();
+    sorted_ids.sort();
+
+    let run_id = input.run_id;
+    let unlink_orphaned_children = input.unlink_orphaned_children;
+
+    db::transaction(async |_| {
+        // Consistent lock ordering prevents deadlocks across concurrent two-tab approvals (AI-B09).
+        let locked_rows = AiProposal::query()
+            .filter(AiProposal::id.is_in(&sorted_ids))
+            .order_by(AiProposal::id)
+            .lock_for_update()
+            .get()
+            .await?;
+
+        if locked_rows.len() != sorted_ids.len() {
+            return Err(laravel::abort(404));
+        }
+
+        let mut selected: BTreeMap<Uuid, AiProposal> = BTreeMap::new();
+        for proposal in locked_rows {
+            if proposal.owner_id != user.id {
+                return Err(laravel::abort(404));
+            }
+            if proposal.run_id != run_id {
+                invalid!(run_id => "cross_run");
+            }
+            selected.insert(proposal.id, proposal);
+        }
+
+        let now: Timestamp = laravel::now().into();
+        let all_already_approved = selected
+            .values()
+            .all(|proposal| proposal.status == ProposalStatus::Approved && proposal.result_entity_id.is_some());
+
+        if all_already_approved {
+            return Ok(CommitOutcome {
+                committed: sorted_ids
+                    .iter()
+                    .map(|id| committed_from_approved(&selected[id]))
+                    .collect(),
+                note_revisions: HashMap::new(),
+            });
+        }
+
+        for proposal in selected.values() {
+            match proposal.status {
+                ProposalStatus::Pending => {
+                    if proposal.is_expired(now) {
+                        invalid!(proposal => "expired");
+                    }
+                }
+                ProposalStatus::Approved if proposal.result_entity_id.is_some() => {}
+                ProposalStatus::Superseded | ProposalStatus::Dismissed | ProposalStatus::Expired => {
+                    invalid!(proposal => "stale");
+                }
+                ProposalStatus::Approved => invalid!(proposal => "invalid_state"),
+            }
+        }
+
+        // Reject pending commits from runs superseded by a newer generation for the same source (AI-B08).
+        let mut checked_sources: HashSet<(String, Uuid, i32)> = HashSet::new();
+        for proposal in selected.values().filter(|item| item.status == ProposalStatus::Pending) {
+            if checked_sources.insert((proposal.source_type.clone(), proposal.source_id, proposal.generation)) {
+                let newer_exists = AiProposal::query()
+                    .filter(
+                        AiProposal::owner_id.eq(user.id)
+                            & AiProposal::source_type.eq(&proposal.source_type)
+                            & AiProposal::source_id.eq(proposal.source_id)
+                            & AiProposal::generation.gt(proposal.generation),
+                    )
+                    .exists()
+                    .await?;
+                if newer_exists {
+                    invalid!(run_id => "stale");
+                }
+            }
+        }
+
+        let run_proposals: HashMap<Uuid, AiProposal> = AiProposal::query()
+            .filter(AiProposal::run_id.eq(run_id) & AiProposal::owner_id.eq(user.id))
+            .get()
+            .await?
+            .into_iter()
+            .map(|proposal| (proposal.id, proposal))
+            .collect();
+
+        let pending_ids: Vec<Uuid> = sorted_ids
+            .iter()
+            .copied()
+            .filter(|id| selected[id].status == ProposalStatus::Pending)
+            .collect();
+        let execution_order =
+            order_with_dependencies(&pending_ids, &selected, &run_proposals, unlink_orphaned_children)?;
+
+        let mut results: HashMap<Uuid, CommittedItem> = HashMap::with_capacity(sorted_ids.len());
+        for proposal in selected.values().filter(|item| item.status == ProposalStatus::Approved) {
+            results.insert(proposal.id, committed_from_approved(proposal));
+        }
+
+        context::add_hidden(audit::VIA, "AI".to_owned());
+
+        let mut promoted_by_note: HashMap<Uuid, Vec<String>> = HashMap::new();
+
+        for proposal_id in execution_order {
+            let proposal = &selected[&proposal_id];
+            let override_item = &requested_by_id[&proposal_id];
+            let resolved_parent = resolve_parent_entity(proposal, &results, &run_proposals);
+
+            let (entity_type, entity_id, final_payload) =
+                execute_proposal(user, proposal, override_item, resolved_parent, unlink_orphaned_children).await?;
+
+            if proposal.kind == ProposalKind::CreateTask
+                && let Ok(task_payload) = serde_json::from_value::<TaskProposalPayload>(final_payload.clone())
+                && let Some(note_id) = task_payload.source_note_id
+            {
+                promoted_by_note.entry(note_id).or_default().push(task_payload.title);
+            }
+
+            AiProposal::query()
+                .filter(AiProposal::id.eq(proposal.id) & AiProposal::pending())
+                .update()
+                .status(ProposalStatus::Approved)
+                .payload(Json(final_payload))
+                .result_entity_type(entity_type)
+                .result_entity_id(entity_id)
+                .committed_at(now)
+                .await?;
+
+            results.insert(
+                proposal.id,
+                CommittedItem {
+                    proposal_id: proposal.id,
+                    kind: proposal.kind,
+                    entity_type: entity_type.to_owned(),
+                    entity_id,
+                },
+            );
+        }
+
+        // AI-B07 (NOTES-B09 + NOTES-B25): convert any matching open `- [ ]` checkbox in the source note
+        // to a plain bullet so the promoted linked task owns the single completion state.
+        let mut note_revisions: HashMap<Uuid, i64> = HashMap::new();
+        for (note_id, titles) in promoted_by_note {
+            if let Some(new_revision) = reconcile_note_checkboxes(user, note_id, &titles).await? {
+                note_revisions.insert(note_id, new_revision);
+                AiProposal::query()
+                    .filter(
+                        AiProposal::run_id.eq(run_id)
+                            & AiProposal::owner_id.eq(user.id)
+                            & AiProposal::source_type.eq(AiProposal::SOURCE_NOTE)
+                            & AiProposal::source_id.eq(note_id)
+                            & AiProposal::pending(),
+                    )
+                    .update()
+                    .source_revision(new_revision)
+                    .await?;
+            }
+        }
+
+        for item in results.values() {
+            if item.kind == ProposalKind::NoteTags
+                && let Some(note) = Note::find(item.entity_id).await?
+            {
+                note_revisions.insert(note.id, note.revision);
+            }
+        }
+
+        Ok(CommitOutcome {
+            committed: sorted_ids.iter().map(|id| results[id].clone()).collect(),
+            note_revisions,
+        })
+    })
+    .await
+}
+
+/// Persists a generation of proposals, superseding only prior `Pending` rows while preserving `Approved` ones (`AI-B08`).
+pub async fn persist_generation(
+    owner_id: Uuid,
+    run_id: Uuid,
+    source_type: &'static str,
+    source_id: Uuid,
+    source_revision: Option<i64>,
+    generation: i32,
+    drafts: Vec<DraftProposal>,
+) -> laravel::Result<ProposalBatch> {
+    let retention_days = settings_actions::whole("ai.transcript_retention_days")
+        .await
+        .ok()
+        .and_then(|days| i64::try_from(days).ok())
+        .unwrap_or(DEFAULT_PROPOSAL_RETENTION_DAYS)
+        .max(1);
+    let expires_at: Timestamp = laravel::now().plus(retention_days.days()).into();
+
+    db::transaction(async |_| {
+        let newer_exists = AiProposal::query()
+            .filter(AiProposal::for_source(owner_id, source_type, source_id) & AiProposal::generation.gt(generation))
+            .exists()
+            .await?;
+        if newer_exists {
+            invalid!(generation => "stale");
+        }
+
+        AiProposal::query()
+            .filter(
+                AiProposal::for_source(owner_id, source_type, source_id)
+                    & AiProposal::pending()
+                    & AiProposal::generation.lt(generation),
+            )
+            .update()
+            .status(ProposalStatus::Superseded)
+            .await?;
+
+        let mut created = Vec::with_capacity(drafts.len());
+        for (position, draft) in drafts.into_iter().enumerate() {
+            let proposal = create!(AiProposal {
+                run_id,
+                owner_id,
+                source_type: source_type.to_owned(),
+                source_id,
+                source_revision,
+                generation,
+                kind: draft.kind,
+                status: ProposalStatus::Pending,
+                position: i32::try_from(position).unwrap_or(i32::MAX),
+                depends_on_id: draft.depends_on_id,
+                payload: Json(draft.payload),
+                source_quote: draft.source_quote,
+                warnings: Json(draft.warnings),
+                expires_at: Some(expires_at),
+            })
+            .await?;
+            created.push(ProposalCard::from(proposal));
+        }
+
+        Ok(ProposalBatch {
+            run_id,
+            generation,
+            source_revision,
+            proposals: created,
+        })
+    })
+    .await
+}
+
+pub struct DraftProposal {
+    pub kind: ProposalKind,
+    pub depends_on_id: Option<Uuid>,
+    pub payload: Value,
+    pub source_quote: Option<String>,
+    pub warnings: Vec<ProposalWarning>,
+}
+
+/// Converts matching open `- [ ] <title>` lines in Markdown to `- <title>` so a promoted linked task
+/// owns the single completion state (`AI-B07`, `NOTES-B09`, `NOTES-B25`).
+pub fn reconcile_promoted_checkboxes(markdown: &str, promoted_titles: &[String]) -> Option<String> {
+    if promoted_titles.is_empty() || !markdown.contains("[ ]") {
+        return None;
+    }
+
+    let targets: HashSet<String> = promoted_titles
+        .iter()
+        .map(|title| normalize(title))
+        .filter(|title| !title.is_empty())
+        .collect();
+    if targets.is_empty() {
+        return None;
+    }
+
+    let mut changed = false;
+    let lines: Vec<String> = markdown
+        .split('\n')
+        .map(|line| {
+            let trimmed_start = line.trim_start();
+            let indent = &line[..line.len() - trimmed_start.len()];
+            for marker in ["- [ ] ", "* [ ] ", "+ [ ] "] {
+                if let Some(rest) = trimmed_start.strip_prefix(marker) {
+                    let bullet = &marker[..2];
+                    let candidate = normalize(rest);
+                    if targets
+                        .iter()
+                        .any(|target| candidate == *target || candidate.starts_with(&format!("{target} ")))
+                    {
+                        changed = true;
+                        return format!("{indent}{bullet}{rest}");
+                    }
+                }
+            }
+            line.to_owned()
+        })
+        .collect();
+
+    changed.then(|| lines.join("\n"))
+}
+
+async fn next_generation(owner_id: Uuid, source_type: &'static str, source_id: Uuid) -> laravel::Result<i32> {
+    #[derive(db::FromRow)]
+    struct MaxGen {
+        max_gen: i32,
+    }
+
+    let row = db::query!(
+        "SELECT GREATEST(
+            COALESCE((SELECT MAX(generation) FROM ai_proposals WHERE owner_id = {owner_id} AND source_type = {source_type} AND source_id = {source_id}), 0),
+            COALESCE((SELECT MAX(generation) FROM ai_runs WHERE actor_id = {owner_id} AND source_type = {source_type} AND source_id = {source_id} AND capability = 'note_plan'), 0)
+         )::INT AS max_gen"
+    )
+    .select_one_as::<MaxGen>()
+    .await?;
+
+    Ok(row.map_or(1, |value| value.max_gen.saturating_add(1)))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn ground_note_plan(
+    note: &Note,
+    mode: NotePlanMode,
+    output: NotePlanOutput,
+    assignable_people: &[Person],
+    existing_tasks: &[Task],
+    workspace_tags: &[String],
+    active_committee_id: Option<Uuid>,
+    committee: Option<&Committee>,
+    existing_decision_titles: &[String],
+) -> Vec<DraftProposal> {
+    let mut drafts = Vec::new();
+
+    if matches!(
+        mode,
+        NotePlanMode::ExtractTasksAndDecisions | NotePlanMode::MinutesFollowUps
+    ) {
+        let existing_task_norms: HashSet<String> = existing_tasks
+            .iter()
+            .map(|task| normalize(&task.title))
+            .filter(|title| !title.is_empty())
+            .collect();
+
+        for task in output.tasks {
+            if let Some(draft) = ground_task(note, task, assignable_people, &existing_task_norms, active_committee_id) {
+                drafts.push(draft);
+            }
+        }
+
+        if let Some(committee) = committee {
+            let existing_decision_norms: HashSet<String> = existing_decision_titles
+                .iter()
+                .map(|title| normalize(title))
+                .filter(|title| !title.is_empty())
+                .collect();
+
+            for decision in output.decisions {
+                if let Some(draft) = ground_decision(note, committee, decision, &existing_decision_norms) {
+                    drafts.push(draft);
+                }
+            }
+        }
+    }
+
+    if matches!(mode, NotePlanMode::SuggestTags | NotePlanMode::MinutesFollowUps)
+        && let Some(draft) = ground_tags(note, output.tags, workspace_tags)
+    {
+        drafts.push(draft);
+    }
+
+    drafts
+}
+
+fn ground_task(
+    note: &Note,
+    planned: PlannedTask,
+    assignable_people: &[Person],
+    existing_task_norms: &HashSet<String>,
+    active_committee_id: Option<Uuid>,
+) -> Option<DraftProposal> {
+    let title = planned.title.trim().to_owned();
+    if title.is_empty() || title.chars().count() > MAX_TITLE_CHARS {
+        return None;
+    }
+
+    let mut warnings = Vec::new();
+
+    if existing_task_norms.contains(&normalize(&title)) {
+        warnings.push(ProposalWarning {
+            code: "possible_duplicate".to_owned(),
+            candidates: Vec::new(),
+        });
+    }
+
+    let (owner_id, owner_name) = resolve_owner(
+        planned.owner_id.as_deref(),
+        planned.owner_name.as_deref(),
+        assignable_people,
+        &mut warnings,
+    );
+
+    let due_date = match planned
+        .due_date
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        Some(raw) => match raw.parse::<Date>() {
+            Ok(parsed) => Some(parsed.to_string()),
+            Err(_) => {
+                warnings.push(ProposalWarning {
+                    code: "unclear_date".to_owned(),
+                    candidates: Vec::new(),
+                });
+                None
+            }
+        },
+        None => {
+            if planned.date_unclear {
+                warnings.push(ProposalWarning {
+                    code: "unclear_date".to_owned(),
+                    candidates: Vec::new(),
+                });
+            }
+            None
+        }
+    };
+
+    let description = planned
+        .description
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty() && value.chars().count() <= MAX_BODY_CHARS);
+
+    let payload = TaskProposalPayload {
+        title,
+        description,
+        owner_id,
+        owner_name,
+        due_date,
+        priority: planned.priority.map(TaskPriority::from),
+        source_note_id: Some(note.id),
+        // COMM-I03 / COMM-B03: never carry an archived or trashed committee onto a new task.
+        committee_id: active_committee_id,
+    };
+
+    Some(DraftProposal {
+        kind: ProposalKind::CreateTask,
+        depends_on_id: None,
+        payload: serde_json::to_value(payload).unwrap_or_else(|_| json!({})),
+        source_quote: clean_quote(&planned.source_quote),
+        warnings,
+    })
+}
+
+fn ground_decision(
+    note: &Note,
+    committee: &Committee,
+    planned: PlannedDecision,
+    existing_decision_norms: &HashSet<String>,
+) -> Option<DraftProposal> {
+    let title = planned.title.trim().to_owned();
+    if title.is_empty() || title.chars().count() > MAX_TITLE_CHARS {
+        return None;
+    }
+
+    let mut warnings = Vec::new();
+    if planned.tentative {
+        warnings.push(ProposalWarning {
+            code: "tentative_proposal".to_owned(),
+            candidates: Vec::new(),
+        });
+    }
+    if existing_decision_norms.contains(&normalize(&title)) {
+        warnings.push(ProposalWarning {
+            code: "possible_duplicate".to_owned(),
+            candidates: Vec::new(),
+        });
+    }
+
+    let decision_date = match planned
+        .decision_date
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        Some(raw) => match raw.parse::<Date>() {
+            Ok(parsed) => Some(parsed.to_string()),
+            Err(_) => {
+                warnings.push(ProposalWarning {
+                    code: "unclear_date".to_owned(),
+                    candidates: Vec::new(),
+                });
+                Some(note.note_date.to_string())
+            }
+        },
+        None => Some(note.note_date.to_string()),
+    };
+
+    let rationale = planned
+        .rationale
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty() && value.chars().count() <= MAX_BODY_CHARS);
+
+    let payload = DecisionProposalPayload {
+        committee_id: committee.id,
+        committee_name: Some(committee.name.clone()),
+        title,
+        rationale,
+        decision_date,
+        source_note_id: Some(note.id),
+    };
+
+    Some(DraftProposal {
+        kind: ProposalKind::CreateCommitteeDecision,
+        depends_on_id: None,
+        payload: serde_json::to_value(payload).unwrap_or_else(|_| json!({})),
+        source_quote: clean_quote(&planned.source_quote),
+        warnings,
+    })
+}
+
+fn ground_tags(note: &Note, planned_tags: Vec<PlannedTag>, workspace_tags: &[String]) -> Option<DraftProposal> {
+    let current_lower: HashSet<String> = note.tags.0.iter().map(|tag| tag.to_lowercase()).collect();
+    let workspace_by_lower: HashMap<String, &String> =
+        workspace_tags.iter().map(|tag| (tag.to_lowercase(), tag)).collect();
+
+    let remaining_slots = NOTE_TAG_LIMIT.saturating_sub(note.tags.0.len());
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut suggestions = Vec::new();
+    let mut quotes = Vec::new();
+
+    for planned in planned_tags {
+        let trimmed = planned.name.trim();
+        if trimmed.is_empty() || trimmed.chars().count() > MAX_TAG_CHARS {
+            continue;
+        }
+        let lower = trimmed.to_lowercase();
+        if current_lower.contains(&lower) || !seen.insert(lower.clone()) {
+            continue;
+        }
+
+        let (canonical, is_existing) = match workspace_by_lower.get(&lower) {
+            Some(existing) => ((*existing).clone(), true),
+            None => (trimmed.to_owned(), false),
+        };
+        let selected = suggestions.len() < remaining_slots;
+        suggestions.push(TagSuggestion {
+            name: canonical,
+            is_existing,
+            selected,
+        });
+        if let Some(quote) = clean_quote(&planned.source_quote) {
+            quotes.push(quote);
+        }
+    }
+
+    if suggestions.is_empty() {
+        return None;
+    }
+
+    let mut warnings = Vec::new();
+    if remaining_slots == 0 {
+        warnings.push(ProposalWarning {
+            code: "tag_cap_reached".to_owned(),
+            candidates: Vec::new(),
+        });
+    }
+
+    let payload = NoteTagsProposalPayload {
+        note_id: note.id,
+        tags: suggestions,
+        remaining_slots,
+        current_tag_count: note.tags.0.len(),
+    };
+
+    Some(DraftProposal {
+        kind: ProposalKind::NoteTags,
+        depends_on_id: None,
+        payload: serde_json::to_value(payload).unwrap_or_else(|_| json!({})),
+        source_quote: (!quotes.is_empty()).then(|| quotes.join(" · ")),
+        warnings,
+    })
+}
+
+fn resolve_owner(
+    owner_id: Option<&str>,
+    owner_name: Option<&str>,
+    assignable_people: &[Person],
+    warnings: &mut Vec<ProposalWarning>,
+) -> (Option<Uuid>, Option<String>) {
+    if let Some(raw_id) = owner_id.map(str::trim).filter(|value| !value.is_empty())
+        && let Ok(parsed) = raw_id.parse::<Uuid>()
+        && let Some(person) = assignable_people.iter().find(|person| person.id == parsed)
+    {
+        return (Some(person.id), Some(person.full_name.clone()));
+    }
+
+    let Some(name) = owner_name.map(str::trim).filter(|value| !value.is_empty()) else {
+        return (None, None);
+    };
+
+    let needle = normalize(name);
+    let exact: Vec<&Person> = assignable_people
+        .iter()
+        .filter(|person| {
+            normalize(&person.full_name) == needle
+                || person
+                    .display_name
+                    .as_deref()
+                    .is_some_and(|display| normalize(display) == needle)
+        })
+        .collect();
+
+    if exact.len() == 1 {
+        return (Some(exact[0].id), Some(exact[0].full_name.clone()));
+    }
+    if exact.len() > 1 {
+        warnings.push(ProposalWarning {
+            code: "ambiguous_owner".to_owned(),
+            candidates: exact.iter().map(|person| person.full_name.clone()).collect(),
+        });
+        return (None, Some(name.to_owned()));
+    }
+
+    let partial: Vec<&Person> = assignable_people
+        .iter()
+        .filter(|person| {
+            let full = normalize(&person.full_name);
+            full.split_whitespace().any(|word| word == needle) || full.contains(&needle)
+        })
+        .collect();
+
+    match partial.len() {
+        1 => (Some(partial[0].id), Some(partial[0].full_name.clone())),
+        n if n > 1 => {
+            warnings.push(ProposalWarning {
+                code: "ambiguous_owner".to_owned(),
+                candidates: partial.iter().take(5).map(|person| person.full_name.clone()).collect(),
+            });
+            (None, Some(name.to_owned()))
+        }
+        _ => {
+            warnings.push(ProposalWarning {
+                code: "unknown_owner".to_owned(),
+                candidates: Vec::new(),
+            });
+            (None, Some(name.to_owned()))
+        }
+    }
+}
+
+fn clean_quote(quote: &str) -> Option<String> {
+    let trimmed = quote.trim();
+    (!trimmed.is_empty()).then(|| trimmed.chars().take(400).collect())
+}
+
+fn has_blocking_warning(warnings: &[ProposalWarning]) -> bool {
+    warnings.iter().any(|warning| {
+        matches!(
+            warning.code.as_str(),
+            "ambiguous_owner"
+                | "unknown_owner"
+                | "unclear_date"
+                | "possible_duplicate"
+                | "tentative_proposal"
+                | "tag_cap_reached"
+        )
+    })
+}
+
+fn committed_from_approved(proposal: &AiProposal) -> CommittedItem {
+    CommittedItem {
+        proposal_id: proposal.id,
+        kind: proposal.kind,
+        entity_type: proposal.result_entity_type.clone().unwrap_or_default(),
+        entity_id: proposal.result_entity_id.unwrap_or(proposal.source_id),
+    }
+}
+
+/// Validates same-run dependencies (no missing refs, no cross-run refs, no cycles, no silent
+/// parent publishing) and returns a deterministic topological execution order (`AI-B08`).
+fn order_with_dependencies(
+    pending_ids: &[Uuid],
+    selected: &BTreeMap<Uuid, AiProposal>,
+    run_proposals: &HashMap<Uuid, AiProposal>,
+    unlink_orphaned_children: bool,
+) -> laravel::Result<Vec<Uuid>> {
+    let pending_set: BTreeSet<Uuid> = pending_ids.iter().copied().collect();
+
+    // Validate every dependency chain for missing/cross-run references and cycles.
+    for &id in pending_ids {
+        let mut cursor = Some(id);
+        let mut seen = HashSet::new();
+        while let Some(current_id) = cursor {
+            if !seen.insert(current_id) {
+                invalid!(dependencies => "dependency_cycle");
+            }
+            let Some(current) = run_proposals.get(&current_id) else {
+                invalid!(dependencies => "invalid_dependency");
+            };
+            if let Some(dep_id) = current.depends_on_id {
+                if !run_proposals.contains_key(&dep_id) {
+                    invalid!(dependencies => "invalid_dependency");
+                }
+                cursor = Some(dep_id);
+            } else {
+                cursor = None;
+            }
+        }
+
+        // Check immediate parent eligibility.
+        if let Some(parent_id) = selected[&id].depends_on_id {
+            let parent = &run_proposals[&parent_id];
+            let parent_ready = parent.status == ProposalStatus::Approved && parent.result_entity_id.is_some();
+            let parent_in_batch = pending_set.contains(&parent_id);
+
+            if !parent_ready && !parent_in_batch {
+                if !unlink_orphaned_children {
+                    invalid!(dependencies => "parent_unselected");
+                }
+                if selected[&id].kind != ProposalKind::CreateTask {
+                    invalid!(dependencies => "parent_required");
+                }
+            }
+        }
+    }
+
+    // Kahn's topological sort using a BTreeSet for deterministic execution order.
+    let mut in_degree: HashMap<Uuid, usize> = pending_ids.iter().map(|&id| (id, 0)).collect();
+    let mut dependents: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
+
+    for &id in pending_ids {
+        if let Some(parent_id) = selected[&id].depends_on_id
+            && pending_set.contains(&parent_id)
+        {
+            *in_degree.entry(id).or_default() += 1;
+            dependents.entry(parent_id).or_default().push(id);
+        }
+    }
+
+    let mut ready: BTreeSet<Uuid> = in_degree
+        .iter()
+        .filter_map(|(&id, &deg)| (deg == 0).then_some(id))
+        .collect();
+    let mut order = Vec::with_capacity(pending_ids.len());
+
+    while let Some(id) = ready.pop_first() {
+        order.push(id);
+        if let Some(children) = dependents.get(&id) {
+            for &child_id in children {
+                let deg = in_degree.get_mut(&child_id).expect("child tracked");
+                *deg -= 1;
+                if *deg == 0 {
+                    ready.insert(child_id);
+                }
+            }
+        }
+    }
+
+    if order.len() != pending_ids.len() {
+        invalid!(dependencies => "dependency_cycle");
+    }
+
+    Ok(order)
+}
+
+fn resolve_parent_entity(
+    proposal: &AiProposal,
+    committed: &HashMap<Uuid, CommittedItem>,
+    run_proposals: &HashMap<Uuid, AiProposal>,
+) -> Option<(String, Uuid)> {
+    let parent_id = proposal.depends_on_id?;
+    if let Some(item) = committed.get(&parent_id) {
+        return Some((item.entity_type.clone(), item.entity_id));
+    }
+    let parent = run_proposals.get(&parent_id)?;
+    if parent.status == ProposalStatus::Approved {
+        Some((parent.result_entity_type.clone()?, parent.result_entity_id?))
+    } else {
+        None
+    }
+}
+
+async fn execute_proposal(
+    user: &User,
+    proposal: &AiProposal,
+    override_item: &CommitItem,
+    resolved_parent: Option<(String, Uuid)>,
+    unlink_orphaned_children: bool,
+) -> laravel::Result<(&'static str, Uuid, Value)> {
+    let raw_payload = override_item
+        .payload
+        .clone()
+        .unwrap_or_else(|| proposal.payload.0.clone());
+
+    match proposal.kind {
+        ProposalKind::CreateTask => {
+            user.authorize(TaskPolicy::create, ()).await?;
+
+            let mut payload: TaskProposalPayload = match serde_json::from_value(raw_payload) {
+                Ok(parsed) => parsed,
+                Err(_) => invalid!(payload => "invalid"),
+            };
+
+            if proposal.depends_on_id.is_some() {
+                if let Some((ref parent_type, parent_id)) = resolved_parent
+                    && parent_type == "note"
+                {
+                    payload.source_note_id = Some(parent_id);
+                } else if unlink_orphaned_children {
+                    payload.source_note_id = None;
+                }
+            }
+
+            let title = payload.title.trim().to_owned();
+            if title.is_empty() || title.chars().count() > MAX_TITLE_CHARS {
+                invalid!(title => "required");
+            }
+            payload.title = title.clone();
+
+            let description = payload
+                .description
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_owned);
+            if description
+                .as_ref()
+                .is_some_and(|value| value.chars().count() > MAX_BODY_CHARS)
+            {
+                invalid!(description => "max_length");
+            }
+            payload.description = description.clone();
+
+            let due_date = match payload
+                .due_date
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+            {
+                Some(raw) => match raw.parse::<Date>() {
+                    Ok(date) => Some(date),
+                    Err(_) => invalid!(due_date => "invalid"),
+                },
+                None => None,
+            };
+
+            if let Some(owner_id) = payload.owner_id {
+                let assignable = Person::query()
+                    .filter(Person::id.eq(owner_id) & Person::assignable())
+                    .exists()
+                    .await?;
+                if !assignable {
+                    invalid!(owner_id => "invalid");
+                }
+            }
+
+            let viewer = user.viewer_scope().await?;
+            if let Some(note_id) = payload.source_note_id {
+                let Some(note) = Note::query()
+                    .filter(Note::id.eq(note_id) & Note::live())
+                    .filter(Note::visible_to(viewer))
+                    .first()
+                    .await?
+                else {
+                    return Err(laravel::abort(404));
+                };
+                user.authorize(NotePolicy::update, &note).await?;
+            }
+
+            if let Some(committee_id) = payload.committee_id {
+                let active = Committee::query()
+                    .filter(Committee::id.eq(committee_id) & Committee::active())
+                    .filter(Committee::visible_to(viewer))
+                    .exists()
+                    .await?;
+                if !active {
+                    invalid!(committee_id => "invalid");
+                }
+            }
+
+            let Some(task) = tasks::create(
+                user,
+                NewTask {
+                    title,
+                    description,
+                    status: TaskStatus::default(),
+                    priority: payload.priority,
+                    due_date,
+                    parent_id: None,
+                    owner_id: payload.owner_id,
+                    committee_id: payload.committee_id,
+                    source_note_id: payload.source_note_id,
+                },
+            )
+            .await?
+            else {
+                invalid!(task => "refused");
+            };
+
+            Ok(("task", task.id, serde_json::to_value(payload)?))
+        }
+        ProposalKind::CreateCommitteeDecision => {
+            let mut payload: DecisionProposalPayload = match serde_json::from_value(raw_payload) {
+                Ok(parsed) => parsed,
+                Err(_) => invalid!(payload => "invalid"),
+            };
+
+            let viewer = user.viewer_scope().await?;
+            let Some(committee) = Committee::query()
+                .filter(Committee::id.eq(payload.committee_id) & Committee::live())
+                .filter(Committee::visible_to(viewer))
+                .first()
+                .await?
+            else {
+                return Err(laravel::abort(404));
+            };
+            user.authorize(CommitteePolicy::update, &committee).await?;
+
+            if let Some((ref parent_type, parent_id)) = resolved_parent
+                && parent_type == "note"
+            {
+                payload.source_note_id = Some(parent_id);
+            }
+
+            if let Some(note_id) = payload.source_note_id {
+                let Some(note) = Note::query()
+                    .filter(Note::id.eq(note_id) & Note::live())
+                    .filter(Note::visible_to(viewer))
+                    .first()
+                    .await?
+                else {
+                    return Err(laravel::abort(404));
+                };
+                user.authorize(NotePolicy::update, &note).await?;
+            }
+
+            let title = payload.title.trim().to_owned();
+            if title.is_empty() || title.chars().count() > MAX_TITLE_CHARS {
+                invalid!(title => "required");
+            }
+            payload.title = title.clone();
+
+            let rationale = payload
+                .rationale
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_owned);
+            if rationale
+                .as_ref()
+                .is_some_and(|value| value.chars().count() > MAX_BODY_CHARS)
+            {
+                invalid!(rationale => "max_length");
+            }
+            payload.rationale = rationale.clone();
+
+            let decision_date = match payload
+                .decision_date
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+            {
+                Some(raw) => match raw.parse::<Date>() {
+                    Ok(date) => Some(date),
+                    Err(_) => invalid!(decision_date => "invalid"),
+                },
+                None => None,
+            };
+
+            let decision = match committees::create_decision(
+                user,
+                &committee,
+                NewCommitteeDecision {
+                    reference_code: None,
+                    title,
+                    rationale,
+                    decision_date,
+                    status: DecisionStatus::default(),
+                    source_note_id: payload.source_note_id,
+                },
+            )
+            .await?
+            {
+                Ok(decision) => decision,
+                Err(DecisionWrite::DuplicateCode) => invalid!(reference_code => "duplicate"),
+                Err(DecisionWrite::CommitteeDeleted) => invalid!(committee_id => "deleted"),
+                Err(DecisionWrite::InvalidSourceNote) => invalid!(source_note_id => "invalid"),
+                Err(DecisionWrite::Stale | DecisionWrite::Done) => invalid!(decision => "conflict"),
+            };
+
+            Ok(("committee_decision", decision.id, serde_json::to_value(payload)?))
+        }
+        ProposalKind::NoteTags => {
+            let mut payload: NoteTagsProposalPayload = match serde_json::from_value(raw_payload) {
+                Ok(parsed) => parsed,
+                Err(_) => invalid!(payload => "invalid"),
+            };
+
+            if payload.note_id != proposal.source_id {
+                invalid!(note_id => "invalid");
+            }
+            payload.note_id = proposal.source_id;
+
+            let selected_tags: Vec<&TagSuggestion> = payload.tags.iter().filter(|tag| tag.selected).collect();
+            if selected_tags.is_empty() {
+                invalid!(tags => "required");
+            }
+
+            let viewer = user.viewer_scope().await?;
+            let Some(note) = Note::query()
+                .filter(Note::id.eq(proposal.source_id) & Note::live())
+                .filter(Note::visible_to(viewer))
+                .first()
+                .await?
+            else {
+                return Err(laravel::abort(404));
+            };
+            user.authorize(NotePolicy::update, &note).await?;
+
+            let expected_revision = override_item.source_revision.or(proposal.source_revision);
+            let Some(revision) = expected_revision else {
+                invalid!(revision => "required");
+            };
+            if note.revision != revision {
+                invalid!(revision => "conflict");
+            }
+
+            let mut merged = note.tags.0.clone();
+            let mut seen: HashSet<String> = merged.iter().map(|tag| tag.to_lowercase()).collect();
+            for tag in selected_tags {
+                let trimmed = tag.name.trim();
+                if trimmed.is_empty() || trimmed.chars().count() > MAX_TAG_CHARS {
+                    invalid!(tags => "invalid");
+                }
+                if seen.insert(trimmed.to_lowercase()) {
+                    merged.push(trimmed.to_owned());
+                }
+            }
+
+            if merged.len() > NOTE_TAG_LIMIT && merged.len() > note.tags.0.len() {
+                invalid!(tags => "rule_violation");
+            }
+
+            notes::change(
+                user,
+                &note,
+                EditNote {
+                    revision,
+                    title: Sometimes::Missing,
+                    content: Sometimes::Missing,
+                    note_type: Sometimes::Missing,
+                    note_date: Sometimes::Missing,
+                    committee_id: Sometimes::Missing,
+                    tags: Sometimes::Present(merged),
+                },
+            )
+            .await?;
+
+            Ok(("note", note.id, serde_json::to_value(payload)?))
+        }
+        ProposalKind::CreateNote => {
+            user.authorize(NotePolicy::create, ()).await?;
+
+            let mut payload: CreateNoteProposalPayload = match serde_json::from_value(raw_payload) {
+                Ok(parsed) => parsed,
+                Err(_) => invalid!(payload => "invalid"),
+            };
+
+            let title = payload.title.trim().to_owned();
+            if title.is_empty() || title.chars().count() > MAX_TITLE_CHARS {
+                invalid!(title => "required");
+            }
+            payload.title = title.clone();
+
+            let content = payload
+                .content
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_owned);
+            if content
+                .as_ref()
+                .is_some_and(|value| value.chars().count() > MAX_BODY_CHARS)
+            {
+                invalid!(content => "max_length");
+            }
+            payload.content = content.clone();
+
+            let note_date = match payload
+                .note_date
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+            {
+                Some(raw) => match raw.parse::<Date>() {
+                    Ok(date) => Some(date),
+                    Err(_) => invalid!(note_date => "invalid"),
+                },
+                None => None,
+            };
+
+            let note = notes::add(
+                user,
+                NewNote {
+                    title,
+                    content,
+                    note_type: None,
+                    note_date,
+                    committee_id: payload.committee_id,
+                },
+            )
+            .await?;
+
+            Ok(("note", note.id, serde_json::to_value(payload)?))
+        }
+    }
+}
+
+async fn reconcile_note_checkboxes(
+    user: &User,
+    note_id: Uuid,
+    promoted_titles: &[String],
+) -> laravel::Result<Option<i64>> {
+    let Some(note) = Note::query()
+        .filter(Note::id.eq(note_id) & Note::live())
+        .first()
+        .await?
+    else {
+        return Ok(None);
+    };
+    let Some(existing) = note.content.as_deref() else {
+        return Ok(None);
+    };
+    let Some(rewritten) = reconcile_promoted_checkboxes(existing, promoted_titles) else {
+        return Ok(None);
+    };
+
+    let revision = notes::change(
+        user,
+        &note,
+        EditNote {
+            revision: note.revision,
+            title: Sometimes::Missing,
+            content: Sometimes::Present(Some(rewritten)),
+            note_type: Sometimes::Missing,
+            note_date: Sometimes::Missing,
+            committee_id: Sometimes::Missing,
+            tags: Sometimes::Missing,
+        },
+    )
+    .await?;
+
+    Ok(Some(revision))
+}

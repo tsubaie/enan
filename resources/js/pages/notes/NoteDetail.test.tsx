@@ -153,6 +153,13 @@ describe('NoteDetail', () => {
         let currentRevision = 1;
         const fetchMock = vi
             .spyOn(globalThis, 'fetch')
+            // Initial GET /notes/{note}/ai/proposals check for saved proposals on mount.
+            .mockResolvedValueOnce(
+                new Response(JSON.stringify(null), {
+                    status: 200,
+                    headers: { 'Content-Type': 'application/json' },
+                }),
+            )
             .mockResolvedValueOnce(sseFinished('## Improved V1', '<h2>Improved V1</h2>'))
             .mockResolvedValueOnce(
                 new Response(JSON.stringify({ errors: { ai: 'rate_limited' } }), {
@@ -243,7 +250,29 @@ describe('NoteDetail', () => {
         await act(async () => {
             await vi.advanceTimersByTimeAsync(350);
         });
-        expect(fetchMock).toHaveBeenCalledTimes(3);
+        expect(fetchMock).toHaveBeenCalledTimes(4);
         expect(screen.getByText('Sara')).toBeTruthy();
+    });
+
+    it('AI-B06: hides Extract tasks & decisions and Suggest tags for content-only participants', () => {
+        pageProps = { ai_enabled: true };
+
+        renderWithMessages(
+            <ToastHost label="Notices" closeLabel="Close">
+                <NoteDetail
+                    note={{ ...note, can_edit: false }}
+                    today="2026-12-05"
+                    tags={['board']}
+                    people={[]}
+                    committees={[]}
+                    api={{ save: () => {}, errors: {}, close: () => {}, settled: (run) => run(), revision: () => 1 }}
+                />
+            </ToastHost>,
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'Improve with AI' }));
+        expect(screen.getByRole('menuitem', { name: 'Clean up writing' })).toBeTruthy();
+        expect(screen.queryByRole('menuitem', { name: 'Extract tasks & decisions' })).toBeNull();
+        expect(screen.queryByRole('menuitem', { name: 'Suggest tags' })).toBeNull();
     });
 });

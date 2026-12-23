@@ -83,13 +83,24 @@ pub async fn add_decision(
     committee: &Committee,
     input: NewCommitteeDecision,
 ) -> laravel::Result<DecisionWrite> {
+    match create_decision(user, committee, input).await? {
+        Ok(_) => Ok(DecisionWrite::Done),
+        Err(write) => Ok(write),
+    }
+}
+
+pub async fn create_decision(
+    user: &User,
+    committee: &Committee,
+    input: NewCommitteeDecision,
+) -> laravel::Result<Result<CommitteeDecision, DecisionWrite>> {
     if committee.deleted_at.is_some() {
-        return Ok(DecisionWrite::CommitteeDeleted);
+        return Ok(Err(DecisionWrite::CommitteeDeleted));
     }
     if let Some(note_id) = input.source_note_id
         && !note_belongs_to_committee(note_id, committee.id).await?
     {
-        return Ok(DecisionWrite::InvalidSourceNote);
+        return Ok(Err(DecisionWrite::InvalidSourceNote));
     }
 
     let decision_date = match input.decision_date {
@@ -114,12 +125,12 @@ pub async fn add_decision(
         };
 
         if is_decision_code_taken(committee.id, &reference_code, None).await? {
-            return Ok(DecisionWrite::DuplicateCode);
+            return Ok(Err(DecisionWrite::DuplicateCode));
         }
 
         let search_text = decision_search_text(&reference_code, &title, rationale.as_deref());
 
-        create!(CommitteeDecision {
+        let decision = create!(CommitteeDecision {
             committee_id: committee.id,
             reference_code: reference_code.clone(),
             title: title.clone(),
@@ -144,12 +155,12 @@ pub async fn add_decision(
         )
         .await?;
 
-        Ok(DecisionWrite::Done)
+        Ok(Ok(decision))
     })
     .await;
 
     match added {
-        Err(error) if db::is_unique_violation(&error) => Ok(DecisionWrite::DuplicateCode),
+        Err(error) if db::is_unique_violation(&error) => Ok(Err(DecisionWrite::DuplicateCode)),
         added => added,
     }
 }

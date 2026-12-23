@@ -1,0 +1,813 @@
+import {
+    AlertTriangle,
+    CalendarDays,
+    Check,
+    CheckSquare,
+    Flag,
+    Landmark,
+    Pencil,
+    RotateCcw,
+    Sparkles,
+    Tag,
+    User,
+    X,
+} from 'lucide-react';
+import { useId, useState } from 'react';
+import { useTranslations } from 'use-intl';
+
+import { cn } from '@/lib/cn';
+import { usePlainDate } from '@/lib/format';
+
+import { Button } from '../Button';
+import { Checkbox } from '../Checkbox';
+import { DatePicker } from '../DatePicker';
+import { Input } from '../Input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../Select';
+
+export type ProposalKind = 'create_task' | 'create_committee_decision' | 'note_tags' | 'create_note';
+export type ProposalStatus = 'pending' | 'approved' | 'dismissed' | 'superseded' | 'expired';
+
+export type ProposalWarning = {
+    code: string;
+    candidates?: string[];
+};
+
+export type TaskProposalPayload = {
+    title: string;
+    description?: string | null;
+    owner_id?: string | null;
+    owner_name?: string | null;
+    due_date?: string | null;
+    priority?: 'low' | 'medium' | 'high' | 'urgent' | null;
+    source_note_id?: string | null;
+    committee_id?: string | null;
+};
+
+export type DecisionProposalPayload = {
+    committee_id: string;
+    committee_name?: string | null;
+    title: string;
+    rationale?: string | null;
+    decision_date?: string | null;
+    source_note_id?: string | null;
+};
+
+export type TagSuggestion = {
+    name: string;
+    is_existing: boolean;
+    selected: boolean;
+};
+
+export type NoteTagsProposalPayload = {
+    note_id: string;
+    tags: TagSuggestion[];
+    remaining_slots: number;
+    current_tag_count: number;
+};
+
+export type ProposalCard = {
+    id: string;
+    run_id: string;
+    generation: number;
+    kind: ProposalKind;
+    status: ProposalStatus;
+    position: number;
+    depends_on_id: string | null;
+    payload: Record<string, unknown>;
+    source_quote: string | null;
+    warnings: ProposalWarning[];
+    default_selected: boolean;
+    result_entity_type: string | null;
+    result_entity_id: string | null;
+};
+
+export type ProposalBatch = {
+    run_id: string;
+    generation: number;
+    source_revision: number | null;
+    proposals: ProposalCard[];
+};
+
+export type AssigneeOption = {
+    id: string;
+    full_name: string;
+};
+
+type Props = {
+    title: string;
+    today: string;
+    proposals: ProposalCard[];
+    selectedIds: ReadonlySet<string>;
+    people: AssigneeOption[];
+    loading: boolean;
+    committing: boolean;
+    stale: boolean;
+    error: string | null;
+    onToggleSelect: (id: string) => void;
+    onSelectAll?: (ids: string[]) => void;
+    onUpdatePayload: (id: string, payload: Record<string, unknown>) => void;
+    onDismiss: (id: string) => void;
+    onCommit: () => void;
+    onRedraft: () => void;
+    onSaveForLater: () => void;
+};
+
+const PRIORITIES = ['low', 'medium', 'high', 'urgent'] as const;
+
+// Pure reusable Proposal Review UI (AI-B07, AI-B08, AI-B09, ADR 0085).
+// Shows calm, scan-first proposal rows in reading mode; editing fields opens only on demand.
+export function ProposalReviewPanel({
+    title,
+    today,
+    proposals,
+    selectedIds,
+    people,
+    loading,
+    committing,
+    stale,
+    error,
+    onToggleSelect,
+    onSelectAll,
+    onUpdatePayload,
+    onDismiss,
+    onCommit,
+    onRedraft,
+    onSaveForLater,
+}: Props) {
+    const t = useTranslations('notes');
+    const plainDate = usePlainDate();
+    const [editingIds, setEditingIds] = useState<ReadonlySet<string>>(() => new Set());
+    const [openQuotes, setOpenQuotes] = useState<ReadonlySet<string>>(() => new Set());
+
+    const pendingProposals = proposals.filter((proposal) => proposal.status === 'pending');
+    const selectedCount = pendingProposals.filter((proposal) => selectedIds.has(proposal.id)).length;
+    const allPendingSelected = pendingProposals.length > 0 && selectedCount === pendingProposals.length;
+    const canCommit = !loading && !committing && !stale && selectedCount > 0;
+
+    const toggleEdit = (id: string) => {
+        setEditingIds((current) => {
+            const next = new Set(current);
+            if (next.has(id)) {
+                next.delete(id);
+            } else {
+                next.add(id);
+            }
+            return next;
+        });
+    };
+
+    const openEdit = (id: string) => {
+        setEditingIds((current) => (current.has(id) ? current : new Set(current).add(id)));
+    };
+
+    const toggleQuote = (id: string) => {
+        setOpenQuotes((current) => {
+            const next = new Set(current);
+            if (next.has(id)) {
+                next.delete(id);
+            } else {
+                next.add(id);
+            }
+            return next;
+        });
+    };
+
+    const formatWarning = (warning: ProposalWarning) => {
+        const key = `aiWarning_${warning.code}`;
+        try {
+            return t(key as never);
+        } catch {
+            return warning.code;
+        }
+    };
+
+    return (
+        <section aria-label={title} className="grid gap-3 rounded-2xl border border-accent/30 bg-surface-raised/60 p-4">
+            <header className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+                    <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-text">
+                        <Sparkles className="size-4 shrink-0 text-accent" aria-hidden={true} />
+                        {title}
+                    </span>
+                    {loading && (
+                        <span role="status" className="text-xs text-accent">
+                            {t('aiPlanning')}
+                        </span>
+                    )}
+                    {!loading && pendingProposals.length > 1 && onSelectAll && (
+                        <button
+                            type="button"
+                            disabled={committing}
+                            onClick={() =>
+                                onSelectAll(allPendingSelected ? [] : pendingProposals.map((item) => item.id))
+                            }
+                            className="text-xs font-medium text-accent transition-colors hover:text-accent/80 disabled:opacity-50"
+                        >
+                            {allPendingSelected ? t('aiUnselectAll') : t('aiSelectAll')}
+                        </button>
+                    )}
+                </div>
+                <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={onSaveForLater}
+                    aria-label={t('aiSaveForLater')}
+                >
+                    <X className="size-4" aria-hidden={true} />
+                </Button>
+            </header>
+
+            {stale && (
+                <div
+                    role="alert"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/35 bg-warning/10 px-3 py-2 text-xs text-warning"
+                >
+                    <span className="flex items-center gap-2">
+                        <AlertTriangle className="size-4 shrink-0" aria-hidden={true} />
+                        {t('aiProposalsStale')}
+                    </span>
+                    <Button type="button" variant="outline" size="sm" disabled={loading} onClick={onRedraft}>
+                        <RotateCcw className="size-3.5" aria-hidden={true} />
+                        {t('aiRedraft')}
+                    </Button>
+                </div>
+            )}
+
+            {error && (
+                <div
+                    role="alert"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-danger/35 bg-danger/10 px-3 py-2 text-xs text-danger"
+                >
+                    <span>{error}</span>
+                    <Button type="button" variant="outline" size="sm" disabled={loading} onClick={onRedraft}>
+                        {t('aiTryAgain')}
+                    </Button>
+                </div>
+            )}
+
+            {!loading && proposals.length === 0 && !error && (
+                <p className="rounded-xl border border-border/60 bg-bg/50 px-3.5 py-3 text-sm text-text-muted">
+                    {t('aiNoProposals')}
+                </p>
+            )}
+
+            {proposals.length > 0 && (
+                <div className="grid gap-2">
+                    {proposals.map((proposal) => {
+                        const isApproved = proposal.status === 'approved';
+                        const isSelected = selectedIds.has(proposal.id);
+                        const isEditing = !isApproved && editingIds.has(proposal.id);
+                        const quoteOpen = openQuotes.has(proposal.id);
+                        const editable =
+                            proposal.kind === 'create_task' || proposal.kind === 'create_committee_decision';
+
+                        const taskPayload =
+                            proposal.kind === 'create_task'
+                                ? (proposal.payload as unknown as TaskProposalPayload)
+                                : null;
+                        const decisionPayload =
+                            proposal.kind === 'create_committee_decision'
+                                ? (proposal.payload as unknown as DecisionProposalPayload)
+                                : null;
+                        const tagsPayload =
+                            proposal.kind === 'note_tags'
+                                ? (proposal.payload as unknown as NoteTagsProposalPayload)
+                                : null;
+
+                        // Filter out warnings already resolved by user edits.
+                        const activeWarnings = isApproved
+                            ? []
+                            : proposal.warnings.filter((warning) => {
+                                  if (
+                                      warning.code === 'unclear_date' &&
+                                      (taskPayload?.due_date || decisionPayload?.decision_date)
+                                  ) {
+                                      return false;
+                                  }
+                                  if (
+                                      (warning.code === 'ambiguous_owner' || warning.code === 'unknown_owner') &&
+                                      taskPayload?.owner_id
+                                  ) {
+                                      return false;
+                                  }
+                                  return true;
+                              });
+
+                        const resolvedOwnerName = taskPayload?.owner_id
+                            ? (people.find((person) => person.id === taskPayload.owner_id)?.full_name ??
+                              taskPayload.owner_name)
+                            : null;
+
+                        const heading = taskPayload?.title ?? decisionPayload?.title ?? t('aiKindTags');
+
+                        return (
+                            <article
+                                key={proposal.id}
+                                className={cn(
+                                    'grid gap-2 rounded-xl border px-3.5 py-3 transition-colors',
+                                    isApproved
+                                        ? 'border-success/30 bg-success/5'
+                                        : isSelected
+                                          ? 'border-accent/45 bg-bg/85'
+                                          : 'border-border/60 bg-bg/50',
+                                )}
+                            >
+                                <div className="flex items-start gap-2.5">
+                                    <div className="pt-0.5">
+                                        {isApproved ? (
+                                            <span
+                                                aria-label={t('aiProposalApproved')}
+                                                className="inline-flex size-5 items-center justify-center rounded-full bg-success/15 text-success"
+                                            >
+                                                <Check className="size-3.5" aria-hidden={true} />
+                                            </span>
+                                        ) : (
+                                            <Checkbox
+                                                aria-label={t('aiSelectProposal')}
+                                                checked={isSelected}
+                                                disabled={committing}
+                                                onCheckedChange={() => onToggleSelect(proposal.id)}
+                                            />
+                                        )}
+                                    </div>
+
+                                    <div className="grid min-w-0 flex-1 gap-1.5">
+                                        <div className="flex items-start justify-between gap-2">
+                                            <div className="min-w-0">
+                                                {isApproved ? (
+                                                    <span className="flex flex-wrap items-center gap-2 text-sm font-medium text-text">
+                                                        <span dir="auto">{heading}</span>
+                                                        <span className="rounded-full bg-success/15 px-2 py-0.5 text-[11px] font-medium text-success">
+                                                            {t('aiProposalApproved')}
+                                                        </span>
+                                                    </span>
+                                                ) : (
+                                                    <button
+                                                        type="button"
+                                                        dir="auto"
+                                                        onClick={() => onToggleSelect(proposal.id)}
+                                                        className="text-start text-sm font-medium text-text hover:text-accent"
+                                                    >
+                                                        {heading}
+                                                    </button>
+                                                )}
+                                            </div>
+
+                                            {!isApproved && (
+                                                <div className="flex shrink-0 items-center gap-0.5">
+                                                    {editable && (
+                                                        <Button
+                                                            type="button"
+                                                            variant="ghost"
+                                                            size="icon-sm"
+                                                            disabled={committing}
+                                                            aria-label={
+                                                                isEditing ? t('aiDoneEditing') : t('aiEditProposal')
+                                                            }
+                                                            onClick={() => toggleEdit(proposal.id)}
+                                                        >
+                                                            {isEditing ? (
+                                                                <Check
+                                                                    className="size-3.5 text-accent"
+                                                                    aria-hidden={true}
+                                                                />
+                                                            ) : (
+                                                                <Pencil
+                                                                    className="size-3.5 text-text-muted"
+                                                                    aria-hidden={true}
+                                                                />
+                                                            )}
+                                                        </Button>
+                                                    )}
+                                                    <Button
+                                                        type="button"
+                                                        variant="ghost"
+                                                        size="icon-sm"
+                                                        disabled={committing}
+                                                        aria-label={t('aiDismissProposal')}
+                                                        onClick={() => onDismiss(proposal.id)}
+                                                    >
+                                                        <X className="size-3.5 text-text-muted" aria-hidden={true} />
+                                                    </Button>
+                                                </div>
+                                            )}
+                                        </div>
+
+                                        {/* Calm metadata summary in reading mode: show only set values + compact warnings. */}
+                                        {!isEditing && (
+                                            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-text-muted">
+                                                <span className="inline-flex items-center gap-1">
+                                                    {proposal.kind === 'create_task' && (
+                                                        <>
+                                                            <CheckSquare
+                                                                className="size-3 text-accent"
+                                                                aria-hidden={true}
+                                                            />
+                                                            {t('aiKindTask')}
+                                                        </>
+                                                    )}
+                                                    {proposal.kind === 'create_committee_decision' && (
+                                                        <>
+                                                            <Landmark
+                                                                className="size-3 text-accent"
+                                                                aria-hidden={true}
+                                                            />
+                                                            {decisionPayload?.committee_name || t('aiKindDecision')}
+                                                        </>
+                                                    )}
+                                                    {proposal.kind === 'note_tags' && (
+                                                        <>
+                                                            <Tag className="size-3 text-accent" aria-hidden={true} />
+                                                            {t('aiKindTags')}
+                                                        </>
+                                                    )}
+                                                </span>
+
+                                                {resolvedOwnerName && (
+                                                    <span className="inline-flex items-center gap-1 text-text">
+                                                        <User className="size-3 text-text-muted" aria-hidden={true} />
+                                                        {resolvedOwnerName}
+                                                    </span>
+                                                )}
+
+                                                {(taskPayload?.due_date || decisionPayload?.decision_date) && (
+                                                    <span className="inline-flex items-center gap-1 text-text">
+                                                        <CalendarDays
+                                                            className="size-3 text-text-muted"
+                                                            aria-hidden={true}
+                                                        />
+                                                        {plainDate(
+                                                            (taskPayload?.due_date ?? decisionPayload?.decision_date)!,
+                                                        )}
+                                                    </span>
+                                                )}
+
+                                                {taskPayload?.priority && (
+                                                    <span className="inline-flex items-center gap-1 text-text">
+                                                        <Flag className="size-3 text-text-muted" aria-hidden={true} />
+                                                        {t(`aiPriority_${taskPayload.priority}` as never)}
+                                                    </span>
+                                                )}
+
+                                                {activeWarnings.map((warning, idx) => (
+                                                    <button
+                                                        key={`${warning.code}-${idx}`}
+                                                        type="button"
+                                                        disabled={!editable || committing}
+                                                        onClick={() => editable && openEdit(proposal.id)}
+                                                        className="inline-flex items-center gap-1 rounded-md bg-warning/10 px-1.5 py-0.5 text-warning transition-colors hover:bg-warning/20 disabled:cursor-default"
+                                                    >
+                                                        <AlertTriangle className="size-3 shrink-0" aria-hidden={true} />
+                                                        {formatWarning(warning)}
+                                                    </button>
+                                                ))}
+
+                                                {proposal.source_quote && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => toggleQuote(proposal.id)}
+                                                        className="text-text-muted underline-offset-2 transition-colors hover:text-text hover:underline"
+                                                    >
+                                                        {t('aiShowSource')}
+                                                    </button>
+                                                )}
+                                            </div>
+                                        )}
+
+                                        {/* Quick 1-click owner candidates directly in reading mode when ambiguous. */}
+                                        {!isEditing &&
+                                            taskPayload &&
+                                            !taskPayload.owner_id &&
+                                            activeWarnings.some((w) => w.candidates && w.candidates.length > 0) && (
+                                                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                                                    {activeWarnings
+                                                        .flatMap((w) => w.candidates ?? [])
+                                                        .map((candidate) => (
+                                                            <button
+                                                                key={candidate}
+                                                                type="button"
+                                                                disabled={committing}
+                                                                onClick={() => {
+                                                                    const matched = people.find(
+                                                                        (person) => person.full_name === candidate,
+                                                                    );
+                                                                    if (!matched) return;
+                                                                    onUpdatePayload(proposal.id, {
+                                                                        ...taskPayload,
+                                                                        owner_id: matched.id,
+                                                                        owner_name: matched.full_name,
+                                                                    });
+                                                                }}
+                                                                className="rounded-md border border-warning/40 bg-warning/10 px-2 py-0.5 text-xs text-text transition-colors hover:bg-warning/20"
+                                                            >
+                                                                {candidate}
+                                                            </button>
+                                                        ))}
+                                                </div>
+                                            )}
+
+                                        {tagsPayload && (
+                                            <div className="pt-1">
+                                                <TagsProposalEditor
+                                                    payload={tagsPayload}
+                                                    disabled={isApproved || committing}
+                                                    onChange={(next) => onUpdatePayload(proposal.id, next)}
+                                                />
+                                            </div>
+                                        )}
+
+                                        {isEditing && taskPayload && (
+                                            <TaskProposalEditor
+                                                payload={taskPayload}
+                                                people={people}
+                                                today={today}
+                                                disabled={committing}
+                                                onChange={(next) => onUpdatePayload(proposal.id, next)}
+                                                onDone={() => toggleEdit(proposal.id)}
+                                            />
+                                        )}
+
+                                        {isEditing && decisionPayload && (
+                                            <DecisionProposalEditor
+                                                payload={decisionPayload}
+                                                today={today}
+                                                disabled={committing}
+                                                onChange={(next) => onUpdatePayload(proposal.id, next)}
+                                                onDone={() => toggleEdit(proposal.id)}
+                                            />
+                                        )}
+
+                                        {quoteOpen && proposal.source_quote && (
+                                            <blockquote
+                                                dir="auto"
+                                                className="mt-1 rounded-lg border-s-2 border-accent/50 bg-surface/60 px-3 py-1.5 text-xs leading-relaxed text-text-muted"
+                                            >
+                                                “{proposal.source_quote}”
+                                            </blockquote>
+                                        )}
+                                    </div>
+                                </div>
+                            </article>
+                        );
+                    })}
+                </div>
+            )}
+
+            <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
+                <Button type="button" variant="ghost" size="sm" disabled={loading || committing} onClick={onRedraft}>
+                    <RotateCcw className="size-3.5" aria-hidden={true} />
+                    {t('aiRedraft')}
+                </Button>
+                <Button type="button" size="sm" disabled={!canCommit} onClick={onCommit}>
+                    {committing ? t('aiApplying') : t('aiCommitSelected', { count: selectedCount })}
+                </Button>
+            </footer>
+        </section>
+    );
+}
+
+function FieldLabel({ htmlFor, children }: { htmlFor?: string; children: string }) {
+    return (
+        <label htmlFor={htmlFor} className="text-xs font-medium text-text-muted">
+            {children}
+        </label>
+    );
+}
+
+function TaskProposalEditor({
+    payload,
+    people,
+    today,
+    disabled,
+    onChange,
+    onDone,
+}: {
+    payload: TaskProposalPayload;
+    people: AssigneeOption[];
+    today: string;
+    disabled: boolean;
+    onChange: (next: Record<string, unknown>) => void;
+    onDone: () => void;
+}) {
+    const t = useTranslations('notes');
+    const titleId = useId();
+    const ownerId = useId();
+    const dueDateId = useId();
+    const priorityId = useId();
+
+    const ownerName = people.find((person) => person.id === payload.owner_id)?.full_name;
+    const priorityLabel = payload.priority ? t(`aiPriority_${payload.priority}` as never) : t('aiProposalNoPriority');
+
+    return (
+        <div className="grid gap-3 border-t border-border/50 pt-3">
+            <div className="grid gap-1">
+                <FieldLabel htmlFor={titleId}>{t('aiProposalTaskTitle')}</FieldLabel>
+                <Input
+                    id={titleId}
+                    dir="auto"
+                    aria-label={t('aiProposalTaskTitle')}
+                    value={payload.title ?? ''}
+                    disabled={disabled}
+                    maxLength={500}
+                    onChange={(event) => onChange({ ...payload, title: event.target.value })}
+                />
+            </div>
+
+            <div className="grid gap-2.5 sm:grid-cols-3">
+                <div className="grid gap-1">
+                    <FieldLabel htmlFor={ownerId}>{t('aiProposalOwner')}</FieldLabel>
+                    <Select
+                        value={payload.owner_id ?? ''}
+                        disabled={disabled}
+                        onValueChange={(nextId) => {
+                            const selectedId = nextId || null;
+                            const matched = people.find((person) => person.id === selectedId);
+                            onChange({
+                                ...payload,
+                                owner_id: selectedId,
+                                owner_name: matched?.full_name ?? null,
+                            });
+                        }}
+                    >
+                        <SelectTrigger id={ownerId} size="sm" aria-label={t('aiProposalOwner')}>
+                            <SelectValue>{ownerName ?? t('aiProposalUnassigned')}</SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                            <SelectItem value="">{t('aiProposalUnassigned')}</SelectItem>
+                            {people.map((person) => (
+                                <SelectItem key={person.id} value={person.id}>
+                                    {person.full_name}
+                                </SelectItem>
+                            ))}
+                        </SelectContent>
+                    </Select>
+                </div>
+
+                <div className="grid gap-1">
+                    <FieldLabel htmlFor={dueDateId}>{t('aiProposalDueDate')}</FieldLabel>
+                    <DatePicker
+                        id={dueDateId}
+                        size="sm"
+                        value={payload.due_date ?? null}
+                        onChange={(nextDate) => onChange({ ...payload, due_date: nextDate })}
+                        label={t('aiProposalDueDate')}
+                        today={today}
+                        clearable={true}
+                    />
+                </div>
+
+                <div className="grid gap-1">
+                    <FieldLabel htmlFor={priorityId}>{t('aiProposalPriority')}</FieldLabel>
+                    <Select
+                        value={payload.priority ?? ''}
+                        disabled={disabled}
+                        onValueChange={(nextPriority) => onChange({ ...payload, priority: nextPriority || null })}
+                    >
+                        <SelectTrigger id={priorityId} size="sm" aria-label={t('aiProposalPriority')}>
+                            <SelectValue>{priorityLabel}</SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                            <SelectItem value="">{t('aiProposalNoPriority')}</SelectItem>
+                            {PRIORITIES.map((level) => (
+                                <SelectItem key={level} value={level}>
+                                    {t(`aiPriority_${level}` as never)}
+                                </SelectItem>
+                            ))}
+                        </SelectContent>
+                    </Select>
+                </div>
+            </div>
+
+            <div className="flex justify-end">
+                <Button type="button" variant="ghost" size="sm" onClick={onDone}>
+                    {t('aiDoneEditing')}
+                </Button>
+            </div>
+        </div>
+    );
+}
+
+function DecisionProposalEditor({
+    payload,
+    today,
+    disabled,
+    onChange,
+    onDone,
+}: {
+    payload: DecisionProposalPayload;
+    today: string;
+    disabled: boolean;
+    onChange: (next: Record<string, unknown>) => void;
+    onDone: () => void;
+}) {
+    const t = useTranslations('notes');
+    const titleId = useId();
+    const rationaleId = useId();
+    const dateId = useId();
+
+    return (
+        <div className="grid gap-3 border-t border-border/50 pt-3">
+            <div className="grid gap-1">
+                <FieldLabel htmlFor={titleId}>{t('aiProposalDecisionTitle')}</FieldLabel>
+                <Input
+                    id={titleId}
+                    dir="auto"
+                    aria-label={t('aiProposalDecisionTitle')}
+                    value={payload.title ?? ''}
+                    disabled={disabled}
+                    maxLength={500}
+                    onChange={(event) => onChange({ ...payload, title: event.target.value })}
+                />
+            </div>
+
+            <div className="grid gap-2.5 sm:grid-cols-[minmax(0,1fr)_11rem]">
+                <div className="grid gap-1">
+                    <FieldLabel htmlFor={rationaleId}>{t('aiProposalRationale')}</FieldLabel>
+                    <Input
+                        id={rationaleId}
+                        dir="auto"
+                        aria-label={t('aiProposalRationale')}
+                        placeholder={t('aiProposalRationalePlaceholder')}
+                        value={payload.rationale ?? ''}
+                        disabled={disabled}
+                        onChange={(event) => onChange({ ...payload, rationale: event.target.value || null })}
+                    />
+                </div>
+                <div className="grid gap-1">
+                    <FieldLabel htmlFor={dateId}>{t('aiProposalDecisionDate')}</FieldLabel>
+                    <DatePicker
+                        id={dateId}
+                        size="sm"
+                        value={payload.decision_date ?? null}
+                        onChange={(nextDate) => onChange({ ...payload, decision_date: nextDate })}
+                        label={t('aiProposalDecisionDate')}
+                        today={today}
+                        clearable={true}
+                    />
+                </div>
+            </div>
+
+            <div className="flex justify-end">
+                <Button type="button" variant="ghost" size="sm" onClick={onDone}>
+                    {t('aiDoneEditing')}
+                </Button>
+            </div>
+        </div>
+    );
+}
+
+function TagsProposalEditor({
+    payload,
+    disabled,
+    onChange,
+}: {
+    payload: NoteTagsProposalPayload;
+    disabled: boolean;
+    onChange: (next: Record<string, unknown>) => void;
+}) {
+    const t = useTranslations('notes');
+    const selectedTagsCount = payload.tags.filter((tag) => tag.selected).length;
+
+    const toggleTag = (name: string) => {
+        const nextTags = payload.tags.map((tag) => {
+            if (tag.name !== name) return tag;
+            if (!tag.selected && selectedTagsCount >= payload.remaining_slots) return tag;
+            return { ...tag, selected: !tag.selected };
+        });
+        onChange({ ...payload, tags: nextTags });
+    };
+
+    return (
+        <div className="grid gap-1.5">
+            <div className="flex flex-wrap gap-1.5">
+                {payload.tags.map((tag) => {
+                    const overCap = !tag.selected && selectedTagsCount >= payload.remaining_slots;
+                    return (
+                        <button
+                            key={tag.name}
+                            type="button"
+                            disabled={disabled || overCap}
+                            aria-pressed={tag.selected}
+                            onClick={() => toggleTag(tag.name)}
+                            className={cn(
+                                'inline-flex min-h-8 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs transition-colors disabled:opacity-50',
+                                tag.selected
+                                    ? 'border-accent bg-accent/15 font-medium text-text'
+                                    : 'border-border bg-bg text-text-muted hover:border-border-strong',
+                            )}
+                        >
+                            <span>#{tag.name}</span>
+                            <span className="text-[10px] text-text-muted">
+                                {tag.is_existing ? t('aiTagExisting') : t('aiTagNew')}
+                            </span>
+                        </button>
+                    );
+                })}
+            </div>
+            <p className="text-xs text-text-muted">
+                {t('aiTagSlotsRemaining', { count: Math.max(0, payload.remaining_slots - selectedTagsCount) })}
+            </p>
+        </div>
+    );
+}

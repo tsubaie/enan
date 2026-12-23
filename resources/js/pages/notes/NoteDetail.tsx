@@ -4,6 +4,7 @@ import { useCallback, useRef, useState } from 'react';
 import { useTranslations, useLocale } from 'use-intl';
 
 import { Avatar } from '@/components/Avatar';
+import { ProposalReviewPanel } from '@/components/ai/ProposalReviewPanel';
 import { useReturnTo } from '@/entity/adapter/useReturnTo';
 import { Button } from '@/components/Button';
 import { DatePicker } from '@/components/DatePicker';
@@ -29,6 +30,7 @@ import { TemplateSelect, TypeSelect } from './pickers';
 import { templateBody } from './templates';
 import { type NotePatch, type NotePerson, type NoteRecord } from './types';
 import { useNoteImprove, type ImproveRequest } from './useNoteImprove';
+import { useNoteProposals } from './useNoteProposals';
 
 type Props = {
     note: NoteRecord;
@@ -111,8 +113,9 @@ export function NoteDetail({ note, today, tags, people, committees, attachable, 
     const [draftDirty, setDraftDirty] = useState(false);
     const flushDraft = useCallback(() => flushRef.current?.() ?? null, []);
     const improve = useNoteImprove(note, api, flushDraft, draftDirty);
+    const proposals = useNoteProposals(note, api, flushDraft, draftDirty, aiEnabled);
 
-    const improveMenu = aiEnabled && !deleted && !improve.open && (
+    const improveMenu = aiEnabled && !deleted && !improve.open && !proposals.open && (
         <Menu>
             <MenuTrigger
                 render={
@@ -121,7 +124,7 @@ export function NoteDetail({ note, today, tags, people, committees, attachable, 
                         variant="ghost"
                         size="sm"
                         className="h-9 gap-1.5 px-2.5 text-sm"
-                        disabled={improve.streaming || improve.applying}
+                        disabled={improve.streaming || improve.applying || proposals.loading}
                     />
                 }
             >
@@ -134,8 +137,24 @@ export function NoteDetail({ note, today, tags, people, committees, attachable, 
                         {t(key as never)}
                     </MenuItem>
                 ))}
+                {!lockedMeta && (
+                    <>
+                        <div role="separator" className="my-1 h-px bg-border/70" />
+                        <MenuItem onClick={() => proposals.draft('extract_tasks_and_decisions')}>
+                            {t('aiExtractTasksDecisions')}
+                        </MenuItem>
+                        <MenuItem onClick={() => proposals.draft('suggest_tags')}>{t('aiSuggestTags')}</MenuItem>
+                    </>
+                )}
             </MenuContent>
         </Menu>
+    );
+
+    const pendingSuggestionsButton = aiEnabled && !lockedMeta && !proposals.open && proposals.pendingCount > 0 && (
+        <Button type="button" variant="outline" size="sm" onClick={() => proposals.setOpen(true)}>
+            <Sparkles className="size-3.5 text-accent" aria-hidden={true} />
+            {t('aiPendingSuggestions', { count: proposals.pendingCount })}
+        </Button>
     );
 
     const improvePanel = improve.open && (
@@ -160,6 +179,47 @@ export function NoteDetail({ note, today, tags, people, committees, attachable, 
             onApply={() => void improve.apply()}
             onRegenerate={improve.regenerate}
             onDiscard={improve.discard}
+            extraAction={
+                !lockedMeta && improve.request?.preset === 'minutes' && improve.complete && !improve.streaming ? (
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={proposals.loading}
+                        onClick={() => proposals.draft('minutes_follow_ups')}
+                    >
+                        <Sparkles className="size-3.5 text-accent" aria-hidden={true} />
+                        {t('aiExtractMinutesFollowUps')}
+                    </Button>
+                ) : undefined
+            }
+        />
+    );
+
+    const proposalsPanel = proposals.open && (
+        <ProposalReviewPanel
+            title={
+                proposals.mode === 'suggest_tags'
+                    ? t('aiSuggestTags')
+                    : proposals.mode === 'minutes_follow_ups'
+                      ? t('aiExtractMinutesFollowUps')
+                      : t('aiExtractTasksDecisions')
+            }
+            today={today}
+            proposals={proposals.proposals}
+            selectedIds={proposals.selectedIds}
+            people={people}
+            loading={proposals.loading}
+            committing={proposals.committing}
+            stale={proposals.stale}
+            error={proposals.error}
+            onToggleSelect={proposals.toggleSelect}
+            onSelectAll={proposals.selectAll}
+            onUpdatePayload={proposals.updatePayload}
+            onDismiss={(id) => void proposals.dismiss(id)}
+            onCommit={() => void proposals.commit()}
+            onRedraft={proposals.redraft}
+            onSaveForLater={proposals.saveForLater}
         />
     );
 
@@ -225,16 +285,23 @@ export function NoteDetail({ note, today, tags, people, committees, attachable, 
                                     onChange={(id) => id && api.save({ content: templateBody(id, locale) })}
                                 />
                             )}
+                            {pendingSuggestionsButton}
                             {(Boolean(note.content) || draftDirty) && improveMenu}
                         </span>
                     )
                 }
             >
                 {!maximized && improvePanel}
+                {!maximized && proposalsPanel}
                 <NoteWindow title={note.title} maximized={maximized} onMaximizedChange={setMaximized}>
                     {(expanded) => (
                         <>
-                            {expanded && improvePanel && <div className="p-4 pb-0">{improvePanel}</div>}
+                            {expanded && (improvePanel || proposalsPanel) && (
+                                <div className="grid gap-3 p-4 pb-0">
+                                    {improvePanel}
+                                    {proposalsPanel}
+                                </div>
+                            )}
                             <MarkdownField
                                 value={note.content ?? ''}
                                 html={note.content_html}
