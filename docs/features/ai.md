@@ -1,6 +1,6 @@
 # Feature: Reviewed AI assistance
 
-**Status:** planned in [#170](https://github.com/tsubaie/enan/issues/170). [#171](https://github.com/tsubaie/enan/issues/171) records the design and verification. [Voice capture](voice.md) supplies private transcripts. Autonomous writes are out of scope.
+**Status:** planned under the [single AI and voice implementation plan in #170](https://github.com/tsubaie/enan/issues/170). [Voice capture](voice.md) supplies private transcripts. Autonomous writes are out of scope.
 
 Laravel Rust 0.5 is already on main. Enable its AI feature in the foundation change. Keep provider configuration in `ai_settings`, attempts and cost accounting associated with `ai_runs`, and editable suggestions in `ai_proposals`. Ship budget admission before the first paid request. Use the existing authorized domain actions for every approved mutation.
 
