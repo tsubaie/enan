@@ -619,10 +619,12 @@ pub async fn create(user: &User, input: NewTask) -> laravel::Result<Option<Task>
     }
 
     let search_text = search_text(&input.title, input.description.as_deref());
+    let id = laravel::str::uuid7();
     let insert = async |input: NewTask| {
         let sort_order = subtasks::next_order(input.parent_id).await?;
 
         create!(Task {
+            id,
             sort_order,
             search_text: search_text.clone(),
             created_by: user.id,
@@ -633,10 +635,15 @@ pub async fn create(user: &User, input: NewTask) -> laravel::Result<Option<Task>
     };
 
     // TASKS-I05: two members adding to one checklist at once pick the same position, so the one refused asks again.
+    // The framework runs an insert again when the connection drops, so the refusal may be of this very
+    // task, already saved.
     let task = match insert(input.clone()).await {
-        Err(error) if db::is_unique_violation(&error) => insert(input).await,
-        task => task,
-    }?;
+        Err(error) if db::is_unique_violation(&error) => match Task::find(id).await? {
+            Some(saved) => saved,
+            None => insert(input).await?,
+        },
+        task => task?,
+    };
 
     if let Some(owner_id) = task.owner_id {
         TaskAssigned {

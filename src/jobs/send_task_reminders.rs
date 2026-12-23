@@ -6,7 +6,7 @@ use crate::actions::reminders;
 #[derive(Queueable)]
 pub struct SendTaskReminders;
 
-#[job(queue = "default", tries = 3, backoff = 1.minutes(), timeout = 2.minutes())]
+#[job(unique_for = 1.hours(), queue = "default", tries = 3, backoff = 1.minutes(), timeout = 2.minutes())]
 impl SendTaskReminders {
     pub async fn handle(self) -> laravel::Result<()> {
         reminders::tasks().await

@@ -84,6 +84,24 @@ async fn admin_b12_create_backup_queues_the_job(app: Application) -> laravel::Re
 }
 
 #[laravel::test]
+async fn admin_b12_a_waiting_nightly_backup_is_not_blocked_by_create_backup(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let queue = queue::fake();
+    laravel::queue::dispatch(CreateBackup { requested_by: None }).await?;
+
+    app.post(route!(handler::store)?)
+        .from("/")
+        .acting_as(&admin)
+        .await
+        .assert_redirect_back_without_errors();
+
+    queue.assert_pushed_times::<CreateBackup>(1);
+    assert!(!backups::in_progress().await?);
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn admin_b12_a_backup_in_progress_is_not_started_twice(app: Application) -> laravel::Result<()> {
     let admin = User::factory().admin().create().await?;
     let queue = queue::fake();
