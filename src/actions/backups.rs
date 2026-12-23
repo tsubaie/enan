@@ -213,7 +213,9 @@ pub async fn restore_database(dir: &Path, id: &str) -> laravel::Result<()> {
 const DISCONNECT_EVERYONE: &str = "DO $$ BEGIN IF to_regclass('public.oauth_grants') IS NOT NULL THEN \
     UPDATE public.oauth_grants SET revoked_at = now() WHERE revoked_at IS NULL; END IF; END $$";
 
-/// ADMIN-B78, VOICE-B07: a backup taken mid-run must not leave stale in-flight AI runs holding monthly budget.
+/// ADMIN-B78, VOICE-B07: a backup taken mid-run must not leave stale in-flight AI runs holding monthly budget,
+/// must cancel pending voice captures/uploads, bump `attempt_generation` so replayed queue messages are fenced,
+/// and scrub already-expired private voice data before access.
 pub const CANCEL_PENDING_AI_RUNS: &str = "DO $$ BEGIN \
     IF to_regclass('public.ai_runs') IS NOT NULL AND to_regclass('public.ai_budget_months') IS NOT NULL THEN \
         WITH cancelled AS ( \
@@ -231,6 +233,27 @@ pub const CANCEL_PENDING_AI_RUNS: &str = "DO $$ BEGIN \
         SET reserved_micros = GREATEST(0, m.reserved_micros - b.total_released), updated_at = now() \
         FROM by_month b \
         WHERE m.month = b.budget_month; \
+    END IF; \
+    IF to_regclass('public.voice_uploads') IS NOT NULL THEN \
+        UPDATE public.voice_uploads \
+        SET status = 'expired', updated_at = now() \
+        WHERE status = 'open'; \
+    END IF; \
+    IF to_regclass('public.voice_captures') IS NOT NULL THEN \
+        UPDATE public.voice_captures \
+        SET status = 'cancelled', attempt_generation = attempt_generation + 1, error_code = 'restored', updated_at = now() \
+        WHERE status IN ('pending_transcription', 'transcribing', 'planning'); \
+        UPDATE public.voice_captures \
+        SET audio_path = NULL, audio_deleted_at = COALESCE(audio_deleted_at, now()), updated_at = now() \
+        WHERE audio_expires_at IS NOT NULL AND audio_expires_at <= now() AND audio_deleted_at IS NULL; \
+        UPDATE public.voice_captures \
+        SET status = 'expired', transcript = NULL, transcript_segments = NULL, updated_at = now() \
+        WHERE transcript_expires_at IS NOT NULL AND transcript_expires_at <= now() AND status <> 'expired'; \
+    END IF; \
+    IF to_regclass('public.ai_proposals') IS NOT NULL THEN \
+        UPDATE public.ai_proposals \
+        SET status = 'expired', updated_at = now() \
+        WHERE status = 'pending' AND expires_at IS NOT NULL AND expires_at <= now(); \
     END IF; END $$";
 
 /// Tables the backup does not know can point at ones it does, and `pg_restore --clean` then cannot

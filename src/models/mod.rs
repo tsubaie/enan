@@ -12,6 +12,7 @@ mod person;
 mod task;
 mod task_completion;
 mod user;
+mod voice_capture;
 
 mod backup;
 mod google_settings;
@@ -41,6 +42,10 @@ pub use task::{Task, TaskFactory, TaskPolicy, TaskPriority, TaskStatus};
 pub use task_completion::{TaskCompletion, TaskCompletionItem};
 pub use update::UpdatePolicy;
 pub use user::{AccessScope, Role, User, UserFactory, UserPolicy, ViewerScope};
+pub use voice_capture::{
+    TranscriptSegment, VoiceCapture, VoiceCaptureFactory, VoiceCaptureMode, VoiceCapturePolicy, VoiceCaptureStatus,
+    VoiceChunkMeta, VoiceUpload, VoiceUploadPolicy, VoiceUploadStatus,
+};
 
 pub use backup::{Backup, BackupFile, BackupPolicy};
 pub use google_settings::GoogleSettings;

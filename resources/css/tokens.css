@@ -92,6 +92,9 @@
     --warning-soft: #f4e9cb;
     --danger: #b03a3a;
     --danger-soft: #f5e0de;
+    --voice-rec: #c81e1e;
+    --voice-rec-hi: #ef4444;
+    --voice-rec-glow: rgb(220 38 38 / 0.14);
     --scrim: #1b1e1c99;
     --elevated: #fcfbf8;
     --canvas: var(--surface);
@@ -171,6 +174,9 @@
     --warning-soft: rgb(232 184 102 / 0.13);
     --danger: #f28b82;
     --danger-soft: rgb(242 139 130 / 0.12);
+    --voice-rec: #dc2626;
+    --voice-rec-hi: #f04438;
+    --voice-rec-glow: rgb(239 68 68 / 0.14);
     --status-good: var(--success);
     --status-warn: #ffb020;
     --status-bad: var(--danger);

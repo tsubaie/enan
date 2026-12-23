@@ -1,6 +1,6 @@
 # Feature: Executive voice capture
 
-**Status:** planned under the [single AI and voice implementation plan in #170](https://github.com/tsubaie/enan/issues/170). Capture through durable transcription is stage 4. Interpretation and review follow the [AI requirements](ai.md) in stages 5 and 6.
+**Status:** Stage 4 (`VOICE-B01`–`VOICE-B07`: capture, resumable verified upload, private transcription, retention, restore cancellation, and supervised worker) implemented under the [single AI and voice implementation plan in #170](https://github.com/tsubaie/enan/issues/170). Interpretation and review (`VOICE-B08`–`VOICE-B09`) follow the [AI requirements](ai.md) in stages 5 and 6.
 
 Each planned test uses its requirement ID. Exercise recovery with independent worker processes on PostgreSQL and Redis as well as the default database queue before release. Before enabling long jobs, verify direct signal delivery and a sufficient shutdown allowance in the deployed worker. The original 35-second app grace period cannot cover a 360-second job.
 

@@ -3,8 +3,8 @@ use laravel::schedule::{self, Schedule};
 
 use crate::actions::{backups, reminders};
 use crate::jobs::{
-    CreateBackup, PurgeConnections, PurgeNotifications, PurgeTrash, SendKpiReminders, SendTaskReminders,
-    WarnRetiringModels,
+    CreateBackup, PurgeConnections, PurgeNotifications, PurgeTrash, PurgeVoiceData, ReconcileVoiceCaptures,
+    SendKpiReminders, SendTaskReminders, WarnRetiringModels,
 };
 use crate::services::updater::Updater;
 
@@ -21,6 +21,10 @@ fn schedule(schedule: &mut Schedule) {
     schedule.job(PurgeConnections).daily_at("03:45");
     // AI-B12: selected models that are about to retire, daily at 04:00 UTC.
     schedule.job(WarnRetiringModels).daily_at("04:00");
+    // VOICE-B05, VOICE-B06, VOICE-B07: expire private uploads, audio, transcripts & proposals even while AI is off.
+    schedule.job(PurgeVoiceData).daily_at("04:15");
+    // VOICE-B03: recover committed captures whose transcription dispatch was lost before enqueue.
+    schedule.job(ReconcileVoiceCaptures).every_five_minutes();
     // NOTIF-B18, KPIS-B30: reminders go out in the workspace's morning, so each hour asks whether it is.
     schedule.job(SendTaskReminders).hourly().when(reminders::is_due);
     schedule.job(SendKpiReminders).hourly().when(reminders::is_due);

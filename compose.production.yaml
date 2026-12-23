@@ -9,6 +9,7 @@ services:
         environment:
             DATABASE_URL: postgres://enan:${POSTGRES_PASSWORD:?}@postgres/enan
             BACKUP_DIR: /app/storage/app/backups
+            VOICE_DIR: /app/storage/app/voice
             REDIS_URL: &redis redis://redis:6379
             CACHE_STORE: &cache redis_failover
             QUEUE_CONNECTION: &queue redis
@@ -26,6 +27,29 @@ services:
                 condition: service_healthy
         restart: unless-stopped
         stop_grace_period: 35s
+
+    # VOICE-B04 / ADR 0089: dedicated supervised voice worker with direct PID 1 SIGTERM delivery
+    # and a 750s shutdown grace period to drain 360s transcription jobs cleanly.
+    voice-worker:
+        image: ghcr.io/tsubaie/enan:${ENAN_TAG:?set ENAN_TAG to an image of the Rust app}
+        # Timeout (360s) and retry count (2) are enforced per-job via `#[job(queue = "voice", tries = 2, timeout = 360.seconds())]`.
+        command: ['./enan-rust', 'queue:work', '--queue', 'voice', '--sleep', '3']
+        env_file: .env
+        environment:
+            DATABASE_URL: postgres://enan:${POSTGRES_PASSWORD:?}@postgres/enan
+            VOICE_DIR: /app/storage/app/voice
+            REDIS_URL: *redis
+            CACHE_STORE: *cache
+            QUEUE_CONNECTION: *queue
+        volumes:
+            - storage:/app/storage
+        depends_on:
+            postgres:
+                condition: service_healthy
+            redis:
+                condition: service_healthy
+        restart: unless-stopped
+        stop_grace_period: 750s
 
     # ADMIN-B56: the same image, watching ENAN_TAG for new images and installing one when
     # Administration → Updates asks. Only this service is given the Docker socket, so it runs as root;
