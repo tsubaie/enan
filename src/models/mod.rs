@@ -1,3 +1,4 @@
+mod ai_proposal;
 mod ai_run;
 mod ai_settings;
 mod audit;
@@ -22,6 +23,7 @@ mod setting;
 mod update;
 mod workspace_setup;
 
+pub use ai_proposal::{AiProposal, AiProposalFactory, AiProposalPolicy, ProposalKind, ProposalStatus, ProposalWarning};
 pub use ai_run::AiRun;
 pub use ai_settings::{AiConnection, AiModality, AiProviderKind, AiSettings, AiSettingsPolicy, AiSlot};
 pub use audit::{AuditEntry, AuditEntryPolicy};

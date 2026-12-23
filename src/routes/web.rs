@@ -4,20 +4,20 @@ use laravel::prelude::*;
 
 use crate::http::handlers::{
     account, account_connections, account_emails, account_other_sessions, account_passwords, account_preferences,
-    account_sessions, admin_overview, ai_connections, ai_run_reconciliations, ai_settings, ai_status, ai_tests,
-    audit_entries, backup_downloads, backups, connector_settings, exports, fonts, google_settings, google_sign_ins,
-    health, job_retries, jobs, mail_settings, mail_tests, note_settings, oauth_consents, recovery, settings,
-    sign_in_methods, task_settings, update_checks, update_statuses, updates, user_password_resets, user_people, users,
-    workspace_setup,
+    account_sessions, admin_overview, ai_connections, ai_proposal_commits, ai_proposals, ai_run_reconciliations,
+    ai_settings, ai_status, ai_tests, audit_entries, backup_downloads, backups, connector_settings, exports, fonts,
+    google_settings, google_sign_ins, health, job_retries, jobs, mail_settings, mail_tests, note_settings,
+    oauth_consents, recovery, settings, sign_in_methods, task_settings, update_checks, update_statuses, updates,
+    user_password_resets, user_people, users, workspace_setup,
 };
 use crate::http::handlers::{
     code_logins, comment_likes, comment_pins, comments, committee_decision_tasks, committee_decisions,
     committee_members, committee_orders, committee_restorations, committee_tasks, committees, home, locale,
-    login_codes, note_ai_improvement_previews, note_ai_improvements, note_archives, note_bulk_archives, note_bulk_tags,
-    note_checklist_items, note_deletions, note_exports, note_people, note_restorations, note_tasks, notes, people,
-    person_deletions, person_restorations, person_users, search, sessions, task_closures, task_completions,
-    task_deletions, task_groups, task_promotions, task_reopenings, task_restorations, task_snoozes,
-    task_subtask_orders, tasks,
+    login_codes, note_ai_improvement_previews, note_ai_improvements, note_ai_proposals, note_archives,
+    note_bulk_archives, note_bulk_tags, note_checklist_items, note_deletions, note_exports, note_people,
+    note_restorations, note_tasks, notes, people, person_deletions, person_restorations, person_users, search,
+    sessions, task_closures, task_completions, task_deletions, task_groups, task_promotions, task_reopenings,
+    task_restorations, task_snoozes, task_subtask_orders, tasks,
 };
 use crate::http::handlers::{
     kpi_orders, kpi_readings, kpi_restorations, kpi_targets, kpis, notification_read_all, notification_reads,
@@ -172,6 +172,12 @@ pub fn routes(route: &mut Router) {
                 "/notes/{note}/ai/improvement-previews",
                 note_ai_improvement_previews::store,
             );
+            route.get("/notes/{note}/ai/proposals", note_ai_proposals::index);
+            route
+                .post("/notes/{note}/ai/proposals", note_ai_proposals::store)
+                .middleware(Throttle::per_minute(15).bucket("ai-note-plan"));
+            route.post("/ai/proposals/commits", ai_proposal_commits::store);
+            route.delete("/ai/proposals/{ai_proposal}", ai_proposals::destroy);
         });
 
         route.prefix("/admin").group(|route| {

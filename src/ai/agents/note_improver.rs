@@ -44,7 +44,9 @@ impl Agent for NoteImproverAgent {
                  STRICT ZERO-FABRICATION RULE: Clearly distinguish discussion, tentative proposals, and agreed \
                  decisions. A suggestion or option (e.g., \"we could approve the budget next week\" or \"نقدر نعتمد...\") \
                  must NEVER be rewritten as an agreed decision. Never invent decisions, owners, dates, figures, or \
-                 attendees. Put missing owners, unclear dates, or unresolved questions visibly under Open Questions."
+                 attendees. Put missing owners, unclear dates, or unresolved questions visibly under Open Questions. \
+                 Format Action Items as a clean bulleted list or table (not `- [ ]` checkboxes) so promoted linked \
+                 tasks remain the single source of completion state."
             }
             NoteImprovePreset::CleanUp => {
                 "Clean up the writing for executive clarity, grammar, structure, and flow in the same language as \

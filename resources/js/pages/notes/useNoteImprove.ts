@@ -5,6 +5,7 @@ import type { ImproveApplyMode, ParticipantDiff } from '@/components/markdown/No
 import { SaveError, useAction } from '@/entity/adapter/useAction';
 import type { RecordApi } from '@/entity/core/types';
 
+import { jsonHeaders, readErrorCode } from './ai-fetch';
 import type { NotePatch, NoteRecord } from './types';
 
 export type NoteImprovePreset = 'minutes' | 'clean_up' | 'summarize' | 'translate';
@@ -22,11 +23,6 @@ type Snapshot = {
     outputHtml: string | null;
     participantsByMode: Record<ImproveApplyMode, ParticipantDiff>;
 };
-
-function readXsrfToken(): string | null {
-    const match = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/u);
-    return match ? decodeURIComponent(match[1]) : null;
-}
 
 function parseSseFrames(buffer: string): { frames: { event: string; data: string }[]; rest: string } {
     const normalized = buffer.replace(/\r\n/gu, '\n');
@@ -51,28 +47,6 @@ function parseSseFrames(buffer: string): { frames: { event: string; data: string
     }
 
     return { frames, rest };
-}
-
-function jsonHeaders(): Record<string, string> {
-    const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-    };
-    const token = readXsrfToken();
-    if (token) {
-        headers['X-XSRF-TOKEN'] = token;
-    }
-    return headers;
-}
-
-async function readErrorCode(response: Response): Promise<string | undefined> {
-    try {
-        const payload = (await response.json()) as { errors?: Record<string, string | string[]> };
-        const first = Object.values(payload.errors ?? {})[0];
-        return Array.isArray(first) ? first[0] : first;
-    } catch {
-        return undefined;
-    }
 }
 
 export function useNoteImprove(

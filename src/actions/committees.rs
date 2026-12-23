@@ -15,7 +15,7 @@ use serde::Serialize;
 
 pub use self::decisions::{
     CommitteeDecisionSummary, DecisionSourceNote, DecisionWrite, EditCommitteeDecision, NewCommitteeDecision,
-    add_decision, add_decision_task, remove_decision, update_decision,
+    add_decision, add_decision_task, create_decision, remove_decision, update_decision,
 };
 pub use self::members::{
     CommitteeMemberSummary, EditCommitteeMember, MemberWrite, NewCommitteeMember, add_member, remove_member,

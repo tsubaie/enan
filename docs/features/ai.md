@@ -1,6 +1,6 @@
 # Feature: Reviewed AI assistance
 
-**Status:** Stage 1 (AI foundation: AI-B01–B04, AI-B10–B14) and Stage 2 (Editable note improvements: AI-B05–B06) implemented under the [single AI and voice implementation plan in #170](https://github.com/tsubaie/enan/issues/170). [Voice capture](voice.md) supplies private transcripts. Autonomous writes are out of scope.
+**Status:** Stage 1 (AI foundation: AI-B01–B04, AI-B10–B14), Stage 2 (Editable note improvements: AI-B05–B06), and Stage 3 (Suggestions, dependencies and explicit approval: AI-B07–B09) implemented under the [single AI and voice implementation plan in #170](https://github.com/tsubaie/enan/issues/170). [Voice capture](voice.md) supplies private transcripts. Autonomous writes are out of scope.
 
 Laravel Rust 0.5 is enabled with its `ai` feature. All AI provider API keys are stored encrypted inside `ai_providers` in the application (never read from `.env`), attempts and cost accounting live in `ai_runs` and `ai_budget_months`, and editable suggestions will live in `ai_proposals`. Budget admission runs before the first paid request. Use the existing authorized domain actions for every approved mutation.
 
