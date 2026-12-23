@@ -18,8 +18,8 @@ export type SharedProps = {
     locale: Language;
     dir: 'ltr' | 'rtl';
     messages: AbstractIntlMessages;
-    /** TASKS-B17: what the sidebar says beside its destinations; absent for a guest. */
-    nav?: { tasks: number; notifications: number } | null;
+    /** TASKS-B17, VOICE-B09: what the sidebar says beside its destinations; absent for a guest. */
+    nav?: { tasks: number; notifications: number; voice?: number } | null;
     /** NOTIF-B07: the bell's lines, sent only when the bell asks for them. */
     notices?: Notice[] | null;
 };

@@ -186,4 +186,120 @@ describe('ProposalReviewPanel', () => {
         expect(screen.queryByRole('button', { name: 'Edit details' })).toBeNull();
         expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Apply selected' }).disabled).toBe(true);
     });
+
+    it('VOICE-B08 / VOICE-B09: renders create_note, parent dependency chip, audio timestamp seek, Save for later, and Open link', () => {
+        const onSeekAudio = vi.fn();
+        const onOpenEntity = vi.fn();
+        const onUpdatePayload = vi.fn();
+        const onSaveForLater = vi.fn();
+
+        const voiceProposals: ProposalCard[] = [
+            {
+                id: 'note-prop',
+                run_id: 'run-v1',
+                generation: 1,
+                kind: 'create_note',
+                status: 'approved',
+                position: 0,
+                depends_on_id: null,
+                payload: {
+                    title: 'Q4 Executive Briefing',
+                    content: 'Budget aligned at 2.4M SAR.',
+                    note_date: '2026-12-24',
+                    tags: ['Finance'],
+                    evidence_timestamp_seconds: 14,
+                },
+                source_quote: 'Budget aligned at 2.4M SAR',
+                warnings: [],
+                default_selected: false,
+                result_entity_type: 'note',
+                result_entity_id: 'note-123',
+            },
+            {
+                id: 'task-prop',
+                run_id: 'run-v1',
+                generation: 1,
+                kind: 'create_task',
+                status: 'pending',
+                position: 1,
+                depends_on_id: 'note-prop',
+                payload: {
+                    title: 'Send revised deck',
+                    due_date: '2026-12-28',
+                    evidence_timestamp_seconds: 42,
+                },
+                source_quote: 'Send revised deck before Monday',
+                warnings: [],
+                default_selected: true,
+                result_entity_type: null,
+                result_entity_id: null,
+            },
+            {
+                id: 'draft-note-prop',
+                run_id: 'run-v1',
+                generation: 1,
+                kind: 'create_note',
+                status: 'pending',
+                position: 2,
+                depends_on_id: null,
+                payload: {
+                    title: 'Draft follow-up note',
+                    content: 'Notes from hall conversation.',
+                    note_date: '2026-12-24',
+                    tags: ['Ops'],
+                },
+                source_quote: null,
+                warnings: [],
+                default_selected: true,
+                result_entity_type: null,
+                result_entity_id: null,
+            },
+        ];
+
+        renderWithMessages(
+            <ProposalReviewPanel
+                title="Suggested items"
+                today="2026-12-24"
+                proposals={voiceProposals}
+                selectedIds={new Set(['task-prop', 'draft-note-prop'])}
+                people={[]}
+                loading={false}
+                committing={false}
+                stale={false}
+                error={null}
+                hideClose={true}
+                showSaveForLaterButton={true}
+                onToggleSelect={vi.fn()}
+                onUpdatePayload={onUpdatePayload}
+                onDismiss={vi.fn()}
+                onCommit={vi.fn()}
+                onRedraft={vi.fn()}
+                onSaveForLater={onSaveForLater}
+                onSeekAudio={onSeekAudio}
+                onOpenEntity={onOpenEntity}
+            />,
+        );
+
+        // Approved create_note renders Open link.
+        fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+        expect(onOpenEntity).toHaveBeenCalledWith('note', 'note-123');
+
+        // Child task shows Linked to note chip and clickable 00:42 timestamp seek button.
+        expect(screen.getByText('Linked to note')).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: '00:42' }));
+        expect(onSeekAudio).toHaveBeenCalledWith(42);
+
+        // Pending create_note edits inline when Edit details is clicked.
+        fireEvent.click(screen.getAllByRole('button', { name: 'Edit details' })[1]);
+        const noteTitle = screen.getByRole<HTMLInputElement>('textbox', { name: 'Note title' });
+        fireEvent.change(noteTitle, { target: { value: 'Updated hall note' } });
+        expect(onUpdatePayload).toHaveBeenCalledWith(
+            'draft-note-prop',
+            expect.objectContaining({ title: 'Updated hall note' }),
+        );
+
+        // Save for later button works cleanly in Voice Inbox mode.
+        fireEvent.click(screen.getByRole('button', { name: 'Save for later' }));
+        expect(onSaveForLater).toHaveBeenCalledTimes(1);
+    });
 });

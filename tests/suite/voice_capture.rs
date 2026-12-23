@@ -4,7 +4,7 @@ use app::http::handlers::{
     ai_connections, ai_settings as admin_ai_handler, exports, voice_capture_audio, voice_capture_retries,
     voice_captures as voice_captures_handler, voice_upload_limits, voice_uploads,
 };
-use app::jobs::{PurgeVoiceData, ReconcileVoiceCaptures, TranscribeVoiceCapture};
+use app::jobs::{PlanVoiceCapture, PurgeVoiceData, ReconcileVoiceCaptures, TranscribeVoiceCapture};
 use app::models::{
     AiProposal, AiRun, ProposalKind, ProposalStatus, User, VoiceCapture, VoiceCaptureStatus, VoiceUpload,
     VoiceUploadStatus,
@@ -380,12 +380,16 @@ async fn voice_b03_b04_transcribe_job_persists_coalesced_segments_diarizes_and_f
         )
         .prevent_stray_transcriptions();
 
+    let jobs = queue::fake();
     TranscribeVoiceCapture {
         capture_id: capture.id,
         generation: capture.attempt_generation,
     }
     .handle()
     .await?;
+
+    jobs.assert_pushed::<PlanVoiceCapture>();
+    drop(jobs);
 
     fake.assert_generated(|req| {
         req.model == "gpt-4o-transcribe-diarize" && req.language.is_none() && req.is_diarized()

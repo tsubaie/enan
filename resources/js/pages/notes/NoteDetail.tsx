@@ -209,6 +209,8 @@ export function NoteDetail({ note, today, tags, people, committees, attachable, 
             proposals={proposals.proposals}
             selectedIds={proposals.selectedIds}
             people={people}
+            committees={committees}
+            availableTags={tags}
             loading={proposals.loading}
             committing={proposals.committing}
             stale={proposals.stale}

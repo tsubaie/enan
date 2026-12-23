@@ -26,7 +26,7 @@ use crate::ai::providers;
 use crate::models::{
     AiModality, AiProposal, AiProposalPolicy, Committee, CommitteeDecision, CommitteePolicy, CommitteeStatus,
     DecisionStatus, Note, NotePolicy, Person, ProposalKind, ProposalStatus, ProposalWarning, Task, TaskPolicy,
-    TaskPriority, TaskStatus, User,
+    TaskPriority, TaskStatus, User, VoiceCapture, VoiceCaptureStatus,
 };
 use crate::support::search::normalize;
 use crate::support::tasks::today;
@@ -56,6 +56,10 @@ pub struct TaskProposalPayload {
     pub source_note_id: Option<Uuid>,
     #[serde(default)]
     pub committee_id: Option<Uuid>,
+    #[serde(default)]
+    pub committee_name: Option<String>,
+    #[serde(default)]
+    pub evidence_timestamp_seconds: Option<f64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -98,6 +102,12 @@ pub struct CreateNoteProposalPayload {
     pub note_date: Option<String>,
     #[serde(default)]
     pub committee_id: Option<Uuid>,
+    #[serde(default)]
+    pub committee_name: Option<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub evidence_timestamp_seconds: Option<f64>,
 }
 
 /// Serialized proposal card rendered by the pure Proposal Review UI (`AI-B07`).
@@ -218,7 +228,7 @@ pub async fn draft_for_note(
             .map(|cost| sum.saturating_add(cost))
     });
 
-    let generation = next_generation(user.id, AiProposal::SOURCE_NOTE, note.id).await?;
+    let generation = next_generation(user.id, AiProposal::SOURCE_NOTE, note.id, "note_plan").await?;
     let primary = &attempts[0];
     let reservation = match budget::reserve(ReservationRequest {
         actor_id: Some(user.id),
@@ -459,6 +469,62 @@ pub async fn list_for_note(user: &User, note: &Note) -> laravel::Result<Option<P
     }))
 }
 
+/// Lists proposals for one or more private voice captures owned by `owner_id` (`VOICE-B08`, `VOICE-B09`).
+/// Preserves all `Approved` items across generations (so links to created records stay visible after re-drafts)
+/// alongside unexpired `Pending` items from the latest generation.
+pub async fn list_for_voice_captures(
+    owner_id: Uuid,
+    capture_ids: &[Uuid],
+) -> laravel::Result<HashMap<Uuid, Vec<ProposalCard>>> {
+    if capture_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+
+    let now: Timestamp = laravel::now().into();
+    let rows = AiProposal::query()
+        .filter(
+            AiProposal::owner_id.eq(owner_id)
+                & AiProposal::source_type.eq(AiProposal::SOURCE_VOICE_CAPTURE)
+                & AiProposal::source_id.is_in(capture_ids)
+                & (AiProposal::status.eq(ProposalStatus::Pending) | AiProposal::status.eq(ProposalStatus::Approved)),
+        )
+        .order_by(AiProposal::generation)
+        .order_by(AiProposal::position)
+        .order_by(AiProposal::id)
+        .get()
+        .await?;
+
+    let mut by_capture: HashMap<Uuid, Vec<AiProposal>> = HashMap::new();
+    for row in rows {
+        by_capture.entry(row.source_id).or_default().push(row);
+    }
+
+    let mut result = HashMap::with_capacity(by_capture.len());
+    for (capture_id, items) in by_capture {
+        let latest_pending_gen = items
+            .iter()
+            .filter(|item| item.status == ProposalStatus::Pending && !item.is_expired(now))
+            .map(|item| item.generation)
+            .max();
+
+        let cards: Vec<ProposalCard> = items
+            .into_iter()
+            .filter(|item| match item.status {
+                ProposalStatus::Approved => true,
+                ProposalStatus::Pending => !item.is_expired(now) && Some(item.generation) == latest_pending_gen,
+                _ => false,
+            })
+            .map(ProposalCard::from)
+            .collect();
+
+        if !cards.is_empty() {
+            result.insert(capture_id, cards);
+        }
+    }
+
+    Ok(result)
+}
+
 /// Marks a pending proposal as dismissed (`AI-B08`). Never affects already-approved items.
 pub async fn dismiss(user: &User, proposal: &AiProposal) -> laravel::Result<()> {
     user.authorize(AiProposalPolicy::update, proposal).await?;
@@ -470,6 +536,9 @@ pub async fn dismiss(user: &User, proposal: &AiProposal) -> laravel::Result<()> 
                 .update()
                 .status(ProposalStatus::Dismissed)
                 .await?;
+            if proposal.source_type == AiProposal::SOURCE_VOICE_CAPTURE {
+                crate::actions::voice_captures::sync_review_state(user.id, proposal.source_id).await?;
+            }
             Ok(())
         }
         ProposalStatus::Dismissed => Ok(()),
@@ -505,7 +574,7 @@ pub async fn commit(user: &User, input: CommitInput) -> laravel::Result<CommitOu
     let run_id = input.run_id;
     let unlink_orphaned_children = input.unlink_orphaned_children;
 
-    db::transaction(async |_| {
+    let (outcome, voice_capture_ids) = db::transaction(async |_| {
         // Consistent lock ordering prevents deadlocks across concurrent two-tab approvals (AI-B09).
         let locked_rows = AiProposal::query()
             .filter(AiProposal::id.is_in(&sorted_ids))
@@ -535,13 +604,16 @@ pub async fn commit(user: &User, input: CommitInput) -> laravel::Result<CommitOu
             .all(|proposal| proposal.status == ProposalStatus::Approved && proposal.result_entity_id.is_some());
 
         if all_already_approved {
-            return Ok(CommitOutcome {
-                committed: sorted_ids
-                    .iter()
-                    .map(|id| committed_from_approved(&selected[id]))
-                    .collect(),
-                note_revisions: HashMap::new(),
-            });
+            return Ok((
+                CommitOutcome {
+                    committed: sorted_ids
+                        .iter()
+                        .map(|id| committed_from_approved(&selected[id]))
+                        .collect(),
+                    note_revisions: HashMap::new(),
+                },
+                Vec::new(),
+            ));
         }
 
         for proposal in selected.values() {
@@ -559,7 +631,8 @@ pub async fn commit(user: &User, input: CommitInput) -> laravel::Result<CommitOu
             }
         }
 
-        // Reject pending commits from runs superseded by a newer generation for the same source (AI-B08).
+        // Reject pending commits from runs superseded by a newer generation for the same source (AI-B08),
+        // or voice captures currently being re-drafted, cancelled, or expired (VOICE-B07, VOICE-B09).
         let mut checked_sources: HashSet<(String, Uuid, i32)> = HashSet::new();
         for proposal in selected.values().filter(|item| item.status == ProposalStatus::Pending) {
             if checked_sources.insert((proposal.source_type.clone(), proposal.source_id, proposal.generation)) {
@@ -574,6 +647,24 @@ pub async fn commit(user: &User, input: CommitInput) -> laravel::Result<CommitOu
                     .await?;
                 if newer_exists {
                     invalid!(run_id => "stale");
+                }
+
+                if proposal.source_type == AiProposal::SOURCE_VOICE_CAPTURE {
+                    let Some(capture) = VoiceCapture::query()
+                        .filter(VoiceCapture::id.eq(proposal.source_id) & VoiceCapture::owner_id.eq(user.id))
+                        .first()
+                        .await?
+                    else {
+                        invalid!(run_id => "stale");
+                    };
+                    if capture.is_transcript_expired(now)
+                        || !matches!(
+                            capture.status,
+                            VoiceCaptureStatus::Ready | VoiceCaptureStatus::PartiallyReviewed
+                        )
+                    {
+                        invalid!(run_id => "stale");
+                    }
                 }
             }
         }
@@ -602,6 +693,7 @@ pub async fn commit(user: &User, input: CommitInput) -> laravel::Result<CommitOu
         context::add_hidden(audit::VIA, "AI".to_owned());
 
         let mut promoted_by_note: HashMap<Uuid, Vec<String>> = HashMap::new();
+        let mut touched_voice_captures: BTreeSet<Uuid> = BTreeSet::new();
 
         for proposal_id in execution_order {
             let proposal = &selected[&proposal_id];
@@ -610,6 +702,10 @@ pub async fn commit(user: &User, input: CommitInput) -> laravel::Result<CommitOu
 
             let (entity_type, entity_id, final_payload) =
                 execute_proposal(user, proposal, override_item, resolved_parent, unlink_orphaned_children).await?;
+
+            if proposal.source_type == AiProposal::SOURCE_VOICE_CAPTURE {
+                touched_voice_captures.insert(proposal.source_id);
+            }
 
             if proposal.kind == ProposalKind::CreateTask
                 && let Ok(task_payload) = serde_json::from_value::<TaskProposalPayload>(final_payload.clone())
@@ -667,12 +763,22 @@ pub async fn commit(user: &User, input: CommitInput) -> laravel::Result<CommitOu
             }
         }
 
-        Ok(CommitOutcome {
-            committed: sorted_ids.iter().map(|id| results[id].clone()).collect(),
-            note_revisions,
-        })
+        Ok((
+            CommitOutcome {
+                committed: sorted_ids.iter().map(|id| results[id].clone()).collect(),
+                note_revisions,
+            },
+            touched_voice_captures.into_iter().collect::<Vec<Uuid>>(),
+        ))
     })
-    .await
+    .await?;
+
+    // Sync voice capture review completion and immediate audio deletion only after DB commit (VOICE-B05, VOICE-B09).
+    for capture_id in voice_capture_ids {
+        crate::actions::voice_captures::sync_review_state(user.id, capture_id).await?;
+    }
+
+    Ok(outcome)
 }
 
 /// Persists a generation of proposals, superseding only prior `Pending` rows while preserving `Approved` ones (`AI-B08`).
@@ -713,7 +819,11 @@ pub async fn persist_generation(
             .await?;
 
         let mut created = Vec::with_capacity(drafts.len());
+        let mut created_ids = Vec::with_capacity(drafts.len());
         for (position, draft) in drafts.into_iter().enumerate() {
+            let depends_on_id = draft
+                .depends_on_id
+                .or_else(|| draft.depends_on_index.and_then(|idx| created_ids.get(idx).copied()));
             let proposal = create!(AiProposal {
                 run_id,
                 owner_id,
@@ -724,13 +834,14 @@ pub async fn persist_generation(
                 kind: draft.kind,
                 status: ProposalStatus::Pending,
                 position: i32::try_from(position).unwrap_or(i32::MAX),
-                depends_on_id: draft.depends_on_id,
+                depends_on_id,
                 payload: Json(draft.payload),
                 source_quote: draft.source_quote,
                 warnings: Json(draft.warnings),
                 expires_at: Some(expires_at),
             })
             .await?;
+            created_ids.push(proposal.id);
             created.push(ProposalCard::from(proposal));
         }
 
@@ -747,6 +858,7 @@ pub async fn persist_generation(
 pub struct DraftProposal {
     pub kind: ProposalKind,
     pub depends_on_id: Option<Uuid>,
+    pub depends_on_index: Option<usize>,
     pub payload: Value,
     pub source_quote: Option<String>,
     pub warnings: Vec<ProposalWarning>,
@@ -794,7 +906,16 @@ pub fn reconcile_promoted_checkboxes(markdown: &str, promoted_titles: &[String])
     changed.then(|| lines.join("\n"))
 }
 
-async fn next_generation(owner_id: Uuid, source_type: &'static str, source_id: Uuid) -> laravel::Result<i32> {
+pub async fn next_voice_generation(owner_id: Uuid, capture_id: Uuid) -> laravel::Result<i32> {
+    next_generation(owner_id, AiProposal::SOURCE_VOICE_CAPTURE, capture_id, "voice_plan").await
+}
+
+async fn next_generation(
+    owner_id: Uuid,
+    source_type: &'static str,
+    source_id: Uuid,
+    capability: &'static str,
+) -> laravel::Result<i32> {
     #[derive(db::FromRow)]
     struct MaxGen {
         max_gen: i32,
@@ -803,7 +924,7 @@ async fn next_generation(owner_id: Uuid, source_type: &'static str, source_id: U
     let row = db::query!(
         "SELECT GREATEST(
             COALESCE((SELECT MAX(generation) FROM ai_proposals WHERE owner_id = {owner_id} AND source_type = {source_type} AND source_id = {source_id}), 0),
-            COALESCE((SELECT MAX(generation) FROM ai_runs WHERE actor_id = {owner_id} AND source_type = {source_type} AND source_id = {source_id} AND capability = 'note_plan'), 0)
+            COALESCE((SELECT MAX(generation) FROM ai_runs WHERE actor_id = {owner_id} AND source_type = {source_type} AND source_id = {source_id} AND capability = {capability}), 0)
          )::INT AS max_gen"
     )
     .select_one_as::<MaxGen>()
@@ -936,11 +1057,14 @@ fn ground_task(
         source_note_id: Some(note.id),
         // COMM-I03 / COMM-B03: never carry an archived or trashed committee onto a new task.
         committee_id: active_committee_id,
+        committee_name: None,
+        evidence_timestamp_seconds: None,
     };
 
     Some(DraftProposal {
         kind: ProposalKind::CreateTask,
         depends_on_id: None,
+        depends_on_index: None,
         payload: serde_json::to_value(payload).unwrap_or_else(|_| json!({})),
         source_quote: clean_quote(&planned.source_quote),
         warnings,
@@ -1008,6 +1132,7 @@ fn ground_decision(
     Some(DraftProposal {
         kind: ProposalKind::CreateCommitteeDecision,
         depends_on_id: None,
+        depends_on_index: None,
         payload: serde_json::to_value(payload).unwrap_or_else(|_| json!({})),
         source_quote: clean_quote(&planned.source_quote),
         warnings,
@@ -1071,10 +1196,147 @@ fn ground_tags(note: &Note, planned_tags: Vec<PlannedTag>, workspace_tags: &[Str
     Some(DraftProposal {
         kind: ProposalKind::NoteTags,
         depends_on_id: None,
+        depends_on_index: None,
         payload: serde_json::to_value(payload).unwrap_or_else(|_| json!({})),
         source_quote: (!quotes.is_empty()).then(|| quotes.join(" · ")),
         warnings,
     })
+}
+
+pub fn resolve_owner_for_proposal(
+    owner_id: Option<&str>,
+    owner_name: Option<&str>,
+    assignable_people: &[Person],
+    warnings: &mut Vec<ProposalWarning>,
+) -> (Option<Uuid>, Option<String>) {
+    resolve_owner(owner_id, owner_name, assignable_people, warnings)
+}
+
+pub fn resolve_committee_for_proposal(
+    committee_id: Option<&str>,
+    committee_name: Option<&str>,
+    committees: &[Committee],
+    warnings: &mut Vec<ProposalWarning>,
+) -> (Option<Uuid>, Option<String>) {
+    if let Some(raw_id) = committee_id.map(str::trim).filter(|value| !value.is_empty())
+        && let Ok(parsed) = raw_id.parse::<Uuid>()
+        && let Some(committee) = committees.iter().find(|committee| committee.id == parsed)
+    {
+        return (Some(committee.id), Some(committee.name.clone()));
+    }
+
+    let Some(name) = committee_name.map(str::trim).filter(|value| !value.is_empty()) else {
+        return (None, None);
+    };
+
+    let needle = normalize(name);
+    if needle.is_empty() {
+        return (None, None);
+    }
+    let exact: Vec<&Committee> = committees
+        .iter()
+        .filter(|committee| normalize(&committee.name) == needle)
+        .collect();
+    if exact.len() == 1 {
+        return (Some(exact[0].id), Some(exact[0].name.clone()));
+    }
+    if exact.len() > 1 {
+        warnings.push(ProposalWarning {
+            code: "ambiguous_committee".to_owned(),
+            candidates: exact.iter().take(5).map(|c| c.name.clone()).collect(),
+        });
+        return (None, Some(name.to_owned()));
+    }
+
+    let partial: Vec<&Committee> = committees
+        .iter()
+        .filter(|committee| committee_words_match(&needle, &normalize(&committee.name)))
+        .collect();
+    match partial.len() {
+        1 => return (Some(partial[0].id), Some(partial[0].name.clone())),
+        n if n > 1 => {
+            warnings.push(ProposalWarning {
+                code: "ambiguous_committee".to_owned(),
+                candidates: partial.iter().take(5).map(|c| c.name.clone()).collect(),
+            });
+            return (None, Some(name.to_owned()));
+        }
+        _ => {}
+    }
+
+    let fuzzy: Vec<&Committee> = committees
+        .iter()
+        .filter(|committee| fuzzy_committee_matches(&needle, &normalize(&committee.name)))
+        .collect();
+    match fuzzy.len() {
+        1 => (Some(fuzzy[0].id), Some(fuzzy[0].name.clone())),
+        n if n > 1 => {
+            warnings.push(ProposalWarning {
+                code: "ambiguous_committee".to_owned(),
+                candidates: fuzzy.iter().take(5).map(|c| c.name.clone()).collect(),
+            });
+            (None, Some(name.to_owned()))
+        }
+        _ => {
+            warnings.push(ProposalWarning {
+                code: "unknown_committee".to_owned(),
+                candidates: Vec::new(),
+            });
+            (None, Some(name.to_owned()))
+        }
+    }
+}
+
+fn is_generic_committee_word(word: &str) -> bool {
+    matches!(
+        word,
+        "committee"
+            | "council"
+            | "the"
+            | "of"
+            | "for"
+            | "and"
+            | "لجنه"
+            | "اللجنه"
+            | "لجنة"
+            | "اللجنة"
+            | "مجلس"
+            | "المجلس"
+    )
+}
+
+fn committee_words_match(needle: &str, candidate: &str) -> bool {
+    let needle_words: Vec<&str> = needle
+        .split_whitespace()
+        .filter(|word| !is_generic_committee_word(word))
+        .collect();
+    let candidate_words: Vec<&str> = candidate
+        .split_whitespace()
+        .filter(|word| !is_generic_committee_word(word))
+        .collect();
+    if needle_words.is_empty() || candidate_words.is_empty() {
+        return false;
+    }
+
+    let (shorter, longer) = if needle_words.len() <= candidate_words.len() {
+        (&needle_words, &candidate_words)
+    } else {
+        (&candidate_words, &needle_words)
+    };
+    shorter.iter().all(|word| longer.contains(word))
+}
+
+fn fuzzy_committee_matches(needle: &str, candidate: &str) -> bool {
+    let needle_words: Vec<&str> = needle.split_whitespace().collect();
+    let candidate_words: Vec<&str> = candidate.split_whitespace().collect();
+    if needle_words.is_empty() || needle_words.len() != candidate_words.len() {
+        return false;
+    }
+
+    needle_words
+        .iter()
+        .zip(&candidate_words)
+        .all(|(a, b)| close_token(a, b, 2))
 }
 
 fn resolve_owner(
@@ -1095,6 +1357,9 @@ fn resolve_owner(
     };
 
     let needle = normalize(name);
+    if needle.is_empty() {
+        return (None, None);
+    }
     let exact: Vec<&Person> = assignable_people
         .iter()
         .filter(|person| {
@@ -1135,16 +1400,128 @@ fn resolve_owner(
             (None, Some(name.to_owned()))
         }
         _ => {
-            warnings.push(ProposalWarning {
-                code: "unknown_owner".to_owned(),
-                candidates: Vec::new(),
-            });
-            (None, Some(name.to_owned()))
+            // VOICE-B08: tolerate minor 1-2 char STT phonetic slips (e.g. السباعي <-> السبيعي)
+            // without guessing across genuinely ambiguous names.
+            let fuzzy: Vec<&Person> = assignable_people
+                .iter()
+                .filter(|person| {
+                    fuzzy_name_matches(&needle, &normalize(&person.full_name))
+                        || person
+                            .display_name
+                            .as_deref()
+                            .is_some_and(|display| fuzzy_name_matches(&needle, &normalize(display)))
+                })
+                .collect();
+
+            match fuzzy.len() {
+                1 => (Some(fuzzy[0].id), Some(fuzzy[0].full_name.clone())),
+                n if n > 1 => {
+                    warnings.push(ProposalWarning {
+                        code: "ambiguous_owner".to_owned(),
+                        candidates: fuzzy.iter().take(5).map(|person| person.full_name.clone()).collect(),
+                    });
+                    (None, Some(name.to_owned()))
+                }
+                _ => {
+                    let needle_words: Vec<&str> = needle.split_whitespace().collect();
+                    let first_name_matches: Vec<&Person> = if needle_words.len() >= 2 {
+                        assignable_people
+                            .iter()
+                            .filter(|person| {
+                                normalize(&person.full_name)
+                                    .split_whitespace()
+                                    .next()
+                                    .is_some_and(|first| first == needle_words[0])
+                            })
+                            .collect()
+                    } else {
+                        Vec::new()
+                    };
+
+                    if !first_name_matches.is_empty() {
+                        warnings.push(ProposalWarning {
+                            code: "ambiguous_owner".to_owned(),
+                            candidates: first_name_matches
+                                .iter()
+                                .take(5)
+                                .map(|person| person.full_name.clone())
+                                .collect(),
+                        });
+                    } else {
+                        warnings.push(ProposalWarning {
+                            code: "unknown_owner".to_owned(),
+                            candidates: Vec::new(),
+                        });
+                    }
+                    (None, Some(name.to_owned()))
+                }
+            }
         }
     }
 }
 
-fn clean_quote(quote: &str) -> Option<String> {
+fn fuzzy_name_matches(needle: &str, candidate: &str) -> bool {
+    let needle_words: Vec<&str> = needle.split_whitespace().collect();
+    let candidate_words: Vec<&str> = candidate.split_whitespace().collect();
+    if needle_words.is_empty() || candidate_words.is_empty() {
+        return false;
+    }
+
+    if needle_words.len() >= 2 && candidate_words.len() >= 2 {
+        let first_ok = close_token(needle_words[0], candidate_words[0], 1);
+        let last_ok = close_token(
+            needle_words[needle_words.len() - 1],
+            candidate_words[candidate_words.len() - 1],
+            2,
+        );
+        return first_ok && last_ok;
+    }
+
+    if needle_words.len() == 1 && needle_words[0].chars().count() >= 4 {
+        return candidate_words.iter().any(|word| close_token(needle_words[0], word, 1));
+    }
+
+    false
+}
+
+fn close_token(a: &str, b: &str, max_dist: usize) -> bool {
+    if a == b {
+        return true;
+    }
+    let min_len = a.chars().count().min(b.chars().count());
+    let allowed = if min_len <= 3 {
+        0
+    } else if min_len == 4 {
+        max_dist.min(1)
+    } else {
+        max_dist
+    };
+    allowed > 0 && edit_distance(a, b) <= allowed
+}
+
+fn edit_distance(a: &str, b: &str) -> usize {
+    let a_chars: Vec<char> = a.chars().collect();
+    let b_chars: Vec<char> = b.chars().collect();
+    if a_chars.len().abs_diff(b_chars.len()) > 2 {
+        return usize::MAX;
+    }
+
+    let mut prev: Vec<usize> = (0..=b_chars.len()).collect();
+    let mut curr = vec![0; b_chars.len() + 1];
+
+    for (i, &ac) in a_chars.iter().enumerate() {
+        curr[0] = i + 1;
+        for (j, &bc) in b_chars.iter().enumerate() {
+            let cost = usize::from(ac != bc);
+            curr[j + 1] = (prev[j + 1] + 1).min(curr[j] + 1).min(prev[j] + cost);
+        }
+        std::mem::swap(&mut prev, &mut curr);
+    }
+
+    prev[b_chars.len()]
+}
+
+pub fn clean_quote(quote: &str) -> Option<String> {
     let trimmed = quote.trim();
     (!trimmed.is_empty()).then(|| trimmed.chars().take(400).collect())
 }
@@ -1155,6 +1532,8 @@ fn has_blocking_warning(warnings: &[ProposalWarning]) -> bool {
             warning.code.as_str(),
             "ambiguous_owner"
                 | "unknown_owner"
+                | "ambiguous_committee"
+                | "unknown_committee"
                 | "unclear_date"
                 | "possible_duplicate"
                 | "tentative_proposal"
@@ -1595,6 +1974,34 @@ async fn execute_proposal(
                 None => None,
             };
 
+            let mut clean_tags = Vec::new();
+            let mut seen_tags = HashSet::new();
+            for raw_tag in &payload.tags {
+                let trimmed = raw_tag.trim();
+                if trimmed.is_empty() || trimmed.chars().count() > MAX_TAG_CHARS {
+                    continue;
+                }
+                if seen_tags.insert(trimmed.to_lowercase()) {
+                    clean_tags.push(trimmed.to_owned());
+                }
+                if clean_tags.len() >= NOTE_TAG_LIMIT {
+                    break;
+                }
+            }
+            payload.tags = clean_tags.clone();
+
+            let viewer = user.viewer_scope().await?;
+            if let Some(committee_id) = payload.committee_id {
+                let active = Committee::query()
+                    .filter(Committee::id.eq(committee_id) & Committee::active())
+                    .filter(Committee::visible_to(viewer))
+                    .exists()
+                    .await?;
+                if !active {
+                    invalid!(committee_id => "invalid");
+                }
+            }
+
             let note = notes::add(
                 user,
                 NewNote {
@@ -1606,6 +2013,23 @@ async fn execute_proposal(
                 },
             )
             .await?;
+
+            if !clean_tags.is_empty() {
+                notes::change(
+                    user,
+                    &note,
+                    EditNote {
+                        revision: note.revision,
+                        title: Sometimes::Missing,
+                        content: Sometimes::Missing,
+                        note_type: Sometimes::Missing,
+                        note_date: Sometimes::Missing,
+                        committee_id: Sometimes::Missing,
+                        tags: Sometimes::Present(clean_tags),
+                    },
+                )
+                .await?;
+            }
 
             Ok(("note", note.id, serde_json::to_value(payload)?))
         }

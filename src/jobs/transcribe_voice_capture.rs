@@ -12,7 +12,9 @@ use crate::ai::budget::{self, ReservationRequest, Settlement};
 use crate::ai::capabilities::{self, ModelPricing};
 use crate::ai::providers::{self, ResolvedAttempt};
 use crate::config::filesystems::VOICE_DISK;
-use crate::models::{AiModality, AiProviderKind, User, VoiceCapture, VoiceCaptureStatus};
+use crate::events::VoiceCaptureReady;
+use crate::jobs::PlanVoiceCapture;
+use crate::models::{AiModality, AiProviderKind, User, VoiceCapture, VoiceCaptureMode, VoiceCaptureStatus};
 use crate::support::settings::TIMEZONE;
 
 const OPENAI_DIARIZE_MODEL: &str = "gpt-4o-transcribe-diarize";
@@ -223,6 +225,12 @@ impl TranscribeVoiceCapture {
                     let now_done: Timestamp = laravel::now().into();
 
                     // Persist transcript fenced by active `attempt_generation` so stale workers cannot overwrite (VOICE-B03).
+                    let next_status = if capture.mode == VoiceCaptureMode::Transcript {
+                        VoiceCaptureStatus::Ready
+                    } else {
+                        VoiceCaptureStatus::Transcribed
+                    };
+
                     let persisted = VoiceCapture::query()
                         .filter(
                             VoiceCapture::id.eq(capture.id)
@@ -230,11 +238,16 @@ impl TranscribeVoiceCapture {
                                 & VoiceCapture::status.eq(VoiceCaptureStatus::Transcribing),
                         )
                         .update()
-                        .status(VoiceCaptureStatus::Transcribed)
+                        .status(next_status)
                         .transcript(response.text)
                         .transcript_segments(Json(segments))
                         .error_code(None::<String>)
                         .transcribed_at(now_done)
+                        .dispatched_at(if next_status == VoiceCaptureStatus::Transcribed {
+                            None::<Timestamp>
+                        } else {
+                            Some(now_done)
+                        })
                         .await?;
 
                     if persisted > 0 {
@@ -243,6 +256,32 @@ impl TranscribeVoiceCapture {
                             .unwrap_or_else(|_| "review_or_days".to_owned());
                         if retention_mode == "after_transcription" {
                             let _ = voice_captures::delete_audio_file(&capture).await;
+                        }
+
+                        // VOICE-B03, VOICE-B08: chain planning as a separate generation after transcript persistence.
+                        if next_status == VoiceCaptureStatus::Transcribed {
+                            PlanVoiceCapture {
+                                capture_id: capture.id,
+                                generation: self.generation,
+                            }
+                            .dispatch()
+                            .await?;
+
+                            VoiceCapture::query()
+                                .filter(
+                                    VoiceCapture::id.eq(capture.id)
+                                        & VoiceCapture::attempt_generation.eq(self.generation),
+                                )
+                                .update()
+                                .dispatched_at(now_done)
+                                .await?;
+                        } else {
+                            VoiceCaptureReady {
+                                capture_id: capture.id,
+                                owner_id: capture.owner_id,
+                            }
+                            .dispatch()
+                            .await?;
                         }
                     }
 

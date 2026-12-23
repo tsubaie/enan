@@ -76,6 +76,7 @@ impl Notified {
             NotificationKind::AiModelRetiring => "aiModelRetiring",
             NotificationKind::AiBudgetWarning => "aiBudgetWarning",
             NotificationKind::AiBudgetReached => "aiBudgetReached",
+            NotificationKind::VoiceReady => "voiceReady",
         }
     }
 
@@ -98,6 +99,7 @@ impl Notified {
             NotificationSubject::Kpi => "openKpi",
             NotificationSubject::Person => "openRecord",
             NotificationSubject::AiSlot | NotificationSubject::AiBudget => "openAiSettings",
+            NotificationSubject::VoiceCapture => "openVoiceInbox",
         }
     }
 }

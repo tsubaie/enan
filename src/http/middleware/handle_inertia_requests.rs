@@ -15,20 +15,33 @@ struct Nav {
     tasks: u64,
     /// NOTIF-B04: the bell's number.
     notifications: u64,
+    /// VOICE-B09: pending or awaiting-review private voice captures (0 when AI is off).
+    voice: u64,
 }
 
-async fn nav(user: Option<User>) -> laravel::Result<Option<Nav>> {
+async fn nav(user: Option<User>, ai_enabled: bool) -> laravel::Result<Option<Nav>> {
     let Some(user) = user else {
         return Ok(None);
     };
 
     let viewer = user.viewer_scope().await?;
-    let (tasks, notifications) = task::try_join!(
+    let (tasks, notifications, voice) = task::try_join!(
         actions::tasks::open_count(viewer),
         actions::notifications::unread_count(user.id, viewer),
+        async {
+            if ai_enabled {
+                actions::voice_captures::pending_count(user.id).await
+            } else {
+                Ok(0)
+            }
+        },
     )?;
 
-    Ok(Some(Nav { tasks, notifications }))
+    Ok(Some(Nav {
+        tasks,
+        notifications,
+        voice,
+    }))
 }
 
 impl inertia::Middleware for HandleInertiaRequests {
@@ -51,6 +64,8 @@ impl inertia::Middleware for HandleInertiaRequests {
             None => false,
         };
 
+        let ai_enabled = context::get_hidden::<bool>(AI_ENABLED).unwrap_or(false);
+
         Ok(props! {
             // ADMIN-B07: the workspace's name is a setting once an administrator saved one.
             name => setting(NAME, &laravel::config().app.name),
@@ -64,13 +79,13 @@ impl inertia::Middleware for HandleInertiaRequests {
             // ADMIN-B42: every page carries the workspace's wallpaper on <html>.
             wallpaper => setting(WALLPAPER, "jade"),
             // AI-B01: off by default; member-facing AI UI stays hidden while false.
-            ai_enabled => context::get_hidden::<bool>(AI_ENABLED).unwrap_or(false),
+            ai_enabled => ai_enabled,
             numerals => numerals,
             locale => locale.code(),
             dir => locale.dir(),
             messages => locale.messages(&["common", "home", "errors"]),
             // TASKS-B17: counted when the page renders, after the handler's own writes...
-            nav => inertia::lazy(async move || nav(nav_user).await),
+            nav => inertia::lazy(async move || nav(nav_user, ai_enabled).await),
             // NOTIF-B07: the bell's lines, read only when the bell is opened.
             notices => inertia::optional(async move || match user {
                 Some(user) => actions::notifications::preview(&user).await.map(Some),

@@ -58,3 +58,10 @@ pub struct AiBudgetNearlySpent {
 pub struct AiBudgetRefused {
     pub month: String,
 }
+
+/// VOICE-B09: a private voice capture finished transcribing/planning and is ready in `/voice`.
+#[derive(Event)]
+pub struct VoiceCaptureReady {
+    pub capture_id: Uuid,
+    pub owner_id: Uuid,
+}

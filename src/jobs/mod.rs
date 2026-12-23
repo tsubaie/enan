@@ -1,4 +1,5 @@
 mod create_backup;
+mod plan_voice_capture;
 mod purge_connections;
 mod purge_notifications;
 mod purge_trash;
@@ -11,6 +12,7 @@ mod transcribe_voice_capture;
 mod warn_retiring_models;
 
 pub use create_backup::CreateBackup;
+pub use plan_voice_capture::PlanVoiceCapture;
 pub use purge_connections::PurgeConnections;
 pub use purge_notifications::PurgeNotifications;
 pub use purge_trash::PurgeTrash;

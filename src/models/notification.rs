@@ -31,6 +31,8 @@ pub enum NotificationKind {
     AiBudgetWarning,
     #[serde(rename = "ai.budget_reached")]
     AiBudgetReached,
+    #[serde(rename = "voice.ready")]
+    VoiceReady,
 }
 
 /// The kind of record a line is about, named as the comments table names them.
@@ -44,6 +46,8 @@ pub enum NotificationSubject {
     AiSlot,
     /// A month of AI spending; no record, the id spells the month.
     AiBudget,
+    /// A recorder's own private voice capture ready for review (`VOICE-B09`).
+    VoiceCapture,
 }
 
 /// NOTIF-I01: one line for one member. `created_at` is when it last happened; `read_at` empty is unread.

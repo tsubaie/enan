@@ -242,7 +242,7 @@ pub const CANCEL_PENDING_AI_RUNS: &str = "DO $$ BEGIN \
     IF to_regclass('public.voice_captures') IS NOT NULL THEN \
         UPDATE public.voice_captures \
         SET status = 'cancelled', attempt_generation = attempt_generation + 1, error_code = 'restored', updated_at = now() \
-        WHERE status IN ('pending_transcription', 'transcribing', 'planning'); \
+        WHERE status IN ('pending_transcription', 'transcribing', 'transcribed', 'planning'); \
         UPDATE public.voice_captures \
         SET audio_path = NULL, audio_deleted_at = COALESCE(audio_deleted_at, now()), updated_at = now() \
         WHERE audio_expires_at IS NOT NULL AND audio_expires_at <= now() AND audio_deleted_at IS NULL; \

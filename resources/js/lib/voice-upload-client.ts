@@ -1,3 +1,5 @@
+import type { ProposalCard } from '@/components/ai/ProposalReviewPanel';
+
 import { sha256Hex, sliceBlobIntoChunks, type VoiceCaptureMode, type VoiceDraft } from './voice-drafts';
 import { readXsrfToken } from './xsrf';
 
@@ -35,6 +37,8 @@ export type VoiceCaptureStatus =
     | 'transcribed'
     | 'planning'
     | 'ready'
+    | 'partially_reviewed'
+    | 'completed'
     | 'failed'
     | 'cancelled'
     | 'expired';
@@ -53,6 +57,19 @@ export type VoiceCaptureView = {
     transcribed_at: string | null;
     audio_expires_at: string | null;
     transcript_expires_at: string | null;
+    review_completed_at?: string | null;
+    created_at?: string;
+    proposals?: ProposalCard[];
+};
+
+export type CommitOutcome = {
+    committed: Array<{
+        proposal_id: string;
+        kind: string;
+        entity_type: string;
+        entity_id: string;
+    }>;
+    note_revisions: Record<string, number>;
 };
 
 export class VoiceApiError extends Error {
@@ -273,4 +290,72 @@ export async function retryVoiceCapture(
         throw new VoiceApiError(response.status, await extractErrorCode(response));
     }
     return (await response.json()) as VoiceCaptureView;
+}
+
+export async function redraftVoiceCapture(
+    captureId: string,
+    input: {
+        transcript?: string;
+        mode?: VoiceCaptureMode;
+        confirmDestinationChange?: boolean;
+    } = {},
+): Promise<VoiceCaptureView> {
+    const response = await fetch(`/voice/captures/${captureId}/plans`, {
+        method: 'POST',
+        headers: baseHeaders('application/json'),
+        credentials: 'same-origin',
+        body: JSON.stringify({
+            transcript: input.transcript,
+            mode: input.mode,
+            confirm_destination_change: input.confirmDestinationChange ?? false,
+        }),
+    });
+    if (!response.ok) {
+        throw new VoiceApiError(response.status, await extractErrorCode(response));
+    }
+    return (await response.json()) as VoiceCaptureView;
+}
+
+export async function deleteVoiceCapture(captureId: string, options: { keepalive?: boolean } = {}): Promise<void> {
+    const response = await fetch(`/voice/captures/${captureId}`, {
+        method: 'DELETE',
+        headers: baseHeaders(),
+        credentials: 'same-origin',
+        keepalive: options.keepalive,
+    });
+    if (!response.ok) {
+        throw new VoiceApiError(response.status, await extractErrorCode(response));
+    }
+}
+
+export async function commitVoiceProposals(
+    runId: string,
+    items: Array<{ id: string; payload?: Record<string, unknown> }>,
+    unlinkOrphanedChildren = false,
+): Promise<CommitOutcome> {
+    const response = await fetch('/ai/proposals/commits', {
+        method: 'POST',
+        headers: baseHeaders('application/json'),
+        credentials: 'same-origin',
+        body: JSON.stringify({
+            run_id: runId,
+            items,
+            unlink_orphaned_children: unlinkOrphanedChildren,
+        }),
+    });
+    if (!response.ok) {
+        throw new VoiceApiError(response.status, await extractErrorCode(response));
+    }
+    return (await response.json()) as CommitOutcome;
+}
+
+export async function dismissVoiceProposal(proposalId: string): Promise<void> {
+    const response = await fetch(`/ai/proposals/${proposalId}`, {
+        method: 'DELETE',
+        headers: baseHeaders(),
+        credentials: 'same-origin',
+    });
+    if (!response.ok) {
+        throw new VoiceApiError(response.status, await extractErrorCode(response));
+    }
 }
