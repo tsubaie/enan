@@ -32,8 +32,7 @@ pub async fn store(user: Authenticated<User>) -> laravel::Result<Redirect> {
             requested_by: Some(user.id),
         })
         .await;
-        // A nightly run that is still waiting holds the job's lock and has yet to claim: nothing was
-        // queued here, so the claim is left for it...
+        // Nothing was queued, so no job will release the claim...
         if !matches!(queued, Ok(Some(_))) {
             backups::finished().await?;
         }
