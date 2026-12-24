@@ -41,6 +41,7 @@ mod objectives;
 mod people;
 mod people_views;
 mod person_editing;
+mod pgvector;
 mod search;
 mod seeding;
 mod send_login_code_job;

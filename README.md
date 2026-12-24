@@ -156,6 +156,15 @@ The `updater` service in `compose.production.yaml` runs the same image with `./e
 2. Add the `redis` service, its volume, and the three variables (`REDIS_URL`, `CACHE_STORE`, `QUEUE_CONNECTION`) on `app` and `updater`, as in `compose.production.yaml`.
 3. `docker compose up -d`. `/health` then reports `"redis": true`.
 
+### PostgreSQL and `pgvector`
+
+`compose.production.yaml` uses `pgvector/pgvector:pg19` (PostgreSQL 19 with the `pgvector` extension pre-installed) to prepare for semantic search. Existing installations still running stock `postgres:19` continue to update and serve normal lexical search without interruption. To move one over (same PostgreSQL 19 major version and existing data volume):
+
+1. Take a fresh backup in **Administration → Backups** (or `backup:create`).
+2. Change the `postgres` service image in your compose file from `postgres:19` to `pgvector/pgvector:pg19`.
+3. Run `docker compose pull postgres && docker compose up -d postgres`.
+4. Enable the extension in the existing database with `docker compose exec postgres psql -U enan -d enan -c "CREATE EXTENSION IF NOT EXISTS vector;"` (new installs and backup restores enable it automatically).
+
 `AGENTS.md` describes the project layout and conventions, and `.agents/skills/` holds the framework guides for agents.
 
 ## Architecture

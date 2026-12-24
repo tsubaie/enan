@@ -8,6 +8,7 @@ pub mod markdown;
 pub mod net;
 pub mod notes;
 pub mod people;
+pub mod pgvector;
 pub mod search;
 pub mod settings;
 pub mod tasks;
