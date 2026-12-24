@@ -72,7 +72,7 @@ services:
         restart: unless-stopped
 
     postgres:
-        image: postgres:19
+        image: pgvector/pgvector:pg19
         environment:
             POSTGRES_USER: enan
             POSTGRES_DB: enan

@@ -53,6 +53,13 @@ or name.
 - **SEARCH-B12** When opened over an entity list, the first row offers *"Search in {Module} for
   '{query}'"* — choosing it closes the palette and filters that list in place. From a list's
   no-matches state, the reader can hand their phrase over into the global palette.
+- **SEARCH-B13** PostgreSQL `pgvector` readiness (#187 Stage 1): the Compose, CI, E2E and image
+  smoke-test stacks use `pgvector/pgvector:pg19`, and migrations enable the `vector` extension only
+  when the PostgreSQL server makes it available (`pg_available_extensions`). Existing installations
+  still running stock `postgres:19` upgrade via `ADMIN-B56`, boot cleanly, and continue serving
+  lexical `search_text` search until PostgreSQL is switched to `pgvector/pgvector:pg19`. Restoring a
+  backup (`ADMIN-B78`) preserves `vector` when present and re-enables it whenever the target server
+  provides it.
 
 ## Endpoint
 

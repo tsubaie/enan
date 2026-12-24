@@ -84,7 +84,7 @@ jobs:
         # The tests borrow numbered copies of `enan_test`; the address is the one in `src/testing.rs`.
         services:
             postgres:
-                image: postgres:19
+                image: pgvector/pgvector:pg19
                 env:
                     POSTGRES_USER: enan
                     POSTGRES_DB: enan
@@ -235,7 +235,7 @@ jobs:
                   retention-days: 7
         services:
             postgres:
-                image: postgres:19
+                image: pgvector/pgvector:pg19
                 env:
                     POSTGRES_USER: enan
                     POSTGRES_DB: enan_e2e

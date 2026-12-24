@@ -205,7 +205,16 @@ pub async fn restore_database(dir: &Path, id: &str) -> laravel::Result<()> {
     }
 
     // A Redis cache outlives the restore, and a database one comes back as it was at the backup...
-    laravel::cache::flush().await
+    laravel::cache::flush().await?;
+
+    // SEARCH-B13: a backup taken on stock PostgreSQL 19 after the extension migration already ran
+    // will not re-run that migration; enable `vector` now if the target server provides it.
+    if let Err(error) = crate::support::pgvector::ensure_enabled_if_available(&laravel::db::default_connection()?).await
+    {
+        tracing::warn!(%error, "backup restored cleanly, but pgvector could not be enabled");
+    }
+
+    Ok(())
 }
 
 /// MCP-B14: a backup can hold connections that were ended after it was taken, so they end in the same

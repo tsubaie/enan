@@ -12,7 +12,7 @@ cleanup() {
 trap cleanup EXIT
 docker network create "$name" >/dev/null
 docker run -d --name "$name-db" --network "$name" \
-  -e POSTGRES_USER=enan -e POSTGRES_DB=enan -e POSTGRES_PASSWORD=smoke postgres:19 >/dev/null
+  -e POSTGRES_USER=enan -e POSTGRES_DB=enan -e POSTGRES_PASSWORD=smoke pgvector/pgvector:pg19 >/dev/null
 # Over TCP: while the database initialises, its temporary server answers on the socket only.
 for _ in $(seq 1 60); do
   docker exec "$name-db" psql -h 127.0.0.1 -U enan -d enan -c 'select 1' >/dev/null 2>&1 && break
@@ -41,17 +41,24 @@ healthy
 health | grep -q "\"revision\":\"$revision\"" \
   || { echo "::error::/health does not report revision $revision"; exit 1; }
 docker exec "$name" ./enan-rust migrate --force
+sql() { docker exec "$name-db" psql -h 127.0.0.1 -U enan -d enan -v ON_ERROR_STOP=1 -Atc "$1"; }
+test "$(sql "SELECT count(*) FROM pg_extension WHERE extname = 'vector'")" = 1 \
+  || { echo "::error::pgvector extension was not enabled on startup"; exit 1; }
 backup=$(docker exec "$name" ./enan-rust backup:create | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
 test -n "$backup" || { echo "::error::backup:create wrote no backup"; exit 1; }
 docker exec "$name" ./enan-rust backup:restore "$backup"
+test "$(sql "SELECT count(*) FROM pg_extension WHERE extname = 'vector'")" = 1 \
+  || { echo "::error::pgvector extension was not preserved across restore"; exit 1; }
 healthy
-# ADMIN-B78: a backup from before a table existed restores too, and gets the table afterwards.
-sql() { docker exec "$name-db" psql -h 127.0.0.1 -U enan -d enan -v ON_ERROR_STOP=1 -Atc "$1"; }
+# ADMIN-B78 / SEARCH-B13: a backup from before a table or pgvector existed restores too, and gets both afterwards.
 sql "DROP TABLE oauth_tokens, oauth_grants, oauth_clients; DELETE FROM migrations WHERE migration LIKE '%create_oauth_tables'"
+sql "DROP EXTENSION IF EXISTS vector; DELETE FROM migrations WHERE migration LIKE '%enable_pgvector_if_available'"
 older=$(docker exec "$name" ./enan-rust backup:create | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
 docker exec "$name" ./enan-rust migrate --force
 docker exec "$name" ./enan-rust backup:restore "$older"
 test "$(sql "SELECT to_regclass('oauth_tokens') IS NOT NULL")" = t \
   || { echo "::error::the restored backup was not brought up to date"; exit 1; }
+test "$(sql "SELECT count(*) FROM pg_extension WHERE extname = 'vector'")" = 1 \
+  || { echo "::error::pgvector extension was not re-enabled after restoring an older backup"; exit 1; }
 healthy
 docker image inspect "$image" --format 'image size: {{.Size}} bytes'
