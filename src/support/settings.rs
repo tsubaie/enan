@@ -48,6 +48,10 @@ pub const WORKSPACE_KEYS: &[&str] = &[
     "ai.voice_retention_mode",
     "ai.voice_retention_days",
     "ai.transcript_retention_days",
+    "ai.semantic_search_enabled",
+    "ai.semantic_indexing_paused",
+    "ai.semantic_approved_destination",
+    "ai.semantic_backfill_budget_micros",
 ];
 
 /// ACCT-B04: a member's own preferences. With no value saved, the workspace's applies (ACCT-I03).
@@ -77,9 +81,16 @@ pub fn default_of(key: &str) -> Option<Value> {
         // MCP-B22: until an administrator saves one, the server's own variables say.
         "mcp.enabled" => json!(laravel::config().section::<Mcp>().enabled),
         "mcp.read_only" => json!(laravel::config().section::<Mcp>().read_only),
-        // AI-B01, AI-B03, AI-B04, VOICE-B05..B06: AI starts off; local-only and failover are off;
-        // monthly budget defaults to $50.00 (50,000,000 micro-dollars) with an 80% warning threshold.
-        "ai.enabled" | "ai.local_only" | "ai.failover_enabled" => json!(false),
+        // AI-B01, AI-B03, AI-B04, AI-B15, VOICE-B05..B06: AI and semantic search start off; local-only
+        // and failover are off; monthly budget defaults to $50.00 (50,000,000 micro-dollars) with an 80%
+        // warning threshold, and initial semantic backfill defaults to a $5.00 cap.
+        "ai.enabled"
+        | "ai.local_only"
+        | "ai.failover_enabled"
+        | "ai.semantic_search_enabled"
+        | "ai.semantic_indexing_paused" => json!(false),
+        "ai.semantic_approved_destination" => Value::Null,
+        "ai.semantic_backfill_budget_micros" => json!(5_000_000_u64),
         // AI-B14: who may use AI while it is on; the list counts only when it is `selected`.
         "ai.access" => json!("everyone"),
         "ai.access_members" => json!([]),
@@ -126,7 +137,16 @@ pub fn accept(key: &str, value: &Value) -> Option<Value> {
         | "mcp.read_only"
         | "ai.enabled"
         | "ai.local_only"
-        | "ai.failover_enabled" => value.is_boolean(),
+        | "ai.failover_enabled"
+        | "ai.semantic_search_enabled"
+        | "ai.semantic_indexing_paused" => value.is_boolean(),
+        "ai.semantic_approved_destination" => {
+            value.is_null()
+                || value
+                    .as_str()
+                    .is_some_and(|target| !target.is_empty() && target.len() <= 512)
+        }
+        "ai.semantic_backfill_budget_micros" => value.is_null() || whole_within(value, 10_000_000_000),
         "ai.access" => one_of(value, &["everyone", "admins", "selected"]),
         "ai.access_members" => list(value)?.iter().all(|id| id.as_str().is_some_and(is_uuid)),
         "ai.monthly_budget_micros" => value.is_null() || whole_within(value, 10_000_000_000),

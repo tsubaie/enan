@@ -116,6 +116,13 @@ pub async fn update(actor: &User, key: &str, value: &Value) -> laravel::Result<R
     if !WORKSPACE_KEYS.contains(&key) {
         return Ok(Err("unknown_key"));
     }
+    // AI-B15: semantic search activation and destination approval must go through the consent endpoint.
+    if matches!(
+        key,
+        "ai.semantic_search_enabled" | "ai.semantic_indexing_paused" | "ai.semantic_approved_destination"
+    ) {
+        return Ok(Err("semantic_consent_required"));
+    }
     let Some(value) = accept(key, value) else {
         return Ok(Err(if key == "kpis.status_thresholds" {
             "thresholds_order"
@@ -172,6 +179,12 @@ pub async fn write(actor: Option<&User>, key: &str, value: &Value) -> laravel::R
     };
 
     audit::record_change(actor, "setting.updated", AuditEntry::WORKSPACE, details).await
+}
+
+/// Saves a workspace setting without emitting a separate `setting.updated` audit entry, for domain
+/// actions that record their own higher-level audit event in the same transaction.
+pub async fn write_quiet(actor: Option<&User>, key: &str, value: &Value) -> laravel::Result<()> {
+    store(Setting::WORKSPACE, key, value, actor).await
 }
 
 /// ACCT-B04: a member's own value for one of their preferences, when they chose one.

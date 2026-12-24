@@ -204,8 +204,13 @@ fn offered(provider: AiProviderKind, entry: &Value) -> Vec<ListedModel> {
     let modalities: &[AiModality] = match provider {
         AiProviderKind::Openai => openai_modalities(id),
         AiProviderKind::Anthropic if entry["lifecycle"] == "retired" => &[],
+        AiProviderKind::Gemini if gemini_embeds(id, entry) => &[AiModality::Embedding],
         AiProviderKind::Gemini if gemini_generates_text(id, entry) => &[AiModality::Text, AiModality::Speech],
         AiProviderKind::Gemini | AiProviderKind::Elevenlabs => &[],
+        AiProviderKind::Openrouter if openrouter_embeds(id, entry) => &[AiModality::Embedding],
+        AiProviderKind::Ollama | AiProviderKind::OpenaiCompatible if looks_like_embedding_model(id) => {
+            &[AiModality::Embedding]
+        }
         _ => &[AiModality::Text],
     };
 
@@ -219,18 +224,21 @@ fn offered(provider: AiProviderKind, entry: &Value) -> Vec<ListedModel> {
         .find_map(|field| entry[*field].as_str())
         .and_then(|date| date.get(..10))
         .map(str::to_owned);
-    let pricing = (provider == AiProviderKind::Openrouter)
-        .then(|| openrouter_pricing(entry))
-        .flatten();
 
     modalities
         .iter()
-        .map(|&modality| ListedModel {
-            modality,
-            model: id.to_owned(),
-            label: label.to_owned(),
-            retires_on: retires_on.clone(),
-            pricing,
+        .map(|&modality| {
+            let pricing = (provider == AiProviderKind::Openrouter)
+                .then(|| openrouter_pricing(entry, modality))
+                .flatten();
+
+            ListedModel {
+                modality,
+                model: id.to_owned(),
+                label: label.to_owned(),
+                retires_on: retires_on.clone(),
+                pricing,
+            }
         })
         .collect()
 }
@@ -245,6 +253,13 @@ fn openai_modalities(id: &str) -> &'static [AiModality] {
     if has(&["transcribe", "whisper"]) {
         return &[AiModality::Speech];
     }
+    if id.contains("embedding") {
+        return if id.contains("ada") {
+            &[]
+        } else {
+            &[AiModality::Embedding]
+        };
+    }
 
     let reasoning = id.starts_with('o') && id[1..].starts_with(|c: char| c.is_ascii_digit());
     let other_kind = has(&["audio", "tts", "image", "search", "embedding", "instruct", "moderation"]);
@@ -254,6 +269,28 @@ fn openai_modalities(id: &str) -> &'static [AiModality] {
     } else {
         &[]
     }
+}
+
+fn gemini_embeds(id: &str, entry: &Value) -> bool {
+    let embeds = entry["supportedGenerationMethods"]
+        .as_array()
+        .is_some_and(|methods| methods.iter().any(|method| method == "embedContent"));
+
+    embeds && id.contains("embedding")
+}
+
+fn openrouter_embeds(id: &str, entry: &Value) -> bool {
+    let output_embeddings = entry["architecture"]["output_modalities"]
+        .as_array()
+        .is_some_and(|modalities| modalities.iter().any(|m| m == "embeddings"));
+
+    output_embeddings || id.contains("embedding")
+}
+
+fn looks_like_embedding_model(id: &str) -> bool {
+    let lower = id.to_ascii_lowercase();
+
+    ["embed", "bge-", "e5-", "gte-"].iter().any(|part| lower.contains(part))
 }
 
 fn gemini_generates_text(id: &str, entry: &Value) -> bool {
@@ -269,7 +306,7 @@ fn gemini_generates_text(id: &str, entry: &Value) -> bool {
 }
 
 /// OpenRouter quotes dollars per token; a missing or negative figure means no fixed price.
-fn openrouter_pricing(entry: &Value) -> Option<ModelPricing> {
+fn openrouter_pricing(entry: &Value, modality: AiModality) -> Option<ModelPricing> {
     let scale = Decimal::from(1_000_000_000_000_u64);
     let zero = Decimal::from(0_u64);
     let per_million = |field: &str| {
@@ -286,6 +323,12 @@ fn openrouter_pricing(entry: &Value) -> Option<ModelPricing> {
         };
         u64::try_from(micros).ok()
     };
+
+    if modality == AiModality::Embedding {
+        return Some(ModelPricing::EmbeddingTokens {
+            input_micros_per_million: per_million("prompt")?,
+        });
+    }
 
     Some(ModelPricing::TextTokens {
         input_micros_per_million: per_million("prompt")?,

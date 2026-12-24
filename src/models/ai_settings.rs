@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::models::User;
 
-/// Independent provider configuration slots for text and speech (AI-B02, AI-B03).
+/// Independent provider configuration slots for text, speech, and embeddings (AI-B02, AI-B03, AI-B15).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AiSlot {
@@ -17,14 +17,16 @@ pub enum AiSlot {
     TextFallback,
     SpeechPrimary,
     SpeechFallback,
+    EmbeddingPrimary,
 }
 
 impl AiSlot {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::TextPrimary,
         Self::TextFallback,
         Self::SpeechPrimary,
         Self::SpeechFallback,
+        Self::EmbeddingPrimary,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -33,6 +35,7 @@ impl AiSlot {
             Self::TextFallback => "text_fallback",
             Self::SpeechPrimary => "speech_primary",
             Self::SpeechFallback => "speech_fallback",
+            Self::EmbeddingPrimary => "embedding_primary",
         }
     }
 
@@ -40,6 +43,7 @@ impl AiSlot {
         match self {
             Self::TextPrimary | Self::TextFallback => AiModality::Text,
             Self::SpeechPrimary | Self::SpeechFallback => AiModality::Speech,
+            Self::EmbeddingPrimary => AiModality::Embedding,
         }
     }
 
@@ -57,6 +61,7 @@ impl FromStr for AiSlot {
             "text_fallback" => Ok(Self::TextFallback),
             "speech_primary" => Ok(Self::SpeechPrimary),
             "speech_fallback" => Ok(Self::SpeechFallback),
+            "embedding_primary" => Ok(Self::EmbeddingPrimary),
             _ => Err(()),
         }
     }
@@ -67,6 +72,7 @@ impl FromStr for AiSlot {
 pub enum AiModality {
     Text,
     Speech,
+    Embedding,
 }
 
 /// Runtime AI provider drivers supported by Enan (ADR 0090). OpenRouter is listed first as the primary gateway.
@@ -119,9 +125,11 @@ impl AiProviderKind {
     pub const fn supports_modality(self, modality: AiModality) -> bool {
         match (self, modality) {
             (Self::Openai | Self::Gemini | Self::OpenaiCompatible, _) => true,
-            (Self::Openrouter | Self::Anthropic | Self::Ollama, AiModality::Text) => true,
+            (Self::Openrouter | Self::Ollama, AiModality::Text | AiModality::Embedding) => true,
+            (Self::Anthropic, AiModality::Text) => true,
             (Self::Elevenlabs, AiModality::Speech) => true,
             (Self::Openrouter | Self::Anthropic | Self::Ollama, AiModality::Speech)
+            | (Self::Anthropic | Self::Elevenlabs, AiModality::Embedding)
             | (Self::Elevenlabs, AiModality::Text) => false,
         }
     }

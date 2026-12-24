@@ -1,8 +1,9 @@
 use std::str::FromStr;
 
 use laravel::db;
-use laravel::model::{create, update};
+use laravel::model::{Relation, create, update};
 use laravel::str::Uuid;
+use laravel::task;
 use laravel::time::{Dates, Timestamp, ToSpan};
 use serde::Serialize;
 use serde_json::json;
@@ -15,9 +16,10 @@ use crate::ai::model_list::{self, ListedModel};
 use crate::ai::providers::{self, ConnectionTestOutcome};
 use crate::config::ai::AiDeployment;
 use crate::models::{
-    AiConnection, AiModality, AiProviderKind, AiSettings, AiSlot, AuditEntry, Notification, NotificationKind,
-    NotificationSubject, User,
+    AiConnection, AiModality, AiProviderKind, AiSettings, AiSlot, AuditEntry, Committee, CommitteeDecision, Kpi, Note,
+    Notification, NotificationKind, NotificationSubject, Person, Task, User,
 };
+use crate::support::pgvector;
 
 /// AI-B02: one connected provider. Never carries the API key, only whether the saved one is readable.
 #[derive(Debug, Clone, Serialize)]
@@ -69,6 +71,34 @@ pub struct DestinationsSummary {
     pub failover_enabled: bool,
     pub text: DestinationEntry,
     pub speech: DestinationEntry,
+    pub embedding: DestinationEntry,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct EligibleModuleCount {
+    pub module: &'static str,
+    pub count: u64,
+}
+
+/// AI-B15: admin consent, egress summary, eligibility counts, and controls for semantic search & indexing.
+#[derive(Debug, Clone, Serialize)]
+pub struct SemanticSearchOverview {
+    pub pgvector_enabled: bool,
+    pub enabled: bool,
+    pub paused: bool,
+    pub needs_reapproval: bool,
+    pub eligible_modules: Vec<EligibleModuleCount>,
+    pub total_eligible_records: u64,
+    pub estimated_backfill_micros: Option<u64>,
+    pub estimated_price: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SemanticSearchAction {
+    ApproveAndEnable,
+    Disable,
+    Pause,
+    Resume,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -76,6 +106,7 @@ pub struct AiOverview {
     pub connections: Vec<ConnectionStatus>,
     pub slots: Vec<SlotStatus>,
     pub destinations: DestinationsSummary,
+    pub semantic_search: SemanticSearchOverview,
     pub usage: MonthlyUsageSummary,
     pub catalog: Vec<CatalogModel>,
     pub allow_private: bool,
@@ -155,6 +186,8 @@ pub async fn overview() -> laravel::Result<AiOverview> {
 
     let text_dest = destination_for(&slots, AiSlot::TextPrimary, policy.local_only);
     let speech_dest = destination_for(&slots, AiSlot::SpeechPrimary, policy.local_only);
+    let embedding_dest = destination_for(&slots, AiSlot::EmbeddingPrimary, policy.local_only);
+    let semantic_search = semantic_search_overview(&slots, &loaded_connections).await?;
     let usage = budget::monthly_summary().await?;
     let config = laravel::config();
     let deployment = config.section::<AiDeployment>();
@@ -179,7 +212,9 @@ pub async fn overview() -> laravel::Result<AiOverview> {
             failover_enabled: policy.failover_enabled,
             text: text_dest,
             speech: speech_dest,
+            embedding: embedding_dest,
         },
+        semantic_search,
         usage,
         catalog,
         allow_private: deployment.allow_private,
@@ -211,9 +246,11 @@ async fn catalog_for(
         .map(|entry| (entry.provider, entry.modality, entry.model, entry.label));
     let mut catalog: Vec<CatalogModel> = suggested
         .chain(verified)
-        .filter(|(provider, ..)| {
+        .filter(|(provider, modality, ..)| {
             connections.iter().any(|each| each.provider == *provider)
-                && lists.iter().all(|(listed, _)| listed != provider)
+                && !lists.iter().any(|(listed, models)| {
+                    listed == provider && models.iter().any(|model| model.modality == *modality)
+                })
         })
         .map(|(provider, modality, model, label)| {
             let listed = ListedModel {
@@ -265,11 +302,15 @@ pub async fn member_status() -> laravel::Result<MemberAiStatus> {
     let policy = providers::live_policy().await?;
     let loaded_connections = providers::load_all_connections().await?;
     let loaded_slots = AiSettings::query()
-        .filter(AiSettings::slot.is_in([AiSlot::TextPrimary.as_str(), AiSlot::SpeechPrimary.as_str()]))
+        .filter(AiSettings::slot.is_in([
+            AiSlot::TextPrimary.as_str(),
+            AiSlot::SpeechPrimary.as_str(),
+            AiSlot::EmbeddingPrimary.as_str(),
+        ]))
         .get()
         .await?;
-    let mut slots = Vec::with_capacity(2);
-    for slot in [AiSlot::TextPrimary, AiSlot::SpeechPrimary] {
+    let mut slots = Vec::with_capacity(3);
+    for slot in [AiSlot::TextPrimary, AiSlot::SpeechPrimary, AiSlot::EmbeddingPrimary] {
         let saved = loaded_slots.iter().find(|row| row.slot == slot.as_str());
         slots.push(slot_status_from(slot, saved, &loaded_connections).await?);
     }
@@ -281,7 +322,102 @@ pub async fn member_status() -> laravel::Result<MemberAiStatus> {
             failover_enabled: policy.failover_enabled,
             text: destination_for(&slots, AiSlot::TextPrimary, policy.local_only),
             speech: destination_for(&slots, AiSlot::SpeechPrimary, policy.local_only),
+            embedding: destination_for(&slots, AiSlot::EmbeddingPrimary, policy.local_only),
         },
+    })
+}
+
+async fn semantic_search_overview(
+    slots: &[SlotStatus],
+    loaded_connections: &[(AiProviderKind, Option<AiConnection>)],
+) -> laravel::Result<SemanticSearchOverview> {
+    let pg = pgvector::status_on(&db::default_connection()?).await?;
+    let enabled = settings::get("ai.semantic_search_enabled")
+        .await?
+        .as_bool()
+        .unwrap_or(false);
+    let paused = settings::get("ai.semantic_indexing_paused")
+        .await?
+        .as_bool()
+        .unwrap_or(false);
+    let approved_destination = settings::get("ai.semantic_approved_destination")
+        .await?
+        .as_str()
+        .map(str::to_owned);
+
+    let (tasks, notes, people, committees, decisions, kpis) = task::try_join!(
+        Task::query().filter(Task::live()).count(),
+        Note::query().filter(Note::live()).count(),
+        Person::query().filter(Person::live()).count(),
+        Committee::query().filter(Committee::live()).count(),
+        CommitteeDecision::query()
+            .filter(CommitteeDecision::live() & CommitteeDecision::committee.exists_where(Committee::live()))
+            .count(),
+        Kpi::query().filter(Kpi::live()).count(),
+    )?;
+
+    let eligible_modules = vec![
+        EligibleModuleCount {
+            module: "tasks",
+            count: tasks,
+        },
+        EligibleModuleCount {
+            module: "notes",
+            count: notes,
+        },
+        EligibleModuleCount {
+            module: "people",
+            count: people,
+        },
+        EligibleModuleCount {
+            module: "committees",
+            count: committees,
+        },
+        EligibleModuleCount {
+            module: "committee_decisions",
+            count: decisions,
+        },
+        EligibleModuleCount {
+            module: "kpis",
+            count: kpis,
+        },
+    ];
+    let total_eligible_records = tasks + notes + people + committees + decisions + kpis;
+
+    // Conservative per-record token budget for initial backfill estimate (notes include chunks).
+    let estimated_tokens = tasks
+        .saturating_mul(250)
+        .saturating_add(notes.saturating_mul(900))
+        .saturating_add(people.saturating_mul(150))
+        .saturating_add(committees.saturating_mul(250))
+        .saturating_add(decisions.saturating_mul(250))
+        .saturating_add(kpis.saturating_mul(250));
+
+    let embedding_slot = slots.iter().find(|entry| entry.slot == AiSlot::EmbeddingPrimary);
+    let current_target = embedding_slot.and_then(|slot| {
+        let provider = slot.provider?;
+        let model = slot.model.as_deref()?;
+        loaded_connections
+            .iter()
+            .find(|(kind, _)| *kind == provider)
+            .and_then(|(_, saved)| saved.as_ref())
+            .and_then(|conn| egress::validate_endpoint(provider, conn.base_url.as_deref(), false).ok())
+            .map(|endpoint| semantic_approval_target(provider, &endpoint.canonical_url, model))
+    });
+    let needs_reapproval = enabled && current_target.as_deref() != approved_destination.as_deref();
+    let estimated_backfill_micros = embedding_slot
+        .and_then(|slot| slot.pricing)
+        .and_then(|pricing| capabilities::embedding_cost_micros(pricing, estimated_tokens));
+
+    Ok(SemanticSearchOverview {
+        pgvector_enabled: pg.enabled,
+        enabled,
+        paused,
+        needs_reapproval,
+        eligible_modules,
+        total_eligible_records,
+        estimated_backfill_micros,
+        estimated_price: embedding_slot.is_some_and(|slot| slot.estimated_price),
     })
 }
 
@@ -547,7 +683,11 @@ pub async fn disconnect(actor: &User, provider: AiProviderKind) -> laravel::Resu
     let name = provider.as_str();
 
     db::transaction(async |_| {
-        for slot in AiSettings::query().filter(AiSettings::provider.eq(name)).get().await? {
+        let removed_slots = AiSettings::query().filter(AiSettings::provider.eq(name)).get().await?;
+        let removes_embedding = removed_slots
+            .iter()
+            .any(|slot| slot.slot == AiSlot::EmbeddingPrimary.as_str());
+        for slot in removed_slots {
             notifications::clear(&[NotificationKind::AiModelRetiring], slot.id).await?;
         }
         AiSettings::query()
@@ -559,6 +699,9 @@ pub async fn disconnect(actor: &User, provider: AiProviderKind) -> laravel::Resu
             .delete()
             .await?;
         follow_backups(actor).await?;
+        if removes_embedding {
+            disable_semantic_search_in_tx(actor).await?;
+        }
 
         audit::record_change(
             Some(actor),
@@ -740,12 +883,156 @@ pub async fn remove_slot(actor: &User, slot: AiSlot) -> laravel::Result<()> {
         if slot.is_fallback() {
             follow_backups(actor).await?;
         }
+        if slot == AiSlot::EmbeddingPrimary {
+            disable_semantic_search_in_tx(actor).await?;
+        }
 
         audit::record_change(
             Some(actor),
             "ai_settings.removed",
             AuditEntry::WORKSPACE,
             json!({ "slot": slot_name }),
+        )
+        .await
+    })
+    .await
+}
+
+fn semantic_approval_target(provider: AiProviderKind, canonical_url: &str, model: &str) -> String {
+    format!("{}|{}|{}", provider.as_str(), canonical_url, model)
+}
+
+async fn disable_semantic_search_in_tx(actor: &User) -> laravel::Result<()> {
+    let was_enabled = settings::get("ai.semantic_search_enabled")
+        .await?
+        .as_bool()
+        .unwrap_or(false);
+    let had_approval = !settings::get("ai.semantic_approved_destination").await?.is_null();
+    if !was_enabled && !had_approval {
+        return Ok(());
+    }
+
+    settings::write_quiet(Some(actor), "ai.semantic_search_enabled", &json!(false)).await?;
+    settings::write_quiet(Some(actor), "ai.semantic_indexing_paused", &json!(false)).await?;
+    settings::write_quiet(
+        Some(actor),
+        "ai.semantic_approved_destination",
+        &serde_json::Value::Null,
+    )
+    .await?;
+
+    if was_enabled {
+        audit::record_change(
+            Some(actor),
+            "semantic_search.disabled",
+            AuditEntry::WORKSPACE,
+            json!({ "reason": "embedding_slot_removed" }),
+        )
+        .await?;
+    }
+
+    Ok(())
+}
+
+/// AI-B15: approve/enable, disable, pause, or resume semantic search and indexing.
+pub async fn update_semantic_search(
+    actor: &User,
+    action: SemanticSearchAction,
+) -> laravel::Result<Result<(), &'static str>> {
+    match action {
+        SemanticSearchAction::ApproveAndEnable => {
+            let pg = pgvector::status_on(&db::default_connection()?).await?;
+            if !pg.enabled {
+                return Ok(Err("pgvector_unavailable"));
+            }
+
+            let policy = providers::live_policy().await?;
+            let attempt = match providers::resolve_slot(AiSlot::EmbeddingPrimary, policy.local_only).await? {
+                Ok(attempt) => attempt,
+                Err(refusal) => return Ok(Err(refusal.code())),
+            };
+
+            db::transaction(async |_| {
+                settings::write_quiet(Some(actor), "ai.semantic_search_enabled", &json!(true)).await?;
+                settings::write_quiet(Some(actor), "ai.semantic_indexing_paused", &json!(false)).await?;
+                settings::write_quiet(
+                    Some(actor),
+                    "ai.semantic_approved_destination",
+                    &json!(semantic_approval_target(
+                        attempt.provider,
+                        &attempt.endpoint.canonical_url,
+                        &attempt.model,
+                    )),
+                )
+                .await?;
+
+                audit::record_change(
+                    Some(actor),
+                    "semantic_search.enabled",
+                    AuditEntry::WORKSPACE,
+                    json!({
+                        "provider": attempt.provider.as_str(),
+                        "model": attempt.model,
+                        "destination": attempt.endpoint.destination_label,
+                        "is_local": attempt.endpoint.is_local,
+                    }),
+                )
+                .await
+            })
+            .await?;
+
+            Ok(Ok(()))
+        }
+        SemanticSearchAction::Disable => {
+            db::transaction(async |_| {
+                settings::write_quiet(Some(actor), "ai.semantic_search_enabled", &json!(false)).await?;
+                settings::write_quiet(Some(actor), "ai.semantic_indexing_paused", &json!(false)).await?;
+                audit::record_change(
+                    Some(actor),
+                    "semantic_search.disabled",
+                    AuditEntry::WORKSPACE,
+                    json!({}),
+                )
+                .await
+            })
+            .await?;
+
+            Ok(Ok(()))
+        }
+        SemanticSearchAction::Pause | SemanticSearchAction::Resume => {
+            let currently_enabled = settings::get("ai.semantic_search_enabled")
+                .await?
+                .as_bool()
+                .unwrap_or(false);
+            if !currently_enabled {
+                return Ok(Err("semantic_not_enabled"));
+            }
+            let paused = action == SemanticSearchAction::Pause;
+            let audit_action = if paused {
+                "semantic_search.paused"
+            } else {
+                "semantic_search.resumed"
+            };
+
+            db::transaction(async |_| {
+                settings::write_quiet(Some(actor), "ai.semantic_indexing_paused", &json!(paused)).await?;
+                audit::record_change(Some(actor), audit_action, AuditEntry::WORKSPACE, json!({})).await
+            })
+            .await?;
+
+            Ok(Ok(()))
+        }
+    }
+}
+
+/// AI-B15: clear the semantic search index (Stage 3 adds deletion of companion vector tables here).
+pub async fn clear_semantic_index(actor: &User) -> laravel::Result<()> {
+    db::transaction(async |_| {
+        audit::record_change(
+            Some(actor),
+            "semantic_search.index_cleared",
+            AuditEntry::WORKSPACE,
+            json!({}),
         )
         .await
     })
