@@ -1293,7 +1293,7 @@ async fn ai_b15_semantic_search_consent_reapproval_pause_clear_and_egress_guards
     assert!(!overview.semantic_search.needs_reapproval);
     assert_eq!(
         settings_actions::get("ai.semantic_approved_destination").await?,
-        json!("https://api.openai.com/v1")
+        json!("openai|https://api.openai.com/v1|text-embedding-3-small")
     );
     // Live counts exclude the trashed task (1 task + 1 note + 1 person + 1 committee + 1 decision + 1 kpi = 6).
     assert_eq!(overview.semantic_search.total_eligible_records, 6);
@@ -1326,7 +1326,18 @@ async fn ai_b15_semantic_search_consent_reapproval_pause_clear_and_egress_guards
         .assert_redirect_back_without_errors()
         .assert_session_has("inertia.flash_data.semantic_index_cleared", true);
 
-    // Switching embedding provider destination requires renewed approval.
+    // Switching to a different model on the same provider also requires renewed approval (triggers re-indexing).
+    app.put(route!(handler::update, "embedding_primary")?)
+        .from("/")
+        .acting_as(&admin)
+        .form([("provider", "openai"), ("model", "text-embedding-3-large")])
+        .await
+        .assert_redirect_back_without_errors();
+    let after_model_switch = ai_actions::overview().await?;
+    assert!(after_model_switch.semantic_search.enabled);
+    assert!(after_model_switch.semantic_search.needs_reapproval);
+
+    // Switching embedding provider destination also requires renewed approval.
     save(
         &app,
         &admin,
@@ -1353,7 +1364,7 @@ async fn ai_b15_semantic_search_consent_reapproval_pause_clear_and_egress_guards
     assert!(!after_renew.semantic_search.needs_reapproval);
     assert_eq!(
         settings_actions::get("ai.semantic_approved_destination").await?,
-        json!("https://openrouter.ai/api/v1")
+        json!("openrouter|https://openrouter.ai/api/v1|openai/text-embedding-3-small")
     );
 
     // Removing the embedding slot disables semantic search and clears approved destination.

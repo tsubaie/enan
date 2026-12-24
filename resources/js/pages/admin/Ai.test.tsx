@@ -472,7 +472,7 @@ test('AI-B15: semantic search shows consent summary, backfill cap, reapproval, p
         makeSettings({ 'ai.enabled': true }),
     );
 
-    expect(screen.getByText(/destination for search by meaning changed/i)).toBeTruthy();
+    expect(screen.getByText(/will re-index your eligible records using the new model/i)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Renew approval' }));
     expect(visit).toHaveBeenCalledWith(
         '/admin/ai/semantic-search',

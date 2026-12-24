@@ -141,7 +141,10 @@ pub fn accept(key: &str, value: &Value) -> Option<Value> {
         | "ai.semantic_search_enabled"
         | "ai.semantic_indexing_paused" => value.is_boolean(),
         "ai.semantic_approved_destination" => {
-            value.is_null() || value.as_str().is_some_and(|url| !url.is_empty() && url.len() <= 255)
+            value.is_null()
+                || value
+                    .as_str()
+                    .is_some_and(|target| !target.is_empty() && target.len() <= 512)
         }
         "ai.semantic_backfill_budget_micros" => value.is_null() || whole_within(value, 10_000_000_000),
         "ai.access" => one_of(value, &["everyone", "admins", "selected"]),

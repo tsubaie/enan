@@ -394,15 +394,17 @@ async fn semantic_search_overview(
         .saturating_add(kpis.saturating_mul(250));
 
     let embedding_slot = slots.iter().find(|entry| entry.slot == AiSlot::EmbeddingPrimary);
-    let current_canonical_url = embedding_slot.and_then(|slot| slot.provider).and_then(|provider| {
+    let current_target = embedding_slot.and_then(|slot| {
+        let provider = slot.provider?;
+        let model = slot.model.as_deref()?;
         loaded_connections
             .iter()
             .find(|(kind, _)| *kind == provider)
             .and_then(|(_, saved)| saved.as_ref())
             .and_then(|conn| egress::validate_endpoint(provider, conn.base_url.as_deref(), false).ok())
-            .map(|endpoint| endpoint.canonical_url)
+            .map(|endpoint| semantic_approval_target(provider, &endpoint.canonical_url, model))
     });
-    let needs_reapproval = enabled && current_canonical_url.as_deref() != approved_destination.as_deref();
+    let needs_reapproval = enabled && current_target.as_deref() != approved_destination.as_deref();
     let estimated_backfill_micros = embedding_slot
         .and_then(|slot| slot.pricing)
         .and_then(|pricing| capabilities::embedding_cost_micros(pricing, estimated_tokens));
@@ -896,6 +898,10 @@ pub async fn remove_slot(actor: &User, slot: AiSlot) -> laravel::Result<()> {
     .await
 }
 
+fn semantic_approval_target(provider: AiProviderKind, canonical_url: &str, model: &str) -> String {
+    format!("{}|{}|{}", provider.as_str(), canonical_url, model)
+}
+
 async fn disable_semantic_search_in_tx(actor: &User) -> laravel::Result<()> {
     let was_enabled = settings::get("ai.semantic_search_enabled")
         .await?
@@ -952,7 +958,11 @@ pub async fn update_semantic_search(
                 settings::write_quiet(
                     Some(actor),
                     "ai.semantic_approved_destination",
-                    &json!(attempt.endpoint.canonical_url),
+                    &json!(semantic_approval_target(
+                        attempt.provider,
+                        &attempt.endpoint.canonical_url,
+                        &attempt.model,
+                    )),
                 )
                 .await?;
 
