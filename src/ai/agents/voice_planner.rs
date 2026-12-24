@@ -5,7 +5,9 @@ use laravel::time::civil::Date;
 use serde::{Deserialize, Serialize};
 
 use crate::ai::agents::note_planner::{PlannedPriority, calendar_window};
-use crate::ai::tools::workspace::{lookup_voice_people, lookup_voice_workspace_tags};
+use crate::ai::tools::workspace::{
+    find_related_decisions, find_related_notes, find_related_tasks, lookup_voice_people, lookup_voice_workspace_tags,
+};
 use crate::models::{ViewerScope, VoiceCaptureMode};
 
 /// Structured note draft extracted from a private voice capture (`VOICE-B08`, `VOICE-B09`).
@@ -148,6 +150,8 @@ pub struct VoicePlanOutput {
 /// VOICE-B08: Grounded bilingual executive voice planner drafting reviewable Note, Task,
 /// Committee Decision, KPI Reading, and Comment proposals anchored to capture time and context.
 pub struct VoicePlannerAgent {
+    pub user_id: Uuid,
+    pub semantic_search_enabled: bool,
     pub mode: VoiceCaptureMode,
     pub viewer: Option<ViewerScope>,
     pub speaker: Option<(Option<Uuid>, String)>,
@@ -274,6 +278,14 @@ impl Agent for VoicePlannerAgent {
             None => String::new(),
         };
 
+        let semantic_hint = if self.semantic_search_enabled {
+            "\n- Semantic workspace lookup tools (`find_related_tasks`, `find_related_notes`, `find_related_decisions`) \
+             are available: when drafting follow-up tasks or formal decisions, you may check related existing records \
+             to avoid duplicates and keep wording consistent."
+        } else {
+            ""
+        };
+
         format!(
             "You are an executive assistant planning reviewable Notes, Tasks, Committee Decisions, KPI Readings, and Comments from a private voice transcript for Enan.\n\
              Speaker (recorder): {speaker_hint}\n\
@@ -310,7 +322,7 @@ impl Agent for VoicePlannerAgent {
                existing Task, Person, or KPI from the Commentable targets list (`entity_type` must be \"task\", \"person\", or \"kpi\").\n\
              - For note `tags`: prefer reusing exact existing workspace tags when relevant; only invent concise new \
                tags when clearly warranted.\n\
-             - Never invent tasks, owners, dates, priorities, readings, comments, or formal decisions not explicitly spoken.\n\n\
+             - Never invent tasks, owners, dates, priorities, readings, comments, or formal decisions not explicitly spoken.{semantic_hint}\n\n\
              Assignable people in caller's workspace: {people_hint}\n\
              Active committees in caller's workspace: {committees_hint}\n\
              Editable committees (decisions allowed): {editable_committees_hint}\n\
@@ -325,6 +337,13 @@ impl Agent for VoicePlannerAgent {
     }
 
     fn tools(&self) -> Tools<Self> {
-        ai::tools![lookup_voice_people, lookup_voice_workspace_tags]
+        let mut tools = ai::tools![lookup_voice_people, lookup_voice_workspace_tags];
+        if self.semantic_search_enabled {
+            tools = tools
+                .with(find_related_tasks(self.user_id))
+                .with(find_related_notes(self.user_id, None))
+                .with(find_related_decisions(self.user_id, None));
+        }
+        tools
     }
 }

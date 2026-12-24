@@ -13,7 +13,7 @@ use crate::actions::committees::CommitteeFilters;
 use crate::actions::kpis::{KpiFilters, Named, NewReading};
 use crate::actions::notes::NoteFilters;
 use crate::actions::people::PersonFilters;
-use crate::actions::search::{MIN_QUERY_LENGTH, SearchQuery};
+use crate::actions::search::{MIN_QUERY_LENGTH, SearchMode, SearchQuery};
 use crate::actions::tasks::{AtRevision, Completion, EditTask, TaskFilters};
 use crate::models::{
     CommitteePolicy, CommitteeScope, Kpi, KpiPolicy, Note, NotePolicy, NoteType, PersonPolicy, Task, TaskPolicy,
@@ -225,10 +225,12 @@ pub fn all() -> Vec<Tool> {
     vec![
         tool(
             "search",
-            "Search tasks, notes, people, committees and KPIs by name or title.",
+            "Search tasks, notes, people, committees, decisions and KPIs. Uses hybrid keyword and meaning search \
+             by default when semantic search is enabled, or `keyword` / `semantic` when requested.",
             json!({
                 "query": {"type": "string", "description": "At least two letters"},
                 "limit": {"type": "integer", "minimum": 1, "maximum": 20},
+                "mode": one_of(SearchMode::VARIANTS),
             }),
             &["query"],
         ),

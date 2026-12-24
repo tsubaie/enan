@@ -41,9 +41,17 @@ export type ProposalKind =
     | 'create_comment';
 export type ProposalStatus = 'pending' | 'approved' | 'dismissed' | 'superseded' | 'expired';
 
+export type ProposalWarningMatch = {
+    entity_type: string;
+    id: string;
+    title: string;
+    committee_id?: string | null;
+};
+
 export type ProposalWarning = {
     code: string;
     candidates?: string[];
+    matches?: ProposalWarningMatch[];
 };
 
 export type TaskProposalPayload = {
@@ -942,6 +950,78 @@ export function ProposalReviewPanel({
                                                                 {candidate}
                                                             </button>
                                                         ))}
+                                                </div>
+                                            )}
+
+                                        {/* Existing matching items for possible_duplicate warnings: open existing or create anyway. */}
+                                        {!isEditing &&
+                                            !isApproved &&
+                                            activeWarnings.some(
+                                                (w) =>
+                                                    w.code === 'possible_duplicate' &&
+                                                    w.matches &&
+                                                    w.matches.length > 0,
+                                            ) && (
+                                                <div className="grid gap-1.5 rounded-lg border border-warning/30 bg-warning/5 px-2.5 py-2 text-xs">
+                                                    <span className="text-text-muted">
+                                                        {t('aiPossibleDuplicateMatches')}
+                                                    </span>
+                                                    <div className="grid gap-1">
+                                                        {activeWarnings
+                                                            .filter((w) => w.code === 'possible_duplicate')
+                                                            .flatMap((w) => w.matches ?? [])
+                                                            .map((match) => (
+                                                                <div
+                                                                    key={`${match.entity_type}:${match.id}`}
+                                                                    className="flex items-center justify-between gap-2"
+                                                                >
+                                                                    <span
+                                                                        dir="auto"
+                                                                        className="min-w-0 flex-1 truncate font-medium text-text"
+                                                                    >
+                                                                        {match.title}
+                                                                    </span>
+                                                                    {onOpenEntity && (
+                                                                        <button
+                                                                            type="button"
+                                                                            disabled={committing}
+                                                                            onClick={() =>
+                                                                                match.entity_type ===
+                                                                                    'committee_decision' &&
+                                                                                match.committee_id
+                                                                                    ? onOpenEntity(
+                                                                                          'committee',
+                                                                                          match.committee_id,
+                                                                                      )
+                                                                                    : onOpenEntity(
+                                                                                          match.entity_type,
+                                                                                          match.id,
+                                                                                      )
+                                                                            }
+                                                                            className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 font-medium text-accent transition-colors hover:bg-accent/10 disabled:opacity-50"
+                                                                        >
+                                                                            <span>{t('aiOpenExisting')}</span>
+                                                                            <ArrowUpRight
+                                                                                className="size-3"
+                                                                                aria-hidden={true}
+                                                                            />
+                                                                        </button>
+                                                                    )}
+                                                                </div>
+                                                            ))}
+                                                    </div>
+                                                    {!isSelected && (
+                                                        <div className="flex items-center justify-end pt-0.5">
+                                                            <button
+                                                                type="button"
+                                                                disabled={committing}
+                                                                onClick={() => onToggleSelect(proposal.id)}
+                                                                className="rounded-md border border-border/80 bg-surface px-2 py-0.5 font-medium text-text transition-colors hover:bg-muted disabled:opacity-50"
+                                                            >
+                                                                {t('aiCreateAnyway')}
+                                                            </button>
+                                                        </div>
+                                                    )}
                                                 </div>
                                             )}
 

@@ -15,7 +15,7 @@ use crate::actions::proposals::{
     self, CommentProposalPayload, CommentTargetOption, CreateNoteProposalPayload, DecisionProposalPayload,
     DraftProposal, KpiReadingProposalPayload, TaskProposalPayload,
 };
-use crate::actions::{ai_settings, notes, settings as settings_actions};
+use crate::actions::{ai_settings, notes, search, settings as settings_actions};
 use crate::ai::agents::{
     PlannedVoiceComment, PlannedVoiceDecision, PlannedVoiceKpiReading, PlannedVoiceNote, PlannedVoiceTask,
     VoicePlanOutput, VoicePlannerAgent,
@@ -26,8 +26,8 @@ use crate::ai::providers;
 use crate::events::VoiceCaptureReady;
 use crate::models::{
     AiModality, AiProposal, Committee, CommitteeDecision, CommitteePolicy, CommitteeStatus, Kpi, KpiReading, Note,
-    NotePolicy, Person, ProposalKind, ProposalStatus, ProposalWarning, Task, TaskPriority, Unit, User, VoiceCapture,
-    VoiceCaptureMode, VoiceCaptureStatus,
+    NotePolicy, Person, ProposalKind, ProposalStatus, ProposalWarning, ProposalWarningMatch, Task, TaskPriority, Unit,
+    User, VoiceCapture, VoiceCaptureMode, VoiceCaptureStatus,
 };
 use crate::support::search::normalize;
 use crate::support::settings::TIMEZONE;
@@ -275,6 +275,7 @@ impl PlanVoiceCapture {
             .active_run_id(reservation.run_id)
             .await?;
 
+        let semantic_search_enabled = search::semantic_search_available_for(&owner).await.unwrap_or(false);
         let mut plan_output: Option<VoicePlanOutput> = None;
         let total_attempts = attempts.len();
 
@@ -296,6 +297,8 @@ impl PlanVoiceCapture {
             }
 
             let agent = VoicePlannerAgent {
+                user_id: owner.id,
+                semantic_search_enabled,
                 mode: capture.mode,
                 viewer,
                 speaker: speaker.clone(),
@@ -405,10 +408,10 @@ impl PlanVoiceCapture {
         }
 
         let output = plan_output.unwrap_or_default();
-        let existing_decision_norms = if output.decisions.is_empty() {
+        let existing_decision_matches = if output.decisions.is_empty() {
             HashMap::new()
         } else {
-            load_existing_decision_norms(&editable_committees).await?
+            load_existing_decision_matches(&editable_committees).await?
         };
         let existing_kpi_reading_dates = if output.kpi_readings.is_empty() {
             HashSet::new()
@@ -416,20 +419,39 @@ impl PlanVoiceCapture {
             load_existing_kpi_reading_dates(&visible_kpis, &output.kpi_readings, capture_local_date).await?
         };
 
-        let drafts = ground_voice_plan(
+        let mut existing_task_matches: HashMap<String, ProposalWarningMatch> = HashMap::new();
+        for task in &recent_tasks {
+            let norm = normalize(&task.title);
+            if !norm.is_empty() {
+                existing_task_matches
+                    .entry(norm)
+                    .or_insert_with(|| ProposalWarningMatch {
+                        entity_type: "task".to_owned(),
+                        id: task.id,
+                        title: task.title.clone(),
+                        committee_id: None,
+                    });
+            }
+        }
+
+        let mut drafts = ground_voice_plan(
             &capture,
             capture_local_date,
             output,
             &context,
             &assignable_people,
+            &existing_task_matches,
             &active_committees,
             &editable_committees,
-            &existing_decision_norms,
+            &existing_decision_matches,
             &visible_kpis,
             &existing_kpi_reading_dates,
             &comment_targets,
             &workspace_tags,
         );
+        if semantic_search_enabled {
+            proposals::attach_semantic_duplicate_warnings(&owner, viewer, &mut drafts).await?;
+        }
 
         let drafts_empty = drafts.is_empty();
         let _ = proposals::persist_generation(
@@ -568,10 +590,10 @@ async fn load_open_context(
     }
 }
 
-async fn load_existing_decision_norms(
+async fn load_existing_decision_matches(
     editable_committees: &[Committee],
-) -> laravel::Result<HashMap<Uuid, HashSet<String>>> {
-    let mut map: HashMap<Uuid, HashSet<String>> = HashMap::new();
+) -> laravel::Result<HashMap<Uuid, HashMap<String, ProposalWarningMatch>>> {
+    let mut map: HashMap<Uuid, HashMap<String, ProposalWarningMatch>> = HashMap::new();
     if editable_committees.is_empty() {
         return Ok(map);
     }
@@ -583,7 +605,15 @@ async fn load_existing_decision_norms(
     for decision in decisions {
         let norm = normalize(&decision.title);
         if !norm.is_empty() {
-            map.entry(decision.committee_id).or_default().insert(norm);
+            map.entry(decision.committee_id)
+                .or_default()
+                .entry(norm)
+                .or_insert_with(|| ProposalWarningMatch {
+                    entity_type: "committee_decision".to_owned(),
+                    id: decision.id,
+                    title: format!("{} · {}", decision.reference_code, decision.title),
+                    committee_id: Some(decision.committee_id),
+                });
         }
     }
     Ok(map)
@@ -637,9 +667,10 @@ fn ground_voice_plan(
     output: VoicePlanOutput,
     context: &OpenContext,
     assignable_people: &[Person],
+    existing_task_matches: &HashMap<String, ProposalWarningMatch>,
     active_committees: &[Committee],
     editable_committees: &[Committee],
-    existing_decision_norms: &HashMap<Uuid, HashSet<String>>,
+    existing_decision_matches: &HashMap<Uuid, HashMap<String, ProposalWarningMatch>>,
     visible_kpis: &[Kpi],
     existing_kpi_reading_dates: &HashSet<(Uuid, Date)>,
     comment_targets: &[CommentTargetOption],
@@ -675,6 +706,7 @@ fn ground_voice_plan(
                 parent_note_index,
                 parent_note_committee.as_ref(),
                 assignable_people,
+                existing_task_matches,
                 active_committees,
             ) {
                 drafts.push(draft);
@@ -691,7 +723,7 @@ fn ground_voice_plan(
                 parent_note_index,
                 parent_note_committee.as_ref(),
                 editable_committees,
-                existing_decision_norms,
+                existing_decision_matches,
             ) {
                 drafts.push(draft);
             }
@@ -747,19 +779,13 @@ fn ground_voice_note(
         Some(raw) => match raw.parse::<Date>() {
             Ok(parsed) => Some(parsed.to_string()),
             Err(_) => {
-                warnings.push(ProposalWarning {
-                    code: "unclear_date".to_owned(),
-                    candidates: Vec::new(),
-                });
+                warnings.push(ProposalWarning::code("unclear_date"));
                 Some(capture_local_date.to_string())
             }
         },
         None => {
             if captured_at_uncertain {
-                warnings.push(ProposalWarning {
-                    code: "unclear_date".to_owned(),
-                    candidates: Vec::new(),
-                });
+                warnings.push(ProposalWarning::code("unclear_date"));
             }
             Some(capture_local_date.to_string())
         }
@@ -843,6 +869,7 @@ fn ground_voice_task(
     parent_note_index: Option<usize>,
     parent_note_committee: Option<&(Uuid, String)>,
     assignable_people: &[Person],
+    existing_task_matches: &HashMap<String, ProposalWarningMatch>,
     active_committees: &[Committee],
 ) -> Option<DraftProposal> {
     let title = planned.title.trim().to_owned();
@@ -851,6 +878,12 @@ fn ground_voice_task(
     }
 
     let mut warnings = Vec::new();
+    if let Some(existing) = existing_task_matches.get(&normalize(&title)) {
+        warnings.push(ProposalWarning::with_matches(
+            "possible_duplicate",
+            vec![existing.clone()],
+        ));
+    }
     let (owner_id, owner_name) = proposals::resolve_owner_for_proposal(
         planned.owner_id.as_deref(),
         planned.owner_name.as_deref(),
@@ -873,26 +906,17 @@ fn ground_voice_task(
         Some(raw) if !captured_at_uncertain => match raw.parse::<Date>() {
             Ok(parsed) => Some(parsed.to_string()),
             Err(_) => {
-                warnings.push(ProposalWarning {
-                    code: "unclear_date".to_owned(),
-                    candidates: Vec::new(),
-                });
+                warnings.push(ProposalWarning::code("unclear_date"));
                 None
             }
         },
         Some(_) => {
-            warnings.push(ProposalWarning {
-                code: "unclear_date".to_owned(),
-                candidates: Vec::new(),
-            });
+            warnings.push(ProposalWarning::code("unclear_date"));
             None
         }
         None => {
             if planned.date_unclear {
-                warnings.push(ProposalWarning {
-                    code: "unclear_date".to_owned(),
-                    candidates: Vec::new(),
-                });
+                warnings.push(ProposalWarning::code("unclear_date"));
             }
             None
         }
@@ -957,7 +981,7 @@ fn ground_voice_decision(
     parent_note_index: Option<usize>,
     parent_note_committee: Option<&(Uuid, String)>,
     editable_committees: &[Committee],
-    existing_decision_norms: &HashMap<Uuid, HashSet<String>>,
+    existing_decision_matches: &HashMap<Uuid, HashMap<String, ProposalWarningMatch>>,
 ) -> Option<DraftProposal> {
     if editable_committees.is_empty() {
         return None;
@@ -992,20 +1016,17 @@ fn ground_voice_decision(
     let committee_id = committee_id?;
 
     if planned.tentative {
-        warnings.push(ProposalWarning {
-            code: "tentative_proposal".to_owned(),
-            candidates: Vec::new(),
-        });
+        warnings.push(ProposalWarning::code("tentative_proposal"));
     }
 
-    if existing_decision_norms
+    if let Some(existing) = existing_decision_matches
         .get(&committee_id)
-        .is_some_and(|norms| norms.contains(&normalize(&title)))
+        .and_then(|by_norm| by_norm.get(&normalize(&title)))
     {
-        warnings.push(ProposalWarning {
-            code: "possible_duplicate".to_owned(),
-            candidates: Vec::new(),
-        });
+        warnings.push(ProposalWarning::with_matches(
+            "possible_duplicate",
+            vec![existing.clone()],
+        ));
     }
 
     let decision_date = match planned
@@ -1017,26 +1038,17 @@ fn ground_voice_decision(
         Some(raw) if !captured_at_uncertain => match raw.parse::<Date>() {
             Ok(parsed) => Some(parsed.to_string()),
             Err(_) => {
-                warnings.push(ProposalWarning {
-                    code: "unclear_date".to_owned(),
-                    candidates: Vec::new(),
-                });
+                warnings.push(ProposalWarning::code("unclear_date"));
                 Some(capture_local_date.to_string())
             }
         },
         Some(_) => {
-            warnings.push(ProposalWarning {
-                code: "unclear_date".to_owned(),
-                candidates: Vec::new(),
-            });
+            warnings.push(ProposalWarning::code("unclear_date"));
             Some(capture_local_date.to_string())
         }
         None => {
             if captured_at_uncertain {
-                warnings.push(ProposalWarning {
-                    code: "unclear_date".to_owned(),
-                    candidates: Vec::new(),
-                });
+                warnings.push(ProposalWarning::code("unclear_date"));
             }
             Some(capture_local_date.to_string())
         }
@@ -1115,26 +1127,17 @@ fn ground_voice_kpi_reading(
         Some(raw) if !captured_at_uncertain => match raw.parse::<Date>() {
             Ok(parsed) => parsed,
             Err(_) => {
-                warnings.push(ProposalWarning {
-                    code: "unclear_date".to_owned(),
-                    candidates: Vec::new(),
-                });
+                warnings.push(ProposalWarning::code("unclear_date"));
                 capture_local_date
             }
         },
         Some(_) => {
-            warnings.push(ProposalWarning {
-                code: "unclear_date".to_owned(),
-                candidates: Vec::new(),
-            });
+            warnings.push(ProposalWarning::code("unclear_date"));
             capture_local_date
         }
         None => {
             if captured_at_uncertain || planned.date_unclear {
-                warnings.push(ProposalWarning {
-                    code: "unclear_date".to_owned(),
-                    candidates: Vec::new(),
-                });
+                warnings.push(ProposalWarning::code("unclear_date"));
             }
             capture_local_date
         }
@@ -1143,10 +1146,7 @@ fn ground_voice_kpi_reading(
     if let Some(id) = kpi_id
         && existing_kpi_reading_dates.contains(&(id, parsed_date))
     {
-        warnings.push(ProposalWarning {
-            code: "duplicate_kpi_reading".to_owned(),
-            candidates: Vec::new(),
-        });
+        warnings.push(ProposalWarning::code("duplicate_kpi_reading"));
     }
 
     let note = planned

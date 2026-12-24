@@ -1,3 +1,4 @@
+use app::actions::proposals::ProposalCard;
 use app::actions::{backups, notifications as notifications_actions, settings as settings_actions, voice_captures};
 use app::ai::agents::{
     PlannedVoiceComment, PlannedVoiceDecision, PlannedVoiceKpiReading, PlannedVoiceNote, PlannedVoiceTask,
@@ -11,12 +12,12 @@ use app::http::handlers::{
 };
 use app::jobs::{PlanVoiceCapture, ReconcileVoiceCaptures, TranscribeVoiceCapture};
 use app::models::{
-    AiProposal, Comment, Committee, CommitteeDecision, CommitteeStatus, Kpi, KpiReading, Note, Notification,
-    NotificationKind, Person, ProposalKind, ProposalStatus, Task, TranscriptSegment, Unit, User, VoiceCapture,
-    VoiceCaptureMode, VoiceCaptureStatus,
+    AccessScope, AiProposal, Comment, Committee, CommitteeDecision, CommitteeStatus, Kpi, KpiReading, Note,
+    Notification, NotificationKind, Person, ProposalKind, ProposalStatus, Task, TranscriptSegment, Unit, User,
+    VoiceCapture, VoiceCaptureMode, VoiceCaptureStatus,
 };
 use laravel::ai::{self, Agent};
-use laravel::db::{self, Json};
+use laravel::db::{self, Json, Vector, values};
 use laravel::http::client;
 use laravel::model::create;
 use laravel::prelude::ToSpan;
@@ -24,7 +25,10 @@ use laravel::queue;
 use laravel::storage;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
+use laravel::time::civil::date;
 use serde_json::{Value, json};
+
+use crate::search::{basis_vec, enable_semantic_search};
 
 async fn configure_ai_voice_and_text(app: &Application, admin: &User) -> laravel::Result<()> {
     let _lists = client::fake();
@@ -1502,6 +1506,196 @@ async fn stage6_boundary_and_negative_paths(app: Application) -> laravel::Result
         }))
         .await
         .assert_status(422);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn ai_b17_voice_planning_flags_semantic_duplicate_tasks_and_decisions_with_existing_matches(
+    app: Application,
+) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    configure_ai_voice_and_text(&app, &admin).await?;
+    let profile = enable_semantic_search(&admin).await?;
+
+    let member = create!(User::factory() {
+        access_scope: AccessScope::Own,
+    })
+    .await?;
+    let now = Timestamp::from(laravel::now());
+    let hash = "f".repeat(64);
+    let match_vec = Vector::from(basis_vec(0));
+
+    let visible_task = create!(Task::factory().titled("إرسال ملف اجتماع مجلس الإدارة") {
+        created_by: member.id,
+        updated_by: member.id,
+    })
+    .await?;
+    let hidden_task = create!(Task::factory().titled("Confidential board pack") {
+        created_by: admin.id,
+        updated_by: admin.id,
+    })
+    .await?;
+    let committee = create!(Committee::factory().named("Finance Committee") {
+        created_by: member.id,
+        updated_by: member.id,
+    })
+    .await?;
+    let existing_decision = create!(CommitteeDecision {
+        committee_id: committee.id,
+        reference_code: "FIN-2026-02",
+        title: "اعتماد سياسة المشتريات السنوية",
+        decision_date: date(2026, 12, 20),
+        search_text: "fin-2026-02\nاعتماد سياسة المشتريات السنوية",
+        created_by: member.id,
+        updated_by: member.id,
+    })
+    .await?;
+
+    db::table("task_embeddings")
+        .insert([
+            values! {
+                task_id: visible_task.id,
+                embedding: match_vec.clone(),
+                embedding_profile: profile.as_str(),
+                content_hash: hash.as_str(),
+                source_revision: visible_task.revision,
+                embedded_at: now,
+            },
+            values! {
+                task_id: hidden_task.id,
+                embedding: match_vec.clone(),
+                embedding_profile: profile.as_str(),
+                content_hash: hash.as_str(),
+                source_revision: hidden_task.revision,
+                embedded_at: now,
+            },
+        ])
+        .await?;
+    db::table("committee_decision_embeddings")
+        .insert(values! {
+            committee_decision_id: existing_decision.id,
+            embedding: match_vec.clone(),
+            embedding_profile: profile.as_str(),
+            content_hash: hash.as_str(),
+            source_revision: existing_decision.revision,
+            embedded_at: now,
+        })
+        .await?;
+
+    let capture = create!(VoiceCapture {
+        owner_id: member.id,
+        mode: VoiceCaptureMode::Auto,
+        status: VoiceCaptureStatus::Transcribed,
+        attempt_generation: 1,
+        audio_mime: "audio/webm",
+        audio_bytes: 1024_i64,
+        audio_sha256: hash.as_str(),
+        duration_seconds: 12,
+        captured_at: now,
+        transcript: "Send the board pack and approve the annual procurement policy.",
+        approved_destination_label: "api.openai.com",
+        approved_destination_local: false,
+    })
+    .await?;
+
+    // Scoped member voice capture flags semantic duplicate task strictly against visible task (never admin's hidden task).
+    let fake_voice = VoicePlannerAgent::fake()
+        .reply(VoicePlanOutput {
+            tasks: vec![PlannedVoiceTask {
+                title: "Send the board pack".to_owned(),
+                source_quote: "Send the board pack".to_owned(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        })
+        .prevent_stray_prompts();
+    let embeddings = ai::fake_embeddings().reply([basis_vec(0)]).prevent_stray_embeddings();
+
+    PlanVoiceCapture {
+        capture_id: capture.id,
+        generation: 1,
+    }
+    .handle()
+    .await?;
+    drop(fake_voice);
+    drop(embeddings);
+
+    let props = AiProposal::query()
+        .filter(AiProposal::for_source(
+            member.id,
+            AiProposal::SOURCE_VOICE_CAPTURE,
+            capture.id,
+        ))
+        .order_by(AiProposal::position)
+        .get()
+        .await?;
+    assert_eq!(props.len(), 1);
+
+    let task_card = ProposalCard::from(props[0].clone());
+    assert!(!task_card.default_selected);
+    assert_eq!(task_card.warnings[0].code, "possible_duplicate");
+    assert_eq!(task_card.warnings[0].matches.len(), 1);
+    assert_eq!(task_card.warnings[0].matches[0].entity_type, "task");
+    assert_eq!(task_card.warnings[0].matches[0].id, visible_task.id);
+    assert_eq!(task_card.warnings[0].matches[0].title, "إرسال ملف اجتماع مجلس الإدارة");
+
+    // Full-access user voice capture also flags semantically matching committee decisions.
+    let admin_capture = create!(VoiceCapture {
+        owner_id: admin.id,
+        mode: VoiceCaptureMode::Auto,
+        status: VoiceCaptureStatus::Transcribed,
+        attempt_generation: 1,
+        audio_mime: "audio/webm",
+        audio_bytes: 1024_i64,
+        audio_sha256: hash.as_str(),
+        duration_seconds: 10,
+        captured_at: now,
+        transcript: "Finance Committee approved the annual procurement policy.",
+        approved_destination_label: "api.openai.com",
+        approved_destination_local: false,
+    })
+    .await?;
+    let fake_admin_voice = VoicePlannerAgent::fake()
+        .reply(VoicePlanOutput {
+            decisions: vec![PlannedVoiceDecision {
+                title: "Approve annual procurement policy".to_owned(),
+                committee_id: Some(committee.id.to_string()),
+                committee_name: Some(committee.name.clone()),
+                source_quote: "approved the annual procurement policy".to_owned(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        })
+        .prevent_stray_prompts();
+    let decision_embeddings = ai::fake_embeddings().reply([basis_vec(0)]).prevent_stray_embeddings();
+    PlanVoiceCapture {
+        capture_id: admin_capture.id,
+        generation: 1,
+    }
+    .handle()
+    .await?;
+    drop(fake_admin_voice);
+    drop(decision_embeddings);
+
+    let admin_props = AiProposal::query()
+        .filter(AiProposal::for_source(
+            admin.id,
+            AiProposal::SOURCE_VOICE_CAPTURE,
+            admin_capture.id,
+        ))
+        .order_by(AiProposal::position)
+        .get()
+        .await?;
+    assert_eq!(admin_props.len(), 1);
+
+    let decision_card = ProposalCard::from(admin_props[0].clone());
+    assert!(!decision_card.default_selected);
+    assert_eq!(decision_card.warnings[0].code, "possible_duplicate");
+    assert_eq!(decision_card.warnings[0].matches.len(), 1);
+    assert_eq!(decision_card.warnings[0].matches[0].entity_type, "committee_decision");
+    assert_eq!(decision_card.warnings[0].matches[0].id, existing_decision.id);
+    assert_eq!(decision_card.warnings[0].matches[0].committee_id, Some(committee.id));
 
     Ok(())
 }

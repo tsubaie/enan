@@ -1271,6 +1271,9 @@
         "aiWarning_unknown_comment_target": "السجل المستهدف غير موجود",
         "aiWarning_unclear_date": "التاريخ غير واضح — أكّده أو حدده يدويًا",
         "aiWarning_possible_duplicate": "احتمال تكرار لعنصر موجود",
+        "aiPossibleDuplicateMatches": "سجل مشابه موجود بالفعل:",
+        "aiOpenExisting": "فتح السجل الموجود",
+        "aiCreateAnyway": "إنشاء على أي حال",
         "aiWarning_tentative_proposal": "مقترح غير محسوم — تأكد قبل اعتماده كقرار",
         "aiWarning_tag_cap_reached": "تحتوي الملاحظة بالفعل على 5 وسوم"
     },
