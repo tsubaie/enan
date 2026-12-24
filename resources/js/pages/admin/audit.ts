@@ -44,6 +44,11 @@ const verbs: Record<string, string> = {
     downloaded: 'download',
     tested: 'test',
     reconciled: 'reconcile',
+    enabled: 'enable',
+    disabled: 'disable',
+    paused: 'pause',
+    resumed: 'resume',
+    index_cleared: 'clear_index',
     update_check: 'update_check',
     update_install: 'update_install',
 };

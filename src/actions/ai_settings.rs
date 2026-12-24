@@ -83,18 +83,14 @@ pub struct EligibleModuleCount {
 /// AI-B15: admin consent, egress summary, eligibility counts, and controls for semantic search & indexing.
 #[derive(Debug, Clone, Serialize)]
 pub struct SemanticSearchOverview {
-    pub pgvector_available: bool,
     pub pgvector_enabled: bool,
     pub enabled: bool,
     pub paused: bool,
-    pub approved_destination: Option<String>,
     pub needs_reapproval: bool,
-    pub dimensions: u32,
     pub eligible_modules: Vec<EligibleModuleCount>,
     pub total_eligible_records: u64,
     pub estimated_backfill_micros: Option<u64>,
     pub estimated_price: bool,
-    pub backfill_budget_micros: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -348,7 +344,6 @@ async fn semantic_search_overview(
         .await?
         .as_str()
         .map(str::to_owned);
-    let backfill_budget_micros = settings::get("ai.semantic_backfill_budget_micros").await?.as_u64();
 
     let (tasks, notes, people, committees, decisions, kpis) = task::try_join!(
         Task::query().filter(Task::live()).count(),
@@ -413,18 +408,14 @@ async fn semantic_search_overview(
         .and_then(|pricing| capabilities::embedding_cost_micros(pricing, estimated_tokens));
 
     Ok(SemanticSearchOverview {
-        pgvector_available: pg.available,
         pgvector_enabled: pg.enabled,
         enabled,
         paused,
-        approved_destination,
         needs_reapproval,
-        dimensions: capabilities::EMBEDDING_DIMENSIONS,
         eligible_modules,
         total_eligible_records,
         estimated_backfill_micros,
         estimated_price: embedding_slot.is_some_and(|slot| slot.estimated_price),
-        backfill_budget_micros,
     })
 }
 
@@ -906,14 +897,35 @@ pub async fn remove_slot(actor: &User, slot: AiSlot) -> laravel::Result<()> {
 }
 
 async fn disable_semantic_search_in_tx(actor: &User) -> laravel::Result<()> {
-    settings::write(Some(actor), "ai.semantic_search_enabled", &json!(false)).await?;
-    settings::write(Some(actor), "ai.semantic_indexing_paused", &json!(false)).await?;
-    settings::write(
+    let was_enabled = settings::get("ai.semantic_search_enabled")
+        .await?
+        .as_bool()
+        .unwrap_or(false);
+    let had_approval = !settings::get("ai.semantic_approved_destination").await?.is_null();
+    if !was_enabled && !had_approval {
+        return Ok(());
+    }
+
+    settings::write_quiet(Some(actor), "ai.semantic_search_enabled", &json!(false)).await?;
+    settings::write_quiet(Some(actor), "ai.semantic_indexing_paused", &json!(false)).await?;
+    settings::write_quiet(
         Some(actor),
         "ai.semantic_approved_destination",
         &serde_json::Value::Null,
     )
-    .await
+    .await?;
+
+    if was_enabled {
+        audit::record_change(
+            Some(actor),
+            "semantic_search.disabled",
+            AuditEntry::WORKSPACE,
+            json!({ "reason": "embedding_slot_removed" }),
+        )
+        .await?;
+    }
+
+    Ok(())
 }
 
 /// AI-B15: approve/enable, disable, pause, or resume semantic search and indexing.
@@ -935,9 +947,9 @@ pub async fn update_semantic_search(
             };
 
             db::transaction(async |_| {
-                settings::write(Some(actor), "ai.semantic_search_enabled", &json!(true)).await?;
-                settings::write(Some(actor), "ai.semantic_indexing_paused", &json!(false)).await?;
-                settings::write(
+                settings::write_quiet(Some(actor), "ai.semantic_search_enabled", &json!(true)).await?;
+                settings::write_quiet(Some(actor), "ai.semantic_indexing_paused", &json!(false)).await?;
+                settings::write_quiet(
                     Some(actor),
                     "ai.semantic_approved_destination",
                     &json!(attempt.endpoint.canonical_url),
@@ -963,8 +975,8 @@ pub async fn update_semantic_search(
         }
         SemanticSearchAction::Disable => {
             db::transaction(async |_| {
-                settings::write(Some(actor), "ai.semantic_search_enabled", &json!(false)).await?;
-                settings::write(Some(actor), "ai.semantic_indexing_paused", &json!(false)).await?;
+                settings::write_quiet(Some(actor), "ai.semantic_search_enabled", &json!(false)).await?;
+                settings::write_quiet(Some(actor), "ai.semantic_indexing_paused", &json!(false)).await?;
                 audit::record_change(
                     Some(actor),
                     "semantic_search.disabled",
@@ -993,7 +1005,7 @@ pub async fn update_semantic_search(
             };
 
             db::transaction(async |_| {
-                settings::write(Some(actor), "ai.semantic_indexing_paused", &json!(paused)).await?;
+                settings::write_quiet(Some(actor), "ai.semantic_indexing_paused", &json!(paused)).await?;
                 audit::record_change(Some(actor), audit_action, AuditEntry::WORKSPACE, json!({})).await
             })
             .await?;

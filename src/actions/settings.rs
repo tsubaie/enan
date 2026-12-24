@@ -181,6 +181,12 @@ pub async fn write(actor: Option<&User>, key: &str, value: &Value) -> laravel::R
     audit::record_change(actor, "setting.updated", AuditEntry::WORKSPACE, details).await
 }
 
+/// Saves a workspace setting without emitting a separate `setting.updated` audit entry, for domain
+/// actions that record their own higher-level audit event in the same transaction.
+pub async fn write_quiet(actor: Option<&User>, key: &str, value: &Value) -> laravel::Result<()> {
+    store(Setting::WORKSPACE, key, value, actor).await
+}
+
 /// ACCT-B04: a member's own value for one of their preferences, when they chose one.
 pub async fn preferences(user: &User) -> laravel::Result<Vec<(String, Value)>> {
     Ok(Setting::query()

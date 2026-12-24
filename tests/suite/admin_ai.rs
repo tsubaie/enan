@@ -1276,21 +1276,24 @@ async fn ai_b15_semantic_search_consent_reapproval_pause_clear_and_egress_guards
         .assert_invalid_messages(&[("semantic_search", "pgvector_unavailable")]);
     app::support::pgvector::ensure_enabled_if_available(&conn).await?;
 
-    // Approving with pgvector + configured embedding slot enables and stores approved destination.
+    // Approving with pgvector + configured embedding slot enables, records one audit entry (no
+    // duplicate `setting.updated` noise), and stores the approved destination.
+    let audit_before = AuditEntry::query().count().await?;
     app.put(route!(ai_semantic_search::update)?)
         .from("/")
         .acting_as(&admin)
         .json(json!({ "action": "enable" }))
         .await
         .assert_redirect_back_without_errors();
+    assert_eq!(AuditEntry::query().count().await?, audit_before + 1);
 
     let overview = ai_actions::overview().await?;
     assert!(overview.semantic_search.enabled);
     assert!(!overview.semantic_search.paused);
     assert!(!overview.semantic_search.needs_reapproval);
     assert_eq!(
-        overview.semantic_search.approved_destination.as_deref(),
-        Some("https://api.openai.com/v1")
+        settings_actions::get("ai.semantic_approved_destination").await?,
+        json!("https://api.openai.com/v1")
     );
     // Live counts exclude the trashed task (1 task + 1 note + 1 person + 1 committee + 1 decision + 1 kpi = 6).
     assert_eq!(overview.semantic_search.total_eligible_records, 6);
@@ -1349,8 +1352,8 @@ async fn ai_b15_semantic_search_consent_reapproval_pause_clear_and_egress_guards
     let after_renew = ai_actions::overview().await?;
     assert!(!after_renew.semantic_search.needs_reapproval);
     assert_eq!(
-        after_renew.semantic_search.approved_destination.as_deref(),
-        Some("https://openrouter.ai/api/v1")
+        settings_actions::get("ai.semantic_approved_destination").await?,
+        json!("https://openrouter.ai/api/v1")
     );
 
     // Removing the embedding slot disables semantic search and clears approved destination.
@@ -1363,6 +1366,101 @@ async fn ai_b15_semantic_search_consent_reapproval_pause_clear_and_egress_guards
     assert_eq!(
         settings_actions::get("ai.semantic_approved_destination").await?,
         serde_json::Value::Null
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn ai_b15_provider_model_lists_classify_embedding_models_and_openrouter_pricing(
+    app: Application,
+) -> laravel::Result<()> {
+    let _lists = client::fake()
+        .with(
+            "api.openai.com/v1/models",
+            json!({
+                "data": [
+                    { "id": "text-embedding-3-small" },
+                    { "id": "text-embedding-ada-002" },
+                    { "id": "gpt-4o-mini" }
+                ]
+            }),
+        )
+        .with(
+            "generativelanguage.googleapis.com/v1beta/models*",
+            json!({
+                "models": [
+                    {
+                        "name": "models/gemini-embedding-001",
+                        "displayName": "Gemini Embedding 001",
+                        "supportedGenerationMethods": ["embedContent"]
+                    }
+                ]
+            }),
+        )
+        .with("openrouter.ai/api/v1/key", json!({}))
+        .with(
+            "openrouter.ai/api/v1/models",
+            json!({
+                "data": [
+                    {
+                        "id": "custom/multilingual-embed",
+                        "name": "Custom Multilingual Embed",
+                        "architecture": { "output_modalities": ["embeddings"] },
+                        "pricing": { "prompt": "0.00000005", "completion": "0" }
+                    }
+                ]
+            }),
+        );
+
+    let admin = User::factory().admin().create().await?;
+    for (provider, key) in [
+        ("openai", "sk-openai-list"),
+        ("gemini", "gm-gemini-list"),
+        ("openrouter", "sk-or-list"),
+    ] {
+        app.put(route!(ai_connections::update, provider)?)
+            .from("/")
+            .acting_as(&admin)
+            .form([("api_key", key)])
+            .await
+            .assert_redirect_back_without_errors();
+    }
+
+    let overview = ai_actions::overview().await?;
+    let embeddings: Vec<_> = overview
+        .catalog
+        .iter()
+        .filter(|entry| entry.modality == AiModality::Embedding)
+        .collect();
+
+    assert!(
+        embeddings
+            .iter()
+            .any(|entry| entry.provider == AiProviderKind::Openai && entry.model == "text-embedding-3-small")
+    );
+    assert!(
+        !embeddings
+            .iter()
+            .any(|entry| entry.provider == AiProviderKind::Openai && entry.model == "text-embedding-ada-002"),
+        "legacy ada-002 rejects 1,024-dim truncation and must not be listed"
+    );
+    assert!(
+        embeddings
+            .iter()
+            .any(|entry| entry.provider == AiProviderKind::Gemini && entry.model == "gemini-embedding-001")
+    );
+
+    let openrouter_embed = embeddings
+        .iter()
+        .find(|entry| entry.provider == AiProviderKind::Openrouter && entry.model == "custom/multilingual-embed")
+        .expect("OpenRouter embedding model parsed");
+    assert!(!openrouter_embed.estimated_price);
+    assert_eq!(
+        openrouter_embed.pricing,
+        ModelPricing::EmbeddingTokens {
+            input_micros_per_million: 50_000,
+        }
     );
 
     Ok(())

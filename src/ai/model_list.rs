@@ -254,11 +254,15 @@ fn openai_modalities(id: &str) -> &'static [AiModality] {
         return &[AiModality::Speech];
     }
     if id.contains("embedding") {
-        return &[AiModality::Embedding];
+        return if id.contains("ada") {
+            &[]
+        } else {
+            &[AiModality::Embedding]
+        };
     }
 
     let reasoning = id.starts_with('o') && id[1..].starts_with(|c: char| c.is_ascii_digit());
-    let other_kind = has(&["audio", "tts", "image", "search", "instruct", "moderation"]);
+    let other_kind = has(&["audio", "tts", "image", "search", "embedding", "instruct", "moderation"]);
 
     if (id.starts_with("gpt-") || reasoning) && !other_kind {
         &[AiModality::Text]

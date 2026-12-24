@@ -198,13 +198,10 @@ function makeOverview(overrides: Partial<AiOverview> = {}): AiOverview {
             },
         },
         semantic_search: {
-            pgvector_available: true,
             pgvector_enabled: true,
             enabled: false,
             paused: false,
-            approved_destination: null,
             needs_reapproval: false,
-            dimensions: 1024,
             eligible_modules: [
                 { module: 'tasks', count: 12 },
                 { module: 'notes', count: 4 },
@@ -216,7 +213,6 @@ function makeOverview(overrides: Partial<AiOverview> = {}): AiOverview {
             total_eligible_records: 32,
             estimated_backfill_micros: null,
             estimated_price: false,
-            backfill_budget_micros: 5_000_000,
         },
         usage: {
             month: '2026-12',
@@ -436,17 +432,17 @@ test('AI-B15: semantic search shows consent summary, backfill cap, reapproval, p
         }),
     );
 
-    expect(screen.getByText(/Eligible records \(32\)/)).toBeTruthy();
-    expect(screen.getByText(/Private voice captures, unapproved AI proposals, and trashed records/)).toBeTruthy();
+    expect(screen.getByText(/What is included \(32 records\)/)).toBeTruthy();
+    expect(screen.getByText(/Private voice recordings, unapproved AI drafts, and deleted items/)).toBeTruthy();
     expect(screen.getByText('$0.0002')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Approve & enable' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Enable search by meaning' }));
     expect(visit).toHaveBeenCalledWith(
         '/admin/ai/semantic-search',
         expect.objectContaining({ method: 'put', data: { action: 'enable' } }),
     );
 
-    fireEvent.change(screen.getByLabelText('Backfill spending cap (USD)'), { target: { value: '12' } });
+    fireEvent.change(screen.getByLabelText('Indexing spending cap (USD)'), { target: { value: '12' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     expect(save).toHaveBeenCalledWith({ key: 'ai.semantic_backfill_budget_micros', value: 12_000_000 });
 
@@ -471,16 +467,23 @@ test('AI-B15: semantic search shows consent summary, backfill cap, reapproval, p
                 ...base.semantic_search,
                 enabled: true,
                 needs_reapproval: true,
-                approved_destination: 'https://api.openai.com/v1',
             },
         }),
+        makeSettings({ 'ai.enabled': true }),
     );
 
-    expect(screen.getByText(/embedding destination changed since approval/i)).toBeTruthy();
+    expect(screen.getByText(/destination for search by meaning changed/i)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Renew approval' }));
     expect(visit).toHaveBeenCalledWith(
         '/admin/ai/semantic-search',
         expect.objectContaining({ method: 'put', data: { action: 'enable' } }),
+    );
+
+    // Turning the toggle off disables search by meaning.
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Enable search by meaning' }));
+    expect(visit).toHaveBeenCalledWith(
+        '/admin/ai/semantic-search',
+        expect.objectContaining({ method: 'put', data: { action: 'disable' } }),
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'Pause indexing' }));
@@ -489,10 +492,56 @@ test('AI-B15: semantic search shows consent summary, backfill cap, reapproval, p
         expect.objectContaining({ method: 'put', data: { action: 'pause' } }),
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Clear index' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Clear index' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search index' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search index' }));
     expect(visit).toHaveBeenCalledWith(
         '/admin/ai/semantic-search/index',
         expect.objectContaining({ method: 'delete' }),
     );
+
+    // Turning on local-only or leaving AI disabled never displays a misleading green "Active" badge.
+    cleanup();
+    show(
+        makeOverview({
+            destinations: {
+                ...base.destinations,
+                local_only: true,
+                embedding: {
+                    configured: true,
+                    blocked_by_local_only: true,
+                    unusable_reason: null,
+                    provider: 'openrouter',
+                    model: 'openai/text-embedding-3-small',
+                    destination_kind: 'external',
+                    destination_label: 'openrouter.ai',
+                },
+            },
+            semantic_search: { ...base.semantic_search, enabled: true },
+        }),
+        makeSettings({ 'ai.enabled': true, 'ai.local_only': true }),
+    );
+    expect(screen.getByText('Blocked by local-only')).toBeTruthy();
+    expect(screen.queryByText('Active')).toBeNull();
+
+    cleanup();
+    show(
+        makeOverview({
+            destinations: {
+                ...base.destinations,
+                embedding: {
+                    configured: true,
+                    blocked_by_local_only: false,
+                    unusable_reason: null,
+                    provider: 'openrouter',
+                    model: 'openai/text-embedding-3-small',
+                    destination_kind: 'external',
+                    destination_label: 'openrouter.ai',
+                },
+            },
+            semantic_search: { ...base.semantic_search, enabled: true },
+        }),
+        makeSettings({ 'ai.enabled': false }),
+    );
+    expect(screen.getByText('Waiting for AI')).toBeTruthy();
+    expect(screen.queryByText('Active')).toBeNull();
 });

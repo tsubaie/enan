@@ -132,18 +132,14 @@ export type EligibleModuleCount = {
 };
 
 export type SemanticSearchOverview = {
-    pgvector_available: boolean;
     pgvector_enabled: boolean;
     enabled: boolean;
     paused: boolean;
-    approved_destination: string | null;
     needs_reapproval: boolean;
-    dimensions: number;
     eligible_modules: EligibleModuleCount[];
     total_eligible_records: number;
     estimated_backfill_micros: number | null;
     estimated_price: boolean;
-    backfill_budget_micros: number | null;
 };
 
 export type AiOverview = {
@@ -919,20 +915,28 @@ function SemanticSearch({ settings, ai, save, disabled }: Props & { save: Save; 
     const [capDollars, setCapDollars] = useState(initialCap);
     const [capError, setCapError] = useState<string | undefined>();
 
+    const aiEnabled = settingOf(settings, 'ai.enabled').value === true;
+    const blockedByLocalOnly = semantic.enabled && dest.blocked_by_local_only;
+    const waitingForAi = semantic.enabled && !aiEnabled;
+
     const canApprove =
         semantic.pgvector_enabled && dest.configured && !dest.blocked_by_local_only && !dest.unusable_reason;
     const statusKey = !semantic.enabled
         ? 'aiSemanticStatus_off'
-        : semantic.needs_reapproval
-          ? 'aiSemanticStatus_reapproval'
-          : semantic.paused
-            ? 'aiSemanticStatus_paused'
-            : 'aiSemanticStatus_active';
+        : blockedByLocalOnly
+          ? 'aiSemanticStatus_blocked'
+          : semantic.needs_reapproval
+            ? 'aiSemanticStatus_reapproval'
+            : waitingForAi
+              ? 'aiSemanticStatus_waitingAi'
+              : semantic.paused
+                ? 'aiSemanticStatus_paused'
+                : 'aiSemanticStatus_active';
     const statusTone = !semantic.enabled
         ? 'bg-text/[0.06] text-text-muted'
-        : semantic.needs_reapproval
+        : blockedByLocalOnly || semantic.needs_reapproval
           ? 'bg-warning/15 text-warning'
-          : semantic.paused
+          : waitingForAi || semantic.paused
             ? 'bg-warning/10 text-warning'
             : 'bg-success/10 text-success';
 
@@ -957,140 +961,167 @@ function SemanticSearch({ settings, ai, save, disabled }: Props & { save: Save; 
 
     return (
         <RecordSection title={t('aiSemanticTitle')}>
-            <div className={panelCard}>
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                    <p className="max-w-xl text-sm text-text-muted">{t('aiSemanticDescription')}</p>
-                    <span className={cn('rounded-full px-2.5 py-1 text-xs font-medium', statusTone)}>
-                        {t(statusKey)}
-                    </span>
-                </div>
+            <div className={panel}>
+                <SwitchRow
+                    label={t('aiSemanticEnabled')}
+                    hint={t('aiSemanticDescription')}
+                    checked={semantic.enabled}
+                    disabled={control.pending || (!semantic.enabled && !canApprove)}
+                    onChange={(next) => sendAction(next ? 'enable' : 'disable')}
+                />
 
-                {!semantic.pgvector_enabled && (
-                    <p
-                        role="status"
-                        className="flex items-start gap-2 rounded-xl bg-warning/10 p-3 text-xs text-warning"
-                    >
-                        <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden={true} />
-                        <span>{t('aiSemanticPgvectorMissing')}</span>
-                    </p>
-                )}
-
-                {semantic.needs_reapproval && (
-                    <p
-                        role="alert"
-                        className="flex items-start gap-2 rounded-xl bg-warning/10 p-3 text-xs text-warning"
-                    >
-                        <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden={true} />
-                        <span>{t('aiSemanticReapprovalRequired')}</span>
-                    </p>
-                )}
-
-                <div className="grid gap-3 rounded-xl border border-border/60 bg-surface-raised/30 p-4 text-xs">
-                    <div className="grid gap-1">
-                        <span className="font-medium text-text">{t('aiSemanticDestination')}</span>
-                        {dest.configured && dest.destination_label ? (
-                            <p className="text-text-muted">
-                                <span>
-                                    {dest.destination_kind === 'local'
-                                        ? t('aiDestinationLocal')
-                                        : t('aiDestinationExternal')}
-                                </span>{' '}
-                                · <bdi dir="ltr">{dest.destination_label}</bdi>
-                                {dest.model && (
-                                    <>
-                                        {' '}
-                                        · <bdi dir="ltr">{dest.model}</bdi>
-                                    </>
-                                )}{' '}
-                                · {semantic.dimensions}d
-                            </p>
-                        ) : (
-                            <p className="text-text-muted">{t('aiSemanticNeedModel')}</p>
-                        )}
-                        <p className="text-text-muted">{t('aiSemanticDestinationNote')}</p>
-                    </div>
-
-                    <div className="grid gap-1.5 border-t border-border/50 pt-3">
-                        <span className="font-medium text-text">
-                            {t('aiSemanticEligibleRecords', { count: semantic.total_eligible_records })}
+                <div className="grid gap-4 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-text-muted">{t('aiSemanticStatusLabel')}</span>
+                        <span className={cn('rounded-full px-2.5 py-1 text-xs font-medium', statusTone)}>
+                            {t(statusKey)}
                         </span>
-                        <ul className="flex flex-wrap gap-x-4 gap-y-1 text-text-muted">
-                            {semantic.eligible_modules.map((entry) => (
-                                <li key={entry.module}>
-                                    {t(`aiSemanticModule_${entry.module}` as never)}: {entry.count}
-                                </li>
-                            ))}
-                        </ul>
-                        <p className="text-text-muted">{t('aiSemanticExcludedNote')}</p>
                     </div>
 
-                    {semantic.estimated_backfill_micros !== null && (
-                        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-3">
-                            <span className="font-medium text-text">{t('aiSemanticEstimatedCost')}</span>
-                            <span className="font-mono text-text">
-                                {semantic.estimated_backfill_micros === 0 && dest.destination_kind === 'local'
-                                    ? t('aiSemanticFreeLocal')
-                                    : formatMicros(semantic.estimated_backfill_micros)}
-                                {semantic.estimated_price && ` · ${t('aiPricingEstimated')}`}
-                            </span>
-                        </div>
-                    )}
-                </div>
-
-                <div className="grid gap-1.5">
-                    <div className="flex items-end gap-2">
-                        <div className="min-w-0 flex-1">
-                            <Field label={t('aiSemanticBackfillCapUsd')} error={capError}>
-                                {(controlProps) => (
-                                    <Input
-                                        dir="ltr"
-                                        type="number"
-                                        min="0"
-                                        max="10000"
-                                        step="1"
-                                        value={capDollars}
-                                        onChange={(event) => {
-                                            setCapDollars(event.target.value);
-                                            setCapError(undefined);
-                                        }}
-                                        placeholder={t('aiBudgetUnlimited')}
-                                        {...controlProps}
-                                    />
-                                )}
-                            </Field>
-                        </div>
-                        <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={saveCap}>
-                            {c('save')}
-                        </Button>
-                    </div>
-                    <p className="text-xs text-text-muted">{t('aiSemanticBackfillCapHint')}</p>
-                </div>
-
-                {control.errors.semantic_search && (
-                    <p role="alert" className="text-xs text-danger">
-                        {errorFor(control.errors.semantic_search, t('aiDestinationUnusable'))}
-                    </p>
-                )}
-
-                {flash?.semantic_index_cleared && (
-                    <p role="status" className="text-xs text-success">
-                        {t('aiSemanticIndexCleared')}
-                    </p>
-                )}
-
-                <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
-                    {(!semantic.enabled || semantic.needs_reapproval) && (
-                        <Button
-                            type="button"
-                            size="sm"
-                            disabled={!canApprove || control.pending}
-                            onClick={() => sendAction('enable')}
+                    {!semantic.pgvector_enabled && (
+                        <p
+                            role="status"
+                            className="flex items-start gap-2 rounded-xl bg-warning/10 p-3 text-xs text-warning"
                         >
-                            {semantic.needs_reapproval ? t('aiSemanticRenewApproval') : t('aiSemanticApproveEnable')}
-                        </Button>
+                            <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden={true} />
+                            <span>{t('aiSemanticPgvectorMissing')}</span>
+                        </p>
                     )}
-                    {semantic.enabled && (
-                        <>
+
+                    {blockedByLocalOnly && (
+                        <p
+                            role="alert"
+                            className="flex items-start gap-2 rounded-xl bg-warning/10 p-3 text-xs text-warning"
+                        >
+                            <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden={true} />
+                            <span>{t('aiBlockedByLocalOnly')}</span>
+                        </p>
+                    )}
+
+                    {waitingForAi && !blockedByLocalOnly && (
+                        <p
+                            role="status"
+                            className="flex items-start gap-2 rounded-xl bg-warning/10 p-3 text-xs text-warning"
+                        >
+                            <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden={true} />
+                            <span>{t('aiSemanticWaitingForAi')}</span>
+                        </p>
+                    )}
+
+                    {semantic.needs_reapproval && (
+                        <div
+                            role="alert"
+                            className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-warning/10 p-3 text-xs text-warning"
+                        >
+                            <p className="flex min-w-0 flex-1 items-start gap-2">
+                                <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden={true} />
+                                <span>{t('aiSemanticReapprovalRequired')}</span>
+                            </p>
+                            <Button
+                                type="button"
+                                size="sm"
+                                disabled={!canApprove || control.pending}
+                                onClick={() => sendAction('enable')}
+                            >
+                                {t('aiSemanticRenewApproval')}
+                            </Button>
+                        </div>
+                    )}
+
+                    <div className="grid gap-3 rounded-xl border border-border/60 bg-surface-raised/30 p-4 text-xs">
+                        <div className="grid gap-1">
+                            <span className="font-medium text-text">{t('aiSemanticDestination')}</span>
+                            {dest.configured && dest.destination_label ? (
+                                <p className="text-text-muted">
+                                    <span>
+                                        {dest.destination_kind === 'local'
+                                            ? t('aiDestinationLocal')
+                                            : t('aiDestinationExternal')}
+                                    </span>{' '}
+                                    · <bdi dir="ltr">{dest.destination_label}</bdi>
+                                    {dest.model && (
+                                        <>
+                                            {' '}
+                                            · <bdi dir="ltr">{dest.model}</bdi>
+                                        </>
+                                    )}
+                                </p>
+                            ) : (
+                                <p className="text-text-muted">{t('aiSemanticNeedModel')}</p>
+                            )}
+                            <p className="text-text-muted">{t('aiSemanticDestinationNote')}</p>
+                        </div>
+
+                        <div className="grid gap-1.5 border-t border-border/50 pt-3">
+                            <span className="font-medium text-text">
+                                {t('aiSemanticEligibleRecords', { count: semantic.total_eligible_records })}
+                            </span>
+                            <ul className="flex flex-wrap gap-x-4 gap-y-1 text-text-muted">
+                                {semantic.eligible_modules.map((entry) => (
+                                    <li key={entry.module}>
+                                        {t(`aiSemanticModule_${entry.module}` as never)}: {entry.count}
+                                    </li>
+                                ))}
+                            </ul>
+                            <p className="text-text-muted">{t('aiSemanticExcludedNote')}</p>
+                        </div>
+
+                        {semantic.estimated_backfill_micros !== null && (
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-3">
+                                <span className="font-medium text-text">{t('aiSemanticEstimatedCost')}</span>
+                                <span className="font-mono text-text">
+                                    {semantic.estimated_backfill_micros === 0 && dest.destination_kind === 'local'
+                                        ? t('aiSemanticFreeLocal')
+                                        : formatMicros(semantic.estimated_backfill_micros)}
+                                    {semantic.estimated_price && ` · ${t('aiPricingEstimated')}`}
+                                </span>
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="grid gap-1.5">
+                        <div className="flex items-end gap-2">
+                            <div className="min-w-0 flex-1">
+                                <Field label={t('aiSemanticBackfillCapUsd')} error={capError}>
+                                    {(controlProps) => (
+                                        <Input
+                                            dir="ltr"
+                                            type="number"
+                                            min="0"
+                                            max="10000"
+                                            step="1"
+                                            value={capDollars}
+                                            onChange={(event) => {
+                                                setCapDollars(event.target.value);
+                                                setCapError(undefined);
+                                            }}
+                                            placeholder={t('aiBudgetUnlimited')}
+                                            {...controlProps}
+                                        />
+                                    )}
+                                </Field>
+                            </div>
+                            <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={saveCap}>
+                                {c('save')}
+                            </Button>
+                        </div>
+                        <p className="text-xs text-text-muted">{t('aiSemanticBackfillCapHint')}</p>
+                    </div>
+
+                    {control.errors.semantic_search && (
+                        <p role="alert" className="text-xs text-danger">
+                            {errorFor(control.errors.semantic_search, t('aiDestinationUnusable'))}
+                        </p>
+                    )}
+
+                    {flash?.semantic_index_cleared && (
+                        <p role="status" className="text-xs text-success">
+                            {t('aiSemanticIndexCleared')}
+                        </p>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
+                        {semantic.enabled && (
                             <Button
                                 type="button"
                                 variant="outline"
@@ -1100,53 +1131,49 @@ function SemanticSearch({ settings, ai, save, disabled }: Props & { save: Save; 
                             >
                                 {semantic.paused ? t('aiSemanticResume') : t('aiSemanticPause')}
                             </Button>
-                            <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                disabled={control.pending}
-                                onClick={() => sendAction('disable')}
-                            >
-                                {t('aiSemanticDisable')}
-                            </Button>
-                        </>
-                    )}
-                    <div className="ms-auto flex items-center gap-2">
-                        {confirmClear ? (
-                            <>
-                                <span className="text-xs text-text-muted">{t('aiSemanticClearConfirm')}</span>
+                        )}
+                        <div className="ms-auto flex items-center gap-2">
+                            {confirmClear ? (
+                                <>
+                                    <span className="text-xs text-text-muted">{t('aiSemanticClearConfirm')}</span>
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="sm"
+                                        className="text-danger"
+                                        disabled={clear.pending}
+                                        onClick={() =>
+                                            clear.send({
+                                                url: '/admin/ai/semantic-search/index',
+                                                method: 'delete',
+                                                done: () => setConfirmClear(false),
+                                            })
+                                        }
+                                    >
+                                        {t('aiSemanticClearIndex')}
+                                    </Button>
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="sm"
+                                        onClick={() => setConfirmClear(false)}
+                                    >
+                                        {c('cancel')}
+                                    </Button>
+                                </>
+                            ) : (
                                 <Button
                                     type="button"
                                     variant="ghost"
                                     size="sm"
                                     className="text-danger"
                                     disabled={clear.pending}
-                                    onClick={() =>
-                                        clear.send({
-                                            url: '/admin/ai/semantic-search/index',
-                                            method: 'delete',
-                                            done: () => setConfirmClear(false),
-                                        })
-                                    }
+                                    onClick={() => setConfirmClear(true)}
                                 >
                                     {t('aiSemanticClearIndex')}
                                 </Button>
-                                <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmClear(false)}>
-                                    {c('cancel')}
-                                </Button>
-                            </>
-                        ) : (
-                            <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                className="text-danger"
-                                disabled={clear.pending}
-                                onClick={() => setConfirmClear(true)}
-                            >
-                                {t('aiSemanticClearIndex')}
-                            </Button>
-                        )}
+                            )}
+                        </div>
                     </div>
                 </div>
             </div>
