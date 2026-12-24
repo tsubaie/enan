@@ -1,37 +1,24 @@
-use laravel::db::{self, Connection, Driver, Transaction};
-use serde::Serialize;
+use laravel::db::{self, Connection, DatabaseError, Driver};
 
 /// Availability and activation state of the PostgreSQL `pgvector` extension (`SEARCH-B13`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PgVectorStatus {
     /// Whether the PostgreSQL server ships the `vector` extension (`pg_available_extensions`).
     pub available: bool,
     /// Whether the `vector` extension is enabled in the current database.
     pub enabled: bool,
-    /// Installed extension version in this database (e.g. `"0.8.2"`), when enabled.
-    pub installed_version: Option<String>,
-    /// Default available version on the server, when available.
-    pub available_version: Option<String>,
 }
 
 impl PgVectorStatus {
-    pub const fn unavailable() -> Self {
-        Self {
-            available: false,
-            enabled: false,
-            installed_version: None,
-            available_version: None,
-        }
-    }
-
-    pub fn from_extension_row(row: Option<(Option<String>, Option<String>)>) -> Self {
+    pub const fn from_extension_row(row: Option<Option<&str>>) -> Self {
         match row {
-            None => Self::unavailable(),
-            Some((available_version, installed_version)) => Self {
+            None => Self {
+                available: false,
+                enabled: false,
+            },
+            Some(installed_version) => Self {
                 available: true,
                 enabled: installed_version.is_some(),
-                installed_version,
-                available_version,
             },
         }
     }
@@ -39,70 +26,46 @@ impl PgVectorStatus {
 
 #[derive(db::FromRow)]
 struct ExtensionRow {
-    default_version: Option<String>,
     installed_version: Option<String>,
 }
 
-const EXTENSION_STATUS_SQL: &str =
-    "SELECT default_version, installed_version FROM pg_available_extensions WHERE name = 'vector'";
-
-/// Inspect `pgvector` availability and activation on the default database connection.
-pub async fn status() -> laravel::Result<PgVectorStatus> {
-    status_on(&db::default_connection()?).await
-}
+const EXTENSION_STATUS_SQL: &str = "SELECT installed_version FROM pg_available_extensions WHERE name = 'vector'";
 
 /// Inspect `pgvector` availability and activation on a specific connection.
 pub async fn status_on(conn: &Connection) -> laravel::Result<PgVectorStatus> {
     if conn.driver() != Driver::Postgres {
-        return Ok(PgVectorStatus::unavailable());
+        return Ok(PgVectorStatus::from_extension_row(None));
     }
 
     let row = conn.query(EXTENSION_STATUS_SQL).select_one_as::<ExtensionRow>().await?;
 
     Ok(PgVectorStatus::from_extension_row(
-        row.map(|ext| (ext.default_version, ext.installed_version)),
+        row.as_ref().map(|ext| ext.installed_version.as_deref()),
     ))
 }
 
-/// Inspect `pgvector` availability and activation inside an open database transaction.
-pub async fn status_in(tx: &mut Transaction<'_>) -> laravel::Result<PgVectorStatus> {
-    if tx.driver() != Driver::Postgres {
-        return Ok(PgVectorStatus::unavailable());
-    }
-
-    let row = tx.query(EXTENSION_STATUS_SQL).select_one_as::<ExtensionRow>().await?;
-
-    Ok(PgVectorStatus::from_extension_row(
-        row.map(|ext| (ext.default_version, ext.installed_version)),
-    ))
-}
-
-/// Return whether `pgvector` is currently enabled in the default database.
-pub async fn is_enabled() -> laravel::Result<bool> {
-    Ok(status().await?.enabled)
-}
-
-/// Enable `pgvector` on `conn` if the PostgreSQL server makes it available and it is not enabled yet.
-/// Returns cleanly without failing when running on stock PostgreSQL without `pgvector` (`ADMIN-B56`).
+/// Enable `pgvector` on `conn` when the server provides it and the connected role is allowed to.
+/// Returns cleanly on stock PostgreSQL without `pgvector` (`ADMIN-B56`) or when a non-superuser role
+/// lacks `CREATE EXTENSION` privilege (`SQLSTATE 42501`).
 pub async fn ensure_enabled_if_available(conn: &Connection) -> laravel::Result<PgVectorStatus> {
     let current = status_on(conn).await?;
     if !current.available || current.enabled {
         return Ok(current);
     }
 
-    conn.schema().ensure_vector_extension().await?;
-
-    status_on(conn).await
+    match conn.schema().ensure_vector_extension().await {
+        Ok(()) => status_on(conn).await,
+        Err(error) if is_insufficient_privilege(&error) => {
+            tracing::warn!(%error, "pgvector is available on PostgreSQL but this role cannot enable it");
+            Ok(current)
+        }
+        Err(error) => Err(error),
+    }
 }
 
-/// Enable `pgvector` inside a migration transaction only when the server makes it available (`SEARCH-B13`).
-pub async fn ensure_enabled_in_tx(tx: &mut Transaction<'_>) -> laravel::Result<PgVectorStatus> {
-    let current = status_in(tx).await?;
-    if !current.available || current.enabled {
-        return Ok(current);
-    }
-
-    tx.schema().ensure_vector_extension().await?;
-
-    status_in(tx).await
+fn is_insufficient_privilege(error: &laravel::Error) -> bool {
+    matches!(
+        error.downcast_ref::<DatabaseError>(),
+        Some(DatabaseError::Database(server)) if server.code.as_deref() == Some("42501")
+    )
 }

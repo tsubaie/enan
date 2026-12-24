@@ -11,28 +11,22 @@ fn search_b13_pgvector_status_maps_all_extension_states() {
         PgVectorStatus {
             available: false,
             enabled: false,
-            installed_version: None,
-            available_version: None,
         }
     );
 
     assert_eq!(
-        PgVectorStatus::from_extension_row(Some((Some("0.8.2".to_owned()), None))),
+        PgVectorStatus::from_extension_row(Some(None)),
         PgVectorStatus {
             available: true,
             enabled: false,
-            installed_version: None,
-            available_version: Some("0.8.2".to_owned()),
         }
     );
 
     assert_eq!(
-        PgVectorStatus::from_extension_row(Some((Some("0.8.2".to_owned()), Some("0.8.2".to_owned())))),
+        PgVectorStatus::from_extension_row(Some(Some("1.0.0"))),
         PgVectorStatus {
             available: true,
             enabled: true,
-            installed_version: Some("0.8.2".to_owned()),
-            available_version: Some("0.8.2".to_owned()),
         }
     );
 }
@@ -41,17 +35,15 @@ fn search_b13_pgvector_status_maps_all_extension_states() {
 async fn search_b13_pgvector_extension_is_enabled_and_supports_vector_queries(
     _app: Application,
 ) -> laravel::Result<()> {
-    let status = pgvector::status().await?;
+    let conn = db::default_connection()?;
+    let status = pgvector::status_on(&conn).await?;
     assert!(
         status.available,
         "test database does not ship pgvector; run `npm run db:up` to switch to pgvector/pgvector:pg19"
     );
     assert!(status.enabled, "migration should enable pgvector when available");
-    assert!(status.installed_version.is_some());
-    assert!(pgvector::is_enabled().await?);
 
     // Calling ensure_enabled_if_available again is a clean idempotent no-op.
-    let conn = db::default_connection()?;
     let again = pgvector::ensure_enabled_if_available(&conn).await?;
     assert_eq!(again, status);
 
@@ -97,10 +89,9 @@ async fn search_b13_lexical_search_works_without_vector_extension_and_re_enables
     let conn = db::default_connection()?;
     conn.query("DROP EXTENSION IF EXISTS vector").statement().await?;
 
-    let while_disabled = pgvector::status().await?;
+    let while_disabled = pgvector::status_on(&conn).await?;
     assert!(while_disabled.available);
     assert!(!while_disabled.enabled);
-    assert!(!pgvector::is_enabled().await?);
 
     // Lexical search continues working cleanly even without `vector` enabled.
     let admin = User::factory().admin().create().await?;
@@ -116,6 +107,26 @@ async fn search_b13_lexical_search_works_without_vector_extension_and_re_enables
     // Re-enabling via ensure_enabled_if_available restores `vector` cleanly.
     let restored = pgvector::ensure_enabled_if_available(&conn).await?;
     assert!(restored.enabled);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn search_b13_non_superuser_permission_denied_returns_cleanly(_app: Application) -> laravel::Result<()> {
+    let conn = db::default_connection()?;
+    conn.query("DROP EXTENSION IF EXISTS vector").statement().await?;
+    conn.query("CREATE ROLE pgvector_unprivileged_test NOSUPERUSER")
+        .statement()
+        .await?;
+    conn.query("SET ROLE pgvector_unprivileged_test").statement().await?;
+
+    let result = pgvector::ensure_enabled_if_available(&conn).await;
+    let _ = conn.query("RESET ROLE").statement().await;
+
+    let status = result?;
+    assert!(status.available);
+    assert!(!status.enabled);
+    assert!(!pgvector::status_on(&conn).await?.enabled);
 
     Ok(())
 }

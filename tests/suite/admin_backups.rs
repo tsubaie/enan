@@ -611,3 +611,27 @@ async fn admin_b78_a_restore_that_fails_says_where_and_leaves_no_copy_behind(_ap
 
     Ok(())
 }
+
+#[laravel::test]
+async fn search_b13_restore_re_enables_pgvector_even_when_migration_row_already_exists(
+    _app: Application,
+) -> laravel::Result<()> {
+    let _disk = storage::fake(BACKUPS_DISK)?;
+    let dir = backups::dir()?;
+    let id = stored_backup(&dir)?;
+    let conn = laravel::db::default_connection()?;
+
+    // Simulate a backup taken on stock PostgreSQL 19 after the migration was already recorded:
+    // `vector` is absent while `migrations` keeps its row, so `migrate --force` is a no-op.
+    conn.query("DROP EXTENSION IF EXISTS vector").statement().await?;
+    assert!(!app::support::pgvector::status_on(&conn).await?.enabled);
+
+    let _fake = process::fake().with("*", process::result());
+    laravel::cache::put("settings:workspace", "stale", 1.hour()).await?;
+    backups::restore_database(&dir, &id).await?;
+
+    assert!(!laravel::cache::has("settings:workspace").await?);
+    assert!(app::support::pgvector::status_on(&conn).await?.enabled);
+
+    Ok(())
+}
