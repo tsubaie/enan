@@ -623,7 +623,9 @@ async fn search_b13_restore_re_enables_pgvector_even_when_migration_row_already_
 
     // Simulate a backup taken on stock PostgreSQL 19 after the migration was already recorded:
     // `vector` is absent while `migrations` keeps its row, so `migrate --force` is a no-op.
-    conn.query("DROP EXTENSION IF EXISTS vector").statement().await?;
+    conn.query("DROP EXTENSION IF EXISTS vector CASCADE")
+        .statement()
+        .await?;
     assert!(!app::support::pgvector::status_on(&conn).await?.enabled);
 
     let _fake = process::fake().with("*", process::result());
@@ -632,6 +634,7 @@ async fn search_b13_restore_re_enables_pgvector_even_when_migration_row_already_
 
     assert!(!laravel::cache::has("settings:workspace").await?);
     assert!(app::support::pgvector::status_on(&conn).await?.enabled);
+    assert!(app::support::pgvector::embedding_tables_ready_on(&conn).await?);
 
     Ok(())
 }

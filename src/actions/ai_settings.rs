@@ -89,6 +89,8 @@ pub struct SemanticSearchOverview {
     pub needs_reapproval: bool,
     pub eligible_modules: Vec<EligibleModuleCount>,
     pub total_eligible_records: u64,
+    pub indexed_records: u64,
+    pub indexing_in_progress: bool,
     pub estimated_backfill_micros: Option<u64>,
     pub estimated_price: bool,
 }
@@ -409,6 +411,29 @@ async fn semantic_search_overview(
         .and_then(|slot| slot.pricing)
         .and_then(|pricing| capabilities::embedding_cost_micros(pricing, estimated_tokens));
 
+    let active_profile = embedding_slot.and_then(|slot| {
+        let provider = slot.provider?;
+        let model = slot.model.as_deref()?;
+        Some(crate::support::embeddings::embedding_profile(provider, model))
+    });
+    let indexed_records = match (pg.enabled, active_profile.as_deref()) {
+        (true, Some(profile)) => crate::actions::embeddings::count_indexed_records(profile)
+            .await?
+            .min(total_eligible_records),
+        _ => 0,
+    };
+    let ai_enabled = settings::get("ai.enabled").await?.as_bool().unwrap_or(false);
+    let local_only = settings::get("ai.local_only").await?.as_bool().unwrap_or(false);
+    let blocked_by_local_only = embedding_slot.is_some_and(|slot| local_only && !slot.is_local);
+    let indexing_in_progress = pg.enabled
+        && ai_enabled
+        && enabled
+        && !paused
+        && !needs_reapproval
+        && !blocked_by_local_only
+        && active_profile.is_some()
+        && (indexed_records < total_eligible_records || crate::actions::embeddings::has_in_flight_work().await?);
+
     Ok(SemanticSearchOverview {
         pgvector_enabled: pg.enabled,
         enabled,
@@ -416,6 +441,8 @@ async fn semantic_search_overview(
         needs_reapproval,
         eligible_modules,
         total_eligible_records,
+        indexed_records,
+        indexing_in_progress,
         estimated_backfill_micros,
         estimated_price: embedding_slot.is_some_and(|slot| slot.estimated_price),
     })
@@ -898,7 +925,7 @@ pub async fn remove_slot(actor: &User, slot: AiSlot) -> laravel::Result<()> {
     .await
 }
 
-fn semantic_approval_target(provider: AiProviderKind, canonical_url: &str, model: &str) -> String {
+pub(crate) fn semantic_approval_target(provider: AiProviderKind, canonical_url: &str, model: &str) -> String {
     format!("{}|{}|{}", provider.as_str(), canonical_url, model)
 }
 
@@ -941,10 +968,12 @@ pub async fn update_semantic_search(
 ) -> laravel::Result<Result<(), &'static str>> {
     match action {
         SemanticSearchAction::ApproveAndEnable => {
-            let pg = pgvector::status_on(&db::default_connection()?).await?;
+            let conn = db::default_connection()?;
+            let pg = pgvector::status_on(&conn).await?;
             if !pg.enabled {
                 return Ok(Err("pgvector_unavailable"));
             }
+            pgvector::ensure_embedding_tables_on(&conn).await?;
 
             let policy = providers::live_policy().await?;
             let attempt = match providers::resolve_slot(AiSlot::EmbeddingPrimary, policy.local_only).await? {
@@ -980,6 +1009,10 @@ pub async fn update_semantic_search(
                 .await
             })
             .await?;
+
+            if policy.enabled {
+                let _ = crate::jobs::BackfillEmbeddings.dispatch().await?;
+            }
 
             Ok(Ok(()))
         }
@@ -1020,14 +1053,20 @@ pub async fn update_semantic_search(
             })
             .await?;
 
+            if !paused && providers::live_policy().await?.enabled {
+                let _ = crate::jobs::PlanEmbeddingBatch.dispatch().await?;
+                let _ = crate::jobs::BackfillEmbeddings.dispatch().await?;
+            }
+
             Ok(Ok(()))
         }
     }
 }
 
-/// AI-B15: clear the semantic search index (Stage 3 adds deletion of companion vector tables here).
+/// AI-B15: clear the semantic search index across all companion vector tables and pending dirty markers.
 pub async fn clear_semantic_index(actor: &User) -> laravel::Result<()> {
     db::transaction(async |_| {
+        crate::actions::embeddings::clear_all().await?;
         audit::record_change(
             Some(actor),
             "semantic_search.index_cleared",

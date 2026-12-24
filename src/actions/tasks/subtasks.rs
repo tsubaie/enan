@@ -8,8 +8,9 @@ use laravel::time::civil::Date;
 use serde::Serialize;
 
 use super::{TaskRow, Write, at_revision};
-use crate::actions::audit;
+use crate::actions::{audit, embeddings};
 use crate::models::{Task, User};
+use crate::support::embeddings::EmbeddingEntity;
 use crate::support::tasks::search_text;
 
 #[derive(Debug, Default, PartialEq, Eq, Serialize)]
@@ -239,7 +240,7 @@ pub async fn group(user: &User, title: String, ids: &[Uuid]) -> laravel::Result<
         .and_then(|first| first.committee_id)
         .filter(|shared| chosen.iter().all(|task| task.committee_id == Some(*shared)));
 
-    db::transaction(async |_| {
+    let outcome = db::transaction(async |_| {
         let parent = create!(Task {
             sort_order: next_order(None).await?,
             search_text: search_text(&title, None),
@@ -267,5 +268,11 @@ pub async fn group(user: &User, title: String, ids: &[Uuid]) -> laravel::Result<
 
         Ok(Grouping::Done(parent.id))
     })
-    .await
+    .await?;
+
+    if let Grouping::Done(parent_id) = outcome {
+        embeddings::mark_dirty(EmbeddingEntity::Task, parent_id).await?;
+    }
+
+    Ok(outcome)
 }

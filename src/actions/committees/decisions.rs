@@ -6,11 +6,12 @@ use laravel::time::civil::Date;
 use laravel::validation::Sometimes;
 use serde::Serialize;
 
-use crate::actions::{audit, tasks};
+use crate::actions::{audit, embeddings, tasks};
 use crate::models::{
     Committee, CommitteeDecision, CommitteePolicy, DecisionStatus, Note, NotePolicy, Task, TaskStatus, User,
     ViewerScope,
 };
+use crate::support::embeddings::EmbeddingEntity;
 use crate::support::search::normalize;
 use crate::support::tasks::today;
 
@@ -159,10 +160,16 @@ pub async fn create_decision(
     })
     .await;
 
-    match added {
+    let result = match added {
         Err(error) if db::is_unique_violation(&error) => Ok(Err(DecisionWrite::DuplicateCode)),
         added => added,
+    }?;
+
+    if let Ok(decision) = &result {
+        embeddings::mark_dirty(EmbeddingEntity::CommitteeDecision, decision.id).await?;
     }
+
+    Ok(result)
 }
 
 pub async fn update_decision(
@@ -278,10 +285,16 @@ pub async fn update_decision(
     })
     .await;
 
-    match saved {
+    let outcome = match saved {
         Err(error) if db::is_unique_violation(&error) => Ok(DecisionWrite::DuplicateCode),
         saved => saved,
+    }?;
+
+    if outcome == DecisionWrite::Done {
+        embeddings::mark_dirty(EmbeddingEntity::CommitteeDecision, decision.id).await?;
     }
+
+    Ok(outcome)
 }
 
 pub async fn remove_decision(
@@ -296,7 +309,7 @@ pub async fn remove_decision(
         .deleted_at(laravel::now())
         .updated_by(user.id);
 
-    db::transaction(async |_| {
+    let removed = db::transaction(async |_| {
         if delete.await? == 0 {
             return Ok(false);
         }
@@ -313,7 +326,13 @@ pub async fn remove_decision(
 
         Ok(true)
     })
-    .await
+    .await?;
+
+    if removed {
+        embeddings::delete_for(EmbeddingEntity::CommitteeDecision, &[decision.id]).await?;
+    }
+
+    Ok(removed)
 }
 
 /// ACCESS-I05: only copies `decision.source_note_id` when the caller can view that note, and keeps

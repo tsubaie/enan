@@ -6,8 +6,9 @@ use laravel::str::{self, Uuid};
 use serde::Serialize;
 use serde_json::json;
 
-use crate::actions::{audit, oauth};
+use crate::actions::{audit, embeddings, oauth};
 use crate::models::{AccessScope, LoginSession, Person, PersonKind, Role, User};
+use crate::support::embeddings::EmbeddingEntity;
 use crate::support::people::search_text as person_search_text;
 
 const TEMPORARY_PASSWORD_LENGTH: usize = 24;
@@ -133,6 +134,7 @@ pub async fn create(
     };
     let password = str::random(TEMPORARY_PASSWORD_LENGTH);
     let mut tx = db::begin().await?;
+    let mut created_person_id = None;
 
     let outcome = tx
         .scope(async |_| {
@@ -197,6 +199,7 @@ pub async fn create(
                             .await?;
 
                             audit::record(actor, "person.created", person.id, None).await?;
+                            created_person_id = Some(person.id);
                             person.id
                         }
                     };
@@ -239,6 +242,9 @@ pub async fn create(
     match outcome {
         Ok(user) => {
             tx.commit().await?;
+            if let Some(person_id) = created_person_id {
+                embeddings::mark_dirty(EmbeddingEntity::Person, person_id).await?;
+            }
             Ok(Ok((user, password)))
         }
         Err(refused) => {

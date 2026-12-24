@@ -8,6 +8,7 @@ import { AiControlPlane, type AiOverview } from './Ai';
 import type { Setting } from './types';
 
 const visit = vi.fn();
+const reload = vi.fn();
 
 vi.mock('@inertiajs/react', async () => {
     const { Form } = await import('@/testing/inertia');
@@ -15,7 +16,10 @@ vi.mock('@inertiajs/react', async () => {
         Form,
         Head: () => null,
         Link: () => null,
-        router: { visit: (...args: unknown[]) => visit(...args) },
+        router: {
+            visit: (...args: unknown[]) => visit(...args),
+            reload: (...args: unknown[]) => reload(...args),
+        },
         usePage: () => ({ flash: {}, url: '/admin/ai' }),
     };
 });
@@ -23,6 +27,7 @@ vi.mock('@inertiajs/react', async () => {
 afterEach(() => {
     cleanup();
     visit.mockReset();
+    reload.mockReset();
 });
 
 function makeSettings(overrides: Partial<Record<string, unknown>> = {}): Setting[] {
@@ -211,6 +216,8 @@ function makeOverview(overrides: Partial<AiOverview> = {}): AiOverview {
                 { module: 'kpis', count: 5 },
             ],
             total_eligible_records: 32,
+            indexed_records: 0,
+            indexing_in_progress: false,
             estimated_backfill_micros: null,
             estimated_price: false,
         },
@@ -544,4 +551,65 @@ test('AI-B15: semantic search shows consent summary, backfill cap, reapproval, p
     );
     expect(screen.getByText('Waiting for AI')).toBeTruthy();
     expect(screen.queryByText('Active')).toBeNull();
+
+    // Indexing progress bar shows in-progress counts and percentage while background backfill runs.
+    cleanup();
+    show(
+        makeOverview({
+            destinations: {
+                ...base.destinations,
+                embedding: {
+                    configured: true,
+                    blocked_by_local_only: false,
+                    unusable_reason: null,
+                    provider: 'openai',
+                    model: 'text-embedding-3-small',
+                    destination_kind: 'external',
+                    destination_label: 'api.openai.com',
+                },
+            },
+            semantic_search: {
+                ...base.semantic_search,
+                enabled: true,
+                total_eligible_records: 32,
+                indexed_records: 16,
+                indexing_in_progress: true,
+            },
+        }),
+        makeSettings({ 'ai.enabled': true }),
+    );
+    expect(screen.getByText('Indexing…')).toBeTruthy();
+    expect(screen.getByRole('progressbar', { name: 'Indexing progress' }).getAttribute('aria-valuenow')).toBe('50');
+    expect(screen.getByText(/16 of 32 records \(50%\)/)).toBeTruthy();
+    expect(screen.getByText(/Indexing in background/)).toBeTruthy();
+
+    // Once complete, the progress bar disappears and a single "Up to date · 32/32" badge is shown.
+    cleanup();
+    show(
+        makeOverview({
+            destinations: {
+                ...base.destinations,
+                embedding: {
+                    configured: true,
+                    blocked_by_local_only: false,
+                    unusable_reason: null,
+                    provider: 'openai',
+                    model: 'text-embedding-3-small',
+                    destination_kind: 'external',
+                    destination_label: 'api.openai.com',
+                },
+            },
+            semantic_search: {
+                ...base.semantic_search,
+                enabled: true,
+                total_eligible_records: 32,
+                indexed_records: 32,
+                indexing_in_progress: false,
+            },
+        }),
+        makeSettings({ 'ai.enabled': true }),
+    );
+    expect(screen.queryByRole('progressbar', { name: 'Indexing progress' })).toBeNull();
+    expect(screen.getByText('Up to date')).toBeTruthy();
+    expect(screen.getByText(/32\/32/)).toBeTruthy();
 });

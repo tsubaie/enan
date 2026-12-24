@@ -11,9 +11,11 @@ use serde::Serialize;
 
 use crate::actions::audit;
 use crate::actions::committees::{self, CommitteeChoice};
+use crate::actions::embeddings;
 use crate::actions::people::{Assignee, TagCount, distinct};
 use crate::events::NoteMentioned;
 use crate::models::{Note, NotePolicy, NoteType, Person, Task, User, ViewerScope};
+use crate::support::embeddings::EmbeddingEntity;
 use crate::support::export::{Document, Format};
 use crate::support::markdown;
 use crate::support::notes::{Band, MentionTarget, NoteSort, NoteView, band_of, mentioned, search_text};
@@ -445,7 +447,7 @@ async fn create(user: &User, input: NewNote) -> laravel::Result<Note> {
 
     let search_text = search_text(&input.title, input.content.as_deref(), &[]);
 
-    db::transaction(async |_| {
+    let note = db::transaction(async |_| {
         let note = create!(Note {
             search_text,
             note_date: note_date,
@@ -459,7 +461,11 @@ async fn create(user: &User, input: NewNote) -> laravel::Result<Note> {
 
         Ok(note)
     })
-    .await
+    .await?;
+
+    embeddings::mark_dirty(EmbeddingEntity::Note, note.id).await?;
+
+    Ok(note)
 }
 
 /// NOTES-B08: the note's participants become the people its content mentions, no more and no fewer.
@@ -546,7 +552,7 @@ async fn update(user: &User, note: &Note, mut input: EditNote) -> laravel::Resul
         return Ok(current.then_some(input.revision));
     }
 
-    db::transaction(async |_| {
+    let saved = db::transaction(async |_| {
         if save.await? == 0 {
             return Ok(None);
         }
@@ -560,7 +566,13 @@ async fn update(user: &User, note: &Note, mut input: EditNote) -> laravel::Resul
 
         Ok(Some(input.revision + 1))
     })
-    .await
+    .await?;
+
+    if saved.is_some() {
+        embeddings::mark_dirty(EmbeddingEntity::Note, note.id).await?;
+    }
+
+    Ok(saved)
 }
 
 async fn changes(note: &Note, input: &EditNote, title: &str) -> laravel::Result<Vec<(&'static str, audit::Changes)>> {
@@ -627,7 +639,12 @@ pub async fn toggle_item(user: &User, note: &Note, index: usize, revision: i64) 
         .updated_by(user.id)
         .content(content);
 
-    changed(user, note, "note.content_changed", save).await.map(Some)
+    let saved = changed(user, note, "note.content_changed", save).await?;
+    if saved {
+        embeddings::mark_dirty(EmbeddingEntity::Note, note.id).await?;
+    }
+
+    Ok(Some(saved))
 }
 
 /// NOTES-B10.
@@ -663,16 +680,27 @@ pub async fn delete(user: &User, note: &Note, revision: i64, op: Uuid) -> larave
         .deleted_op_id(op)
         .updated_by(user.id);
 
-    changed(user, note, "note.deleted", save).await
+    let deleted = changed(user, note, "note.deleted", save).await?;
+    if deleted {
+        embeddings::delete_for(EmbeddingEntity::Note, &[note.id]).await?;
+    }
+
+    Ok(deleted)
 }
 
 pub async fn restore(user: &User, note: &Note, revision: i64, op: Uuid) -> laravel::Result<bool> {
-    db::transaction(async |_| {
+    let restored = db::transaction(async |_| {
         let removed = at_revision(note, revision).filter(Note::deleted_op_id.eq(op));
 
-        Ok(put_back(user, removed).await? == 1)
+        Ok(put_back(user, removed).await?.len() == 1)
     })
-    .await
+    .await?;
+
+    if restored {
+        embeddings::mark_dirty(EmbeddingEntity::Note, note.id).await?;
+    }
+
+    Ok(restored)
 }
 
 pub async fn delete_many(user: &User, op: Uuid, ids: &[Uuid]) -> laravel::Result<u64> {
@@ -687,19 +715,21 @@ pub async fn delete_many(user: &User, op: Uuid, ids: &[Uuid]) -> laravel::Result
         .deleted_op_id(op)
         .updated_by(user.id);
 
-    db::transaction(async |_| {
+    let (deleted, deleted_ids) = db::transaction(async |_| {
         let deleted = delete.await?;
 
         // A request that arrives twice has nothing left to delete, and must not audit the first one's rows again.
         if deleted == 0 {
-            return Ok(0);
+            return Ok((0, Vec::new()));
         }
 
-        for note in of_operation(op)
+        let notes = of_operation(op)
             .filter(Note::id.is_in(ids) & Note::updated_by.eq(user.id))
             .get()
-            .await?
-        {
+            .await?;
+        let deleted_ids: Vec<Uuid> = notes.iter().map(|note| note.id).collect();
+
+        for note in notes {
             audit::record_diff(
                 user,
                 "note.deleted",
@@ -711,15 +741,25 @@ pub async fn delete_many(user: &User, op: Uuid, ids: &[Uuid]) -> laravel::Result
             .await?;
         }
 
-        Ok(deleted)
+        Ok((deleted, deleted_ids))
     })
-    .await
+    .await?;
+
+    if !deleted_ids.is_empty() {
+        embeddings::delete_for(EmbeddingEntity::Note, &deleted_ids).await?;
+    }
+
+    Ok(deleted)
 }
 
 pub async fn restore_operation(user: &User, op: Uuid) -> laravel::Result<u64> {
     let query = of_operation(op).filter(Note::editable_to(user));
+    let ids = db::transaction(async |_| put_back(user, query).await).await?;
+    if !ids.is_empty() {
+        embeddings::mark_dirty_many(EmbeddingEntity::Note, &ids).await?;
+    }
 
-    db::transaction(async |_| put_back(user, query).await).await
+    Ok(ids.len() as u64)
 }
 
 /// NOTES-B12: a note that is already archived is left as it is.
@@ -750,7 +790,7 @@ pub async fn archive_many(user: &User, ids: &[Uuid]) -> laravel::Result<()> {
 pub async fn tag_many(user: &User, ids: &[Uuid], tag: &str) -> laravel::Result<Tagging> {
     let tag = tag.trim();
 
-    db::transaction(async |_| {
+    let (outcome, tagged_ids) = db::transaction(async |_| {
         let query = Note::query()
             .filter(Note::id.is_in(ids) & Note::live())
             .filter(Note::editable_to(user));
@@ -772,9 +812,10 @@ pub async fn tag_many(user: &User, ids: &[Uuid], tag: &str) -> laravel::Result<T
             .collect();
 
         if !full.is_empty() {
-            return Ok(Tagging::Full(full));
+            return Ok((Tagging::Full(full), Vec::new()));
         }
 
+        let mut tagged_ids = Vec::with_capacity(untagged.len());
         for note in untagged {
             let mut tags = note.tags.0;
             tags.push(tag.to_owned());
@@ -788,11 +829,18 @@ pub async fn tag_many(user: &User, ids: &[Uuid], tag: &str) -> laravel::Result<T
                 .tags(tags)
                 .await?;
             audit::record(user, "note.tags_changed", note.id, None).await?;
+            tagged_ids.push(note.id);
         }
 
-        Ok(Tagging::Done)
+        Ok((Tagging::Done, tagged_ids))
     })
-    .await
+    .await?;
+
+    if !tagged_ids.is_empty() {
+        embeddings::mark_dirty_many(EmbeddingEntity::Note, &tagged_ids).await?;
+    }
+
+    Ok(outcome)
 }
 
 /// NOTES-B13: the tags in use on notes not in the trash, most used first.
@@ -854,11 +902,11 @@ async fn changed(
     .await
 }
 
-async fn put_back(user: &User, removed: Builder<Note>) -> laravel::Result<u64> {
+async fn put_back(user: &User, removed: Builder<Note>) -> laravel::Result<Vec<Uuid>> {
     let notes = removed.filter(Note::trashed()).get().await?;
 
     if notes.is_empty() {
-        return Ok(0);
+        return Ok(Vec::new());
     }
 
     let ids: Vec<Uuid> = notes.iter().map(|note| note.id).collect();
@@ -876,7 +924,7 @@ async fn put_back(user: &User, removed: Builder<Note>) -> laravel::Result<u64> {
         audit::record(user, "note.restored", *id, None).await?;
     }
 
-    Ok(ids.len() as u64)
+    Ok(ids)
 }
 
 fn at_revision(note: &Note, revision: i64) -> Builder<Note> {

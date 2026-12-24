@@ -11,9 +11,10 @@ use laravel::validation::{Sometimes, invalid};
 use serde::Serialize;
 
 use crate::actions::committees::{self, CommitteeChoice};
-use crate::actions::{audit, comments};
+use crate::actions::{audit, comments, embeddings};
 use crate::events::TaskAssigned;
 use crate::models::{Note, NotePolicy, Person, Task, TaskPolicy, TaskPriority, TaskStatus, User, ViewerScope};
+use crate::support::embeddings::EmbeddingEntity;
 use crate::support::tasks::{
     Band, TaskSort, TaskView, band_of, normalize, overdue_before, past_cutoff, search_text, today,
 };
@@ -655,6 +656,8 @@ pub async fn create(user: &User, input: NewTask) -> laravel::Result<Option<Task>
         .await?;
     }
 
+    embeddings::mark_dirty(EmbeddingEntity::Task, task.id).await?;
+
     Ok(Some(task))
 }
 
@@ -754,7 +757,7 @@ pub async fn update(user: &User, task: &Task, input: EditTask) -> laravel::Resul
         changed.push(("task.updated", named()));
     }
 
-    db::transaction(async |_| {
+    let outcome = db::transaction(async |_| {
         if save.await? == 0 {
             return Ok(Write::Stale);
         }
@@ -774,7 +777,13 @@ pub async fn update(user: &User, task: &Task, input: EditTask) -> laravel::Resul
 
         Ok(Write::Done)
     })
-    .await
+    .await?;
+
+    if outcome == Write::Done {
+        embeddings::mark_dirty(EmbeddingEntity::Task, task.id).await?;
+    }
+
+    Ok(outcome)
 }
 
 pub async fn delete(
@@ -792,7 +801,7 @@ pub async fn delete(
         .deleted_op_id(op)
         .updated_by(user.id);
 
-    db::transaction(async |_| {
+    let outcome = db::transaction(async |_| {
         if delete.await? == 0 {
             return Ok(Write::Stale);
         }
@@ -812,11 +821,19 @@ pub async fn delete(
 
         Ok(Write::Done)
     })
-    .await
+    .await?;
+
+    if outcome == Write::Done {
+        let deleted_ids: Vec<Uuid> = of_operation(op).pluck(Task::id).await?;
+        embeddings::delete_for(EmbeddingEntity::Task, &deleted_ids).await?;
+    }
+
+    Ok(outcome)
 }
 
 pub async fn restore(user: &User, task: &Task, revision: i64, op: Uuid) -> laravel::Result<Write> {
     let mut tx = db::begin().await?;
+    let mut restored_ids = Vec::new();
     let outcome = tx
         .scope(async |_| {
             let removed = at_revision(task, revision)
@@ -832,6 +849,7 @@ pub async fn restore(user: &User, task: &Task, revision: i64, op: Uuid) -> larav
                 .filter(Task::id.eq(task.id) | Task::parent_id.eq(task.id))
                 .get()
                 .await?;
+            restored_ids = rows.iter().map(|row| row.id).collect();
 
             if subtasks::restore(user, &rows).await? < rows.len() {
                 return Ok(Write::Refused);
@@ -843,6 +861,7 @@ pub async fn restore(user: &User, task: &Task, revision: i64, op: Uuid) -> larav
 
     if outcome == Write::Done {
         tx.commit().await?;
+        embeddings::mark_dirty_many(EmbeddingEntity::Task, &restored_ids).await?;
     } else {
         tx.rollback().await?;
     }
@@ -862,7 +881,7 @@ pub async fn delete_many(user: &User, op: Uuid, ids: &[Uuid], reason: Option<Str
         .deleted_op_id(op)
         .updated_by(user.id);
 
-    db::transaction(async |_| {
+    let deleted = db::transaction(async |_| {
         let deleted = delete.await?;
 
         // A request that arrives twice has nothing left to delete, and must not audit the first one's rows again.
@@ -884,17 +903,32 @@ pub async fn delete_many(user: &User, op: Uuid, ids: &[Uuid], reason: Option<Str
 
         Ok(deleted)
     })
-    .await
+    .await?;
+
+    if deleted > 0 {
+        let all_deleted_ids: Vec<Uuid> = of_operation(op).pluck(Task::id).await?;
+        embeddings::delete_for(EmbeddingEntity::Task, &all_deleted_ids).await?;
+    }
+
+    Ok(deleted)
 }
 
 pub async fn restore_operation(user: &User, op: Uuid) -> laravel::Result<u64> {
-    db::transaction(async |_| {
+    let (restored, restored_ids) = db::transaction(async |_| {
         let query = of_operation(op).filter(Task::editable_to(user));
         let rows = query.get().await?;
+        let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
+        let count = subtasks::restore(user, &rows).await? as u64;
 
-        Ok(subtasks::restore(user, &rows).await? as u64)
+        Ok((count, ids))
     })
-    .await
+    .await?;
+
+    if restored > 0 {
+        embeddings::mark_dirty_many(EmbeddingEntity::Task, &restored_ids).await?;
+    }
+
+    Ok(restored)
 }
 
 pub async fn snooze(user: &User, task: &Task, revision: i64, until: Date) -> laravel::Result<Write> {
