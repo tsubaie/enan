@@ -13,6 +13,7 @@ mod comments;
 mod committee_members;
 mod committee_work;
 mod committees;
+mod embeddings;
 mod fonts;
 mod health;
 mod home;

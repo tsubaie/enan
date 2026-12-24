@@ -21,12 +21,13 @@ pub use self::members::{
     CommitteeMemberSummary, EditCommitteeMember, MemberWrite, NewCommitteeMember, add_member, remove_member,
     update_member,
 };
-use crate::actions::{audit, notes, tasks};
+use crate::actions::{audit, embeddings, notes, tasks};
 use crate::models::{
     Committee, CommitteeDecision, CommitteeMember, CommitteeMemberRole, CommitteePolicy, CommitteeScope,
     CommitteeStatus, Note, Task, TaskStatus, User, ViewerScope,
 };
 use crate::support::committees::{CommitteeSort, CommitteeView, search_text};
+use crate::support::embeddings::EmbeddingEntity;
 use crate::support::search::normalize;
 use crate::support::tasks::{overdue_before, past_cutoff, today};
 
@@ -387,10 +388,16 @@ pub async fn create(user: &User, input: NewCommittee) -> laravel::Result<Option<
     .await;
 
     // `committees_name_unique` is the backstop for a name that arrived between the check and the write.
-    match created {
+    let result = match created {
         Err(error) if db::is_unique_violation(&error) => Ok(None),
         created => created,
+    }?;
+
+    if let Some(committee) = &result {
+        embeddings::mark_dirty(EmbeddingEntity::Committee, committee.id).await?;
     }
+
+    Ok(result)
 }
 
 pub async fn update(user: &User, committee: &Committee, input: EditCommittee) -> laravel::Result<Write> {
@@ -433,10 +440,16 @@ pub async fn update(user: &User, committee: &Committee, input: EditCommittee) ->
     })
     .await;
 
-    match saved {
+    let outcome = match saved {
         Err(error) if db::is_unique_violation(&error) => Ok(Write::NameTaken),
         saved => saved,
+    }?;
+
+    if outcome == Write::Done {
+        embeddings::mark_dirty(EmbeddingEntity::Committee, committee.id).await?;
     }
+
+    Ok(outcome)
 }
 
 /// What a save changes, one audit action a field. COMM-I02: archiving writes to the committee alone.
@@ -503,7 +516,7 @@ pub async fn delete(user: &User, committee: &Committee, revision: i64, op: Uuid)
         .deleted_op_id(op)
         .updated_by(user.id);
 
-    db::transaction(async |_| {
+    let deleted = db::transaction(async |_| {
         if delete.await? == 0 {
             return Ok(false);
         }
@@ -536,7 +549,18 @@ pub async fn delete(user: &User, committee: &Committee, revision: i64, op: Uuid)
 
         Ok(true)
     })
-    .await
+    .await?;
+
+    if deleted {
+        embeddings::delete_for(EmbeddingEntity::Committee, &[committee.id]).await?;
+        let decision_ids: Vec<Uuid> = CommitteeDecision::query()
+            .filter(CommitteeDecision::committee_id.eq(committee.id))
+            .pluck(CommitteeDecision::id)
+            .await?;
+        embeddings::delete_for(EmbeddingEntity::CommitteeDecision, &decision_ids).await?;
+    }
+
+    Ok(deleted)
 }
 
 pub async fn restore(user: &User, committee: &Committee, revision: i64, op: Uuid) -> laravel::Result<Write> {
@@ -587,10 +611,21 @@ pub async fn restore(user: &User, committee: &Committee, revision: i64, op: Uuid
     })
     .await;
 
-    match restored {
+    let outcome = match restored {
         Err(error) if db::is_unique_violation(&error) => Ok(Write::NameTaken),
         restored => restored,
+    }?;
+
+    if outcome == Write::Done {
+        embeddings::mark_dirty(EmbeddingEntity::Committee, committee.id).await?;
+        let decision_ids: Vec<Uuid> = CommitteeDecision::query()
+            .filter(CommitteeDecision::committee_id.eq(committee.id) & CommitteeDecision::live())
+            .pluck(CommitteeDecision::id)
+            .await?;
+        embeddings::mark_dirty_many(EmbeddingEntity::CommitteeDecision, &decision_ids).await?;
     }
+
+    Ok(outcome)
 }
 
 /// COMM-B04: the committees named take the places they held, in the new order, so the ones the

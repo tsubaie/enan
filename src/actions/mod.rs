@@ -17,6 +17,7 @@ pub mod account;
 pub mod admin;
 pub mod ai_settings;
 pub mod backups;
+pub mod embeddings;
 pub mod exports;
 pub mod jobs;
 pub mod mail_settings;

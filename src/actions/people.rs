@@ -8,8 +8,9 @@ use laravel::time::civil::Date;
 use laravel::validation::Sometimes;
 use serde::Serialize;
 
-use crate::actions::{audit, comments};
+use crate::actions::{audit, comments, embeddings};
 use crate::models::{Note, Person, PersonKind, PersonPolicy, Role, Task, TaskStatus, User, UserPolicy, ViewerScope};
+use crate::support::embeddings::EmbeddingEntity;
 use crate::support::people::{PersonView, search_text};
 use crate::support::search::normalize;
 use crate::support::tasks::{Band, band_of, overdue_before, past_cutoff, today};
@@ -422,7 +423,7 @@ pub async fn open_record(user: &User, panel: Option<Uuid>) -> laravel::Result<Op
 
 pub async fn create(user: &User, input: NewPerson) -> laravel::Result<Option<Person>> {
     // PEOPLE-I01: read and written in one transaction, so two creates of one name cannot both miss the other.
-    db::transaction(async |_| {
+    let created = db::transaction(async |_| {
         if !input.confirm_duplicate && has_namesake(&input.full_name).await? {
             return Ok(None);
         }
@@ -438,7 +439,13 @@ pub async fn create(user: &User, input: NewPerson) -> laravel::Result<Option<Per
 
         Ok(Some(person))
     })
-    .await
+    .await?;
+
+    if let Some(person) = &created {
+        embeddings::mark_dirty(EmbeddingEntity::Person, person.id).await?;
+    }
+
+    Ok(created)
 }
 
 /// Whether the edit was saved: `false` means the record has changed since the reader loaded it.
@@ -485,7 +492,7 @@ pub async fn update(user: &User, person: &Person, input: EditPerson) -> laravel:
         return Ok(true);
     }
 
-    db::transaction(async |_| {
+    let saved = db::transaction(async |_| {
         if save.await? == 0 {
             return Ok(false);
         }
@@ -496,7 +503,13 @@ pub async fn update(user: &User, person: &Person, input: EditPerson) -> laravel:
 
         Ok(true)
     })
-    .await
+    .await?;
+
+    if saved {
+        embeddings::mark_dirty(EmbeddingEntity::Person, person.id).await?;
+    }
+
+    Ok(saved)
 }
 
 /// What a save changes, one audit action a field, so History says what was edited and not only that something was.
@@ -607,7 +620,7 @@ pub async fn delete(user: &User, person: &Person, revision: i64, op: Uuid) -> la
         .deleted_op_id(op)
         .updated_by(user.id);
 
-    db::transaction(async |_| {
+    let deleted = db::transaction(async |_| {
         if delete.await? == 0 {
             return Ok(false);
         }
@@ -624,16 +637,28 @@ pub async fn delete(user: &User, person: &Person, revision: i64, op: Uuid) -> la
 
         Ok(true)
     })
-    .await
+    .await?;
+
+    if deleted {
+        embeddings::delete_for(EmbeddingEntity::Person, &[person.id]).await?;
+    }
+
+    Ok(deleted)
 }
 
 pub async fn restore(user: &User, person: &Person, revision: i64, op: Uuid) -> laravel::Result<bool> {
-    db::transaction(async |_| {
+    let restored = db::transaction(async |_| {
         let removed = at_revision(person, revision).filter(Person::deleted_op_id.eq(op));
 
-        Ok(put_back(user, removed).await? == 1)
+        Ok(put_back(user, removed).await?.len() == 1)
     })
-    .await
+    .await?;
+
+    if restored {
+        embeddings::mark_dirty(EmbeddingEntity::Person, person.id).await?;
+    }
+
+    Ok(restored)
 }
 
 pub async fn delete_many(user: &User, op: Uuid, ids: &[Uuid]) -> laravel::Result<u64> {
@@ -646,15 +671,17 @@ pub async fn delete_many(user: &User, op: Uuid, ids: &[Uuid]) -> laravel::Result
         .deleted_op_id(op)
         .updated_by(user.id);
 
-    db::transaction(async |_| {
+    let (deleted, deleted_ids) = db::transaction(async |_| {
         let deleted = delete.await?;
 
         // A request that arrives twice has nothing left to delete, and must not audit the first one's rows again.
         if deleted == 0 {
-            return Ok(0);
+            return Ok((0, Vec::new()));
         }
 
-        for person in of_operation(op).get().await? {
+        let people = of_operation(op).get().await?;
+        let deleted_ids: Vec<Uuid> = people.iter().map(|person| person.id).collect();
+        for person in people {
             audit::record_diff(
                 user,
                 "person.deleted",
@@ -666,13 +693,24 @@ pub async fn delete_many(user: &User, op: Uuid, ids: &[Uuid]) -> laravel::Result
             .await?;
         }
 
-        Ok(deleted)
+        Ok((deleted, deleted_ids))
     })
-    .await
+    .await?;
+
+    if !deleted_ids.is_empty() {
+        embeddings::delete_for(EmbeddingEntity::Person, &deleted_ids).await?;
+    }
+
+    Ok(deleted)
 }
 
 pub async fn restore_operation(user: &User, op: Uuid) -> laravel::Result<u64> {
-    db::transaction(async |_| put_back(user, of_operation(op)).await).await
+    let ids = db::transaction(async |_| put_back(user, of_operation(op)).await).await?;
+    if !ids.is_empty() {
+        embeddings::mark_dirty_many(EmbeddingEntity::Person, &ids).await?;
+    }
+
+    Ok(ids.len() as u64)
 }
 
 /// PEOPLE-B10: the tags in use on people not in the trash, most used first.
@@ -732,11 +770,11 @@ async fn has_namesake(name: &str) -> laravel::Result<bool> {
         .await
 }
 
-async fn put_back(user: &User, removed: Builder<Person>) -> laravel::Result<u64> {
+async fn put_back(user: &User, removed: Builder<Person>) -> laravel::Result<Vec<Uuid>> {
     let people = removed.filter(Person::trashed()).get().await?;
 
     if people.is_empty() {
-        return Ok(0);
+        return Ok(Vec::new());
     }
 
     let ids: Vec<Uuid> = people.iter().map(|person| person.id).collect();
@@ -754,7 +792,7 @@ async fn put_back(user: &User, removed: Builder<Person>) -> laravel::Result<u64>
         audit::record(user, "person.restored", *id, None).await?;
     }
 
-    Ok(ids.len() as u64)
+    Ok(ids)
 }
 
 /// The first spelling of each tag, compared without case.

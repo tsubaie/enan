@@ -15,11 +15,12 @@ use laravel::validation::{Sometimes, invalid};
 use serde::Serialize;
 
 use crate::actions::tasks::Owner;
-use crate::actions::{audit, comments, settings};
+use crate::actions::{audit, comments, embeddings, settings};
 use crate::events::{KpiLeftOffTarget, KpiReadingRecorded, KpiWentOffTarget};
 use crate::models::{
     Direction, Frequency, Kpi, KpiPolicy, KpiReading, KpiTarget, Objective, Person, Unit, User, ViewerScope,
 };
+use crate::support::embeddings::EmbeddingEntity;
 use crate::support::kpis::{
     Compare, Facts, KpiSort, KpiView, MeasuredAt, Meta, Period, PeriodView, Point, Status, Target, Thresholds,
     needs_attention, search_text, severity,
@@ -392,7 +393,7 @@ pub async fn create(user: &User, mut input: NewKpi) -> laravel::Result<Kpi> {
         input.owner_id = user.linked_person_id().await?;
     }
 
-    db::transaction(async |_| {
+    let kpi = db::transaction(async |_| {
         let last: Option<i64> = Kpi::query().max(Kpi::sort_order).await?;
         let search_text = search_text(&input.name, input.category.as_deref(), input.notes.as_deref());
 
@@ -405,7 +406,11 @@ pub async fn create(user: &User, mut input: NewKpi) -> laravel::Result<Kpi> {
         })
         .await
     })
-    .await
+    .await?;
+
+    embeddings::mark_dirty(EmbeddingEntity::Kpi, kpi.id).await?;
+
+    Ok(kpi)
 }
 
 /// Whether the edit was saved: `false` means the record has changed since the reader loaded it.
@@ -433,7 +438,7 @@ pub async fn update(user: &User, kpi: &Kpi, input: EditKpi) -> laravel::Result<b
         return Ok(true);
     }
 
-    db::transaction(async |_| {
+    let saved = db::transaction(async |_| {
         if save.await? == 0 {
             return Ok(false);
         }
@@ -444,7 +449,13 @@ pub async fn update(user: &User, kpi: &Kpi, input: EditKpi) -> laravel::Result<b
 
         Ok(true)
     })
-    .await
+    .await?;
+
+    if saved {
+        embeddings::mark_dirty(EmbeddingEntity::Kpi, kpi.id).await?;
+    }
+
+    Ok(saved)
 }
 
 pub async fn delete(user: &User, kpi: &Kpi, revision: i64, op: Uuid) -> laravel::Result<bool> {
@@ -457,7 +468,7 @@ pub async fn delete(user: &User, kpi: &Kpi, revision: i64, op: Uuid) -> laravel:
         .deleted_op_id(op)
         .updated_by(user.id);
 
-    db::transaction(async |_| {
+    let deleted = db::transaction(async |_| {
         if delete.await? == 0 {
             return Ok(false);
         }
@@ -489,7 +500,13 @@ pub async fn delete(user: &User, kpi: &Kpi, revision: i64, op: Uuid) -> laravel:
 
         Ok(true)
     })
-    .await
+    .await?;
+
+    if deleted {
+        embeddings::delete_for(EmbeddingEntity::Kpi, &[kpi.id]).await?;
+    }
+
+    Ok(deleted)
 }
 
 pub async fn restore(user: &User, kpi: &Kpi, revision: i64, op: Uuid) -> laravel::Result<bool> {
@@ -501,7 +518,7 @@ pub async fn restore(user: &User, kpi: &Kpi, revision: i64, op: Uuid) -> laravel
         .deleted_op_id(None::<Uuid>)
         .updated_by(user.id);
 
-    db::transaction(async |_| {
+    let restored = db::transaction(async |_| {
         if restore.await? == 0 {
             return Ok(false);
         }
@@ -523,7 +540,13 @@ pub async fn restore(user: &User, kpi: &Kpi, revision: i64, op: Uuid) -> laravel
 
         Ok(true)
     })
-    .await
+    .await?;
+
+    if restored {
+        embeddings::mark_dirty(EmbeddingEntity::Kpi, kpi.id).await?;
+    }
+
+    Ok(restored)
 }
 
 /// KPIS-B27: the measures named take the places they held, in their new order, so a measure

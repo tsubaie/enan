@@ -1,5 +1,6 @@
 pub mod committees;
 pub mod digest;
+pub mod embeddings;
 pub mod export;
 pub mod fonts;
 pub mod kpis;

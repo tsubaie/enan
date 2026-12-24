@@ -1267,7 +1267,9 @@ async fn ai_b15_semantic_search_consent_reapproval_pause_clear_and_egress_guards
 
     // Missing pgvector blocks enabling.
     let conn = laravel::db::default_connection()?;
-    conn.query("DROP EXTENSION IF EXISTS vector").statement().await?;
+    conn.query("DROP EXTENSION IF EXISTS vector CASCADE")
+        .statement()
+        .await?;
     app.put(route!(ai_semantic_search::update)?)
         .from("/")
         .acting_as(&admin)

@@ -87,7 +87,9 @@ async fn search_b13_lexical_search_works_without_vector_extension_and_re_enables
     app: Application,
 ) -> laravel::Result<()> {
     let conn = db::default_connection()?;
-    conn.query("DROP EXTENSION IF EXISTS vector").statement().await?;
+    conn.query("DROP EXTENSION IF EXISTS vector CASCADE")
+        .statement()
+        .await?;
 
     let while_disabled = pgvector::status_on(&conn).await?;
     assert!(while_disabled.available);
@@ -114,7 +116,9 @@ async fn search_b13_lexical_search_works_without_vector_extension_and_re_enables
 #[laravel::test]
 async fn search_b13_non_superuser_permission_denied_returns_cleanly(_app: Application) -> laravel::Result<()> {
     let conn = db::default_connection()?;
-    conn.query("DROP EXTENSION IF EXISTS vector").statement().await?;
+    conn.query("DROP EXTENSION IF EXISTS vector CASCADE")
+        .statement()
+        .await?;
     conn.query("CREATE ROLE pgvector_unprivileged_test NOSUPERUSER")
         .statement()
         .await?;

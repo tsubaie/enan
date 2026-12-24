@@ -1,10 +1,10 @@
 use laravel::console::{Console, command};
 use laravel::schedule::{self, Schedule};
 
-use crate::actions::{backups, reminders};
+use crate::actions::{backups, embeddings, reminders};
 use crate::jobs::{
-    CreateBackup, PurgeConnections, PurgeNotifications, PurgeTrash, PurgeVoiceData, ReconcileVoiceCaptures,
-    SendKpiReminders, SendTaskReminders, WarnRetiringModels,
+    CreateBackup, PurgeConnections, PurgeNotifications, PurgeTrash, PurgeVoiceData, ReconcileEmbeddings,
+    ReconcileVoiceCaptures, SendKpiReminders, SendTaskReminders, WarnRetiringModels,
 };
 use crate::services::updater::Updater;
 
@@ -25,6 +25,8 @@ fn schedule(schedule: &mut Schedule) {
     schedule.job(PurgeVoiceData).daily_at("04:15");
     // VOICE-B03: recover committed captures whose transcription dispatch was lost before enqueue.
     schedule.job(ReconcileVoiceCaptures).every_five_minutes();
+    // AI-B15: purge trashed embeddings and catch missed dirty events or linked-field renames.
+    schedule.job(ReconcileEmbeddings).every_fifteen_minutes();
     // NOTIF-B18, KPIS-B30: reminders go out in the workspace's morning, so each hour asks whether it is.
     schedule.job(SendTaskReminders).hourly().when(reminders::is_due);
     schedule.job(SendKpiReminders).hourly().when(reminders::is_due);
@@ -82,4 +84,21 @@ pub async fn restore_backup(
             Ok(1)
         }
     }
+}
+
+/// Backfill semantic search embeddings across all eligible workspace modules (#187).
+#[command("embeddings:backfill", isolated)]
+pub async fn backfill_embeddings(console: &mut Console) -> laravel::Result<u8> {
+    let report = embeddings::backfill_all_sync().await?;
+    console.info(format!(
+        "Indexed {} record(s) across {} batch(es) ({} stale skipped).",
+        report.records_written, report.batches_run, report.records_discarded_stale
+    ));
+
+    if let Some(reason) = report.stopped_reason {
+        console.warn(format!("Stopped early: {reason}"));
+        return Ok(1);
+    }
+
+    Ok(0)
 }

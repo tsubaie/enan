@@ -1,6 +1,6 @@
-import { Form, Head, usePage } from '@inertiajs/react';
+import { Form, Head, router, usePage } from '@inertiajs/react';
 import { AlertTriangle, ChevronDown, CircleCheck, Mic, PenLine, Plus, Search } from 'lucide-react';
-import { useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { Button } from '@/components/Button';
@@ -138,6 +138,8 @@ export type SemanticSearchOverview = {
     needs_reapproval: boolean;
     eligible_modules: EligibleModuleCount[];
     total_eligible_records: number;
+    indexed_records: number;
+    indexing_in_progress: boolean;
     estimated_backfill_micros: number | null;
     estimated_price: boolean;
 };
@@ -931,14 +933,49 @@ function SemanticSearch({ settings, ai, save, disabled }: Props & { save: Save; 
               ? 'aiSemanticStatus_waitingAi'
               : semantic.paused
                 ? 'aiSemanticStatus_paused'
-                : 'aiSemanticStatus_active';
+                : semantic.indexing_in_progress
+                  ? 'aiSemanticStatus_indexing'
+                  : 'aiSemanticStatus_active';
     const statusTone = !semantic.enabled
         ? 'bg-text/[0.06] text-text-muted'
         : blockedByLocalOnly || semantic.needs_reapproval
           ? 'bg-warning/15 text-warning'
           : waitingForAi || semantic.paused
             ? 'bg-warning/10 text-warning'
-            : 'bg-success/10 text-success';
+            : semantic.indexing_in_progress
+              ? 'bg-accent/15 text-accent'
+              : 'bg-success/10 text-success';
+
+    const totalEligible = semantic.total_eligible_records;
+    const indexedCount = Math.min(semantic.indexed_records, totalEligible);
+    const progressPercent =
+        totalEligible === 0
+            ? semantic.enabled && !semantic.indexing_in_progress
+                ? 100
+                : 0
+            : Math.min(100, Math.round((indexedCount / totalEligible) * 100));
+    const isComplete =
+        semantic.enabled &&
+        !blockedByLocalOnly &&
+        !waitingForAi &&
+        !semantic.paused &&
+        !semantic.needs_reapproval &&
+        !semantic.indexing_in_progress &&
+        indexedCount >= totalEligible;
+    const showProgressBar =
+        !isComplete &&
+        (semantic.enabled || semantic.indexed_records > 0) &&
+        (semantic.indexing_in_progress || (totalEligible > 0 && indexedCount < totalEligible));
+    const progressFillTone =
+        blockedByLocalOnly || semantic.needs_reapproval || semantic.paused || waitingForAi ? 'bg-warning' : 'bg-accent';
+
+    useEffect(() => {
+        if (!semantic.indexing_in_progress) return;
+        const timer = window.setInterval(() => {
+            router.reload({ only: ['ai'] });
+        }, 3000);
+        return () => window.clearInterval(timer);
+    }, [semantic.indexing_in_progress]);
 
     const saveCap = () => {
         const trimmed = capDollars.trim();
@@ -973,10 +1010,59 @@ function SemanticSearch({ settings, ai, save, disabled }: Props & { save: Save; 
                 <div className="grid gap-4 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs font-medium text-text-muted">{t('aiSemanticStatusLabel')}</span>
-                        <span className={cn('rounded-full px-2.5 py-1 text-xs font-medium', statusTone)}>
-                            {t(statusKey)}
+                        <span
+                            className={cn(
+                                'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium',
+                                statusTone,
+                            )}
+                        >
+                            {isComplete && <CircleCheck className="size-3.5 shrink-0" aria-hidden={true} />}
+                            {isComplete ? (
+                                <>
+                                    <span>{t('aiSemanticProgressDone')}</span>
+                                    {totalEligible > 0 && (
+                                        <span className="tabular-nums">
+                                            · {indexedCount}/{totalEligible}
+                                        </span>
+                                    )}
+                                </>
+                            ) : (
+                                t(statusKey)
+                            )}
                         </span>
                     </div>
+
+                    {showProgressBar && (
+                        <div className="grid gap-1.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                                <span className="font-medium text-text">{t('aiSemanticProgressLabel')}</span>
+                                <span className="tabular-nums text-text-muted">
+                                    {t('aiSemanticProgressCount', {
+                                        indexed: indexedCount,
+                                        total: totalEligible,
+                                        percent: progressPercent,
+                                    })}
+                                    {semantic.indexing_in_progress ? ` · ${t('aiSemanticProgressRunning')}` : ''}
+                                </span>
+                            </div>
+                            <div
+                                role="progressbar"
+                                aria-label={t('aiSemanticProgressLabel')}
+                                aria-valuemin={0}
+                                aria-valuemax={100}
+                                aria-valuenow={progressPercent}
+                                className="h-2 w-full overflow-hidden rounded-full bg-text/[0.08]"
+                            >
+                                <div
+                                    className={cn(
+                                        'h-full rounded-full transition-[width] duration-300',
+                                        progressFillTone,
+                                    )}
+                                    style={{ width: `${progressPercent}%` }}
+                                />
+                            </div>
+                        </div>
+                    )}
 
                     {!semantic.pgvector_enabled && (
                         <p

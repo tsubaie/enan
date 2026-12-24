@@ -46,6 +46,13 @@ pub enum BudgetRefusal {
         committed_micros: u64,
         requested_micros: u64,
     },
+    /// Separate semantic-indexing backfill spending cap would be exceeded by this reservation.
+    BackfillLimitExceeded {
+        month: String,
+        limit_micros: u64,
+        committed_micros: u64,
+        requested_micros: u64,
+    },
     /// Model has no known pricing while a hard monthly cap is configured.
     UnpricedUnderHardCap,
 }
@@ -54,6 +61,7 @@ impl BudgetRefusal {
     pub const fn code(&self) -> &'static str {
         match self {
             Self::MonthlyLimitExceeded { .. } => "budget_exceeded",
+            Self::BackfillLimitExceeded { .. } => "backfill_budget_exceeded",
             Self::UnpricedUnderHardCap => "unpriced_model",
         }
     }
@@ -157,6 +165,12 @@ async fn configured_limit_micros() -> laravel::Result<Option<u64>> {
     Ok(value.as_u64())
 }
 
+async fn configured_backfill_limit_micros() -> laravel::Result<Option<u64>> {
+    let value = settings::get("ai.semantic_backfill_budget_micros").await?;
+
+    Ok(value.as_u64())
+}
+
 async fn configured_warning_percent() -> laravel::Result<u64> {
     Ok(settings::whole("ai.budget_warning_percent").await?.clamp(1, 99))
 }
@@ -166,11 +180,16 @@ async fn configured_warning_percent() -> laravel::Result<u64> {
 pub async fn reserve(request: ReservationRequest) -> laravel::Result<Result<BudgetReservation, BudgetRefusal>> {
     let month = current_month().await?;
     let limit = configured_limit_micros().await?;
+    let backfill_limit = if request.capability == "embedding_backfill" {
+        configured_backfill_limit_micros().await?
+    } else {
+        None
+    };
     let warning_percent = configured_warning_percent().await?;
 
     let reserved_micros = match request.max_cost_micros {
         Some(cost) => cost,
-        None if limit.is_some() => return Ok(Err(BudgetRefusal::UnpricedUnderHardCap)),
+        None if limit.is_some() || backfill_limit.is_some() => return Ok(Err(BudgetRefusal::UnpricedUnderHardCap)),
         None => 0,
     };
 
@@ -208,6 +227,33 @@ pub async fn reserve(request: ReservationRequest) -> laravel::Result<Result<Budg
                 committed_micros: committed,
                 requested_micros: reserved_micros,
             }));
+        }
+
+        if let Some(cap) = backfill_limit {
+            let backfill_committed_i64: i64 = db::query!(
+                tx,
+                "SELECT COALESCE(SUM(
+                    CASE
+                        WHEN status = 'reserved' THEN reserved_micros
+                        WHEN status = 'uncertain' THEN uncertain_micros
+                        ELSE actual_micros
+                    END
+                ), 0)::BIGINT
+                 FROM ai_runs
+                 WHERE budget_month = {month} AND capability = 'embedding_backfill'"
+            )
+            .scalar()
+            .await?
+            .unwrap_or(0);
+            let backfill_committed = u64::try_from(backfill_committed_i64.max(0)).unwrap_or(0);
+            if backfill_committed.saturating_add(reserved_micros) > cap {
+                return Ok(Err(BudgetRefusal::BackfillLimitExceeded {
+                    month: month.clone(),
+                    limit_micros: cap,
+                    committed_micros: backfill_committed,
+                    requested_micros: reserved_micros,
+                }));
+            }
         }
 
         let new_reserved = currently_reserved.saturating_add(reserved_micros);
