@@ -199,3 +199,39 @@ describe('SearchPalette', () => {
         expect(onOpenHit).toHaveBeenCalledWith(noteHit);
     });
 });
+
+it('SEARCH-B19: keeps direct results visible and expands related excerpts for keyboard navigation', () => {
+    const openHit = vi.fn();
+    const related = Array.from({ length: 4 }, (_, i) => ({
+        ...noteHit,
+        id: String(i),
+        title: 'Minutes ' + i,
+        excerpt: 'Translated passage ' + i,
+        related: true,
+    }));
+    renderWithMessages(
+        <SearchPalette
+            open
+            query="renewal"
+            pending={false}
+            hits={[taskHit, ...related]}
+            unavailable={[]}
+            scope={null}
+            onOpenChange={vi.fn()}
+            onQueryChange={vi.fn()}
+            onOpenHit={openHit}
+            onScope={vi.fn()}
+        />,
+    );
+    expect(screen.getByText('Related results')).toBeTruthy();
+    expect(screen.getByText('Translated passage 0')).toBeTruthy();
+    expect(screen.queryByText('Translated passage 3')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show more (1)' }));
+    expect(screen.getByText('Translated passage 3')).toBeTruthy();
+    const input = screen.getByRole('searchbox');
+    fireEvent.keyDown(input, { key: 'ArrowUp' });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(openHit).toHaveBeenCalledWith(related[3]);
+    fireEvent.click(screen.getByRole('button', { name: 'Show fewer' }));
+    expect(screen.queryByText('Translated passage 3')).toBeNull();
+});

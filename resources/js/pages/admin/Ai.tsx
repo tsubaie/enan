@@ -132,6 +132,8 @@ export type EligibleModuleCount = {
 };
 
 export type SemanticSearchOverview = {
+    refinement_target: string | null;
+    refinement_enabled: boolean;
     pgvector_enabled: boolean;
     enabled: boolean;
     paused: boolean;
@@ -910,6 +912,7 @@ function SemanticSearch({ settings, ai, save, disabled }: Props & { save: Save; 
 
     const semantic = ai.semantic_search;
     const dest = ai.destinations.embedding;
+    const textDestination = ai.destinations.text;
     const flash = usePage().flash as { semantic_index_cleared?: boolean } | undefined;
 
     const capMicros = settingOf(settings, 'ai.semantic_backfill_budget_micros').value;
@@ -1006,6 +1009,38 @@ function SemanticSearch({ settings, ai, save, disabled }: Props & { save: Save; 
                     disabled={control.pending || (!semantic.enabled && !canApprove)}
                     onChange={(next) => sendAction(next ? 'enable' : 'disable')}
                 />
+
+                {semantic.enabled && (
+                    <SwitchRow
+                        label={t('aiSearchRefinement')}
+                        hint={
+                            semantic.refinement_target
+                                ? t('aiSearchRefinementHint', {
+                                      model: textDestination.model ?? '',
+                                      destination: textDestination.destination_label ?? '',
+                                  })
+                                : t('aiSearchRefinementNeedModel')
+                        }
+                        checked={semantic.refinement_enabled}
+                        disabled={
+                            control.pending ||
+                            (!semantic.refinement_enabled &&
+                                (!aiEnabled ||
+                                    !semantic.refinement_target ||
+                                    semantic.needs_reapproval ||
+                                    blockedByLocalOnly))
+                        }
+                        onChange={(next) =>
+                            control.send({
+                                url: '/admin/ai/semantic-search',
+                                method: 'put',
+                                data: next
+                                    ? { action: 'refine', target: semantic.refinement_target }
+                                    : { action: 'stop_refining' },
+                            })
+                        }
+                    />
+                )}
 
                 <div className="grid gap-4 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">

@@ -27,3 +27,17 @@ async fn the_seed_makes_the_named_member_once(_app: Application) -> laravel::Res
 
     Ok(())
 }
+
+#[laravel::test]
+async fn search_b20_sample_tasks_index_their_actual_titles_and_descriptions(_app: Application) -> laravel::Result<()> {
+    seeders::sample_tasks().await?;
+    let tasks = app::models::Task::query().get().await?;
+    assert_eq!(tasks.len(), 4);
+    for task in tasks {
+        assert_eq!(
+            task.search_text,
+            app::support::tasks::search_text(&task.title, task.description.as_deref())
+        );
+    }
+    Ok(())
+}

@@ -83,6 +83,8 @@ pub struct EligibleModuleCount {
 /// AI-B15: admin consent, egress summary, eligibility counts, and controls for semantic search & indexing.
 #[derive(Debug, Clone, Serialize)]
 pub struct SemanticSearchOverview {
+    pub refinement_target: Option<String>,
+    pub refinement_enabled: bool,
     pub pgvector_enabled: bool,
     pub enabled: bool,
     pub paused: bool,
@@ -434,7 +436,20 @@ async fn semantic_search_overview(
         && active_profile.is_some()
         && (indexed_records < total_eligible_records || crate::actions::embeddings::has_in_flight_work().await?);
 
+    let refinement_target = if enabled {
+        let policy = providers::live_policy().await?;
+        providers::resolve_slot(AiSlot::TextPrimary, policy.local_only)
+            .await?
+            .ok()
+            .map(|attempt| refinement_key(&attempt))
+    } else {
+        None
+    };
+    let approval = settings::get("ai.search_text_approval").await?;
+    let refinement_enabled = refinement_target.is_some() && approval.as_str() == refinement_target.as_deref();
     Ok(SemanticSearchOverview {
+        refinement_target,
+        refinement_enabled,
         pgvector_enabled: pg.enabled,
         enabled,
         paused,
@@ -714,6 +729,12 @@ pub async fn disconnect(actor: &User, provider: AiProviderKind) -> laravel::Resu
         let removes_embedding = removed_slots
             .iter()
             .any(|slot| slot.slot == AiSlot::EmbeddingPrimary.as_str());
+        if removed_slots
+            .iter()
+            .any(|slot| slot.slot == AiSlot::TextPrimary.as_str())
+        {
+            settings::write_quiet(Some(actor), "ai.search_text_approval", &json!(null)).await?;
+        }
         for slot in removed_slots {
             notifications::clear(&[NotificationKind::AiModelRetiring], slot.id).await?;
         }
@@ -768,6 +789,9 @@ pub async fn choose_model(
         match providers::load_slot(slot).await? {
             Some(mut saved) => {
                 if saved.provider != provider.as_str() || saved.model != model {
+                    if slot == AiSlot::TextPrimary {
+                        settings::write_quiet(Some(actor), "ai.search_text_approval", &json!(null)).await?;
+                    }
                     Notification::query()
                         .filter(
                             Notification::kind.eq(NotificationKind::AiModelRetiring)
@@ -910,6 +934,9 @@ pub async fn remove_slot(actor: &User, slot: AiSlot) -> laravel::Result<()> {
         if slot.is_fallback() {
             follow_backups(actor).await?;
         }
+        if slot == AiSlot::TextPrimary {
+            settings::write_quiet(Some(actor), "ai.search_text_approval", &json!(null)).await?;
+        }
         if slot == AiSlot::EmbeddingPrimary {
             disable_semantic_search_in_tx(actor).await?;
         }
@@ -929,6 +956,42 @@ pub(crate) fn semantic_approval_target(provider: AiProviderKind, canonical_url: 
     format!("{}|{}|{}", provider.as_str(), canonical_url, model)
 }
 
+pub(crate) fn refinement_key(attempt: &providers::ResolvedAttempt) -> String {
+    crate::support::embeddings::sha256_hex(&semantic_approval_target(
+        attempt.provider,
+        &attempt.endpoint.canonical_url,
+        &attempt.model,
+    ))
+}
+
+pub async fn approve_search_text(actor: &User, target: Option<&str>) -> laravel::Result<Result<(), &'static str>> {
+    db::transaction(async |_| {
+        if let Some(target) = target {
+            let policy = providers::live_policy().await?;
+            if !policy.enabled || settings::get("ai.semantic_search_enabled").await? != true {
+                return Ok(Err("semantic_not_enabled"));
+            }
+            let attempt = match providers::resolve_slot(AiSlot::TextPrimary, policy.local_only).await? {
+                Ok(attempt) => attempt,
+                Err(reason) => return Ok(Err(reason.code())),
+            };
+            if refinement_key(&attempt) != target {
+                return Ok(Err("destination_changed"));
+            }
+        }
+        settings::write_quiet(Some(actor), "ai.search_text_approval", &json!(target)).await?;
+        audit::record_change(
+            Some(actor),
+            "semantic_search.refinement",
+            AuditEntry::WORKSPACE,
+            json!({"enabled":target.is_some(),"target":target}),
+        )
+        .await?;
+        Ok(Ok(()))
+    })
+    .await
+}
+
 async fn disable_semantic_search_in_tx(actor: &User) -> laravel::Result<()> {
     let was_enabled = settings::get("ai.semantic_search_enabled")
         .await?
@@ -939,6 +1002,7 @@ async fn disable_semantic_search_in_tx(actor: &User) -> laravel::Result<()> {
         return Ok(());
     }
 
+    settings::write_quiet(Some(actor), "ai.search_text_approval", &json!(null)).await?;
     settings::write_quiet(Some(actor), "ai.semantic_search_enabled", &json!(false)).await?;
     settings::write_quiet(Some(actor), "ai.semantic_indexing_paused", &json!(false)).await?;
     settings::write_quiet(
@@ -1018,6 +1082,7 @@ pub async fn update_semantic_search(
         }
         SemanticSearchAction::Disable => {
             db::transaction(async |_| {
+                settings::write_quiet(Some(actor), "ai.search_text_approval", &json!(null)).await?;
                 settings::write_quiet(Some(actor), "ai.semantic_search_enabled", &json!(false)).await?;
                 settings::write_quiet(Some(actor), "ai.semantic_indexing_paused", &json!(false)).await?;
                 audit::record_change(

@@ -203,6 +203,7 @@ export function SearchPaletteProvider({
         let semanticArrived = false;
         const updatePending = () => setPending(!(lexicalDone && semanticDone));
 
+        setResponse(EMPTY);
         setPending(true);
 
         const lexicalTimer = setTimeout(() => {
@@ -213,6 +214,7 @@ export function SearchPaletteProvider({
                 .then((res) => (res.ok ? (res.json() as Promise<ResponseState>) : Promise.reject(new Error())))
                 .then((data) => {
                     // Never overwrite a hybrid semantic response that already arrived.
+                    if (lexicalController.signal.aborted) return;
                     if (!semanticArrived) {
                         setResponse({
                             hits: Array.isArray(data.hits) ? data.hits : [],
@@ -226,6 +228,7 @@ export function SearchPaletteProvider({
                     if (error instanceof DOMException && error.name === 'AbortError') {
                         return;
                     }
+                    if (lexicalController.signal.aborted) return;
                     if (!semanticArrived) {
                         setResponse(EMPTY);
                     }
@@ -242,6 +245,7 @@ export function SearchPaletteProvider({
                   })
                       .then((res) => (res.ok ? (res.json() as Promise<ResponseState>) : Promise.reject(new Error())))
                       .then((data) => {
+                          if (semanticController.signal.aborted) return;
                           semanticArrived = true;
                           setResponse({
                               hits: Array.isArray(data.hits) ? data.hits : [],
@@ -254,6 +258,7 @@ export function SearchPaletteProvider({
                           if (error instanceof DOMException && error.name === 'AbortError') {
                               return;
                           }
+                          if (semanticController.signal.aborted) return;
                           // SEARCH-B14: keep lexical results intact if semantic enhancement fails.
                           semanticDone = true;
                           updatePending();
@@ -274,10 +279,11 @@ export function SearchPaletteProvider({
     const openHit = useCallback(
         (hit: SearchHit) => {
             setRecent((prev) => {
-                const next = [hit, ...prev.filter((item) => item.id !== hit.id || item.module !== hit.module)].slice(
-                    0,
-                    RECENT_LIMIT,
-                );
+                const summary = { ...hit, excerpt: undefined, related: undefined };
+                const next = [
+                    summary,
+                    ...prev.filter((item) => item.id !== hit.id || item.module !== hit.module),
+                ].slice(0, RECENT_LIMIT);
                 writeRecent(userKey, next);
                 return next;
             });

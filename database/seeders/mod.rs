@@ -47,14 +47,37 @@ pub async fn database() -> laravel::Result<()> {
         return Ok(());
     }
 
+    sample_tasks().await
+}
+
+pub async fn sample_tasks() -> laravel::Result<()> {
     let today = today()?;
 
-    create!(Task::factory() { title: "Review the quarterly budget", due_date: today, priority: TaskPriority::High })
+    Task::factory()
+        .titled("Review the quarterly budget")
+        .due(today)
+        .priority(TaskPriority::High)
+        .create()
         .await?;
-    create!(Task::factory() { title: "Send the board pack", due_date: today.saturating_sub(2.days()), priority: TaskPriority::Urgent }).await?;
-    create!(Task::factory() { title: "مراجعة محضر الاجتماع", due_date: today.saturating_add(3.days()) }).await?;
-    create!(Task::factory() { title: "Plan the team offsite", description: "Dates, venue and a first agenda." })
+    Task::factory()
+        .titled("Send the board pack")
+        .due(today.saturating_sub(2.days()))
+        .priority(TaskPriority::Urgent)
+        .create()
         .await?;
+    Task::factory()
+        .titled("مراجعة محضر الاجتماع")
+        .due(today.saturating_add(3.days()))
+        .create()
+        .await?;
+    let title = "Plan the team offsite";
+    let description = "Dates, venue and a first agenda.";
+    create!(Task {
+        title: title,
+        description: description,
+        search_text: crate::support::tasks::search_text(title, Some(description)),
+    })
+    .await?;
 
     Ok(())
 }

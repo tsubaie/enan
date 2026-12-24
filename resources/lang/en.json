@@ -239,6 +239,9 @@
             "voiceReady": "Your voice capture is ready to review"
         },
         "globalSearch": {
+            "related": "Related results",
+            "more": "Show more ({count})",
+            "less": "Show fewer",
             "placeholder": "Search tasks, notes, people, committees, KPIs…",
             "description": "Search across the workspace.",
             "hint": "Type at least two characters to search.",
@@ -897,8 +900,13 @@
         "aiCapability_note_improve": "Note improvement",
         "aiCapability_embedding_index": "Search indexing",
         "aiCapability_embedding_backfill": "Initial search indexing",
+        "aiCapability_search_expand": "Search translation",
+        "aiCapability_search_rerank": "Search ranking",
         "aiCapability_embedding_search": "Search by meaning",
         "aiSemanticTitle": "Search by meaning",
+        "aiSearchRefinement": "Translate and rank search results",
+        "aiSearchRefinementHint": "Allow {model} at {destination} to translate Arabic and English queries and review titles and short passages the member can see. Each search can add two paid text requests.",
+        "aiSearchRefinementNeedModel": "Choose an allowed primary text model to enable translation and ranking.",
         "aiSemanticEnabled": "Enable search by meaning",
         "aiSemanticStatusLabel": "Index status",
         "aiSemanticDescription": "Find notes, tasks, and decisions by topic or idea instead of exact words—including finding English records with Arabic searches and vice versa. Turning this on sends eligible live records to your search model to build a search index, and sends each search query there when you search.",

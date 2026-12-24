@@ -156,6 +156,8 @@ async fn search_b03_prefix_matches_come_first_and_modules_interleave_round_robin
         id: laravel::str::uuid7(),
         title: title.to_owned(),
         subtitle: None,
+        excerpt: None,
+        related: false,
         href: format!("/{module}"),
         rank,
     };
@@ -279,6 +281,92 @@ async fn enable_semantic_search(admin: &User) -> laravel::Result<String> {
     drop(queue);
 
     Ok(embedding_profile(AiProviderKind::Openai, "text-embedding-3-small"))
+}
+
+#[laravel::test]
+async fn search_b15_only_the_strongest_semantic_additions_survive_across_modules(
+    app: Application,
+) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let profile = enable_semantic_search(&admin).await?;
+    let hash = "b".repeat(64);
+    let mut tasks = Vec::new();
+    for (title, similarity) in [
+        ("Budget review", 0.83_f32),
+        ("First", 0.82),
+        ("Second", 0.81),
+        ("Third", 0.80),
+        ("Fourth", 0.75),
+    ] {
+        let task = Task::factory().titled(title).create().await?;
+        let mut vector = basis_vec(0);
+        vector[0] = similarity;
+        vector[1] = (1.0 - similarity * similarity).sqrt();
+        db::table("task_embeddings")
+            .insert(values! {
+                task_id: task.id,
+                embedding: Vector::from(vector),
+                embedding_profile: profile.as_str(),
+                content_hash: hash.as_str(),
+                source_revision: task.revision,
+                embedded_at: laravel::now(),
+            })
+            .await?;
+        tasks.push(task.id);
+    }
+    let kpi = Kpi::factory().named("Operating margin").create().await?;
+    let mut vector = basis_vec(0);
+    vector[0] = 0.84;
+    vector[1] = (1.0_f32 - 0.84 * 0.84).sqrt();
+    db::table("kpi_embeddings")
+        .insert(values! {
+            kpi_id: kpi.id,
+            embedding: Vector::from(vector),
+            embedding_profile: profile.as_str(),
+            content_hash: hash.as_str(),
+            source_revision: kpi.revision,
+            embedded_at: laravel::now(),
+        })
+        .await?;
+
+    let _fake = ai::fake_embeddings().reply([basis_vec(0)]);
+    let url = format!("{}?q=budget", route!(search::index)?);
+    let body = app.get(url.clone()).acting_as(&admin).await.assert_ok().json();
+    let hits = body["hits"].as_array().unwrap();
+    assert_eq!(hits.len(), 6);
+    assert_eq!(hits[0]["id"], json!(tasks[0]));
+    assert!(hits.iter().any(|hit| hit["id"] == json!(kpi.id)));
+    assert!(hits.iter().any(|hit| hit["id"] == json!(tasks[4])));
+    // Without keyword evidence the same prefix task now consumes a slot.
+    let semantic = app
+        .get(format!("{url}&mode=semantic"))
+        .acting_as(&admin)
+        .await
+        .assert_ok()
+        .json();
+    let hits = semantic["hits"].as_array().unwrap();
+    assert_eq!(hits.len(), 5);
+    assert!(hits.iter().any(|hit| hit["id"] == json!(tasks[3])));
+    assert!(!hits.iter().any(|hit| hit["id"] == json!(tasks[4])));
+
+    // OpenAI retrieves both scores above 0.35, but only 0.38 clears the suggestion margin.
+    for (similarity, expected_count) in [(0.38_f32, 6), (0.36, 1)] {
+        let mut vector = basis_vec(0);
+        vector[0] = similarity;
+        vector[1] = (1.0 - similarity * similarity).sqrt();
+        db::table("task_embeddings")
+            .filter(db::col("embedding_profile").eq(profile.as_str()))
+            .update(values! { embedding: Vector::from(vector.clone()) })
+            .await?;
+        db::table("kpi_embeddings")
+            .filter(db::col("kpi_id").eq(kpi.id))
+            .update(values! { embedding: Vector::from(vector) })
+            .await?;
+        let body = app.get(url.clone()).acting_as(&admin).await.assert_ok().json();
+        assert_eq!(body["hits"].as_array().unwrap().len(), expected_count);
+        assert_eq!(body["hits"][0]["id"], json!(tasks[0]));
+    }
+    Ok(())
 }
 
 #[laravel::test]
@@ -478,10 +566,10 @@ async fn search_b14_hybrid_semantic_search_finds_meaning_matches_pins_prefix_hit
     assert!(sem_ids.contains(&kpi.id.to_string().as_str()));
 
     // Relative-distance band & cross-module relevance ordering: a strong KPI match (distance ~0.0)
-    // ranks KPIs ahead of weaker tasks and filters out noisy weak hits outside the 0.12 band.
+    // ranks KPIs ahead of weaker tasks and filters out noisy weak hits outside the 0.10 band.
     let mut weak_vec = vec![0.0_f32; 1024];
-    weak_vec[0] = 0.45;
-    weak_vec[1] = (1.0_f32 - 0.45 * 0.45).sqrt();
+    weak_vec[0] = 0.89;
+    weak_vec[1] = (1.0_f32 - 0.89 * 0.89).sqrt();
     db::table("task_embeddings")
         .filter(db::col("task_id").eq(semantic_task.id))
         .update(values! { embedding: Vector::from(weak_vec) })
@@ -501,7 +589,7 @@ async fn search_b14_hybrid_semantic_search_finds_meaning_matches_pins_prefix_hit
         .collect();
     assert!(
         !ranked_ids.contains(&semantic_task.id.to_string().as_str()),
-        "weak 0.45-similarity task must be dropped when stronger 1.0-similarity matches exist"
+        "lower-ranked 0.89-similarity task must be dropped when stronger 1.0-similarity matches exist"
     );
     assert!(ranked_ids.contains(&kpi.id.to_string().as_str()));
 
@@ -511,6 +599,8 @@ async fn search_b14_hybrid_semantic_search_finds_meaning_matches_pins_prefix_hit
         id,
         title: title.to_owned(),
         subtitle: None,
+        excerpt: None,
+        related: false,
         href: "/tasks".to_owned(),
         rank,
     };
@@ -698,5 +788,306 @@ async fn search_b14_semantic_search_enforces_visibility_trash_access_budget_and_
     assert_eq!(fail_body["hits"][0]["id"], json!(visible_task.id));
     assert_eq!(fail_body["unavailable"], json!([]));
 
+    Ok(())
+}
+
+#[laravel::test]
+async fn search_b16_one_module_cannot_crowd_out_an_eligible_note_with_higher_scoring_tasks(
+    app: Application,
+) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let profile = enable_semantic_search(&admin).await?;
+    let hash = "c".repeat(64);
+    let embedding = |score: f32| {
+        let mut vector = basis_vec(0);
+        vector[0] = score;
+        vector[1] = (1.0 - score * score).sqrt();
+        Vector::from(vector)
+    };
+    for (title, score) in [
+        ("Prepare slides", 0.71),
+        ("Prepare slides", 0.71),
+        ("تجهيز عرض مؤشرات الأداء الشهرية", 0.70),
+        ("Draft agenda", 0.69),
+        ("Follow up", 0.68),
+        ("Fifth distinct task", 0.67),
+    ] {
+        let task = Task::factory().titled(title).create().await?;
+        db::table("task_embeddings")
+            .insert(values! {
+                task_id: task.id,
+                embedding: embedding(score),
+                embedding_profile: profile.as_str(),
+                content_hash: hash.as_str(),
+                source_revision: task.revision,
+                embedded_at: laravel::now(),
+            })
+            .await?;
+    }
+    let title = "اجتماع مجلس الإدارة";
+    let body = "أداء الأجهزة العامة للربع الثالث";
+    let note = create!(Note::factory().titled(title) {
+        content: body,
+        search_text: app::support::notes::search_text(title, Some(body), &[]),
+    })
+    .await?;
+    db::table("note_chunks")
+        .insert(values! {
+            id: laravel::str::uuid7(),
+            note_id: note.id,
+            chunk_index: 0_i32,
+            char_start: 0_i32,
+            char_end: body.chars().count() as i32,
+            content_hash: hash.as_str(),
+            embedding_profile: profile.as_str(),
+            embedding: embedding(0.66),
+            embedded_at: laravel::now(),
+        })
+        .await?;
+
+    // The same candidate scores must give the same shortlist independent of query language.
+    let _fake = ai::fake_embeddings().reply([basis_vec(0)]).reply([basis_vec(0)]);
+    for query in ["performance", "نتائج+الربع"] {
+        let result = app
+            .get(format!("{}?q={query}", route!(search::index)?))
+            .acting_as(&admin)
+            .await
+            .assert_ok()
+            .json();
+        let hits = result["hits"].as_array().unwrap();
+        assert_eq!(hits.len(), 5);
+        assert_eq!(hits[1]["id"], json!(note.id));
+        assert_eq!(hits.iter().filter(|hit| hit["title"] == "Prepare slides").count(), 1);
+        assert!(hits.iter().any(|hit| hit["title"] == "Follow up"));
+        assert!(!hits.iter().any(|hit| hit["title"] == "Fifth distinct task"));
+    }
+    Ok(())
+}
+
+async fn approve_refinement(admin: &User) -> laravel::Result<String> {
+    let _http = client::fake().with("api.openai.com/v1/models", json!({ "data": [] }));
+    ai_settings::choose_model(admin, AiSlot::TextPrimary, AiProviderKind::Openai, "gpt-4o-mini")
+        .await?
+        .expect("text slot");
+    let key = ai_settings::overview()
+        .await?
+        .semantic_search
+        .refinement_target
+        .unwrap();
+    ai_settings::approve_search_text(admin, Some(&key))
+        .await?
+        .expect("approved text model");
+    Ok(key)
+}
+
+#[laravel::test]
+async fn search_b17_b18_translation_finds_a_low_scoring_passage_and_rejects_unrelated_hits(
+    app: Application,
+) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let profile = enable_semantic_search(&admin).await?;
+    approve_refinement(&admin).await?;
+    let title = "اجتماع الإدارة";
+    let body = "خطط السنة القادمة\n\nناقشنا تجديد العقود قبل نهاية الشهر";
+    let note = create!(Note::factory().titled(title) {
+        content: body,
+        search_text: app::support::notes::search_text(title, Some(body), &[]),
+    })
+    .await?;
+    let unrelated = Task::factory().titled("Prepare slides").create().await?;
+    db::table("task_embeddings")
+        .insert(values! {
+            task_id: unrelated.id, embedding: Vector::from(basis_vec(0)),embedding_profile: profile,
+            content_hash:"f".repeat(64),source_revision:unrelated.revision,embedded_at:laravel::now(),
+        })
+        .await?;
+    let _vectors = ai::fake_embeddings().reply([basis_vec(0)]);
+    let fake = ai::fake()
+        .reply::<ai::AnonymousAgent>(r#"["تجديد العقود"]"#)
+        .reply::<ai::AnonymousAgent>("[0]")
+        .prevent_stray_prompts();
+    let response = app
+        .get(format!("{}?q=contract+renewal", route!(search::index)?))
+        .acting_as(&admin)
+        .await
+        .assert_ok()
+        .json();
+    let hits = response["hits"].as_array().unwrap();
+    assert_eq!(hits.len(), 1, "{response}");
+    assert_eq!(hits[0]["id"], json!(note.id));
+    assert_eq!(hits[0]["related"], true);
+    assert!(hits[0]["excerpt"].as_str().unwrap().contains("تجديد العقود"));
+    fake.assert_prompted::<ai::AnonymousAgent>(|p| {
+        p.text().contains("تجديد العقود") && p.text().contains("Prepare slides")
+    });
+    for capability in ["search_expand", "search_rerank"] {
+        assert_eq!(
+            AiRun::query()
+                .filter(AiRun::capability.eq(capability) & AiRun::status.eq("completed"))
+                .count()
+                .await?,
+            1
+        );
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn search_b17_empty_ranking_preserves_direct_matches_and_bad_output_falls_back(
+    app: Application,
+) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    enable_semantic_search(&admin).await?;
+    approve_refinement(&admin).await?;
+    let direct = Task::factory().titled("مشتريات شهرية").create().await?;
+    Task::factory().titled("Procurement").create().await?;
+    let _vectors = ai::fake_embeddings().reply([basis_vec(0)]);
+    let _fake = ai::fake()
+        .reply::<ai::AnonymousAgent>(r#"["procurement"]"#)
+        .reply::<ai::AnonymousAgent>("[]")
+        .reply::<ai::AnonymousAgent>(r#"["procurement"]"#)
+        .reply::<ai::AnonymousAgent>("[999]")
+        .prevent_stray_prompts();
+    for _ in 0..2 {
+        let body = app
+            .get(format!("{}?q=مشتريات", route!(search::index)?))
+            .acting_as(&admin)
+            .await
+            .assert_ok()
+            .json();
+        assert_eq!(body["hits"].as_array().unwrap().len(), 1);
+        assert_eq!(body["hits"][0]["id"], json!(direct.id));
+    }
+    _fake.assert_prompted_times::<ai::AnonymousAgent>(4);
+    Ok(())
+}
+
+#[laravel::test]
+async fn ai_b16_text_search_requires_separate_current_approval(app: Application) -> laravel::Result<()> {
+    use app::http::handlers::ai_semantic_search;
+    let admin = User::factory().admin().create().await?;
+    enable_semantic_search(&admin).await?;
+    let key = approve_refinement(&admin).await?;
+    app.put(route!(ai_semantic_search::update)?)
+        .from("/")
+        .acting_as(&admin)
+        .json(json!({"action":"stop_refining"}))
+        .await
+        .assert_redirect_to("/");
+    app.put(route!(ai_semantic_search::update)?)
+        .from("/")
+        .acting_as(&admin)
+        .json(json!({"action":"refine","target":"old"}))
+        .await
+        .assert_invalid_messages(&[("semantic_search", "destination_changed")]);
+    assert!(
+        settings_actions::update(&admin, "ai.search_text_approval", &json!(key))
+            .await?
+            .is_err()
+    );
+    let _vectors = ai::fake_embeddings().reply([basis_vec(0)]);
+    let fake = ai::fake().prevent_stray_prompts();
+    app.get(format!("{}?q=planning", route!(search::index)?))
+        .acting_as(&admin)
+        .await
+        .assert_ok();
+    fake.assert_nothing_prompted();
+    Ok(())
+}
+
+#[laravel::test]
+async fn search_b17_arabic_expansion_respects_visibility_and_can_return_no_results(
+    app: Application,
+) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let member = User::factory().scoped().create().await?;
+    let profile = enable_semantic_search(&admin).await?;
+    approve_refinement(&admin).await?;
+    let visible = create!(Note::factory().titled("Staff training schedule") { created_by: member.id }).await?;
+    create!(Note::factory().titled("Confidential training material") { created_by: admin.id }).await?;
+    let task = create!(Task::factory().titled("Book a room") { created_by: member.id }).await?;
+    db::table("task_embeddings")
+        .insert(values! {
+            task_id: task.id,
+            embedding: Vector::from(basis_vec(0)),
+            embedding_profile: profile,
+            content_hash: "a".repeat(64),
+            source_revision: task.revision,
+            embedded_at: laravel::now(),
+        })
+        .await?;
+    let _vectors = ai::fake_embeddings().reply([basis_vec(0)]).reply([basis_vec(0)]);
+    let fake = ai::fake()
+        .reply::<ai::AnonymousAgent>(r#"["training"]"#)
+        .reply::<ai::AnonymousAgent>("[0,0]")
+        .reply::<ai::AnonymousAgent>("[]")
+        .reply::<ai::AnonymousAgent>("[]")
+        .prevent_stray_prompts();
+    let response = app
+        .get(format!("{}?q=التدريب", route!(search::index)?))
+        .acting_as(&member)
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(response["hits"].as_array().unwrap().len(), 1);
+    assert_eq!(response["hits"][0]["id"], json!(visible.id));
+    fake.assert_prompted::<ai::AnonymousAgent>(|p| {
+        p.text().contains("Staff training schedule") && !p.text().contains("Confidential")
+    });
+    let no_match = app
+        .get(format!("{}?q=oceanography", route!(search::index)?))
+        .acting_as(&member)
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(no_match["hits"], json!([]));
+    fake.assert_prompted_times::<ai::AnonymousAgent>(4);
+    Ok(())
+}
+
+#[laravel::test]
+async fn search_b21_an_eligible_cross_language_hit_survives_a_crowded_shortlist(
+    app: Application,
+) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let profile = enable_semantic_search(&admin).await?;
+    for (title, score) in [
+        ("خطة سنوية", 0.45_f32),
+        ("برامج الموظفين", 0.43),
+        ("ورش العمل", 0.42),
+        ("الدورات المهنية", 0.41),
+        ("التطوير", 0.39),
+        ("Staff training", 0.35965),
+        ("Other suggestion", 0.358),
+    ] {
+        let task = Task::factory().titled(title).create().await?;
+        let mut vector = basis_vec(0);
+        vector[0] = score;
+        vector[1] = (1.0 - score * score).sqrt();
+        db::table("task_embeddings")
+            .insert(values! {
+                task_id: task.id,
+                embedding: Vector::from(vector),
+                embedding_profile: profile.as_str(),
+                content_hash: "f".repeat(64),
+                source_revision: task.revision,
+                embedded_at: laravel::now(),
+            })
+            .await?;
+    }
+    let _embedding = ai::fake_embeddings().reply([basis_vec(0)]);
+    let text = ai::fake().prevent_stray_prompts();
+    let body = app
+        .get(format!("{}?q=تدريب", route!(search::index)?))
+        .acting_as(&admin)
+        .await
+        .assert_ok()
+        .json();
+    let hits = body["hits"].as_array().unwrap();
+    assert_eq!(hits.len(), 5);
+    assert_eq!(hits[0]["title"], "خطة سنوية");
+    assert!(hits.iter().take(3).any(|hit| hit["title"] == "Staff training"));
+    assert!(!hits.iter().any(|hit| hit["title"] == "Other suggestion"));
+    text.assert_nothing_prompted();
     Ok(())
 }

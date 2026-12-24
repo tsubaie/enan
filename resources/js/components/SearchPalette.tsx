@@ -30,6 +30,8 @@ export type SearchHit = {
     subtitle: string | null;
     href: string;
     rank: 0 | 1;
+    excerpt?: string;
+    related?: boolean;
 };
 
 export type SearchScope = {
@@ -96,10 +98,18 @@ export function SearchPalette({
 
     // SEARCH-B03: the server interleaves round-robin so every matching module is represented;
     // the palette regroups them under their module heading for fast visual scanning.
+    const [expandedQuery, setExpandedQuery] = useState<string | null>(null);
+    const expanded = expandedQuery === trimmed;
+    const relatedCount = hits.filter((hit) => hit.related).length;
     const groups = useMemo(() => {
         const byModule = new Map<string, SearchHit[]>();
+        const related: SearchHit[] = [];
 
         for (const hit of hits) {
+            if (hit.related) {
+                if (expanded || related.length < 3) related.push(hit);
+                continue;
+            }
             const bucket = byModule.get(hit.module);
             if (bucket) {
                 bucket.push(hit);
@@ -108,8 +118,9 @@ export function SearchPalette({
             }
         }
 
+        if (related.length > 0) byModule.set('related', related);
         return [...byModule.entries()];
-    }, [hits]);
+    }, [hits, expanded]);
 
     // Ordered flat list of displayed hits matching visual order for ↑/↓/Enter navigation (SEARCH-B08).
     const orderedHits = useMemo(
@@ -139,6 +150,7 @@ export function SearchPalette({
 
     useEffect(() => {
         if (!open) {
+            setExpandedQuery(null);
             setSelection({ query: '', key: null });
             lastActiveRef.current = { query: '', key: null };
             return;
@@ -171,6 +183,7 @@ export function SearchPalette({
     }
 
     function handleQuery(next: string) {
+        setExpandedQuery(null);
         const nextTrimmed = next.trim();
         setSelection({ query: nextTrimmed, key: null });
         lastActiveRef.current = { query: nextTrimmed, key: null };
@@ -405,7 +418,7 @@ export function SearchPalette({
                             <section key={module} className="mb-2 last:mb-0">
                                 <div className="mx-2 mt-2 mb-1 flex items-center justify-between gap-2 first:mt-0.5">
                                     <h2 className="text-xs font-medium ltr:tracking-wider text-text-muted uppercase">
-                                        {moduleLabel(t, module)}
+                                        {module === 'related' ? t('globalSearch.related') : moduleLabel(t, module)}
                                     </h2>
                                     <span className="text-xs font-light text-text-muted tabular-nums">
                                         {count(items.length)}
@@ -427,6 +440,21 @@ export function SearchPalette({
                                         />
                                     );
                                 })}
+                                {module === 'related' && relatedCount > 3 && (
+                                    <Button
+                                        variant="ghost"
+                                        className="mt-1 w-full text-xs text-text-muted"
+                                        aria-expanded={expanded}
+                                        onClick={() => {
+                                            setExpandedQuery(expanded ? null : trimmed);
+                                            inputRef.current?.focus();
+                                        }}
+                                    >
+                                        {expanded
+                                            ? t('globalSearch.less')
+                                            : t('globalSearch.more', { count: relatedCount - 3 })}
+                                    </Button>
+                                )}
                             </section>
                         ))
                     )}
@@ -515,6 +543,14 @@ function HitRow({
                 <span className="truncate text-sm leading-snug" dir="auto">
                     <Matched text={hit.title} query={query} />
                 </span>
+                {hit.excerpt && (
+                    <span
+                        dir="auto"
+                        className="line-clamp-2 whitespace-normal text-start text-xs leading-relaxed text-text-muted"
+                    >
+                        <Matched text={hit.excerpt} query={query} />
+                    </span>
+                )}
                 {hit.subtitle && (
                     <span className="truncate text-start text-xs font-light text-text-muted">
                         <HitSubtitle text={hit.subtitle} />

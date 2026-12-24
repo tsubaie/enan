@@ -76,6 +76,8 @@ describe('SearchPaletteProvider', () => {
                                       module: 'notes',
                                       id: '22222222-2222-2222-2222-222222222222',
                                       title: 'Semantic meaning hit',
+                                      excerpt: 'Private excerpt',
+                                      related: true,
                                       subtitle: null,
                                       href: '/notes?panel=22222222-2222-2222-2222-222222222222',
                                       rank: 1,
@@ -99,7 +101,7 @@ describe('SearchPaletteProvider', () => {
 
         try {
             renderWithMessages(
-                <SearchPaletteProvider enabled={true} semanticEnabled={true}>
+                <SearchPaletteProvider enabled={true} semanticEnabled={true} userKey="search-test">
                     <Launcher />
                 </SearchPaletteProvider>,
             );
@@ -120,7 +122,11 @@ describe('SearchPaletteProvider', () => {
             });
             expect(fetchMock).toHaveBeenCalledTimes(2);
             expect(fetchMock.mock.calls[1]?.[0]).toBe('/search?q=budget&mode=hybrid');
-            expect(screen.getByText('Semantic meaning hit')).toBeTruthy();
+            fireEvent.click(screen.getByText('Semantic meaning hit'));
+            const history = localStorage.getItem('enan.search.recent.search-test');
+            expect(history).toContain('Semantic meaning hit');
+            expect(history).not.toContain('Private excerpt');
+            localStorage.removeItem('enan.search.recent.search-test');
         } finally {
             vi.unstubAllGlobals();
             vi.useRealTimers();

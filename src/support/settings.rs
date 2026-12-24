@@ -52,6 +52,7 @@ pub const WORKSPACE_KEYS: &[&str] = &[
     "ai.semantic_search_enabled",
     "ai.semantic_indexing_paused",
     "ai.semantic_approved_destination",
+    "ai.search_text_approval",
     "ai.semantic_backfill_budget_micros",
 ];
 
@@ -90,7 +91,7 @@ pub fn default_of(key: &str) -> Option<Value> {
         | "ai.failover_enabled"
         | "ai.semantic_search_enabled"
         | "ai.semantic_indexing_paused" => json!(false),
-        "ai.semantic_approved_destination" => Value::Null,
+        "ai.search_text_approval" | "ai.semantic_approved_destination" => Value::Null,
         "ai.semantic_backfill_budget_micros" => json!(5_000_000_u64),
         // AI-B14: who may use AI while it is on; the list counts only when it is `selected`.
         "ai.access" => json!("everyone"),
@@ -141,7 +142,7 @@ pub fn accept(key: &str, value: &Value) -> Option<Value> {
         | "ai.failover_enabled"
         | "ai.semantic_search_enabled"
         | "ai.semantic_indexing_paused" => value.is_boolean(),
-        "ai.semantic_approved_destination" => {
+        "ai.search_text_approval" | "ai.semantic_approved_destination" => {
             value.is_null()
                 || value
                     .as_str()

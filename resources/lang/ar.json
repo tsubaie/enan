@@ -239,6 +239,9 @@
             "voiceReady": "تسجيلك الصوتي جاهز للمراجعة"
         },
         "globalSearch": {
+            "related": "نتائج ذات صلة",
+            "more": "عرض المزيد ({count})",
+            "less": "عرض أقل",
             "placeholder": "ابحث في المهام، الملاحظات، الأشخاص، اللجان، المؤشرات…",
             "description": "ابحث في جميع أنحاء مساحة العمل.",
             "hint": "اكتب حرفين على الأقل للبحث.",
@@ -897,8 +900,13 @@
         "aiCapability_note_improve": "تحسين الملاحظات",
         "aiCapability_embedding_index": "فهرسة البحث",
         "aiCapability_embedding_backfill": "الفهرسة الأولية للبحث",
+        "aiCapability_search_expand": "ترجمة عبارة البحث",
+        "aiCapability_search_rerank": "ترتيب نتائج البحث",
         "aiCapability_embedding_search": "البحث بالمعنى",
         "aiSemanticTitle": "البحث بالمعنى",
+        "aiSearchRefinement": "ترجمة عبارات البحث وترتيب النتائج",
+        "aiSearchRefinementHint": "السماح للنموذج {model} لدى {destination} بترجمة عبارات البحث بين العربية والإنجليزية ومراجعة العناوين والمقتطفات المسموح للعضو برؤيتها. قد يضيف كل بحث طلبين نصيين مدفوعين.",
+        "aiSearchRefinementNeedModel": "اختر نموذج نص أساسيًا مسموحًا به لتفعيل الترجمة والترتيب.",
         "aiSemanticEnabled": "تفعيل البحث بالمعنى",
         "aiSemanticStatusLabel": "حالة الفهرس",
         "aiSemanticDescription": "اعثر على الملاحظات والمهام والقرارات بالموضوع أو الفكرة بدل الكلمات الحرفية، بما في ذلك العثور على سجلات إنجليزية بعبارات عربية والعكس. تفعيله يرسل السجلات النشطة المؤهلة إلى نموذج البحث لبناء الفهرس، ويرسل عبارات البحث إليه عند البحث.",

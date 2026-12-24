@@ -9,12 +9,25 @@ use crate::models::{AiSettingsPolicy, User};
 #[laravel::input]
 #[validate(authorize(AiSettingsPolicy::update))]
 pub struct UpdateSemanticSearch {
-    #[validate(required, one_of(["enable", "disable", "pause", "resume"]))]
+    #[validate(required, one_of(["enable", "disable", "pause", "resume", "refine", "stop_refining"]))]
     pub action: String,
+    #[validate(max_length(64))]
+    pub target: Option<String>,
 }
 
 /// AI-B15: approve/enable, disable, pause, or resume semantic search & indexing.
 pub async fn update(user: Authenticated<User>, Valid(input): Valid<UpdateSemanticSearch>) -> laravel::Result<Redirect> {
+    if matches!(input.action.as_str(), "refine" | "stop_refining") {
+        let target = match (input.action.as_str(), input.target.as_deref()) {
+            ("refine", Some(target)) => Some(target),
+            ("stop_refining", _) => None,
+            _ => invalid!(semantic_search => "destination_changed"),
+        };
+        return match actions::ai_settings::approve_search_text(&user, target).await? {
+            Ok(()) => Ok(Redirect::back()),
+            Err(reason) => invalid!(semantic_search => reason),
+        };
+    }
     let action = match input.action.as_str() {
         "enable" => SemanticSearchAction::ApproveAndEnable,
         "disable" => SemanticSearchAction::Disable,
