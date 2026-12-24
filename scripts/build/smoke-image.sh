@@ -52,7 +52,13 @@ test "$(sql "SELECT count(*) FROM pg_extension WHERE extname = 'vector'")" = 1 \
 healthy
 # ADMIN-B78 / SEARCH-B13: a backup from before a table or pgvector existed restores too, and gets both afterwards.
 sql "DROP TABLE oauth_tokens, oauth_grants, oauth_clients; DELETE FROM migrations WHERE migration LIKE '%create_oauth_tables'"
-sql "DROP EXTENSION IF EXISTS vector; DELETE FROM migrations WHERE migration LIKE '%enable_pgvector_if_available'"
+# Remove the entire embedding schema first. Dropping the extension with CASCADE would
+# leave tables without their vector columns and prevent CREATE TABLE IF NOT EXISTS from repairing them.
+sql "DROP TABLE task_embeddings, note_chunks, person_embeddings, committee_embeddings,
+       committee_decision_embeddings, kpi_embeddings, embedding_dirty_records;
+     DROP EXTENSION vector;
+     DELETE FROM migrations WHERE migration IN
+       ('2026_12_24_000000_enable_pgvector_if_available', '2026_12_24_100000_create_embedding_tables')"
 older=$(docker exec "$name" ./enan-rust backup:create | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
 docker exec "$name" ./enan-rust migrate --force
 docker exec "$name" ./enan-rust backup:restore "$older"
@@ -60,5 +66,12 @@ test "$(sql "SELECT to_regclass('oauth_tokens') IS NOT NULL")" = t \
   || { echo "::error::the restored backup was not brought up to date"; exit 1; }
 test "$(sql "SELECT count(*) FROM pg_extension WHERE extname = 'vector'")" = 1 \
   || { echo "::error::pgvector extension was not re-enabled after restoring an older backup"; exit 1; }
+test "$(sql "SELECT count(*) FROM information_schema.columns
+             WHERE table_schema = 'public' AND column_name = 'embedding' AND udt_name = 'vector'
+               AND table_name IN ('task_embeddings', 'note_chunks', 'person_embeddings',
+                                  'committee_embeddings', 'committee_decision_embeddings', 'kpi_embeddings')")" = 6 \
+  || { echo "::error::the restored backup is missing vector columns"; exit 1; }
+test "$(sql "SELECT to_regclass('embedding_dirty_records') IS NOT NULL")" = t \
+  || { echo "::error::the restored backup is missing the embedding queue"; exit 1; }
 healthy
 docker image inspect "$image" --format 'image size: {{.Size}} bytes'
