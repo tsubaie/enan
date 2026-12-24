@@ -116,6 +116,13 @@ pub async fn update(actor: &User, key: &str, value: &Value) -> laravel::Result<R
     if !WORKSPACE_KEYS.contains(&key) {
         return Ok(Err("unknown_key"));
     }
+    // AI-B15: semantic search activation and destination approval must go through the consent endpoint.
+    if matches!(
+        key,
+        "ai.semantic_search_enabled" | "ai.semantic_indexing_paused" | "ai.semantic_approved_destination"
+    ) {
+        return Ok(Err("semantic_consent_required"));
+    }
     let Some(value) = accept(key, value) else {
         return Ok(Err(if key == "kpis.status_thresholds" {
             "thresholds_order"

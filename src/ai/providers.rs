@@ -252,8 +252,9 @@ pub async fn plan_attempts(
     }
 
     let (primary_slot, fallback_slot) = match modality {
-        AiModality::Text => (AiSlot::TextPrimary, AiSlot::TextFallback),
-        AiModality::Speech => (AiSlot::SpeechPrimary, AiSlot::SpeechFallback),
+        AiModality::Text => (AiSlot::TextPrimary, Some(AiSlot::TextFallback)),
+        AiModality::Speech => (AiSlot::SpeechPrimary, Some(AiSlot::SpeechFallback)),
+        AiModality::Embedding => (AiSlot::EmbeddingPrimary, None),
     };
 
     let mut attempts = Vec::new();
@@ -273,6 +274,7 @@ pub async fn plan_attempts(
     }
 
     if policy.failover_enabled
+        && let Some(fallback_slot) = fallback_slot
         && let Ok(fallback) = resolve_slot(fallback_slot, policy.local_only).await?
     {
         let consent_ok = approved_destination
@@ -299,16 +301,20 @@ fn build_runtime_target(
     let key = api_key.unwrap_or_default();
 
     match provider {
-        AiProviderKind::Openrouter => ProviderTarget::from(
-            OpenAiCompatible::new(&endpoint.canonical_url)
-                .api_key(key)
-                .default_model(model),
-        ),
+        AiProviderKind::Openrouter => {
+            let mut cfg = OpenAiCompatible::new(&endpoint.canonical_url).api_key(key);
+            cfg = match modality {
+                AiModality::Embedding => cfg.embedding_model(model),
+                _ => cfg.default_model(model),
+            };
+            ProviderTarget::from(cfg)
+        }
         AiProviderKind::Openai => {
             let mut cfg = OpenAi::with_api_key(key).base_url(&endpoint.canonical_url);
             cfg = match modality {
                 AiModality::Text => cfg.default_model(model),
                 AiModality::Speech => cfg.transcription_model(model),
+                AiModality::Embedding => cfg.embedding_model(model),
             };
             ProviderTarget::from(cfg)
         }
@@ -322,6 +328,7 @@ fn build_runtime_target(
             cfg = match modality {
                 AiModality::Text => cfg.default_model(model),
                 AiModality::Speech => cfg.transcription_model(model),
+                AiModality::Embedding => cfg.embedding_model(model),
             };
             ProviderTarget::from(cfg)
         }
@@ -338,6 +345,7 @@ fn build_runtime_target(
             cfg = match modality {
                 AiModality::Text => cfg.default_model(model),
                 AiModality::Speech => cfg.transcription_model(model),
+                AiModality::Embedding => cfg.embedding_model(model),
             };
             ProviderTarget::from(cfg)
         }
@@ -371,6 +379,7 @@ pub async fn run_connection_test(
     let max_cost_micros = match slot.modality() {
         AiModality::Text => capabilities::text_cost_micros(attempt.pricing, 64, 16),
         AiModality::Speech => capabilities::audio_cost_micros(attempt.pricing, 5),
+        AiModality::Embedding => capabilities::embedding_cost_micros(attempt.pricing, 64),
     };
 
     let reservation = match budget::reserve(ReservationRequest {
@@ -420,6 +429,48 @@ pub async fn run_connection_test(
                 let actual_micros = capabilities::audio_cost_micros(attempt.pricing, u64::from(seconds)).unwrap_or(0);
                 (actual_micros, 0_u64, 0_u64, seconds)
             }),
+        AiModality::Embedding => {
+            let mut req = ai::embed("Enan embedding connection test.")
+                .provider(attempt.target)
+                .model(attempt.model.as_str())
+                .for_document()
+                .without_cache()
+                .timeout(15.seconds());
+            if capabilities::supports_dimension_truncation(attempt.provider) {
+                req = req.dimensions(capabilities::EMBEDDING_DIMENSIONS);
+            }
+            match req.await {
+                Ok(response) => {
+                    let input_tokens = response.usage.input_tokens;
+                    let actual_micros = capabilities::embedding_cost_micros(attempt.pricing, input_tokens).unwrap_or(0);
+                    if response.embedding.len() == capabilities::EMBEDDING_DIMENSIONS as usize {
+                        Ok((actual_micros, input_tokens, 0_u64, 0_u32))
+                    } else {
+                        budget::settle(
+                            reservation.run_id,
+                            Settlement::Failed {
+                                actual_micros,
+                                input_tokens,
+                                output_tokens: 0,
+                                audio_seconds: 0,
+                                attempts: 1,
+                                error_code: "dimension_mismatch",
+                            },
+                        )
+                        .await?;
+                        tracing::warn!(
+                            slot = slot.as_str(),
+                            provider = attempt.provider.as_str(),
+                            got = response.embedding.len(),
+                            expected = capabilities::EMBEDDING_DIMENSIONS,
+                            "AI embedding connection test returned unsupported dimensions"
+                        );
+                        return Ok(Err("dimension_mismatch"));
+                    }
+                }
+                Err(error) => Err(error),
+            }
+        }
     };
 
     match call_result {

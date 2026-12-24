@@ -7,16 +7,17 @@ use app::ai::egress;
 use app::ai::model_list;
 use app::ai::providers::{self, PolicyRefusal};
 use app::http::handlers::{
-    ai_connections, ai_run_reconciliations, ai_settings as handler, ai_status, ai_tests, health, home, sessions,
-    settings,
+    ai_connections, ai_run_reconciliations, ai_semantic_search, ai_settings as handler, ai_status, ai_tests, health,
+    home, sessions, settings,
 };
 use app::jobs::WarnRetiringModels;
 use app::models::{
-    AiModality, AiProviderKind, AiRun, AiSettings, AiSlot, AuditEntry, Notification, NotificationKind, User,
+    AiModality, AiProviderKind, AiRun, AiSettings, AiSlot, AuditEntry, Committee, CommitteeDecision, Kpi, Note,
+    Notification, NotificationKind, Person, Task, User,
 };
 use laravel::ai;
 use laravel::http::client;
-use laravel::model::update;
+use laravel::model::{create, update};
 use laravel::testing::prelude::*;
 use serde_json::json;
 
@@ -1106,6 +1107,263 @@ async fn ai_b14_only_those_allowed_see_and_use_ai(app: Application) -> laravel::
             assert_eq!(refusal == PolicyRefusal::ActorNotAllowed, !may, "{access}");
         }
     }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn ai_b15_embedding_slot_rejects_unsupported_providers_and_validates_dimensions_on_test(
+    app: Application,
+) -> laravel::Result<()> {
+    let _lists = client::fake();
+    let admin = User::factory().admin().create().await?;
+
+    // Anthropic and ElevenLabs do not support embeddings.
+    app.put(route!(ai_connections::update, "anthropic")?)
+        .from("/")
+        .acting_as(&admin)
+        .form([("api_key", "sk-ant-key")])
+        .await
+        .assert_redirect_back_without_errors();
+    app.put(route!(handler::update, "embedding_primary")?)
+        .from("/")
+        .acting_as(&admin)
+        .form([("provider", "anthropic"), ("model", "claude-sonnet-4-6")])
+        .await
+        .assert_invalid_messages(&[("provider", "unsupported_modality")]);
+
+    app.put(route!(ai_connections::update, "elevenlabs")?)
+        .from("/")
+        .acting_as(&admin)
+        .form([("api_key", "el-key")])
+        .await
+        .assert_redirect_back_without_errors();
+    app.put(route!(handler::update, "embedding_primary")?)
+        .from("/")
+        .acting_as(&admin)
+        .form([("provider", "elevenlabs"), ("model", "scribe_v2")])
+        .await
+        .assert_invalid_messages(&[("provider", "unsupported_modality")]);
+
+    // OpenAI supports embeddings and validates 1,024-dim output on synthetic connection test.
+    save(
+        &app,
+        &admin,
+        "embedding_primary",
+        &[
+            ("provider", "openai"),
+            ("model", "text-embedding-3-small"),
+            ("api_key", "sk-openai-embed-key"),
+        ],
+    )
+    .await?;
+
+    let ok_fake = ai::fake_embeddings();
+    app.post(route!(ai_tests::store, "embedding_primary")?)
+        .from("/")
+        .acting_as(&admin)
+        .await
+        .assert_redirect_back_without_errors()
+        .assert_session_has("inertia.flash_data.ai_test_ok.slot", "embedding_primary");
+    ok_fake.assert_generated(|req| req.dimensions == Some(capabilities::EMBEDDING_DIMENSIONS));
+    drop(ok_fake);
+
+    // A model returning 768 dimensions instead of 1,024 fails with `dimension_mismatch` and settles the run.
+    let bad_fake = ai::fake_embeddings()
+        .reply([vec![0.25_f32; 768]])
+        .prevent_stray_embeddings();
+    app.post(route!(ai_tests::store, "embedding_primary")?)
+        .from("/")
+        .acting_as(&admin)
+        .await
+        .assert_invalid_messages(&[("ai_test", "dimension_mismatch")]);
+    bad_fake.assert_generated_times(1);
+
+    let slot = providers::load_slot(AiSlot::EmbeddingPrimary)
+        .await?
+        .expect("embedding slot");
+    assert_eq!(slot.last_test_ok, Some(false));
+    assert_eq!(slot.last_test_error.as_deref(), Some("dimension_mismatch"));
+
+    let failed_run = AiRun::query()
+        .filter(AiRun::error_code.eq("dimension_mismatch"))
+        .first()
+        .await?;
+    assert!(failed_run.is_some());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn ai_b15_semantic_search_consent_reapproval_pause_clear_and_egress_guards(
+    app: Application,
+) -> laravel::Result<()> {
+    let _lists = client::fake();
+    let admin = User::factory().admin().create().await?;
+    let member = User::factory().create().await?;
+
+    // Non-admin members cannot toggle or clear semantic search.
+    app.put(route!(ai_semantic_search::update)?)
+        .from("/")
+        .acting_as(&member)
+        .json(json!({ "action": "enable" }))
+        .await
+        .assert_status(403);
+    app.delete(route!(ai_semantic_search::destroy)?)
+        .from("/")
+        .acting_as(&member)
+        .await
+        .assert_status(403);
+
+    // Direct PATCH /admin/settings cannot bypass semantic search consent.
+    app.patch(route!(settings::update)?)
+        .from("/")
+        .acting_as(&admin)
+        .json(json!({ "key": "ai.semantic_search_enabled", "value": true }))
+        .await
+        .assert_invalid_messages(&[("value", "semantic_consent_required")]);
+    assert_eq!(settings_actions::get("ai.semantic_search_enabled").await?, json!(false));
+
+    // Enabling without an embedding slot fails.
+    app.put(route!(ai_semantic_search::update)?)
+        .from("/")
+        .acting_as(&admin)
+        .json(json!({ "action": "enable" }))
+        .await
+        .assert_invalid_messages(&[("semantic_search", "not_configured")]);
+
+    // Seed one live record per module + one soft-deleted task to verify live eligibility counts.
+    let committee = Committee::factory().create().await?;
+    let _decision = create!(CommitteeDecision {
+        committee: &committee,
+        reference_code: "DEC-01",
+        title: "Approve Q3 plan",
+        decision_date: laravel::time::civil::date(2026, 12, 24),
+        ..
+    })
+    .await?;
+    let _task = Task::factory().titled("Live task").create().await?;
+    let trashed = Task::factory().titled("Trashed task").create().await?;
+    let mut trashed = trashed;
+    update!(trashed {
+        deleted_at: Some(laravel::now())
+    })
+    .await?;
+    let _note = Note::factory().create().await?;
+    let _person = Person::factory().create().await?;
+    let _kpi = Kpi::factory().create().await?;
+
+    save(
+        &app,
+        &admin,
+        "embedding_primary",
+        &[
+            ("provider", "openai"),
+            ("model", "text-embedding-3-small"),
+            ("api_key", "sk-openai-embed-key"),
+        ],
+    )
+    .await?;
+
+    // Missing pgvector blocks enabling.
+    let conn = laravel::db::default_connection()?;
+    conn.query("DROP EXTENSION IF EXISTS vector").statement().await?;
+    app.put(route!(ai_semantic_search::update)?)
+        .from("/")
+        .acting_as(&admin)
+        .json(json!({ "action": "enable" }))
+        .await
+        .assert_invalid_messages(&[("semantic_search", "pgvector_unavailable")]);
+    app::support::pgvector::ensure_enabled_if_available(&conn).await?;
+
+    // Approving with pgvector + configured embedding slot enables and stores approved destination.
+    app.put(route!(ai_semantic_search::update)?)
+        .from("/")
+        .acting_as(&admin)
+        .json(json!({ "action": "enable" }))
+        .await
+        .assert_redirect_back_without_errors();
+
+    let overview = ai_actions::overview().await?;
+    assert!(overview.semantic_search.enabled);
+    assert!(!overview.semantic_search.paused);
+    assert!(!overview.semantic_search.needs_reapproval);
+    assert_eq!(
+        overview.semantic_search.approved_destination.as_deref(),
+        Some("https://api.openai.com/v1")
+    );
+    // Live counts exclude the trashed task (1 task + 1 note + 1 person + 1 committee + 1 decision + 1 kpi = 6).
+    assert_eq!(overview.semantic_search.total_eligible_records, 6);
+    assert!(overview.semantic_search.estimated_backfill_micros.is_some());
+
+    // Pause, resume, and clear index work and are audited.
+    app.put(route!(ai_semantic_search::update)?)
+        .from("/")
+        .acting_as(&admin)
+        .json(json!({ "action": "pause" }))
+        .await
+        .assert_redirect_back_without_errors();
+    assert_eq!(settings_actions::get("ai.semantic_indexing_paused").await?, json!(true));
+
+    app.put(route!(ai_semantic_search::update)?)
+        .from("/")
+        .acting_as(&admin)
+        .json(json!({ "action": "resume" }))
+        .await
+        .assert_redirect_back_without_errors();
+    assert_eq!(
+        settings_actions::get("ai.semantic_indexing_paused").await?,
+        json!(false)
+    );
+
+    app.delete(route!(ai_semantic_search::destroy)?)
+        .from("/")
+        .acting_as(&admin)
+        .await
+        .assert_redirect_back_without_errors()
+        .assert_session_has("inertia.flash_data.semantic_index_cleared", true);
+
+    // Switching embedding provider destination requires renewed approval.
+    save(
+        &app,
+        &admin,
+        "embedding_primary",
+        &[
+            ("provider", "openrouter"),
+            ("model", "openai/text-embedding-3-small"),
+            ("api_key", "sk-or-embed-key"),
+        ],
+    )
+    .await?;
+    let after_switch = ai_actions::overview().await?;
+    assert!(after_switch.semantic_search.enabled);
+    assert!(after_switch.semantic_search.needs_reapproval);
+
+    // Renewing approval updates approved_destination and clears needs_reapproval.
+    app.put(route!(ai_semantic_search::update)?)
+        .from("/")
+        .acting_as(&admin)
+        .json(json!({ "action": "enable" }))
+        .await
+        .assert_redirect_back_without_errors();
+    let after_renew = ai_actions::overview().await?;
+    assert!(!after_renew.semantic_search.needs_reapproval);
+    assert_eq!(
+        after_renew.semantic_search.approved_destination.as_deref(),
+        Some("https://openrouter.ai/api/v1")
+    );
+
+    // Removing the embedding slot disables semantic search and clears approved destination.
+    app.delete(route!(handler::destroy, "embedding_primary")?)
+        .from("/")
+        .acting_as(&admin)
+        .await
+        .assert_redirect_back_without_errors();
+    assert_eq!(settings_actions::get("ai.semantic_search_enabled").await?, json!(false));
+    assert_eq!(
+        settings_actions::get("ai.semantic_approved_destination").await?,
+        serde_json::Value::Null
+    );
 
     Ok(())
 }

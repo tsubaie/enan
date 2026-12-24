@@ -2,6 +2,17 @@ use serde::{Deserialize, Serialize};
 
 use crate::models::{AiModality, AiProviderKind};
 
+/// Fixed vector dimension shared by all pgvector embedding tables in Enan (#187).
+pub const EMBEDDING_DIMENSIONS: u32 = 1024;
+
+/// Whether this provider supports requesting Matryoshka dimension truncation (`dimensions: 1024`).
+pub const fn supports_dimension_truncation(provider: AiProviderKind) -> bool {
+    matches!(
+        provider,
+        AiProviderKind::Openai | AiProviderKind::Gemini | AiProviderKind::Openrouter
+    )
+}
+
 /// Verified capability flags for a provider/model combination (ADR 0090).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct ModelCapabilities {
@@ -9,6 +20,7 @@ pub struct ModelCapabilities {
     pub structured_output: bool,
     pub tools: bool,
     pub transcription: bool,
+    pub embeddings: bool,
     pub mixed_ar_en: bool,
     pub diarization: bool,
 }
@@ -26,6 +38,8 @@ pub enum ModelPricing {
     },
     /// Per-minute audio transcription pricing in micro-dollars per minute.
     AudioMinutes { micros_per_minute: u64 },
+    /// Per-token embedding pricing in micro-dollars per 1,000,000 input tokens.
+    EmbeddingTokens { input_micros_per_million: u64 },
 }
 
 /// Qualified model catalog entry exposed to Administration and used by admission checks.
@@ -45,6 +59,7 @@ const TEXT_CAPABILITIES: ModelCapabilities = ModelCapabilities {
     structured_output: true,
     tools: true,
     transcription: false,
+    embeddings: false,
     mixed_ar_en: false,
     diarization: false,
 };
@@ -54,6 +69,7 @@ const SPEECH_CAPABILITIES: ModelCapabilities = ModelCapabilities {
     structured_output: false,
     tools: false,
     transcription: true,
+    embeddings: false,
     mixed_ar_en: true,
     diarization: false,
 };
@@ -63,8 +79,19 @@ const SPEECH_DIARIZE_CAPABILITIES: ModelCapabilities = ModelCapabilities {
     structured_output: false,
     tools: false,
     transcription: true,
+    embeddings: false,
     mixed_ar_en: true,
     diarization: true,
+};
+
+const EMBEDDING_CAPABILITIES: ModelCapabilities = ModelCapabilities {
+    streaming: false,
+    structured_output: false,
+    tools: false,
+    transcription: false,
+    embeddings: true,
+    mixed_ar_en: true,
+    diarization: false,
 };
 
 pub const QUALIFIED_MODELS: &[QualifiedModel] = &[
@@ -279,6 +306,72 @@ pub const QUALIFIED_MODELS: &[QualifiedModel] = &[
             micros_per_minute: 6_700,
         },
     },
+    QualifiedModel {
+        provider: AiProviderKind::Openai,
+        modality: AiModality::Embedding,
+        model: "text-embedding-3-small",
+        label: "Text Embedding 3 Small",
+        qualified_on: "2026-12-24",
+        capabilities: EMBEDDING_CAPABILITIES,
+        pricing: ModelPricing::EmbeddingTokens {
+            input_micros_per_million: 20_000,
+        },
+    },
+    QualifiedModel {
+        provider: AiProviderKind::Openai,
+        modality: AiModality::Embedding,
+        model: "text-embedding-3-large",
+        label: "Text Embedding 3 Large",
+        qualified_on: "2026-12-24",
+        capabilities: EMBEDDING_CAPABILITIES,
+        pricing: ModelPricing::EmbeddingTokens {
+            input_micros_per_million: 130_000,
+        },
+    },
+    QualifiedModel {
+        provider: AiProviderKind::Gemini,
+        modality: AiModality::Embedding,
+        model: "gemini-embedding-001",
+        label: "Gemini Embedding 001",
+        qualified_on: "2026-12-24",
+        capabilities: EMBEDDING_CAPABILITIES,
+        pricing: ModelPricing::EmbeddingTokens {
+            input_micros_per_million: 150_000,
+        },
+    },
+    QualifiedModel {
+        provider: AiProviderKind::Openrouter,
+        modality: AiModality::Embedding,
+        model: "openai/text-embedding-3-small",
+        label: "Text Embedding 3 Small (OpenRouter)",
+        qualified_on: "2026-12-24",
+        capabilities: EMBEDDING_CAPABILITIES,
+        pricing: ModelPricing::EmbeddingTokens {
+            input_micros_per_million: 20_000,
+        },
+    },
+    QualifiedModel {
+        provider: AiProviderKind::Openrouter,
+        modality: AiModality::Embedding,
+        model: "openai/text-embedding-3-large",
+        label: "Text Embedding 3 Large (OpenRouter)",
+        qualified_on: "2026-12-24",
+        capabilities: EMBEDDING_CAPABILITIES,
+        pricing: ModelPricing::EmbeddingTokens {
+            input_micros_per_million: 130_000,
+        },
+    },
+    QualifiedModel {
+        provider: AiProviderKind::Openrouter,
+        modality: AiModality::Embedding,
+        model: "google/gemini-embedding-001",
+        label: "Gemini Embedding 001 (OpenRouter)",
+        qualified_on: "2026-12-24",
+        capabilities: EMBEDDING_CAPABILITIES,
+        pricing: ModelPricing::EmbeddingTokens {
+            input_micros_per_million: 150_000,
+        },
+    },
 ];
 
 /// Look up a qualified catalog entry for `(provider, modality, model)`.
@@ -450,6 +543,30 @@ pub const RECOMMENDED: &[Recommendation] = &[
         SPEECH_DIARIZE_CAPABILITIES,
         None,
     ),
+    suggest(
+        AiProviderKind::Openai,
+        AiModality::Embedding,
+        "text-embedding-3-small",
+        "Text Embedding 3 Small",
+        EMBEDDING_CAPABILITIES,
+        None,
+    ),
+    suggest(
+        AiProviderKind::Gemini,
+        AiModality::Embedding,
+        "gemini-embedding-001",
+        "Gemini Embedding 001",
+        EMBEDDING_CAPABILITIES,
+        None,
+    ),
+    suggest(
+        AiProviderKind::Openrouter,
+        AiModality::Embedding,
+        "openai/text-embedding-3-small",
+        "Text Embedding 3 Small (OpenRouter)",
+        EMBEDDING_CAPABILITIES,
+        None,
+    ),
 ];
 
 /// The position and entry of a recommended model.
@@ -490,6 +607,9 @@ pub const fn estimated_pricing(modality: AiModality) -> ModelPricing {
         AiModality::Speech => ModelPricing::AudioMinutes {
             micros_per_minute: 100_000,
         },
+        AiModality::Embedding => ModelPricing::EmbeddingTokens {
+            input_micros_per_million: 1_000_000,
+        },
     }
 }
 
@@ -508,6 +628,7 @@ pub fn capabilities_for(provider: AiProviderKind, modality: AiModality, model: &
             structured_output: true,
             tools: false,
             transcription: false,
+            embeddings: false,
             mixed_ar_en: false,
             diarization: false,
         },
@@ -516,6 +637,16 @@ pub fn capabilities_for(provider: AiProviderKind, modality: AiModality, model: &
             structured_output: false,
             tools: false,
             transcription: true,
+            embeddings: false,
+            mixed_ar_en: false,
+            diarization: false,
+        },
+        (AiProviderKind::Ollama | AiProviderKind::OpenaiCompatible, AiModality::Embedding) => ModelCapabilities {
+            streaming: false,
+            structured_output: false,
+            tools: false,
+            transcription: false,
+            embeddings: true,
             mixed_ar_en: false,
             diarization: false,
         },
@@ -524,6 +655,7 @@ pub fn capabilities_for(provider: AiProviderKind, modality: AiModality, model: &
             structured_output: false,
             tools: false,
             transcription: false,
+            embeddings: false,
             mixed_ar_en: false,
             diarization: false,
         },
@@ -547,7 +679,7 @@ pub fn text_cost_micros(pricing: ModelPricing, input_tokens: u64, output_tokens:
 
             u64::try_from(input_cost.saturating_add(output_cost)).ok()
         }
-        ModelPricing::AudioMinutes { .. } => None,
+        ModelPricing::AudioMinutes { .. } | ModelPricing::EmbeddingTokens { .. } => None,
     }
 }
 
@@ -562,6 +694,23 @@ pub fn audio_cost_micros(pricing: ModelPricing, audio_seconds: u64) -> Option<u6
 
             u64::try_from(cost).ok()
         }
-        ModelPricing::TextTokens { .. } => None,
+        ModelPricing::TextTokens { .. } | ModelPricing::EmbeddingTokens { .. } => None,
+    }
+}
+
+/// Compute exact integer micro-dollar cost for an embedding call (ceiling-rounded).
+pub fn embedding_cost_micros(pricing: ModelPricing, input_tokens: u64) -> Option<u64> {
+    match pricing {
+        ModelPricing::LocalFree => Some(0),
+        ModelPricing::EmbeddingTokens {
+            input_micros_per_million,
+        } => {
+            let cost = u128::from(input_tokens)
+                .saturating_mul(u128::from(input_micros_per_million))
+                .div_ceil(1_000_000);
+
+            u64::try_from(cost).ok()
+        }
+        ModelPricing::TextTokens { .. } | ModelPricing::AudioMinutes { .. } => None,
     }
 }

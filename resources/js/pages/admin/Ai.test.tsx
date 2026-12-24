@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import { posted } from '@/testing/inertia';
@@ -7,18 +7,23 @@ import { renderWithMessages } from '@/testing/render';
 import { AiControlPlane, type AiOverview } from './Ai';
 import type { Setting } from './types';
 
+const visit = vi.fn();
+
 vi.mock('@inertiajs/react', async () => {
     const { Form } = await import('@/testing/inertia');
     return {
         Form,
         Head: () => null,
         Link: () => null,
-        router: { visit: vi.fn() },
+        router: { visit: (...args: unknown[]) => visit(...args) },
         usePage: () => ({ flash: {}, url: '/admin/ai' }),
     };
 });
 
-afterEach(cleanup);
+afterEach(() => {
+    cleanup();
+    visit.mockReset();
+});
 
 function makeSettings(overrides: Partial<Record<string, unknown>> = {}): Setting[] {
     const defaults: Record<string, unknown> = {
@@ -32,6 +37,10 @@ function makeSettings(overrides: Partial<Record<string, unknown>> = {}): Setting
         'ai.voice_retention_mode': 'review_or_days',
         'ai.voice_retention_days': 7,
         'ai.transcript_retention_days': 7,
+        'ai.semantic_search_enabled': false,
+        'ai.semantic_indexing_paused': false,
+        'ai.semantic_approved_destination': null,
+        'ai.semantic_backfill_budget_micros': 5_000_000,
         ...overrides,
     };
 
@@ -69,6 +78,7 @@ function makeOverview(overrides: Partial<AiOverview> = {}): AiOverview {
                     structured_output: true,
                     tools: true,
                     transcription: false,
+                    embeddings: false,
                     mixed_ar_en: false,
                     diarization: false,
                 },
@@ -137,6 +147,24 @@ function makeOverview(overrides: Partial<AiOverview> = {}): AiOverview {
                 updated_at: null,
                 estimated_price: false,
             },
+            {
+                slot: 'embedding_primary',
+                modality: 'embedding',
+                configured: false,
+                credentials_unreadable: false,
+                endpoint_blocked_reason: null,
+                provider: null,
+                model: null,
+                destination_label: null,
+                is_local: false,
+                capabilities: null,
+                pricing: null,
+                last_tested_at: null,
+                last_test_ok: null,
+                last_test_error: null,
+                updated_at: null,
+                estimated_price: false,
+            },
         ],
         destinations: {
             local_only: false,
@@ -159,6 +187,36 @@ function makeOverview(overrides: Partial<AiOverview> = {}): AiOverview {
                 destination_kind: null,
                 destination_label: null,
             },
+            embedding: {
+                configured: false,
+                blocked_by_local_only: false,
+                unusable_reason: null,
+                provider: null,
+                model: null,
+                destination_kind: null,
+                destination_label: null,
+            },
+        },
+        semantic_search: {
+            pgvector_available: true,
+            pgvector_enabled: true,
+            enabled: false,
+            paused: false,
+            approved_destination: null,
+            needs_reapproval: false,
+            dimensions: 1024,
+            eligible_modules: [
+                { module: 'tasks', count: 12 },
+                { module: 'notes', count: 4 },
+                { module: 'people', count: 6 },
+                { module: 'committees', count: 2 },
+                { module: 'committee_decisions', count: 3 },
+                { module: 'kpis', count: 5 },
+            ],
+            total_eligible_records: 32,
+            estimated_backfill_micros: null,
+            estimated_price: false,
+            backfill_budget_micros: 5_000_000,
         },
         usage: {
             month: '2026-12',
@@ -206,6 +264,7 @@ function makeOverview(overrides: Partial<AiOverview> = {}): AiOverview {
                     structured_output: true,
                     tools: true,
                     transcription: false,
+                    embeddings: false,
                     mixed_ar_en: false,
                     diarization: false,
                 },
@@ -228,6 +287,7 @@ function makeOverview(overrides: Partial<AiOverview> = {}): AiOverview {
                     structured_output: true,
                     tools: true,
                     transcription: false,
+                    embeddings: false,
                     mixed_ar_en: false,
                     diarization: false,
                 },
@@ -253,10 +313,11 @@ const open = (name: RegExp) => fireEvent.click(screen.getByRole('button', { name
 
 test('AI-B01 and AI-B03: a connected provider, its model and where the data goes', () => {
     const save = show(makeOverview());
+    const writing = screen.getByRole('region', { name: 'Writing' });
 
     expect(screen.getByText('Connected')).toBeTruthy();
-    expect(screen.getByRole('combobox', { name: 'Provider' }).textContent).toContain('OpenRouter');
-    expect(screen.getByRole('combobox', { name: 'Model' }).textContent).toContain('Claude Sonnet 4.6');
+    expect(within(writing).getByRole('combobox', { name: 'Provider' }).textContent).toContain('OpenRouter');
+    expect(within(writing).getByRole('combobox', { name: 'Model' }).textContent).toContain('Claude Sonnet 4.6');
     expect(screen.getByText('openrouter.ai')).toBeTruthy();
     expect(screen.getByText('Test passed')).toBeTruthy();
     // Speech has no connected provider that can do it, so it says which would.
@@ -285,24 +346,26 @@ test('AI-B02: connecting asks only for the provider and its key', () => {
 
 test('AI-B03: a backup appears only when asked for, and local-only is flagged beside the model', () => {
     show(makeOverview(), makeSettings({ 'ai.local_only': true }));
+    const writing = screen.getByRole('region', { name: 'Writing' });
 
     expect(screen.getByText(/Blocked: local-only processing is on/)).toBeTruthy();
     expect(screen.queryByText(/Backup model/)).toBeNull();
     open(/Add backup/);
     expect(screen.getByText(/Backup model/)).toBeTruthy();
-    expect(screen.getAllByRole('combobox', { name: 'Model' })).toHaveLength(2);
+    expect(within(writing).getAllByRole('combobox', { name: 'Model' })).toHaveLength(2);
 });
 
 test('AI-B04: spending releases uncertain holds and refuses an invalid limit', () => {
     const save = show(makeOverview());
+    const spending = screen.getByRole('region', { name: 'Monthly budget and usage' });
 
     expect(screen.getByText(/reached 80% of the workspace limit/i)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Release hold' })).toBeTruthy();
     open(/Change limit and see usage/);
-    fireEvent.change(screen.getByLabelText('Monthly limit (USD)'), { target: { value: '-10' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    fireEvent.change(within(spending).getByLabelText('Monthly limit (USD)'), { target: { value: '-10' } });
+    fireEvent.click(within(spending).getByRole('button', { name: 'Save changes' }));
 
-    expect(screen.getByText(/between 0 and 10,000 USD/i)).toBeTruthy();
+    expect(within(spending).getByText(/between 0 and 10,000 USD/i)).toBeTruthy();
     expect(screen.queryByText('connection_test')).toBeNull();
     expect(save).not.toHaveBeenCalled();
 });
@@ -348,4 +411,88 @@ test('AI-B02: Add provider is hidden once every supported provider is connected'
     );
 
     expect(screen.queryByRole('button', { name: 'Add provider' })).toBeNull();
+});
+
+test('AI-B15: semantic search shows consent summary, backfill cap, reapproval, pause, and clear controls', () => {
+    const base = makeOverview();
+    const save = show(
+        makeOverview({
+            destinations: {
+                ...base.destinations,
+                embedding: {
+                    configured: true,
+                    blocked_by_local_only: false,
+                    unusable_reason: null,
+                    provider: 'openrouter',
+                    model: 'openai/text-embedding-3-small',
+                    destination_kind: 'external',
+                    destination_label: 'openrouter.ai',
+                },
+            },
+            semantic_search: {
+                ...base.semantic_search,
+                estimated_backfill_micros: 200,
+            },
+        }),
+    );
+
+    expect(screen.getByText(/Eligible records \(32\)/)).toBeTruthy();
+    expect(screen.getByText(/Private voice captures, unapproved AI proposals, and trashed records/)).toBeTruthy();
+    expect(screen.getByText('$0.0002')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Approve & enable' }));
+    expect(visit).toHaveBeenCalledWith(
+        '/admin/ai/semantic-search',
+        expect.objectContaining({ method: 'put', data: { action: 'enable' } }),
+    );
+
+    fireEvent.change(screen.getByLabelText('Backfill spending cap (USD)'), { target: { value: '12' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(save).toHaveBeenCalledWith({ key: 'ai.semantic_backfill_budget_micros', value: 12_000_000 });
+
+    cleanup();
+    visit.mockReset();
+
+    show(
+        makeOverview({
+            destinations: {
+                ...base.destinations,
+                embedding: {
+                    configured: true,
+                    blocked_by_local_only: false,
+                    unusable_reason: null,
+                    provider: 'openrouter',
+                    model: 'openai/text-embedding-3-small',
+                    destination_kind: 'external',
+                    destination_label: 'openrouter.ai',
+                },
+            },
+            semantic_search: {
+                ...base.semantic_search,
+                enabled: true,
+                needs_reapproval: true,
+                approved_destination: 'https://api.openai.com/v1',
+            },
+        }),
+    );
+
+    expect(screen.getByText(/embedding destination changed since approval/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Renew approval' }));
+    expect(visit).toHaveBeenCalledWith(
+        '/admin/ai/semantic-search',
+        expect.objectContaining({ method: 'put', data: { action: 'enable' } }),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Pause indexing' }));
+    expect(visit).toHaveBeenCalledWith(
+        '/admin/ai/semantic-search',
+        expect.objectContaining({ method: 'put', data: { action: 'pause' } }),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear index' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear index' }));
+    expect(visit).toHaveBeenCalledWith(
+        '/admin/ai/semantic-search/index',
+        expect.objectContaining({ method: 'delete' }),
+    );
 });

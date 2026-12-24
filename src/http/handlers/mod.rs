@@ -65,6 +65,7 @@ pub mod ai_connections;
 pub mod ai_proposal_commits;
 pub mod ai_proposals;
 pub mod ai_run_reconciliations;
+pub mod ai_semantic_search;
 pub mod ai_settings;
 pub mod ai_status;
 pub mod ai_tests;

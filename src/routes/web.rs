@@ -5,10 +5,10 @@ use laravel::prelude::*;
 use crate::http::handlers::{
     account, account_connections, account_emails, account_other_sessions, account_passwords, account_preferences,
     account_sessions, admin_overview, ai_connections, ai_proposal_commits, ai_proposals, ai_run_reconciliations,
-    ai_settings, ai_status, ai_tests, audit_entries, backup_downloads, backups, connector_settings, exports, fonts,
-    google_settings, google_sign_ins, health, job_retries, jobs, mail_settings, mail_tests, note_settings,
-    oauth_consents, recovery, settings, sign_in_methods, task_settings, update_checks, update_statuses, updates,
-    user_password_resets, user_people, users, voice_capture_audio, voice_capture_plans, voice_capture_retries,
+    ai_semantic_search, ai_settings, ai_status, ai_tests, audit_entries, backup_downloads, backups, connector_settings,
+    exports, fonts, google_settings, google_sign_ins, health, job_retries, jobs, mail_settings, mail_tests,
+    note_settings, oauth_consents, recovery, settings, sign_in_methods, task_settings, update_checks, update_statuses,
+    updates, user_password_resets, user_people, users, voice_capture_audio, voice_capture_plans, voice_capture_retries,
     voice_captures, voice_inbox, voice_upload_chunks, voice_upload_commits, voice_upload_limits, voice_uploads,
     workspace_setup,
 };
@@ -246,6 +246,8 @@ pub fn routes(route: &mut Router) {
                 .post("/ai/models/{slot}/test", ai_tests::store)
                 .middleware(Throttle::per_minute(5).bucket("ai-test"));
             route.post("/ai/runs/{run}/reconcile", ai_run_reconciliations::store);
+            route.put("/ai/semantic-search", ai_semantic_search::update);
+            route.delete("/ai/semantic-search/index", ai_semantic_search::destroy);
             route.get("/mail", mail_settings::show);
             route.put("/mail", mail_settings::update);
             route.delete("/mail", mail_settings::destroy);
