@@ -39,6 +39,9 @@ type ResponseState = {
 
 const EMPTY: ResponseState = { hits: [], unavailable: [] };
 const RECENT_LIMIT = 5;
+const MIN_SEMANTIC_LENGTH = 3;
+const LEXICAL_DEBOUNCE_MS = 200;
+const SEMANTIC_DEBOUNCE_MS = 500;
 
 function recentKey(userKey: string) {
     return `enan.search.recent.${userKey}`;
@@ -93,10 +96,12 @@ function writeRecent(userKey: string | null, items: SearchHit[]) {
 
 export function SearchPaletteProvider({
     enabled,
+    semanticEnabled = false,
     userKey = null,
     children,
 }: {
     enabled: boolean;
+    semanticEnabled?: boolean;
     userKey?: string | null;
     children: ReactNode;
 }) {
@@ -174,7 +179,10 @@ export function SearchPaletteProvider({
         return () => window.removeEventListener('keydown', onKeyDown, true);
     }, [enabled, open, show, closePalette]);
 
-    // SEARCH-B09: debounce 200 ms and cancel superseded requests via AbortController.
+    // SEARCH-B09, SEARCH-B14: two-speed progressive search.
+    // Pass 1 (200 ms): instant keyword search.
+    // Pass 2 (500 ms, when semantic search is enabled and query >= 3 chars): hybrid semantic merge.
+    // Both passes cancel cleanly via AbortController on any new keystroke or close.
     useEffect(() => {
         if (!open || !enabled) {
             return;
@@ -187,36 +195,81 @@ export function SearchPaletteProvider({
             return;
         }
 
-        const controller = new AbortController();
+        const shouldEnhance = semanticEnabled && trimmed.length >= MIN_SEMANTIC_LENGTH;
+        const lexicalController = new AbortController();
+        const semanticController = new AbortController();
+        let lexicalDone = false;
+        let semanticDone = !shouldEnhance;
+        let semanticArrived = false;
+        const updatePending = () => setPending(!(lexicalDone && semanticDone));
+
         setPending(true);
 
-        const timer = setTimeout(() => {
-            fetch(`/search?q=${encodeURIComponent(trimmed)}`, {
+        const lexicalTimer = setTimeout(() => {
+            fetch(`/search?q=${encodeURIComponent(trimmed)}&mode=keyword`, {
                 headers: { Accept: 'application/json' },
-                signal: controller.signal,
+                signal: lexicalController.signal,
             })
                 .then((res) => (res.ok ? (res.json() as Promise<ResponseState>) : Promise.reject(new Error())))
                 .then((data) => {
-                    setResponse({
-                        hits: Array.isArray(data.hits) ? data.hits : [],
-                        unavailable: Array.isArray(data.unavailable) ? data.unavailable : [],
-                    });
-                    setPending(false);
+                    // Never overwrite a hybrid semantic response that already arrived.
+                    if (!semanticArrived) {
+                        setResponse({
+                            hits: Array.isArray(data.hits) ? data.hits : [],
+                            unavailable: Array.isArray(data.unavailable) ? data.unavailable : [],
+                        });
+                    }
+                    lexicalDone = true;
+                    updatePending();
                 })
                 .catch((error: unknown) => {
                     if (error instanceof DOMException && error.name === 'AbortError') {
                         return;
                     }
-                    setResponse(EMPTY);
-                    setPending(false);
+                    if (!semanticArrived) {
+                        setResponse(EMPTY);
+                    }
+                    lexicalDone = true;
+                    updatePending();
                 });
-        }, 200);
+        }, LEXICAL_DEBOUNCE_MS);
+
+        const semanticTimer = shouldEnhance
+            ? setTimeout(() => {
+                  fetch(`/search?q=${encodeURIComponent(trimmed)}&mode=hybrid`, {
+                      headers: { Accept: 'application/json' },
+                      signal: semanticController.signal,
+                  })
+                      .then((res) => (res.ok ? (res.json() as Promise<ResponseState>) : Promise.reject(new Error())))
+                      .then((data) => {
+                          semanticArrived = true;
+                          setResponse({
+                              hits: Array.isArray(data.hits) ? data.hits : [],
+                              unavailable: Array.isArray(data.unavailable) ? data.unavailable : [],
+                          });
+                          semanticDone = true;
+                          updatePending();
+                      })
+                      .catch((error: unknown) => {
+                          if (error instanceof DOMException && error.name === 'AbortError') {
+                              return;
+                          }
+                          // SEARCH-B14: keep lexical results intact if semantic enhancement fails.
+                          semanticDone = true;
+                          updatePending();
+                      });
+              }, SEMANTIC_DEBOUNCE_MS)
+            : null;
 
         return () => {
-            clearTimeout(timer);
-            controller.abort();
+            clearTimeout(lexicalTimer);
+            if (semanticTimer !== null) {
+                clearTimeout(semanticTimer);
+            }
+            lexicalController.abort();
+            semanticController.abort();
         };
-    }, [open, enabled, query]);
+    }, [open, enabled, semanticEnabled, query]);
 
     const openHit = useCallback(
         (hit: SearchHit) => {

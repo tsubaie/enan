@@ -60,8 +60,20 @@ or name.
   lexical `search_text` search until PostgreSQL is switched to `pgvector/pgvector:pg19`. Restoring a
   backup (`ADMIN-B78`) preserves `vector` when present and re-enables it whenever the target server
   provides it.
+- **SEARCH-B14** Hybrid semantic search & progressive palette (#187 Stage 4): when AI, semantic
+  search, `pgvector`, an approved embedding destination/model, and viewer AI access (`AI-B14`) are
+  active and the normalized query is at least 3 characters, `GET /search` embeds the query with a
+  pre-reserved `embedding_search` budget (`AI-B04`), 24-hour cache (settling `0` micros on hit),
+  and 2-second timeout. Each module runs exact cosine search against its companion table under the
+  same row-level visibility and `::live()` policies (aggregating `note_chunks` by `MIN(distance)`),
+  fuses top-15 lexical and semantic candidates via Reciprocal Rank Fusion while keeping exact prefix
+  hits (`rank: 0`) pinned first, and silently degrades to lexical search on disable, refusal, budget
+  exhaustion, or provider failure without marking any module unavailable. The `⌘K` palette sends
+  instant keyword search at 200 ms (`mode=keyword`), upgrades via `mode=hybrid` at 500 ms when
+  semantic search is active, cancels stale requests, and preserves the keyboard-selected row by
+  stable identity so pressing `Enter` never jumps onto a late-arriving hit.
 
 ## Endpoint
 
-`GET /search?q=<string>&limit=<1..20>` (authenticated, active user) →
+`GET /search?q=<string>&limit=<1..20>&mode=<hybrid|keyword|semantic>` (authenticated, active user) →
 `{ "hits": SearchHit[], "unavailable": string[] }`

@@ -6,7 +6,9 @@ use laravel::task;
 use crate::actions;
 use crate::models::{User, UserPolicy};
 use crate::support::locale::Locale;
-use crate::support::settings::{AI_ENABLED, ARABIC_NUMERALS, NAME, THEME, USER_NUMERALS, WALLPAPER};
+use crate::support::settings::{
+    AI_ENABLED, AI_SEMANTIC_SEARCH_ENABLED, ARABIC_NUMERALS, NAME, THEME, USER_NUMERALS, WALLPAPER,
+};
 
 pub struct HandleInertiaRequests;
 
@@ -65,6 +67,8 @@ impl inertia::Middleware for HandleInertiaRequests {
         };
 
         let ai_enabled = context::get_hidden::<bool>(AI_ENABLED).unwrap_or(false);
+        let semantic_search_enabled =
+            ai_enabled && context::get_hidden::<bool>(AI_SEMANTIC_SEARCH_ENABLED).unwrap_or(false);
 
         Ok(props! {
             // ADMIN-B07: the workspace's name is a setting once an administrator saved one.
@@ -80,6 +84,8 @@ impl inertia::Middleware for HandleInertiaRequests {
             wallpaper => setting(WALLPAPER, "jade"),
             // AI-B01: off by default; member-facing AI UI stays hidden while false.
             ai_enabled => ai_enabled,
+            // AI-B15, SEARCH-B14: progressive semantic palette runs only when both AI and semantic search are on.
+            semantic_search_enabled => semantic_search_enabled,
             numerals => numerals,
             locale => locale.code(),
             dir => locale.dir(),

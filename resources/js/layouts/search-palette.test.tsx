@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import { renderWithMessages } from '@/testing/render';
@@ -53,5 +53,77 @@ describe('SearchPaletteProvider', () => {
 
         await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
         await waitFor(() => expect(document.activeElement).toBe(launcher));
+    });
+
+    it('SEARCH-B14: fires instant keyword search at 200ms and progressive hybrid search at 500ms when semantic search is enabled', async () => {
+        vi.useFakeTimers();
+        const fetchMock = vi.fn((url: string) =>
+            Promise.resolve({
+                ok: true,
+                json: () =>
+                    Promise.resolve({
+                        hits: url.includes('mode=hybrid')
+                            ? [
+                                  {
+                                      module: 'tasks',
+                                      id: '11111111-1111-1111-1111-111111111111',
+                                      title: 'Keyword hit',
+                                      subtitle: null,
+                                      href: '/tasks?panel=11111111-1111-1111-1111-111111111111',
+                                      rank: 0,
+                                  },
+                                  {
+                                      module: 'notes',
+                                      id: '22222222-2222-2222-2222-222222222222',
+                                      title: 'Semantic meaning hit',
+                                      subtitle: null,
+                                      href: '/notes?panel=22222222-2222-2222-2222-222222222222',
+                                      rank: 1,
+                                  },
+                              ]
+                            : [
+                                  {
+                                      module: 'tasks',
+                                      id: '11111111-1111-1111-1111-111111111111',
+                                      title: 'Keyword hit',
+                                      subtitle: null,
+                                      href: '/tasks?panel=11111111-1111-1111-1111-111111111111',
+                                      rank: 0,
+                                  },
+                              ],
+                        unavailable: [],
+                    }),
+            }),
+        );
+        vi.stubGlobal('fetch', fetchMock);
+
+        try {
+            renderWithMessages(
+                <SearchPaletteProvider enabled={true} semanticEnabled={true}>
+                    <Launcher />
+                </SearchPaletteProvider>,
+            );
+
+            fireEvent.click(screen.getByRole('button', { name: 'Open search' }));
+            const input = screen.getByRole('searchbox');
+            fireEvent.change(input, { target: { value: 'budget' } });
+
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(210);
+            });
+            expect(fetchMock).toHaveBeenCalledTimes(1);
+            expect(fetchMock.mock.calls[0]?.[0]).toBe('/search?q=budget&mode=keyword');
+            expect(screen.getByText('Keyword hit')).toBeTruthy();
+
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(310);
+            });
+            expect(fetchMock).toHaveBeenCalledTimes(2);
+            expect(fetchMock.mock.calls[1]?.[0]).toBe('/search?q=budget&mode=hybrid');
+            expect(screen.getByText('Semantic meaning hit')).toBeTruthy();
+        } finally {
+            vi.unstubAllGlobals();
+            vi.useRealTimers();
+        }
     });
 });

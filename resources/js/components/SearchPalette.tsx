@@ -116,10 +116,38 @@ export function SearchPalette({
         () => (showingRecent ? recent : groups.flatMap(([, items]) => items)),
         [showingRecent, recent, groups],
     );
-    const totalRows = (hasScopeRow ? 1 : 0) + orderedHits.length;
+    const rowKeys = useMemo(() => {
+        const keys = orderedHits.map((hit) => `${hit.module}:${hit.id}`);
+        return hasScopeRow ? ['scope', ...keys] : keys;
+    }, [hasScopeRow, orderedHits]);
+    const totalRows = rowKeys.length;
 
-    const [active, setActive] = useState(0);
-    const clampedActive = totalRows === 0 ? -1 : Math.min(active, totalRows - 1);
+    // SEARCH-B14: track selection by stable row key so late-arriving semantic hits never shift
+    // the keyboard-highlighted row out from under Enter.
+    const [selection, setSelection] = useState<{ query: string; key: string | null }>({ query: trimmed, key: null });
+    const lastActiveRef = useRef<{ query: string; key: string | null }>({ query: trimmed, key: null });
+
+    const preferredKey = !open
+        ? null
+        : selection.query === trimmed && selection.key !== null
+          ? selection.key
+          : lastActiveRef.current.query === trimmed
+            ? lastActiveRef.current.key
+            : null;
+    const matchedIndex = preferredKey !== null ? rowKeys.indexOf(preferredKey) : -1;
+    const clampedActive = totalRows === 0 ? -1 : matchedIndex >= 0 ? matchedIndex : 0;
+
+    useEffect(() => {
+        if (!open) {
+            setSelection({ query: '', key: null });
+            lastActiveRef.current = { query: '', key: null };
+            return;
+        }
+        lastActiveRef.current = {
+            query: trimmed,
+            key: clampedActive >= 0 ? (rowKeys[clampedActive] ?? null) : null,
+        };
+    }, [open, trimmed, clampedActive, rowKeys]);
 
     // Keep the keyboard-selected row scrolled into view inside the results container.
     useEffect(() => {
@@ -130,15 +158,22 @@ export function SearchPalette({
         row?.scrollIntoView?.({ block: 'nearest' });
     }, [clampedActive]);
 
+    function selectIndex(index: number) {
+        setSelection({ query: trimmed, key: rowKeys[index] ?? null });
+    }
+
     function handleOpenChange(next: boolean) {
         if (!next) {
-            setActive(0);
+            setSelection({ query: '', key: null });
+            lastActiveRef.current = { query: '', key: null };
         }
         onOpenChange(next);
     }
 
     function handleQuery(next: string) {
-        setActive(0);
+        const nextTrimmed = next.trim();
+        setSelection({ query: nextTrimmed, key: null });
+        lastActiveRef.current = { query: nextTrimmed, key: null };
         onQueryChange(next);
     }
 
@@ -153,10 +188,10 @@ export function SearchPalette({
         }
         if (event.key === 'ArrowDown') {
             event.preventDefault();
-            setActive((prev) => (prev + 1) % totalRows);
+            selectIndex((clampedActive + 1) % totalRows);
         } else if (event.key === 'ArrowUp') {
             event.preventDefault();
-            setActive((prev) => (prev - 1 + totalRows) % totalRows);
+            selectIndex((clampedActive - 1 + totalRows) % totalRows);
         } else if (event.key === 'Enter' && clampedActive >= 0) {
             event.preventDefault();
             if (hasScopeRow && clampedActive === 0) {
@@ -260,7 +295,7 @@ export function SearchPalette({
                                 'spotlight-hit mb-1.5 h-auto w-full justify-start gap-3 rounded-xl border-0 px-2.5 py-2 text-start font-normal transition-colors focus-visible:ring-0',
                                 clampedActive === 0 && 'bg-muted/80 text-text',
                             )}
-                            onMouseEnter={() => setActive(0)}
+                            onMouseEnter={() => selectIndex(0)}
                             onClick={onScope}
                         >
                             <span
@@ -324,7 +359,7 @@ export function SearchPalette({
                                         query=""
                                         index={index}
                                         selected={clampedActive === index}
-                                        onSelect={() => setActive(index)}
+                                        onSelect={() => selectIndex(index)}
                                         onOpen={() => onOpenHit(hit)}
                                     />
                                 );
@@ -387,7 +422,7 @@ export function SearchPalette({
                                             query={trimmed}
                                             index={index}
                                             selected={clampedActive === index}
-                                            onSelect={() => setActive(index)}
+                                            onSelect={() => selectIndex(index)}
                                             onOpen={() => onOpenHit(hit)}
                                         />
                                     );

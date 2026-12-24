@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import { renderWithMessages } from '@/testing/render';
@@ -149,5 +150,52 @@ describe('SearchPalette', () => {
         expect(screen.getByText('Budget review')).toBeTruthy();
         fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
         expect(onClearRecent).toHaveBeenCalledTimes(1);
+    });
+
+    it('SEARCH-B14: preserves the keyboard-selected row when late semantic hits insert above it', () => {
+        const onOpenHit = vi.fn();
+        const semanticHit: SearchHit = {
+            module: 'tasks',
+            id: '33333333-3333-3333-3333-333333333333',
+            title: 'Capital allocation plan',
+            subtitle: null,
+            href: '/tasks?panel=33333333-3333-3333-3333-333333333333',
+            rank: 1,
+        };
+
+        let mergeSemantic: () => void = () => {};
+        function Harness() {
+            const [hits, setHits] = useState<SearchHit[]>([taskHit, noteHit]);
+            mergeSemantic = () => setHits([semanticHit, taskHit, noteHit]);
+            return (
+                <SearchPalette
+                    open={true}
+                    query="budget"
+                    pending={false}
+                    hits={hits}
+                    unavailable={[]}
+                    scope={null}
+                    onOpenChange={() => {}}
+                    onQueryChange={() => {}}
+                    onOpenHit={onOpenHit}
+                    onScope={() => {}}
+                />
+            );
+        }
+
+        renderWithMessages(<Harness />);
+
+        const input = screen.getByRole('searchbox');
+        // Move selection to noteHit (index 1).
+        fireEvent.keyDown(input, { key: 'ArrowDown' });
+
+        // Late semantic response inserts semanticHit at index 0, shifting noteHit to index 2.
+        act(() => {
+            mergeSemantic();
+        });
+
+        // Pressing Enter must still open noteHit, not the shifted index-1 row.
+        fireEvent.keyDown(input, { key: 'Enter' });
+        expect(onOpenHit).toHaveBeenCalledWith(noteHit);
     });
 });
