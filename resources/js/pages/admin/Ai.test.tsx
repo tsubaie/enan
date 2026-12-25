@@ -203,6 +203,8 @@ function makeOverview(overrides: Partial<AiOverview> = {}): AiOverview {
             },
         },
         semantic_search: {
+            refinement_enabled: false,
+            refinement_target: null,
             pgvector_enabled: true,
             enabled: false,
             paused: false,
@@ -612,4 +614,20 @@ test('AI-B15: semantic search shows consent summary, backfill cap, reapproval, p
     expect(screen.queryByRole('progressbar', { name: 'Indexing progress' })).toBeNull();
     expect(screen.getByText('Up to date')).toBeTruthy();
     expect(screen.getByText(/32\/32/)).toBeTruthy();
+});
+
+test('AI-B16: translation and ranking require approval for the displayed text model', () => {
+    const base = makeOverview();
+    show(
+        makeOverview({
+            semantic_search: { ...base.semantic_search, enabled: true, refinement_target: 'approved-target' },
+        }),
+        makeSettings({ 'ai.enabled': true }),
+    );
+    expect(screen.getByText(/Each search can add two paid text requests/).textContent).toContain('openrouter.ai');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Translate and rank search results' }));
+    expect(visit).toHaveBeenCalledWith(
+        '/admin/ai/semantic-search',
+        expect.objectContaining({ method: 'put', data: { action: 'refine', target: 'approved-target' } }),
+    );
 });

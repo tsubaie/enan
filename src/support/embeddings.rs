@@ -9,8 +9,17 @@ use crate::support::markdown::plain_text;
 
 /// Bump whenever canonical text rendering changes so queries never mix incompatible encodings.
 pub const RENDERER_VERSION: u32 = 1;
-/// Bump whenever note chunk boundaries or overlap rules change.
-pub const CHUNKER_VERSION: u32 = 1;
+// Preserve existing single-vector profiles when only the paragraph boundaries change.
+const ORIGINAL_CHUNKER_SUFFIX: &str = "|c1";
+pub const CHUNKER_VERSION: u32 = 2;
+
+pub fn note_profile(profile: &str) -> String {
+    format!(
+        "{}|c{CHUNKER_VERSION}",
+        profile.strip_suffix(ORIGINAL_CHUNKER_SUFFIX).unwrap_or(profile)
+    )
+}
+
 /// Target chunk length in Unicode scalar values (~400-600 bilingual tokens).
 pub const NOTE_CHUNK_TARGET_CHARS: usize = 1_600;
 /// Overlap between adjacent chunks in Unicode scalar values so boundary sentences stay intact.
@@ -102,13 +111,12 @@ pub fn embedding_profile(provider: AiProviderKind, model: &str) -> String {
     };
 
     format!(
-        "{}|{}|d{}|{}|r{}|c{}",
+        "{}|{}|d{}|{}|r{}{ORIGINAL_CHUNKER_SUFFIX}",
         provider.as_str(),
         model.trim(),
         EMBEDDING_DIMENSIONS,
         hint_mode,
-        RENDERER_VERSION,
-        CHUNKER_VERSION
+        RENDERER_VERSION
     )
 }
 
@@ -286,7 +294,20 @@ fn render_note_chunks_with_limits(
         };
     }
 
-    let spans = chunk_char_spans(raw_content, target_chars, overlap_chars, MAX_CHUNKS_PER_NOTE);
+    let mut spans = Vec::new();
+    let mut offset = 0;
+    for paragraph in raw_content.split_inclusive("\n\n") {
+        let count = paragraph.chars().count();
+        for (start, end, slice) in chunk_char_spans(paragraph, target_chars, overlap_chars, MAX_CHUNKS_PER_NOTE) {
+            spans.push((offset + start, offset + end, slice));
+        }
+        offset += count;
+        if spans.len() > MAX_CHUNKS_PER_NOTE {
+            // Pack unusually fragmented documents into larger windows to preserve the tail.
+            spans = chunk_char_spans(raw_content, target_chars, overlap_chars, MAX_CHUNKS_PER_NOTE);
+            break;
+        }
+    }
     let mut chunks = Vec::with_capacity(spans.len());
 
     for (idx, (char_start, char_end, slice)) in spans.into_iter().enumerate() {
@@ -423,6 +444,21 @@ mod tests {
         assert!(rendered.contains("Known as: Nadia"));
         assert!(rendered.contains("Role: CFO"));
         assert!(rendered.contains("Organization: Acme Corp"));
+    }
+
+    #[test]
+    fn search_b18_short_paragraphs_keep_independent_unicode_source_spans() {
+        let body = "ميزانية السنة القادمة\n\nInfrastructure renewal";
+        let rendered = render_note_chunks("Minutes", &[], Some(body), &[]);
+        assert_eq!(rendered.chunks.len(), 2);
+        let second = &rendered.chunks[1];
+        assert!(second.text.contains("Infrastructure renewal"));
+        assert!(!second.text.contains("ميزانية"));
+        assert_eq!(
+            body.chars().skip(second.char_start as usize).collect::<String>(),
+            "Infrastructure renewal"
+        );
+        assert_eq!(second.char_end as usize, body.chars().count());
     }
 
     #[test]

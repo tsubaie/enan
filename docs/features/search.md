@@ -8,7 +8,7 @@ knows the module. Global search answers "where is this" and opens the record dir
 
 ## Data model
 
-No new tables or migrations. Global search queries the normalized `search_text` column each
+Keyword search queries the normalized `search_text` column each
 searchable table already maintains on insert and update:
 
 | Module | Column | Covers |
@@ -17,6 +17,7 @@ searchable table already maintains on insert and update:
 | Notes | `notes.search_text` | title, content, tags (plus live participant names) |
 | People | `people.search_text` | full name, display name, organization, role title, email |
 | Committees | `committees.search_text` | name, description, ownership |
+| Decisions | `committee_decisions.search_text` | reference, title, rationale |
 | KPIs | `kpis.search_text` | name, category, notes |
 
 Every `search_text` value is stored as `normalize(name) + '\n' + normalize(rest…)` via
@@ -60,8 +61,81 @@ or name.
   lexical `search_text` search until PostgreSQL is switched to `pgvector/pgvector:pg19`. Restoring a
   backup (`ADMIN-B78`) preserves `vector` when present and re-enables it whenever the target server
   provides it.
+- **SEARCH-B14** Hybrid semantic search & progressive palette (#187 Stage 4): when AI, semantic
+  search, `pgvector`, an approved embedding destination/model, and viewer AI access (`AI-B14`) are
+  active and the normalized query is at least 3 characters, `GET /search` embeds the query with a
+  pre-reserved `embedding_search` budget (`AI-B04`), 24-hour cache (settling `0` micros on hit),
+  and 2-second timeout. Each module runs exact cosine search against its companion table under the
+  same row-level visibility and `::live()` policies (aggregating `note_chunks` by `MIN(distance)`),
+  fuses top-15 lexical and semantic candidates via Reciprocal Rank Fusion while keeping exact prefix
+  hits (`rank: 0`) pinned first, and silently degrades to lexical search on disable, refusal, budget
+  exhaustion, or provider failure without marking any module unavailable. The `⌘K` palette sends
+  instant keyword search at 200 ms (`mode=keyword`), upgrades via `mode=hybrid` at 500 ms when
+  semantic search is active, cancels stale requests, and preserves the keyboard-selected row by
+  stable identity so pressing `Enter` never jumps onto a late-arriving hit.
+
+- **SEARCH-B15** Without text reranking, hybrid and semantic searches keep at most five semantic-only suggestions across
+  the workspace, selected before module fusion. Suggestions must clear
+  the provider’s retrieval floor by at least 0.02 and fall within 0.10 of the best visible similarity.
+  No suggestions are required. Keyword candidates remain eligible regardless of similarity and
+  do not count against the five suggestions. Within the same 0.10 band, semantic evidence can
+  still boost those keyword candidates through rank fusion. Existing module and response limits apply.
+
+- **SEARCH-B16** Among eligible semantic-only suggestions, take the strongest candidate from
+  each module first, then fill any remaining slots by similarity across all modules. No module
+  gets a slot for a candidate below the relevance cutoffs. Within a module, identical titles with
+  identical cosine distance occupy one suggestion slot. Keyword matches remain separate. This
+  selection uses the same rules for all queries and languages.
+
+- **SEARCH-B17** After separate text approval (AI-B16), hybrid search can expand a query with
+  up to two Arabic or English translations. Search them as normalized literal phrases through
+  the existing permission checks. Combine translated results with the nearest visible vector
+  candidates, including candidates below the ordinary similarity cutoff. The primary text model
+  may choose only indices from this bounded list. Keep direct matches first. An empty selection
+  means no related results. A timeout, refused budget, invalid index or malformed response falls
+  back to standard hybrid ranking. Keyword and semantic-only modes never call a text model.
+- **SEARCH-B18** Index separate blank-line paragraphs with Unicode character offsets. Long
+  paragraphs use overlapping windows. If a note needs more than 64 chunks, pack it using the
+  existing bounded windows. Existing notes on the same model stay searchable as the scheduled
+  reconciliation job replaces their chunks atomically. Only the note profile changes. The UI
+  shows plain-text excerpts from the current record near a literal match or from its nearest
+  note chunk. Excerpts never become part of browser search history.
+- **SEARCH-B19** Keep the keyword and hybrid passes at 200 and 500 ms. Display the first three
+  related results after direct matches. Expand and collapse remaining results locally without
+  another provider request. Arrow keys and Enter follow visible rows. Ignore obsolete replies
+  after a changed query or a closed palette.
+
+- **SEARCH-B20** Sample tasks index the actual title and description at creation. The repair
+  migration recalculates stale task search text with the same normalization as ordinary edits,
+  leaving record contents, revisions and timestamps unchanged.
+- **SEARCH-B21** In the embedding fallback, when at least one match clears the usual margin, allow
+  the strongest title in the other script (Arabic or Latin) to use one of the five suggestion slots.
+  It must meet the provider floor and remain within 0.10 of the best visible similarity. If it
+  would be collapsed, bring it into the first three related rows. Mixed-script and numeric queries
+  skip this preference. Direct keyword matches and text-model ranking are unchanged.
+
+## Evaluating relevance
+
+Run `cargo test --test suite search::` for repeatable permission, translation, ranking, failure,
+and excerpt checks. These use scripted provider responses. To evaluate model quality, use an
+isolated workspace with approved providers and only the synthetic records below. Include
+unrelated tasks such as “Prepare slides” and “Book a room”, and two tasks with the same title.
+Allow indexing to finish. Compare keyword, standard hybrid and text-ranked hybrid on the same
+records, recording which expected results appear in the first three positions, unrelated hits,
+time to direct and final results, and the change in AI usage.
+
+| Query | Indexed example | Expected outcome |
+|---|---|---|
+| contract renewal | Note paragraph “ناقشنا تجديد العقود قبل نهاية الشهر” | Note with the matching paragraph |
+| التدريب | Task “Staff training schedule” | Task |
+| performance | Note paragraph “أداء الأجهزة العامة للربع الثالث” | Note, no unrelated preparation tasks |
+| center | Note paragraph “استراتيجية المركز ومراجعتها” | Note |
+| allocation | KPI “Budget allocation” | Direct hit stays visible |
+| RES-2026-04 | Decision with this reference code | Exact match first in its module |
+| oceanography | No corresponding record | Empty results |
+| training, restricted member | Another member’s private note “Confidential training material” | Private note absent from the prompt and results |
 
 ## Endpoint
 
-`GET /search?q=<string>&limit=<1..20>` (authenticated, active user) →
+`GET /search?q=<string>&limit=<1..20>&mode=<hybrid|keyword|semantic>` (authenticated, active user) →
 `{ "hits": SearchHit[], "unavailable": string[] }`

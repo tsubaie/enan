@@ -109,7 +109,7 @@ export function ShellTitle({ children, after }: { children: ReactNode; after?: R
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
-    const { locale, dir, messages, numerals, user, ai_enabled } = usePage<SharedProps>().props;
+    const { locale, dir, messages, numerals, user, ai_enabled, semantic_search_enabled } = usePage<SharedProps>().props;
 
     const [title, setTitle] = useState<HTMLElement | null>(null);
     const pagePoll = useRef<PollExtras | null>(null);
@@ -119,7 +119,11 @@ export function AppShell({ children }: { children: ReactNode }) {
 
     return (
         <IntlProvider locale={intlLocale(locale, numerals)} messages={messages} timeZone="UTC">
-            <SearchPaletteProvider enabled={user !== null} userKey={user?.email ?? null}>
+            <SearchPaletteProvider
+                enabled={user !== null}
+                semanticEnabled={ai_enabled === true && semantic_search_enabled === true}
+                userKey={user?.email ?? null}
+            >
                 <VoiceCaptureProvider
                     enabled={user !== null && ai_enabled === true}
                     userKey={user?.id ?? user?.email ?? null}

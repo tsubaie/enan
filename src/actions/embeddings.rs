@@ -14,7 +14,7 @@ use crate::ai::capabilities::{self, EMBEDDING_DIMENSIONS};
 use crate::ai::providers::{self, ResolvedAttempt};
 use crate::models::{AiRun, AiSlot, Committee, CommitteeDecision, Kpi, Note, Person, Task};
 use crate::support::embeddings::{
-    self, EmbeddingEntity, NoteChunkDraft, embedding_profile, estimate_worst_case_tokens, sha256_hex,
+    self, EmbeddingEntity, NoteChunkDraft, embedding_profile, estimate_worst_case_tokens, note_profile, sha256_hex,
 };
 use crate::support::pgvector;
 
@@ -213,6 +213,7 @@ pub async fn active_indexing_target() -> laravel::Result<Option<ActiveEmbeddingT
 
 /// Count live eligible records that currently hold an embedding for `profile` across all six modules.
 pub async fn count_indexed_records(profile: &str) -> laravel::Result<u64> {
+    let notes_profile = note_profile(profile);
     let conn = db::default_connection()?;
     if !pgvector::embedding_tables_ready_on(&conn).await? {
         return Ok(0);
@@ -230,7 +231,7 @@ pub async fn count_indexed_records(profile: &str) -> laravel::Result<u64> {
             "SELECT COUNT(DISTINCT nc.note_id)::BIGINT
              FROM note_chunks nc
              INNER JOIN notes n ON n.id = nc.note_id AND n.deleted_at IS NULL
-             WHERE nc.embedding_profile = {profile}"
+             WHERE nc.embedding_profile = {notes_profile}"
         )
         .scalar::<i64>(),
         db::query!(
@@ -964,6 +965,7 @@ async fn persist_if_fresh(
                     .delete()
                     .await?;
 
+                let notes_profile = note_profile(profile);
                 let rows: Vec<_> = chunks
                     .iter()
                     .zip(vectors)
@@ -975,7 +977,7 @@ async fn persist_if_fresh(
                             char_start: chunk.char_start,
                             char_end: chunk.char_end,
                             content_hash: content_hash.as_str(),
-                            embedding_profile: profile,
+                            embedding_profile: notes_profile.as_str(),
                             embedding: vector,
                             embedded_at: now.clone(),
                         }
@@ -1178,6 +1180,7 @@ async fn purge_trashed_embeddings() -> laravel::Result<u64> {
 /// Checks presence (`IS NULL` / `NOT EXISTS`) rather than `source_revision` so non-indexed edits
 /// (task status, priority, due date) can never starve backfill.
 async fn collect_unindexed_candidates(profile: &str, limit: usize) -> laravel::Result<Vec<(EmbeddingEntity, Uuid)>> {
+    let notes_profile = note_profile(profile);
     let mut out = Vec::with_capacity(limit);
 
     for entity in EmbeddingEntity::ALL {
@@ -1206,7 +1209,7 @@ async fn collect_unindexed_candidates(profile: &str, limit: usize) -> laravel::R
                      WHERE n.deleted_at IS NULL
                        AND NOT EXISTS (
                            SELECT 1 FROM note_chunks nc
-                           WHERE nc.note_id = n.id AND nc.embedding_profile = {profile}
+                           WHERE nc.note_id = n.id AND nc.embedding_profile = {notes_profile}
                        )
                      ORDER BY n.updated_at DESC
                      LIMIT {remaining}"
@@ -1279,6 +1282,7 @@ async fn collect_unindexed_candidates(profile: &str, limit: usize) -> laravel::R
 /// Covers the entire database in 3 SQL queries (zero blind spots, zero N+1 full-table scans),
 /// and refreshes `embedded_at` when a parent changed an unrelated field so the hash still matches.
 async fn find_stale_linked_records(profile: &str, limit: usize) -> laravel::Result<Vec<(EmbeddingEntity, Uuid)>> {
+    let notes_profile = note_profile(profile);
     let mut out = Vec::new();
     let now: Timestamp = laravel::now().into();
     let limit_i64 = i64::try_from(limit).unwrap_or(0);
@@ -1320,7 +1324,7 @@ async fn find_stale_linked_records(profile: &str, limit: usize) -> laravel::Resu
                  INNER JOIN notes n ON n.id = nc.note_id AND n.deleted_at IS NULL
                  INNER JOIN note_person np ON np.note_id = n.id
                  INNER JOIN people p ON p.id = np.person_id
-                 WHERE nc.embedding_profile = {profile}
+                 WHERE nc.embedding_profile = {notes_profile}
                    AND p.updated_at > nc.embedded_at
                  ORDER BY nc.note_id, nc.chunk_index ASC
                  LIMIT {limit_i64}"
@@ -1399,7 +1403,14 @@ async fn is_up_to_date(entity: EmbeddingEntity, id: Uuid, profile: &str, content
         }
     };
 
-    Ok(existing.is_some_and(|row| row.embedding_profile == profile && row.content_hash == content_hash))
+    Ok(existing.is_some_and(|row| {
+        let current = if entity == EmbeddingEntity::Note {
+            row.embedding_profile == note_profile(profile)
+        } else {
+            row.embedding_profile == profile
+        };
+        current && row.content_hash == content_hash
+    }))
 }
 
 async fn load_and_render(entity: EmbeddingEntity, id: Uuid) -> laravel::Result<Option<RenderedPayload>> {

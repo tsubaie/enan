@@ -119,7 +119,10 @@ pub async fn update(actor: &User, key: &str, value: &Value) -> laravel::Result<R
     // AI-B15: semantic search activation and destination approval must go through the consent endpoint.
     if matches!(
         key,
-        "ai.semantic_search_enabled" | "ai.semantic_indexing_paused" | "ai.semantic_approved_destination"
+        "ai.semantic_search_enabled"
+            | "ai.semantic_indexing_paused"
+            | "ai.semantic_approved_destination"
+            | "ai.search_text_approval"
     ) {
         return Ok(Err("semantic_consent_required"));
     }

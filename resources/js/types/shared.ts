@@ -13,6 +13,8 @@ export type SharedProps = {
     wallpaper: string;
     /** AI-B01: workspace AI master toggle; member AI/voice UI stays hidden while false. */
     ai_enabled?: boolean;
+    /** AI-B15, SEARCH-B14: true when both AI and semantic search are active for this member. */
+    semantic_search_enabled?: boolean;
     /** ADMIN-B07 / ACCT-B04: whether numbers render as Western (123) or Arabic-Indic (١٢٣). */
     numerals?: 'western' | 'arabic';
     locale: Language;

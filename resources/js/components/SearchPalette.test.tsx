@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import { renderWithMessages } from '@/testing/render';
@@ -150,4 +151,87 @@ describe('SearchPalette', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
         expect(onClearRecent).toHaveBeenCalledTimes(1);
     });
+
+    it('SEARCH-B14: preserves the keyboard-selected row when late semantic hits insert above it', () => {
+        const onOpenHit = vi.fn();
+        const semanticHit: SearchHit = {
+            module: 'tasks',
+            id: '33333333-3333-3333-3333-333333333333',
+            title: 'Capital allocation plan',
+            subtitle: null,
+            href: '/tasks?panel=33333333-3333-3333-3333-333333333333',
+            rank: 1,
+        };
+
+        let mergeSemantic: () => void = () => {};
+        function Harness() {
+            const [hits, setHits] = useState<SearchHit[]>([taskHit, noteHit]);
+            mergeSemantic = () => setHits([semanticHit, taskHit, noteHit]);
+            return (
+                <SearchPalette
+                    open={true}
+                    query="budget"
+                    pending={false}
+                    hits={hits}
+                    unavailable={[]}
+                    scope={null}
+                    onOpenChange={() => {}}
+                    onQueryChange={() => {}}
+                    onOpenHit={onOpenHit}
+                    onScope={() => {}}
+                />
+            );
+        }
+
+        renderWithMessages(<Harness />);
+
+        const input = screen.getByRole('searchbox');
+        // Move selection to noteHit (index 1).
+        fireEvent.keyDown(input, { key: 'ArrowDown' });
+
+        // Late semantic response inserts semanticHit at index 0, shifting noteHit to index 2.
+        act(() => {
+            mergeSemantic();
+        });
+
+        // Pressing Enter must still open noteHit, not the shifted index-1 row.
+        fireEvent.keyDown(input, { key: 'Enter' });
+        expect(onOpenHit).toHaveBeenCalledWith(noteHit);
+    });
+});
+
+it('SEARCH-B19: keeps direct results visible and expands related excerpts for keyboard navigation', () => {
+    const openHit = vi.fn();
+    const related = Array.from({ length: 4 }, (_, i) => ({
+        ...noteHit,
+        id: String(i),
+        title: 'Minutes ' + i,
+        excerpt: 'Translated passage ' + i,
+        related: true,
+    }));
+    renderWithMessages(
+        <SearchPalette
+            open
+            query="renewal"
+            pending={false}
+            hits={[taskHit, ...related]}
+            unavailable={[]}
+            scope={null}
+            onOpenChange={vi.fn()}
+            onQueryChange={vi.fn()}
+            onOpenHit={openHit}
+            onScope={vi.fn()}
+        />,
+    );
+    expect(screen.getByText('Related results')).toBeTruthy();
+    expect(screen.getByText('Translated passage 0')).toBeTruthy();
+    expect(screen.queryByText('Translated passage 3')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show more (1)' }));
+    expect(screen.getByText('Translated passage 3')).toBeTruthy();
+    const input = screen.getByRole('searchbox');
+    fireEvent.keyDown(input, { key: 'ArrowUp' });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(openHit).toHaveBeenCalledWith(related[3]);
+    fireEvent.click(screen.getByRole('button', { name: 'Show fewer' }));
+    expect(screen.queryByText('Translated passage 3')).toBeNull();
 });
