@@ -1,23 +1,29 @@
+use app::actions::ai_settings::{self, SemanticSearchAction};
 use app::actions::proposals::{
     self, CommitInput, CommitItem, CreateNoteProposalPayload, DraftProposal, TaskProposalPayload,
 };
+use app::actions::search;
 use app::actions::settings as settings_actions;
-use app::ai::agents::{NotePlanOutput, NotePlannerAgent, PlannedDecision, PlannedPriority, PlannedTag, PlannedTask};
+use app::ai::agents::{
+    NotePlanMode, NotePlanOutput, NotePlannerAgent, PlannedDecision, PlannedPriority, PlannedTag, PlannedTask,
+};
 use app::events::TaskAssigned;
 use app::http::handlers::{
     ai_connections, ai_proposal_commits, ai_proposals, ai_settings as admin_ai_handler, note_ai_proposals,
 };
 use app::models::{
-    AiProposal, AiRun, AuditEntry, Committee, CommitteeDecision, CommitteeStatus, Note, Person, ProposalKind,
-    ProposalStatus, Task, User,
+    AccessScope, AiProposal, AiRun, AuditEntry, Committee, CommitteeDecision, CommitteeStatus, Note, Person,
+    ProposalKind, ProposalStatus, Task, User,
 };
-use laravel::ai::Agent;
-use laravel::db::Json;
+use laravel::ai::{self, Agent};
+use laravel::db::{self, Json, Vector, values};
 use laravel::event;
 use laravel::http::client;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::json;
+
+use crate::search::{basis_vec, enable_semantic_search};
 
 async fn configure_ai_text(app: &Application, admin: &User) -> laravel::Result<()> {
     let _lists = client::fake();
@@ -874,6 +880,333 @@ async fn ai_b07_b08_enforces_five_tag_cap_archived_committee_notes_and_parent_be
         .await?
         .expect("child task created");
     assert_eq!(created_child.source_note_id, Some(created_note.id));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn ai_b17_semantic_tools_and_note_proposal_duplicate_warnings_enforce_visibility_and_allow_override(
+    app: Application,
+) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    configure_ai_text(&app, &admin).await?;
+    let profile = enable_semantic_search(&admin).await?;
+
+    let member = create!(User::factory() {
+        access_scope: AccessScope::Own,
+    })
+    .await?;
+    let now = laravel::time::Timestamp::from(laravel::now());
+    let hash = "d".repeat(64);
+    let match_vec = Vector::from(basis_vec(0));
+
+    let committee = create!(Committee::factory().named("Finance Committee") {
+        created_by: member.id,
+        updated_by: member.id,
+    })
+    .await?;
+    let hidden_committee = create!(Committee::factory().named("Secret Executive Board") {
+        created_by: admin.id,
+        updated_by: admin.id,
+    })
+    .await?;
+
+    let note = create!(Note::factory().titled("Q4 Planning").written("Review quarterly budget and approve Q4 spending cap.").of_committee(&committee) {
+        created_by: member.id,
+        updated_by: member.id,
+    })
+    .await?;
+    let related_note = create!(Note::factory().titled("Prior Q3 Budget Notes").written("Quarterly budget baseline and reserve notes.") {
+        created_by: member.id,
+        updated_by: member.id,
+    })
+    .await?;
+    let hidden_note =
+        create!(Note::factory().titled("Confidential Board Budget").written("Private executive budget.") {
+            created_by: admin.id,
+            updated_by: admin.id,
+        })
+        .await?;
+
+    let existing_task = create!(Task::factory().titled("مراجعة الميزانية الربعية") {
+        created_by: member.id,
+        updated_by: member.id,
+    })
+    .await?;
+    let hidden_task = create!(Task::factory().titled("Confidential quarterly budget review") {
+        created_by: admin.id,
+        updated_by: admin.id,
+    })
+    .await?;
+    let trashed_task = create!(Task::factory().titled("Deleted quarterly budget task").trashed() {
+        created_by: member.id,
+        updated_by: member.id,
+    })
+    .await?;
+
+    let existing_decision = create!(CommitteeDecision {
+        committee_id: committee.id,
+        reference_code: "FIN-2026-01",
+        title: "اعتماد سقف إنفاق الربع الرابع",
+        decision_date: note.note_date,
+        search_text: "fin-2026-01\nاعتماد سقف انفاق الربع الرابع",
+        created_by: member.id,
+        updated_by: member.id,
+    })
+    .await?;
+    let hidden_decision = create!(CommitteeDecision {
+        committee_id: hidden_committee.id,
+        reference_code: "SEC-2026-01",
+        title: "Confidential Q4 spending cap",
+        decision_date: note.note_date,
+        search_text: "sec-2026-01\nconfidential q4 spending cap",
+        created_by: admin.id,
+        updated_by: admin.id,
+    })
+    .await?;
+
+    db::table("task_embeddings")
+        .insert([
+            values! {
+                task_id: existing_task.id,
+                embedding: match_vec.clone(),
+                embedding_profile: profile.as_str(),
+                content_hash: hash.as_str(),
+                source_revision: existing_task.revision,
+                embedded_at: now,
+            },
+            values! {
+                task_id: hidden_task.id,
+                embedding: match_vec.clone(),
+                embedding_profile: profile.as_str(),
+                content_hash: hash.as_str(),
+                source_revision: hidden_task.revision,
+                embedded_at: now,
+            },
+            values! {
+                task_id: trashed_task.id,
+                embedding: match_vec.clone(),
+                embedding_profile: profile.as_str(),
+                content_hash: hash.as_str(),
+                source_revision: trashed_task.revision,
+                embedded_at: now,
+            },
+        ])
+        .await?;
+    db::table("note_chunks")
+        .insert([
+            values! {
+                id: laravel::str::uuid7(),
+                note_id: note.id,
+                chunk_index: 0_i32,
+                char_start: 0_i32,
+                char_end: 50_i32,
+                content_hash: hash.as_str(),
+                embedding_profile: profile.as_str(),
+                embedding: match_vec.clone(),
+                embedded_at: now,
+            },
+            values! {
+                id: laravel::str::uuid7(),
+                note_id: related_note.id,
+                chunk_index: 0_i32,
+                char_start: 0_i32,
+                char_end: 50_i32,
+                content_hash: hash.as_str(),
+                embedding_profile: profile.as_str(),
+                embedding: match_vec.clone(),
+                embedded_at: now,
+            },
+            values! {
+                id: laravel::str::uuid7(),
+                note_id: hidden_note.id,
+                chunk_index: 0_i32,
+                char_start: 0_i32,
+                char_end: 50_i32,
+                content_hash: hash.as_str(),
+                embedding_profile: profile.as_str(),
+                embedding: match_vec.clone(),
+                embedded_at: now,
+            },
+        ])
+        .await?;
+    db::table("committee_decision_embeddings")
+        .insert([
+            values! {
+                committee_decision_id: existing_decision.id,
+                embedding: match_vec.clone(),
+                embedding_profile: profile.as_str(),
+                content_hash: hash.as_str(),
+                source_revision: existing_decision.revision,
+                embedded_at: now,
+            },
+            values! {
+                committee_decision_id: hidden_decision.id,
+                embedding: match_vec.clone(),
+                embedding_profile: profile.as_str(),
+                content_hash: hash.as_str(),
+                source_revision: hidden_decision.revision,
+                embedded_at: now,
+            },
+        ])
+        .await?;
+
+    // NotePlannerAgent exposes semantic tools only when semantic search is active.
+    let agent_on = NotePlannerAgent {
+        user_id: member.id,
+        semantic_search_enabled: true,
+        mode: NotePlanMode::ExtractTasksAndDecisions,
+        note_id: note.id,
+        viewer: member.viewer_scope().await?,
+        committee_id: Some(committee.id),
+        committee_name: Some(committee.name.clone()),
+        allow_decisions: true,
+        note_title: note.title.clone(),
+        note_date: note.note_date,
+        today: note.note_date,
+        existing_tags: Vec::new(),
+        workspace_tags: Vec::new(),
+        existing_task_titles: Vec::new(),
+        assignable_people: Vec::new(),
+    };
+    let tools_on = agent_on.tools();
+    assert!(tools_on.find("find_related_tasks").is_some());
+    assert!(tools_on.find("find_related_notes").is_some());
+    assert!(tools_on.find("find_related_decisions").is_some());
+
+    let agent_off = NotePlannerAgent {
+        semantic_search_enabled: false,
+        ..agent_on
+    };
+    let tools_off = agent_off.tools();
+    assert!(tools_off.find("find_related_tasks").is_none());
+    assert!(tools_off.find("find_related_notes").is_none());
+    assert!(tools_off.find("find_related_decisions").is_none());
+
+    // Viewer-scoped retrieval helpers return only visible live records and exclude current note.
+    let viewer = member.viewer_scope().await?;
+    let embeddings = ai::fake_embeddings()
+        .reply([basis_vec(0)])
+        .reply([basis_vec(0)])
+        .reply([basis_vec(0)])
+        .prevent_stray_embeddings();
+    let tasks = search::find_related_tasks(&member, viewer, "quarterly budget review", false, false, 5).await?;
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(tasks[0].id, existing_task.id);
+
+    let notes = search::find_related_notes(&member, viewer, "quarterly budget notes", Some(note.id), 5).await?;
+    assert_eq!(notes.len(), 1);
+    assert_eq!(notes[0].id, related_note.id);
+
+    let decisions = search::find_related_decisions(&member, viewer, "approve q4 spending cap", None, false, 5).await?;
+    assert_eq!(decisions.len(), 1);
+    assert_eq!(decisions[0].id, existing_decision.id);
+    drop(embeddings);
+
+    // Scoped member note planning attaches semantic duplicate warning pointing strictly to visible
+    // existing task (never hidden/trashed tasks), unchecks by default, and still allows override.
+    let fake_planner = NotePlannerAgent::fake()
+        .reply(NotePlanOutput {
+            tasks: vec![PlannedTask {
+                title: "Review quarterly budget".to_owned(),
+                source_quote: "Review quarterly budget".to_owned(),
+                ..Default::default()
+            }],
+            decisions: Vec::new(),
+            tags: Vec::new(),
+        })
+        .prevent_stray_prompts();
+    let embeddings = ai::fake_embeddings().reply([basis_vec(0)]).prevent_stray_embeddings();
+
+    let drafted = app
+        .post(route!(note_ai_proposals::store, &note)?)
+        .acting_as(&member)
+        .json(json!({ "revision": note.revision, "mode": "extract_tasks_and_decisions" }))
+        .await
+        .assert_ok()
+        .json();
+    drop(fake_planner);
+    drop(embeddings);
+
+    let proposals = drafted["proposals"].as_array().expect("proposals");
+    assert_eq!(proposals.len(), 1);
+
+    let task_prop = &proposals[0];
+    assert_eq!(task_prop["kind"], "create_task");
+    assert_eq!(task_prop["default_selected"], false);
+    assert_eq!(task_prop["warnings"][0]["code"], "possible_duplicate");
+    assert_eq!(task_prop["warnings"][0]["matches"].as_array().unwrap().len(), 1);
+    assert_eq!(task_prop["warnings"][0]["matches"][0]["entity_type"], "task");
+    assert_eq!(task_prop["warnings"][0]["matches"][0]["id"], json!(existing_task.id));
+    assert_eq!(
+        task_prop["warnings"][0]["matches"][0]["title"],
+        "مراجعة الميزانية الربعية"
+    );
+
+    // User can still choose to create the flagged task anyway.
+    app.post(route!(ai_proposal_commits::store)?)
+        .acting_as(&member)
+        .json(json!({
+            "run_id": drafted["run_id"],
+            "items": [{ "id": task_prop["id"], "source_revision": note.revision }]
+        }))
+        .await
+        .assert_ok();
+    assert!(
+        Task::query()
+            .filter(Task::title.eq("Review quarterly budget"))
+            .exists()
+            .await?
+    );
+
+    // Full-access editor planning a committee note also gets semantic duplicate warnings on decisions.
+    let fake_decision_planner = NotePlannerAgent::fake()
+        .reply(NotePlanOutput {
+            tasks: Vec::new(),
+            decisions: vec![PlannedDecision {
+                title: "Approve Q4 spending limit".to_owned(),
+                source_quote: "approve Q4 spending cap".to_owned(),
+                ..Default::default()
+            }],
+            tags: Vec::new(),
+        })
+        .prevent_stray_prompts();
+    let decision_embeddings = ai::fake_embeddings().reply([basis_vec(0)]).prevent_stray_embeddings();
+    let admin_drafted = app
+        .post(route!(note_ai_proposals::store, &note)?)
+        .acting_as(&admin)
+        .json(json!({ "revision": note.revision, "mode": "extract_tasks_and_decisions" }))
+        .await
+        .assert_ok()
+        .json();
+    drop(fake_decision_planner);
+    drop(decision_embeddings);
+
+    let dec_prop = &admin_drafted["proposals"].as_array().unwrap()[0];
+    assert_eq!(dec_prop["kind"], "create_committee_decision");
+    assert_eq!(dec_prop["default_selected"], false);
+    assert_eq!(dec_prop["warnings"][0]["code"], "possible_duplicate");
+    assert_eq!(
+        dec_prop["warnings"][0]["matches"][0]["entity_type"],
+        "committee_decision"
+    );
+    assert_eq!(dec_prop["warnings"][0]["matches"][0]["id"], json!(existing_decision.id));
+    assert_eq!(
+        dec_prop["warnings"][0]["matches"][0]["committee_id"],
+        json!(committee.id)
+    );
+
+    // Disabling semantic search makes zero outbound embedding calls.
+    ai_settings::update_semantic_search(&admin, SemanticSearchAction::Disable)
+        .await?
+        .expect("disabled");
+    let no_embeddings = ai::fake_embeddings().prevent_stray_embeddings();
+    assert!(
+        search::find_related_tasks(&member, viewer, "new uncached query", false, false, 5)
+            .await?
+            .is_empty()
+    );
+    no_embeddings.assert_nothing_generated();
 
     Ok(())
 }

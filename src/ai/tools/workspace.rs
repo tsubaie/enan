@@ -1,10 +1,72 @@
-use laravel::ai;
+use laravel::ai::{self, Tool, tools};
+use laravel::str::Uuid;
 use serde_json::{Value, json};
 
-use crate::actions::notes;
+use crate::actions::{notes, search};
 use crate::ai::agents::{NotePlannerAgent, VoicePlannerAgent};
-use crate::models::{Committee, CommitteeDecision, Note, Person, Task, ViewerScope};
+use crate::models::{Committee, CommitteeDecision, Note, Person, Task, User, ViewerScope};
 use crate::support::search::normalize;
+
+const AGENT_SIMILARITY_LIMIT: u64 = 5;
+
+async fn live_caller(user_id: Uuid) -> laravel::Result<Option<(User, Option<ViewerScope>)>> {
+    let Some(user) = User::find(user_id).await? else {
+        return Ok(None);
+    };
+    if !user.is_active {
+        return Ok(None);
+    }
+    let viewer = user.viewer_scope().await?;
+    Ok(Some((user, viewer)))
+}
+
+/// Viewer-scoped semantic task lookup tool for AI planners (`#187 Stage 5`).
+pub fn find_related_tasks<A: ?Sized>(user_id: Uuid) -> Tool<A> {
+    tools::similarity_search_using(
+        "find_related_tasks",
+        "Find existing visible workspace tasks with a similar meaning to check for duplicates or related follow-ups.",
+        move |query| async move {
+            let Some((user, viewer)) = live_caller(user_id).await? else {
+                return Ok(json!({ "tasks": [] }));
+            };
+            let tasks = search::find_related_tasks(&user, viewer, &query, false, false, AGENT_SIMILARITY_LIMIT).await?;
+            Ok(json!({ "tasks": tasks }))
+        },
+    )
+}
+
+/// Viewer-scoped semantic note lookup tool for AI planners (`#187 Stage 5`).
+pub fn find_related_notes<A: ?Sized>(user_id: Uuid, exclude_note_id: Option<Uuid>) -> Tool<A> {
+    tools::similarity_search_using(
+        "find_related_notes",
+        "Find existing visible workspace notes or meeting minutes covering a related topic for grounding context.",
+        move |query| async move {
+            let Some((user, viewer)) = live_caller(user_id).await? else {
+                return Ok(json!({ "notes": [] }));
+            };
+            let notes =
+                search::find_related_notes(&user, viewer, &query, exclude_note_id, AGENT_SIMILARITY_LIMIT).await?;
+            Ok(json!({ "notes": notes }))
+        },
+    )
+}
+
+/// Viewer-scoped semantic committee decision lookup tool for AI planners (`#187 Stage 5`).
+pub fn find_related_decisions<A: ?Sized>(user_id: Uuid, committee_id: Option<Uuid>) -> Tool<A> {
+    tools::similarity_search_using(
+        "find_related_decisions",
+        "Find existing visible formal committee decisions with a similar meaning to avoid logging duplicate decisions.",
+        move |query| async move {
+            let Some((user, viewer)) = live_caller(user_id).await? else {
+                return Ok(json!({ "decisions": [] }));
+            };
+            let decisions =
+                search::find_related_decisions(&user, viewer, &query, committee_id, false, AGENT_SIMILARITY_LIMIT)
+                    .await?;
+            Ok(json!({ "decisions": decisions }))
+        },
+    )
+}
 
 async fn query_people(query: Option<&str>) -> laravel::Result<Value> {
     let needle = query.map(normalize).filter(|value| !value.is_empty());

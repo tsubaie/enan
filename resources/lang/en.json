@@ -1271,6 +1271,9 @@
         "aiWarning_unknown_comment_target": "Target record not found",
         "aiWarning_unclear_date": "Date unclear — confirm or set manually",
         "aiWarning_possible_duplicate": "Possible duplicate of an existing item",
+        "aiPossibleDuplicateMatches": "Similar existing record:",
+        "aiOpenExisting": "Open existing",
+        "aiCreateAnyway": "Create anyway",
         "aiWarning_tentative_proposal": "Tentative proposal — confirm before logging as a decision",
         "aiWarning_tag_cap_reached": "This note already has 5 tags"
     },

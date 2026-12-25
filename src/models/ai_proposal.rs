@@ -32,12 +32,50 @@ pub enum ProposalStatus {
     Expired,
 }
 
+/// An existing visible record that closely matches a proposed task or decision (`#187 Stage 5`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProposalWarningMatch {
+    pub entity_type: String,
+    pub id: Uuid,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub committee_id: Option<Uuid>,
+}
+
 /// Structured disambiguation or guardrail chip attached to a proposal (`AI-B07`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProposalWarning {
     pub code: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub candidates: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub matches: Vec<ProposalWarningMatch>,
+}
+
+impl ProposalWarning {
+    pub fn code(code: impl Into<String>) -> Self {
+        Self {
+            code: code.into(),
+            candidates: Vec::new(),
+            matches: Vec::new(),
+        }
+    }
+
+    pub fn with_candidates(code: impl Into<String>, candidates: Vec<String>) -> Self {
+        Self {
+            code: code.into(),
+            candidates,
+            matches: Vec::new(),
+        }
+    }
+
+    pub fn with_matches(code: impl Into<String>, matches: Vec<ProposalWarningMatch>) -> Self {
+        Self {
+            code: code.into(),
+            candidates: Vec::new(),
+            matches,
+        }
+    }
 }
 
 /// AI-B07, AI-B08, AI-B09: a private, reviewable AI suggestion bound to a run and generation.

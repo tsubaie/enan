@@ -447,4 +447,99 @@ describe('ProposalReviewPanel', () => {
         fireEvent.click(screen.getByRole('checkbox', { name: /replace the existing reading on this date/i }));
         expect(onUpdatePayload).toHaveBeenCalledWith('kpi-unclear', expect.objectContaining({ overwrite: true }));
     });
+
+    it('AI-B17: possible_duplicate warning lets the user open the existing record or create anyway', () => {
+        const onToggleSelect = vi.fn();
+        const onOpenEntity = vi.fn();
+
+        const duplicateTask: ProposalCard = {
+            id: 'dup-task-1',
+            run_id: 'run-dup',
+            generation: 1,
+            kind: 'create_task',
+            status: 'pending',
+            position: 0,
+            depends_on_id: null,
+            payload: { title: 'Review quarterly budget' },
+            source_quote: 'Review quarterly budget',
+            warnings: [
+                {
+                    code: 'possible_duplicate',
+                    matches: [
+                        {
+                            entity_type: 'task',
+                            id: 'existing-task-42',
+                            title: 'مراجعة الميزانية الربعية',
+                        },
+                    ],
+                },
+            ],
+            default_selected: false,
+            result_entity_type: null,
+            result_entity_id: null,
+        };
+
+        const duplicateDecision: ProposalCard = {
+            id: 'dup-dec-1',
+            run_id: 'run-dup',
+            generation: 1,
+            kind: 'create_committee_decision',
+            status: 'pending',
+            position: 1,
+            depends_on_id: null,
+            payload: { committee_id: 'comm-7', committee_name: 'Finance Committee', title: 'Approve Q4 cap' },
+            source_quote: 'Approve Q4 cap',
+            warnings: [
+                {
+                    code: 'possible_duplicate',
+                    matches: [
+                        {
+                            entity_type: 'committee_decision',
+                            id: 'existing-dec-9',
+                            title: 'FIN-2026-01 · اعتماد سقف الإنفاق',
+                            committee_id: 'comm-7',
+                        },
+                    ],
+                },
+            ],
+            default_selected: false,
+            result_entity_type: null,
+            result_entity_id: null,
+        };
+
+        renderWithMessages(
+            <ProposalReviewPanel
+                title="Suggested items"
+                today="2026-12-23"
+                proposals={[duplicateTask, duplicateDecision]}
+                selectedIds={new Set()}
+                people={[]}
+                loading={false}
+                committing={false}
+                stale={false}
+                error={null}
+                onToggleSelect={onToggleSelect}
+                onUpdatePayload={vi.fn()}
+                onDismiss={vi.fn()}
+                onCommit={vi.fn()}
+                onRedraft={vi.fn()}
+                onSaveForLater={vi.fn()}
+                onOpenEntity={onOpenEntity}
+            />,
+        );
+
+        expect(screen.getByText('مراجعة الميزانية الربعية')).toBeTruthy();
+        expect(screen.getByText('FIN-2026-01 · اعتماد سقف الإنفاق')).toBeTruthy();
+
+        const openButtons = screen.getAllByRole('button', { name: 'Open existing' });
+        fireEvent.click(openButtons[0]);
+        expect(onOpenEntity).toHaveBeenCalledWith('task', 'existing-task-42');
+
+        fireEvent.click(openButtons[1]);
+        expect(onOpenEntity).toHaveBeenCalledWith('committee', 'comm-7');
+
+        const createAnywayButtons = screen.getAllByRole('button', { name: 'Create anyway' });
+        fireEvent.click(createAnywayButtons[0]);
+        expect(onToggleSelect).toHaveBeenCalledWith('dup-task-1');
+    });
 });

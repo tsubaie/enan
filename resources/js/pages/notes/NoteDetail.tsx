@@ -229,6 +229,20 @@ export function NoteDetail({ note, today, tags, people, committees, attachable, 
         />
     );
 
+    const handleOpenEntity = useCallback((entityType: string, entityId: string) => {
+        if (entityType === 'note') {
+            router.visit(`/notes?panel=${entityId}`);
+        } else if (entityType === 'task') {
+            router.visit(`/tasks?view=all&panel=${entityId}`);
+        } else if (entityType === 'kpi') {
+            router.visit(`/kpis?panel=${entityId}`);
+        } else if (entityType === 'person') {
+            router.visit(`/people?panel=${entityId}`);
+        } else if (entityType === 'committee') {
+            router.visit(`/committees?panel=${entityId}`);
+        }
+    }, []);
+
     const proposalsPanel = proposals.open && (
         <ProposalReviewPanel
             title={
@@ -255,6 +269,7 @@ export function NoteDetail({ note, today, tags, people, committees, attachable, 
             onCommit={() => void proposals.commit()}
             onRedraft={proposals.redraft}
             onSaveForLater={proposals.saveForLater}
+            onOpenEntity={handleOpenEntity}
         />
     );
 

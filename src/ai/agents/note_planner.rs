@@ -6,7 +6,8 @@ use laravel::time::civil::{Date, Weekday};
 use serde::{Deserialize, Serialize};
 
 use crate::ai::tools::workspace::{
-    lookup_committee_decisions, lookup_existing_note_tasks, lookup_people, lookup_workspace_tags,
+    find_related_decisions, find_related_notes, find_related_tasks, lookup_committee_decisions,
+    lookup_existing_note_tasks, lookup_people, lookup_workspace_tags,
 };
 use crate::models::{TaskPriority, ViewerScope};
 
@@ -110,6 +111,8 @@ pub struct NotePlanOutput {
 
 /// AI-B07: Read-only grounded planner extracting editable task, decision, and tag proposals from a note.
 pub struct NotePlannerAgent {
+    pub user_id: Uuid,
+    pub semantic_search_enabled: bool,
     pub mode: NotePlanMode,
     pub note_id: Uuid,
     pub viewer: Option<ViewerScope>,
@@ -189,6 +192,14 @@ impl Agent for NotePlannerAgent {
                 .join(", ")
         };
 
+        let semantic_hint = if self.semantic_search_enabled {
+            "\n- Semantic workspace lookup tools (`find_related_tasks`, `find_related_notes`, `find_related_decisions`) \
+             are available: when proposing a task or formal decision, you may check related existing workspace items \
+             to stay consistent and avoid duplicates."
+        } else {
+            ""
+        };
+
         format!(
             "You are an executive assistant planning reviewable suggestions for Enan.\n\
              Note title: {}\n\
@@ -203,7 +214,7 @@ impl Agent for NotePlannerAgent {
                set `due_date: null` and `date_unclear: true` rather than guessing.\n\
              - Set `owner_id` ONLY when a single person from the directory uniquely matches the named owner; \
                otherwise leave `owner_id: null` and keep `owner_name` verbatim.\n\
-             - Do not duplicate existing linked tasks unless the note clearly describes a separate action.\n\
+             - Do not duplicate existing linked tasks unless the note clearly describes a separate action.{semantic_hint}\n\
              - {decisions_rule}\n\n\
              Workspace context (scoped to caller):\n\
              - Assignable people: {people_hint}\n\
@@ -218,12 +229,19 @@ impl Agent for NotePlannerAgent {
     }
 
     fn tools(&self) -> Tools<Self> {
-        ai::tools![
+        let mut tools = ai::tools![
             lookup_people,
             lookup_existing_note_tasks,
             lookup_workspace_tags,
             lookup_committee_decisions,
-        ]
+        ];
+        if self.semantic_search_enabled {
+            tools = tools
+                .with(find_related_tasks(self.user_id))
+                .with(find_related_notes(self.user_id, Some(self.note_id)))
+                .with(find_related_decisions(self.user_id, self.committee_id));
+        }
+        tools
     }
 }
 
