@@ -245,13 +245,13 @@ async fn search_b01_b05_finds_notes_by_live_participant_and_ignores_trashed_part
     Ok(())
 }
 
-fn basis_vec(axis: usize) -> Vec<f32> {
+pub(crate) fn basis_vec(axis: usize) -> Vec<f32> {
     let mut v = vec![0.0_f32; 1024];
     v[axis] = 1.0;
     v
 }
 
-async fn enable_semantic_search(admin: &User) -> laravel::Result<String> {
+pub(crate) async fn enable_semantic_search(admin: &User) -> laravel::Result<String> {
     let _http = client::fake().with("api.openai.com/v1/models", json!({ "data": [] }));
     ai_settings::connect(
         admin,
@@ -864,7 +864,7 @@ async fn search_b16_one_module_cannot_crowd_out_an_eligible_note_with_higher_sco
     Ok(())
 }
 
-async fn approve_refinement(admin: &User) -> laravel::Result<String> {
+pub(crate) async fn approve_refinement(admin: &User) -> laravel::Result<String> {
     let _http = client::fake().with("api.openai.com/v1/models", json!({ "data": [] }));
     ai_settings::choose_model(admin, AiSlot::TextPrimary, AiProviderKind::Openai, "gpt-4o-mini")
         .await?

@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::time::{Duration, Instant};
 
 use laravel::ai::Agent;
 use laravel::auth::Authorizable;
@@ -20,6 +21,7 @@ use crate::actions::comments::{self, NewComment};
 use crate::actions::committees::{self, DecisionWrite, NewCommitteeDecision};
 use crate::actions::kpis::{self, NewReading};
 use crate::actions::notes::{self, EditNote, NewNote};
+use crate::actions::search;
 use crate::actions::settings as settings_actions;
 use crate::actions::tasks::{self, NewTask};
 use crate::ai::agents::{NotePlanMode, NotePlanOutput, NotePlannerAgent, PlannedDecision, PlannedTag, PlannedTask};
@@ -28,8 +30,9 @@ use crate::ai::capabilities;
 use crate::ai::providers;
 use crate::models::{
     AiModality, AiProposal, AiProposalPolicy, Committee, CommitteeDecision, CommitteePolicy, CommitteeStatus,
-    DecisionStatus, Kpi, KpiPolicy, Note, NotePolicy, Person, ProposalKind, ProposalStatus, ProposalWarning, Task,
-    TaskPolicy, TaskPriority, TaskStatus, Unit, User, VoiceCapture, VoiceCaptureStatus,
+    DecisionStatus, Kpi, KpiPolicy, Note, NotePolicy, Person, ProposalKind, ProposalStatus, ProposalWarning,
+    ProposalWarningMatch, Task, TaskPolicy, TaskPriority, TaskStatus, Unit, User, ViewerScope, VoiceCapture,
+    VoiceCaptureStatus,
 };
 use crate::support::search::normalize;
 use crate::support::tasks::today;
@@ -44,6 +47,9 @@ const MAX_COMMENT_CHARS: usize = 1000;
 const MAX_READING_NOTE_CHARS: usize = 2000;
 const MAX_READING_ABS: i64 = 9_999_999_999;
 const DEFAULT_PROPOSAL_RETENTION_DAYS: i64 = 7;
+const MAX_SEMANTIC_DUPLICATE_CHECKS: usize = 10;
+const MAX_DUPLICATE_MATCHES: usize = 3;
+const DUPLICATE_CHECK_BUDGET: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct TaskProposalPayload {
@@ -329,18 +335,19 @@ pub async fn draft_for_note(
         Some(committee) => user.can(CommitteePolicy::update, committee).await?,
         None => false,
     };
-    let existing_decision_titles: Vec<String> = match (&committee, allow_decisions) {
+    let existing_decisions: Vec<CommitteeDecision> = match (&committee, allow_decisions) {
         (Some(committee), true) => {
             CommitteeDecision::query()
                 .filter(CommitteeDecision::committee_id.eq(committee.id) & CommitteeDecision::live())
                 .order_by(CommitteeDecision::decision_date.desc())
                 .order_by(CommitteeDecision::id)
-                .pluck(CommitteeDecision::title)
+                .get()
                 .await?
         }
         _ => Vec::new(),
     };
 
+    let semantic_search_enabled = search::semantic_search_available_for(user).await.unwrap_or(false);
     let mut plan_output: Option<NotePlanOutput> = None;
     let total_attempts = attempts.len();
 
@@ -349,6 +356,9 @@ pub async fn draft_for_note(
         let is_last = index + 1 == total_attempts;
 
         let agent = NotePlannerAgent {
+            user_id: user.id,
+            semantic_search_enabled,
+            note_search_approval: search::note_passage_approval(&attempt).await?,
             mode,
             note_id: note.id,
             viewer,
@@ -443,7 +453,7 @@ pub async fn draft_for_note(
         .as_ref()
         .filter(|item| item.status == CommitteeStatus::Active)
         .map(|item| item.id);
-    let drafts = ground_note_plan(
+    let mut drafts = ground_note_plan(
         note,
         mode,
         output,
@@ -452,10 +462,13 @@ pub async fn draft_for_note(
         &workspace_tags,
         active_committee_id,
         committee.as_ref().filter(|_| allow_decisions),
-        &existing_decision_titles,
+        &existing_decisions,
     );
+    if semantic_search_enabled {
+        attach_semantic_duplicate_warnings(user, viewer, &mut drafts).await;
+    }
 
-    persist_generation(
+    let mut batch = persist_generation(
         user.id,
         reservation.run_id,
         AiProposal::SOURCE_NOTE,
@@ -464,7 +477,9 @@ pub async fn draft_for_note(
         generation,
         drafts,
     )
-    .await
+    .await?;
+    title_duplicate_matches(viewer, &mut batch.proposals).await?;
+    Ok(batch)
 }
 
 /// Lists the caller's latest non-expired proposal batch for a note (`AI-B07`, `AI-B08`).
@@ -493,7 +508,7 @@ pub async fn list_for_note(user: &User, note: &Note) -> laravel::Result<Option<P
         .get()
         .await?;
 
-    let proposals: Vec<ProposalCard> = rows
+    let mut proposals: Vec<ProposalCard> = rows
         .into_iter()
         .filter(|proposal| match proposal.status {
             ProposalStatus::Pending => !proposal.is_expired(now),
@@ -506,6 +521,7 @@ pub async fn list_for_note(user: &User, note: &Note) -> laravel::Result<Option<P
     if proposals.is_empty() {
         return Ok(None);
     }
+    title_duplicate_matches(user.viewer_scope().await?, &mut proposals).await?;
 
     Ok(Some(ProposalBatch {
         run_id: latest.run_id,
@@ -515,11 +531,11 @@ pub async fn list_for_note(user: &User, note: &Note) -> laravel::Result<Option<P
     }))
 }
 
-/// Lists proposals for one or more private voice captures owned by `owner_id` (`VOICE-B08`, `VOICE-B09`).
+/// Lists proposals for one or more private voice captures owned by `user` (`VOICE-B08`, `VOICE-B09`).
 /// Preserves all `Approved` items across generations (so links to created records stay visible after re-drafts)
 /// alongside unexpired `Pending` items from the latest generation.
 pub async fn list_for_voice_captures(
-    owner_id: Uuid,
+    user: &User,
     capture_ids: &[Uuid],
 ) -> laravel::Result<HashMap<Uuid, Vec<ProposalCard>>> {
     if capture_ids.is_empty() {
@@ -529,7 +545,7 @@ pub async fn list_for_voice_captures(
     let now: Timestamp = laravel::now().into();
     let rows = AiProposal::query()
         .filter(
-            AiProposal::owner_id.eq(owner_id)
+            AiProposal::owner_id.eq(user.id)
                 & AiProposal::source_type.eq(AiProposal::SOURCE_VOICE_CAPTURE)
                 & AiProposal::source_id.is_in(capture_ids)
                 & (AiProposal::status.eq(ProposalStatus::Pending) | AiProposal::status.eq(ProposalStatus::Approved)),
@@ -567,6 +583,7 @@ pub async fn list_for_voice_captures(
             result.insert(capture_id, cards);
         }
     }
+    title_duplicate_matches(user.viewer_scope().await?, result.values_mut().flatten()).await?;
 
     Ok(result)
 }
@@ -883,7 +900,7 @@ pub async fn persist_generation(
                 depends_on_id,
                 payload: Json(draft.payload),
                 source_quote: draft.source_quote,
-                warnings: Json(draft.warnings),
+                warnings: Json(without_match_titles(draft.warnings)),
                 expires_at: Some(expires_at),
             })
             .await?;
@@ -899,6 +916,13 @@ pub async fn persist_generation(
         })
     })
     .await
+}
+
+fn without_match_titles(mut warnings: Vec<ProposalWarning>) -> Vec<ProposalWarning> {
+    for item in warnings.iter_mut().flat_map(|warning| &mut warning.matches) {
+        item.title.clear();
+    }
+    warnings
 }
 
 pub struct DraftProposal {
@@ -979,6 +1003,157 @@ async fn next_generation(
     Ok(row.map_or(1, |value| value.max_gen.saturating_add(1)))
 }
 
+fn merge_duplicate_matches(warnings: &mut Vec<ProposalWarning>, matches: Vec<ProposalWarningMatch>) {
+    if matches.is_empty() {
+        return;
+    }
+    if let Some(existing) = warnings.iter_mut().find(|w| w.code == "possible_duplicate") {
+        for item in matches {
+            if existing.matches.len() >= MAX_DUPLICATE_MATCHES {
+                break;
+            }
+            if !existing.matches.iter().any(|m| m.id == item.id) {
+                existing.matches.push(item);
+            }
+        }
+    } else {
+        warnings.push(ProposalWarning::with_matches(
+            "possible_duplicate",
+            matches.into_iter().take(MAX_DUPLICATE_MATCHES).collect(),
+        ));
+    }
+}
+
+/// Checks drafted task and committee-decision proposals against visible workspace embeddings and
+/// attaches `possible_duplicate` warnings with matching existing record references (`#187 Stage 5`).
+/// The warning is optional, so a failed or slow lookup stops the checks and never loses the drafts.
+pub async fn attach_semantic_duplicate_warnings(
+    user: &User,
+    viewer: Option<ViewerScope>,
+    drafts: &mut [DraftProposal],
+) {
+    Box::pin(async move {
+        let started = Instant::now();
+        let checkable = drafts.iter_mut().filter(|draft| {
+            matches!(
+                draft.kind,
+                ProposalKind::CreateTask | ProposalKind::CreateCommitteeDecision
+            )
+        });
+
+        for draft in checkable.take(MAX_SEMANTIC_DUPLICATE_CHECKS) {
+            if started.elapsed() >= DUPLICATE_CHECK_BUDGET {
+                break;
+            }
+            match semantic_duplicates(user, viewer, draft).await {
+                Ok(matches) => merge_duplicate_matches(&mut draft.warnings, matches),
+                Err(error) => {
+                    tracing::warn!(%error, "Duplicate check failed; keeping the drafts without it");
+                    break;
+                }
+            }
+        }
+    })
+    .await;
+}
+
+async fn semantic_duplicates(
+    user: &User,
+    viewer: Option<ViewerScope>,
+    draft: &DraftProposal,
+) -> laravel::Result<Vec<ProposalWarningMatch>> {
+    let Some(title) = draft.payload.get("title").and_then(Value::as_str) else {
+        return Ok(Vec::new());
+    };
+    let limit = MAX_DUPLICATE_MATCHES as u64;
+
+    if draft.kind == ProposalKind::CreateTask {
+        let related = search::find_related_tasks(user, viewer, title, true, true, limit).await?;
+        return Ok(related
+            .into_iter()
+            .map(|task| ProposalWarningMatch::task(task.id, task.title))
+            .collect());
+    }
+
+    let committee_id = draft
+        .payload
+        .get("committee_id")
+        .and_then(Value::as_str)
+        .and_then(|raw| raw.parse::<Uuid>().ok());
+    let related = search::find_related_decisions(user, viewer, title, committee_id, true, limit).await?;
+    Ok(related
+        .into_iter()
+        .map(|decision| {
+            ProposalWarningMatch::decision(
+                decision.id,
+                decision.committee_id,
+                &decision.reference_code,
+                &decision.title,
+            )
+        })
+        .collect())
+}
+
+/// Titles each duplicate match from the record as this viewer may see it now, and drops the rest.
+async fn title_duplicate_matches<'a>(
+    viewer: Option<ViewerScope>,
+    cards: impl IntoIterator<Item = &'a mut ProposalCard>,
+) -> laravel::Result<()> {
+    let mut warnings: Vec<&mut ProposalWarning> = cards
+        .into_iter()
+        .flat_map(|card| card.warnings.iter_mut())
+        .filter(|warning| !warning.matches.is_empty())
+        .collect();
+    let (tasks, decisions): (Vec<_>, Vec<_>) = warnings
+        .iter()
+        .flat_map(|warning| &warning.matches)
+        .partition(|item| item.entity_type == "task");
+    let task_ids: Vec<Uuid> = tasks.iter().map(|item| item.id).collect();
+    let decision_ids: Vec<Uuid> = decisions.iter().map(|item| item.id).collect();
+
+    let mut found: HashMap<Uuid, ProposalWarningMatch> = HashMap::new();
+    if !task_ids.is_empty() {
+        let tasks = Task::query()
+            .filter(Task::id.is_in(&task_ids) & Task::live())
+            .filter(Task::directly_visible_to(viewer))
+            .get()
+            .await?;
+        found.extend(
+            tasks
+                .into_iter()
+                .map(|task| (task.id, ProposalWarningMatch::task(task.id, task.title))),
+        );
+    }
+    if !decision_ids.is_empty() {
+        let decisions = CommitteeDecision::query()
+            .filter(CommitteeDecision::id.is_in(&decision_ids) & CommitteeDecision::live())
+            .with_required_where(
+                CommitteeDecision::committee,
+                db::all([Some(Committee::live()), Committee::visible_to(viewer)]),
+            )
+            .get()
+            .await?;
+        found.extend(decisions.into_iter().map(|decision| {
+            let item = ProposalWarningMatch::decision(
+                decision.id,
+                decision.committee_id,
+                &decision.reference_code,
+                &decision.title,
+            );
+            (decision.id, item)
+        }));
+    }
+
+    for warning in &mut warnings {
+        warning.matches = warning
+            .matches
+            .iter()
+            .filter_map(|item| found.get(&item.id).cloned())
+            .collect();
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 fn ground_note_plan(
     note: &Note,
@@ -989,7 +1164,7 @@ fn ground_note_plan(
     workspace_tags: &[String],
     active_committee_id: Option<Uuid>,
     committee: Option<&Committee>,
-    existing_decision_titles: &[String],
+    existing_decisions: &[CommitteeDecision],
 ) -> Vec<DraftProposal> {
     let mut drafts = Vec::new();
 
@@ -997,27 +1172,46 @@ fn ground_note_plan(
         mode,
         NotePlanMode::ExtractTasksAndDecisions | NotePlanMode::MinutesFollowUps
     ) {
-        let existing_task_norms: HashSet<String> = existing_tasks
-            .iter()
-            .map(|task| normalize(&task.title))
-            .filter(|title| !title.is_empty())
-            .collect();
+        let mut existing_task_matches: HashMap<String, ProposalWarningMatch> = HashMap::new();
+        for task in existing_tasks {
+            let norm = normalize(&task.title);
+            if !norm.is_empty() {
+                existing_task_matches
+                    .entry(norm)
+                    .or_insert_with(|| ProposalWarningMatch::task(task.id, task.title.clone()));
+            }
+        }
 
         for task in output.tasks {
-            if let Some(draft) = ground_task(note, task, assignable_people, &existing_task_norms, active_committee_id) {
+            if let Some(draft) = ground_task(
+                note,
+                task,
+                assignable_people,
+                &existing_task_matches,
+                active_committee_id,
+            ) {
                 drafts.push(draft);
             }
         }
 
         if let Some(committee) = committee {
-            let existing_decision_norms: HashSet<String> = existing_decision_titles
-                .iter()
-                .map(|title| normalize(title))
-                .filter(|title| !title.is_empty())
-                .collect();
+            let mut existing_decision_matches: HashMap<String, ProposalWarningMatch> = HashMap::new();
+            for decision in existing_decisions {
+                let norm = normalize(&decision.title);
+                if !norm.is_empty() {
+                    existing_decision_matches.entry(norm).or_insert_with(|| {
+                        ProposalWarningMatch::decision(
+                            decision.id,
+                            decision.committee_id,
+                            &decision.reference_code,
+                            &decision.title,
+                        )
+                    });
+                }
+            }
 
             for decision in output.decisions {
-                if let Some(draft) = ground_decision(note, committee, decision, &existing_decision_norms) {
+                if let Some(draft) = ground_decision(note, committee, decision, &existing_decision_matches) {
                     drafts.push(draft);
                 }
             }
@@ -1037,7 +1231,7 @@ fn ground_task(
     note: &Note,
     planned: PlannedTask,
     assignable_people: &[Person],
-    existing_task_norms: &HashSet<String>,
+    existing_task_matches: &HashMap<String, ProposalWarningMatch>,
     active_committee_id: Option<Uuid>,
 ) -> Option<DraftProposal> {
     let title = planned.title.trim().to_owned();
@@ -1047,11 +1241,11 @@ fn ground_task(
 
     let mut warnings = Vec::new();
 
-    if existing_task_norms.contains(&normalize(&title)) {
-        warnings.push(ProposalWarning {
-            code: "possible_duplicate".to_owned(),
-            candidates: Vec::new(),
-        });
+    if let Some(existing) = existing_task_matches.get(&normalize(&title)) {
+        warnings.push(ProposalWarning::with_matches(
+            "possible_duplicate",
+            vec![existing.clone()],
+        ));
     }
 
     let (owner_id, owner_name) = resolve_owner(
@@ -1070,19 +1264,13 @@ fn ground_task(
         Some(raw) => match raw.parse::<Date>() {
             Ok(parsed) => Some(parsed.to_string()),
             Err(_) => {
-                warnings.push(ProposalWarning {
-                    code: "unclear_date".to_owned(),
-                    candidates: Vec::new(),
-                });
+                warnings.push(ProposalWarning::code("unclear_date"));
                 None
             }
         },
         None => {
             if planned.date_unclear {
-                warnings.push(ProposalWarning {
-                    code: "unclear_date".to_owned(),
-                    candidates: Vec::new(),
-                });
+                warnings.push(ProposalWarning::code("unclear_date"));
             }
             None
         }
@@ -1121,7 +1309,7 @@ fn ground_decision(
     note: &Note,
     committee: &Committee,
     planned: PlannedDecision,
-    existing_decision_norms: &HashSet<String>,
+    existing_decision_matches: &HashMap<String, ProposalWarningMatch>,
 ) -> Option<DraftProposal> {
     let title = planned.title.trim().to_owned();
     if title.is_empty() || title.chars().count() > MAX_TITLE_CHARS {
@@ -1130,16 +1318,13 @@ fn ground_decision(
 
     let mut warnings = Vec::new();
     if planned.tentative {
-        warnings.push(ProposalWarning {
-            code: "tentative_proposal".to_owned(),
-            candidates: Vec::new(),
-        });
+        warnings.push(ProposalWarning::code("tentative_proposal"));
     }
-    if existing_decision_norms.contains(&normalize(&title)) {
-        warnings.push(ProposalWarning {
-            code: "possible_duplicate".to_owned(),
-            candidates: Vec::new(),
-        });
+    if let Some(existing) = existing_decision_matches.get(&normalize(&title)) {
+        warnings.push(ProposalWarning::with_matches(
+            "possible_duplicate",
+            vec![existing.clone()],
+        ));
     }
 
     let decision_date = match planned
@@ -1151,10 +1336,7 @@ fn ground_decision(
         Some(raw) => match raw.parse::<Date>() {
             Ok(parsed) => Some(parsed.to_string()),
             Err(_) => {
-                warnings.push(ProposalWarning {
-                    code: "unclear_date".to_owned(),
-                    candidates: Vec::new(),
-                });
+                warnings.push(ProposalWarning::code("unclear_date"));
                 Some(note.note_date.to_string())
             }
         },
@@ -1227,10 +1409,7 @@ fn ground_tags(note: &Note, planned_tags: Vec<PlannedTag>, workspace_tags: &[Str
 
     let mut warnings = Vec::new();
     if remaining_slots == 0 {
-        warnings.push(ProposalWarning {
-            code: "tag_cap_reached".to_owned(),
-            candidates: Vec::new(),
-        });
+        warnings.push(ProposalWarning::code("tag_cap_reached"));
     }
 
     let payload = NoteTagsProposalPayload {
@@ -1288,10 +1467,10 @@ pub fn resolve_committee_for_proposal(
         return (Some(exact[0].id), Some(exact[0].name.clone()));
     }
     if exact.len() > 1 {
-        warnings.push(ProposalWarning {
-            code: "ambiguous_committee".to_owned(),
-            candidates: exact.iter().take(5).map(|c| c.name.clone()).collect(),
-        });
+        warnings.push(ProposalWarning::with_candidates(
+            "ambiguous_committee",
+            exact.iter().take(5).map(|c| c.name.clone()).collect(),
+        ));
         return (None, Some(name.to_owned()));
     }
 
@@ -1302,10 +1481,10 @@ pub fn resolve_committee_for_proposal(
     match partial.len() {
         1 => return (Some(partial[0].id), Some(partial[0].name.clone())),
         n if n > 1 => {
-            warnings.push(ProposalWarning {
-                code: "ambiguous_committee".to_owned(),
-                candidates: partial.iter().take(5).map(|c| c.name.clone()).collect(),
-            });
+            warnings.push(ProposalWarning::with_candidates(
+                "ambiguous_committee",
+                partial.iter().take(5).map(|c| c.name.clone()).collect(),
+            ));
             return (None, Some(name.to_owned()));
         }
         _ => {}
@@ -1318,17 +1497,14 @@ pub fn resolve_committee_for_proposal(
     match fuzzy.len() {
         1 => (Some(fuzzy[0].id), Some(fuzzy[0].name.clone())),
         n if n > 1 => {
-            warnings.push(ProposalWarning {
-                code: "ambiguous_committee".to_owned(),
-                candidates: fuzzy.iter().take(5).map(|c| c.name.clone()).collect(),
-            });
+            warnings.push(ProposalWarning::with_candidates(
+                "ambiguous_committee",
+                fuzzy.iter().take(5).map(|c| c.name.clone()).collect(),
+            ));
             (None, Some(name.to_owned()))
         }
         _ => {
-            warnings.push(ProposalWarning {
-                code: "unknown_committee".to_owned(),
-                candidates: Vec::new(),
-            });
+            warnings.push(ProposalWarning::code("unknown_committee"));
             (None, Some(name.to_owned()))
         }
     }
@@ -1417,19 +1593,13 @@ pub fn resolve_kpi_for_proposal(
     }
 
     let Some(name) = kpi_name.map(str::trim).filter(|value| !value.is_empty()) else {
-        warnings.push(ProposalWarning {
-            code: "unknown_kpi".to_owned(),
-            candidates: Vec::new(),
-        });
+        warnings.push(ProposalWarning::code("unknown_kpi"));
         return (None, None, None);
     };
 
     let needle = normalize(name);
     if needle.is_empty() {
-        warnings.push(ProposalWarning {
-            code: "unknown_kpi".to_owned(),
-            candidates: Vec::new(),
-        });
+        warnings.push(ProposalWarning::code("unknown_kpi"));
         return (None, None, None);
     }
 
@@ -1438,10 +1608,10 @@ pub fn resolve_kpi_for_proposal(
         return (Some(exact[0].id), Some(exact[0].name.clone()), Some(exact[0].unit));
     }
     if exact.len() > 1 {
-        warnings.push(ProposalWarning {
-            code: "ambiguous_kpi".to_owned(),
-            candidates: exact.iter().take(5).map(|k| k.name.clone()).collect(),
-        });
+        warnings.push(ProposalWarning::with_candidates(
+            "ambiguous_kpi",
+            exact.iter().take(5).map(|k| k.name.clone()).collect(),
+        ));
         return (None, Some(name.to_owned()), None);
     }
 
@@ -1458,10 +1628,10 @@ pub fn resolve_kpi_for_proposal(
             );
         }
         n if n > 1 => {
-            warnings.push(ProposalWarning {
-                code: "ambiguous_kpi".to_owned(),
-                candidates: partial.iter().take(5).map(|k| k.name.clone()).collect(),
-            });
+            warnings.push(ProposalWarning::with_candidates(
+                "ambiguous_kpi",
+                partial.iter().take(5).map(|k| k.name.clone()).collect(),
+            ));
             return (None, Some(name.to_owned()), None);
         }
         _ => {}
@@ -1474,17 +1644,14 @@ pub fn resolve_kpi_for_proposal(
     match fuzzy.len() {
         1 => (Some(fuzzy[0].id), Some(fuzzy[0].name.clone()), Some(fuzzy[0].unit)),
         n if n > 1 => {
-            warnings.push(ProposalWarning {
-                code: "ambiguous_kpi".to_owned(),
-                candidates: fuzzy.iter().take(5).map(|k| k.name.clone()).collect(),
-            });
+            warnings.push(ProposalWarning::with_candidates(
+                "ambiguous_kpi",
+                fuzzy.iter().take(5).map(|k| k.name.clone()).collect(),
+            ));
             (None, Some(name.to_owned()), None)
         }
         _ => {
-            warnings.push(ProposalWarning {
-                code: "unknown_kpi".to_owned(),
-                candidates: Vec::new(),
-            });
+            warnings.push(ProposalWarning::code("unknown_kpi"));
             (None, Some(name.to_owned()), None)
         }
     }
@@ -1510,19 +1677,13 @@ pub fn resolve_comment_target_for_proposal(
     }
 
     let Some(label) = entity_label.map(str::trim).filter(|value| !value.is_empty()) else {
-        warnings.push(ProposalWarning {
-            code: "unknown_comment_target".to_owned(),
-            candidates: Vec::new(),
-        });
+        warnings.push(ProposalWarning::code("unknown_comment_target"));
         return (None, None);
     };
 
     let needle = normalize(label);
     if needle.is_empty() {
-        warnings.push(ProposalWarning {
-            code: "unknown_comment_target".to_owned(),
-            candidates: Vec::new(),
-        });
+        warnings.push(ProposalWarning::code("unknown_comment_target"));
         return (None, None);
     }
 
@@ -1541,10 +1702,10 @@ pub fn resolve_comment_target_for_proposal(
     match partial.len() {
         1 => return (Some(partial[0].id), Some(partial[0].label.clone())),
         n if n > 1 => {
-            warnings.push(ProposalWarning {
-                code: "ambiguous_comment_target".to_owned(),
-                candidates: partial.iter().take(5).map(|t| t.label.clone()).collect(),
-            });
+            warnings.push(ProposalWarning::with_candidates(
+                "ambiguous_comment_target",
+                partial.iter().take(5).map(|t| t.label.clone()).collect(),
+            ));
             return (None, Some(label.to_owned()));
         }
         _ => {}
@@ -1557,17 +1718,14 @@ pub fn resolve_comment_target_for_proposal(
     match fuzzy.len() {
         1 => (Some(fuzzy[0].id), Some(fuzzy[0].label.clone())),
         n if n > 1 => {
-            warnings.push(ProposalWarning {
-                code: "ambiguous_comment_target".to_owned(),
-                candidates: fuzzy.iter().take(5).map(|t| t.label.clone()).collect(),
-            });
+            warnings.push(ProposalWarning::with_candidates(
+                "ambiguous_comment_target",
+                fuzzy.iter().take(5).map(|t| t.label.clone()).collect(),
+            ));
             (None, Some(label.to_owned()))
         }
         _ => {
-            warnings.push(ProposalWarning {
-                code: "unknown_comment_target".to_owned(),
-                candidates: Vec::new(),
-            });
+            warnings.push(ProposalWarning::code("unknown_comment_target"));
             (None, Some(label.to_owned()))
         }
     }
@@ -1630,10 +1788,10 @@ fn resolve_owner(
         return (Some(exact[0].id), Some(exact[0].full_name.clone()));
     }
     if exact.len() > 1 {
-        warnings.push(ProposalWarning {
-            code: "ambiguous_owner".to_owned(),
-            candidates: exact.iter().map(|person| person.full_name.clone()).collect(),
-        });
+        warnings.push(ProposalWarning::with_candidates(
+            "ambiguous_owner",
+            exact.iter().map(|person| person.full_name.clone()).collect(),
+        ));
         return (None, Some(name.to_owned()));
     }
 
@@ -1648,10 +1806,10 @@ fn resolve_owner(
     match partial.len() {
         1 => (Some(partial[0].id), Some(partial[0].full_name.clone())),
         n if n > 1 => {
-            warnings.push(ProposalWarning {
-                code: "ambiguous_owner".to_owned(),
-                candidates: partial.iter().take(5).map(|person| person.full_name.clone()).collect(),
-            });
+            warnings.push(ProposalWarning::with_candidates(
+                "ambiguous_owner",
+                partial.iter().take(5).map(|person| person.full_name.clone()).collect(),
+            ));
             (None, Some(name.to_owned()))
         }
         _ => {
@@ -1671,10 +1829,10 @@ fn resolve_owner(
             match fuzzy.len() {
                 1 => (Some(fuzzy[0].id), Some(fuzzy[0].full_name.clone())),
                 n if n > 1 => {
-                    warnings.push(ProposalWarning {
-                        code: "ambiguous_owner".to_owned(),
-                        candidates: fuzzy.iter().take(5).map(|person| person.full_name.clone()).collect(),
-                    });
+                    warnings.push(ProposalWarning::with_candidates(
+                        "ambiguous_owner",
+                        fuzzy.iter().take(5).map(|person| person.full_name.clone()).collect(),
+                    ));
                     (None, Some(name.to_owned()))
                 }
                 _ => {
@@ -1694,19 +1852,16 @@ fn resolve_owner(
                     };
 
                     if !first_name_matches.is_empty() {
-                        warnings.push(ProposalWarning {
-                            code: "ambiguous_owner".to_owned(),
-                            candidates: first_name_matches
+                        warnings.push(ProposalWarning::with_candidates(
+                            "ambiguous_owner",
+                            first_name_matches
                                 .iter()
                                 .take(5)
                                 .map(|person| person.full_name.clone())
                                 .collect(),
-                        });
+                        ));
                     } else {
-                        warnings.push(ProposalWarning {
-                            code: "unknown_owner".to_owned(),
-                            candidates: Vec::new(),
-                        });
+                        warnings.push(ProposalWarning::code("unknown_owner"));
                     }
                     (None, Some(name.to_owned()))
                 }

@@ -1,9 +1,11 @@
 use app::actions::settings;
 use app::http::handlers::mcp;
 use app::models::{
-    Comment, Committee, CommitteeMember, Frequency, Kpi, KpiReading, Note, Objective, Person, Task, TaskPriority, User,
+    AccessScope, Comment, Committee, CommitteeDecision, CommitteeMember, Frequency, Kpi, KpiReading, Note, Objective,
+    Person, Task, TaskPriority, User,
 };
-use laravel::db;
+use laravel::ai;
+use laravel::db::{self, Vector, values};
 use laravel::model::create;
 use laravel::numeric::Decimal;
 use laravel::testing::prelude::*;
@@ -11,6 +13,7 @@ use laravel::time::civil::date;
 use serde_json::{Value, json};
 
 use crate::mcp_sign_in::{call, connect, connect_reading, with_connector};
+use crate::search::{basis_vec, enable_semantic_search};
 
 /// Claude, signed in as a member.
 pub struct Claude<'a> {
@@ -379,6 +382,166 @@ async fn mcp_b15_a_failure_is_reported_and_told_without_its_details(app: Applica
 #[laravel::test(app = with_connector)]
 async fn mcp_b02_the_address_answers_only_messages(app: Application) -> laravel::Result<()> {
     app.get(route!(mcp::store)?).await.assert_status(405);
+
+    Ok(())
+}
+
+#[laravel::test(app = with_connector)]
+async fn mcp_b13_b16_b17_search_supports_hybrid_keyword_semantic_modes_and_enforces_visibility(
+    app: Application,
+) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let member = create!(User::factory() {
+        access_scope: AccessScope::Own,
+    })
+    .await?;
+    let profile = enable_semantic_search(&admin).await?;
+
+    let now = laravel::time::Timestamp::from(laravel::now());
+    let hash = "e".repeat(64);
+    let match_vec = Vector::from(basis_vec(0));
+
+    let semantic_task = create!(Task::factory().titled("مراجعة مخصصات الميزانية") {
+        created_by: member.id,
+        updated_by: member.id,
+    })
+    .await?;
+    let lexical_task = create!(Task::factory().titled("Financial allocations checklist") {
+        created_by: member.id,
+        updated_by: member.id,
+    })
+    .await?;
+    let hidden_task = create!(Task::factory().titled("Secret executive allocations") {
+        created_by: admin.id,
+        updated_by: admin.id,
+    })
+    .await?;
+    let trashed_task = create!(Task::factory().titled("Deleted allocations task").trashed() {
+        created_by: member.id,
+        updated_by: member.id,
+    })
+    .await?;
+    let hidden_committee = Committee::factory().named("Private Board").create().await?;
+    let hidden_decision = create!(CommitteeDecision {
+        committee_id: hidden_committee.id,
+        reference_code: "PRV-2026-01",
+        title: "Confidential allocation cap",
+        decision_date: date(2026, 12, 20),
+        search_text: "prv-2026-01\nconfidential allocation cap",
+        created_by: admin.id,
+        updated_by: admin.id,
+    })
+    .await?;
+
+    db::table("task_embeddings")
+        .insert([
+            values! {
+                task_id: semantic_task.id,
+                embedding: match_vec.clone(),
+                embedding_profile: profile.as_str(),
+                content_hash: hash.as_str(),
+                source_revision: semantic_task.revision,
+                embedded_at: now,
+            },
+            values! {
+                task_id: hidden_task.id,
+                embedding: match_vec.clone(),
+                embedding_profile: profile.as_str(),
+                content_hash: hash.as_str(),
+                source_revision: hidden_task.revision,
+                embedded_at: now,
+            },
+            values! {
+                task_id: trashed_task.id,
+                embedding: match_vec.clone(),
+                embedding_profile: profile.as_str(),
+                content_hash: hash.as_str(),
+                source_revision: trashed_task.revision,
+                embedded_at: now,
+            },
+        ])
+        .await?;
+    db::table("committee_decision_embeddings")
+        .insert(values! {
+            committee_decision_id: hidden_decision.id,
+            embedding: match_vec.clone(),
+            embedding_profile: profile.as_str(),
+            content_hash: hash.as_str(),
+            source_revision: hidden_decision.revision,
+            embedded_at: now,
+        })
+        .await?;
+
+    let scoped = Claude::of(&app, &member).await?;
+
+    // Schema advertises optional `mode` enum (`hybrid`, `keyword`, `semantic`).
+    let listed = call(
+        &app,
+        &scoped.token,
+        json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
+    )
+    .await
+    .json();
+    let search_tool = listed["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == "search")
+        .expect("search tool");
+    assert_eq!(
+        search_tool["inputSchema"]["properties"]["mode"]["enum"],
+        json!(["hybrid", "keyword", "semantic"])
+    );
+
+    // Keep one fake embedding guard alive: `mode: "keyword"` makes zero calls, default `hybrid`
+    // consumes the single reply, and `mode: "semantic"` reuses the cached query embedding.
+    let embeddings = ai::fake_embeddings().reply([basis_vec(0)]).prevent_stray_embeddings();
+
+    // Explicit `mode: "keyword"` makes zero embedding calls and returns only lexical hits.
+    let keyword = scoped
+        .reads("search", json!({"query": "financial allocations", "mode": "keyword"}))
+        .await;
+    let keyword_ids: Vec<&str> = keyword["hits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|hit| hit["id"].as_str())
+        .collect();
+    assert_eq!(keyword_ids, vec![lexical_task.id.to_string()]);
+    embeddings.assert_nothing_generated();
+
+    // Default hybrid mode returns both lexical and semantic matches, and enforces MCP-B17 isolation.
+    let hybrid = scoped.reads("search", json!({"query": "financial allocations"})).await;
+    let hybrid_ids: Vec<&str> = hybrid["hits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|hit| hit["id"].as_str())
+        .collect();
+    assert!(hybrid_ids.contains(&lexical_task.id.to_string().as_str()));
+    assert!(hybrid_ids.contains(&semantic_task.id.to_string().as_str()));
+    assert!(!hybrid_ids.contains(&hidden_task.id.to_string().as_str()));
+    assert!(!hybrid_ids.contains(&trashed_task.id.to_string().as_str()));
+    assert!(!hybrid_ids.contains(&hidden_decision.id.to_string().as_str()));
+
+    // Explicit `mode: "semantic"` returns only visible semantic hits (cached query, no extra call).
+    let semantic = scoped
+        .reads("search", json!({"query": "financial allocations", "mode": "semantic"}))
+        .await;
+    let semantic_ids: Vec<&str> = semantic["hits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|hit| hit["id"].as_str())
+        .collect();
+    assert_eq!(semantic_ids, vec![semantic_task.id.to_string()]);
+    drop(embeddings);
+
+    // Invalid `mode` is refused as `validation`.
+    let bad = scoped
+        .refusal("search", json!({"query": "financial allocations", "mode": "fuzzy"}))
+        .await;
+    assert_eq!(bad["code"], "validation");
 
     Ok(())
 }

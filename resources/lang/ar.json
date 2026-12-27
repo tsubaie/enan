@@ -905,7 +905,7 @@
         "aiCapability_embedding_search": "البحث بالمعنى",
         "aiSemanticTitle": "البحث بالمعنى",
         "aiSearchRefinement": "ترجمة عبارات البحث وترتيب النتائج",
-        "aiSearchRefinementHint": "السماح للنموذج {model} لدى {destination} بترجمة عبارات البحث بين العربية والإنجليزية ومراجعة العناوين والمقتطفات المسموح للعضو برؤيتها. قد يضيف كل بحث طلبين نصيين مدفوعين.",
+        "aiSearchRefinementHint": "السماح للنموذج {model} لدى {destination} بترجمة عبارات البحث بين العربية والإنجليزية ومراجعة العناوين والمقتطفات المسموح للعضو برؤيتها. وقد يقرأ أيضًا، أثناء إعداد المقترحات من ملاحظة أو تسجيل صوتي، مقتطفات قصيرة من ملاحظات أخرى يمكن للعضو رؤيتها. قد يضيف كل بحث طلبين نصيين مدفوعين.",
         "aiSearchRefinementNeedModel": "اختر نموذج نص أساسيًا مسموحًا به لتفعيل الترجمة والترتيب.",
         "aiSemanticEnabled": "تفعيل البحث بالمعنى",
         "aiSemanticStatusLabel": "حالة الفهرس",
@@ -1271,6 +1271,9 @@
         "aiWarning_unknown_comment_target": "السجل المستهدف غير موجود",
         "aiWarning_unclear_date": "التاريخ غير واضح — أكّده أو حدده يدويًا",
         "aiWarning_possible_duplicate": "احتمال تكرار لعنصر موجود",
+        "aiPossibleDuplicateMatches": "سجل مشابه موجود بالفعل:",
+        "aiOpenExisting": "فتح السجل الموجود",
+        "aiCreateAnyway": "إنشاء على أي حال",
         "aiWarning_tentative_proposal": "مقترح غير محسوم — تأكد قبل اعتماده كقرار",
         "aiWarning_tag_cap_reached": "تحتوي الملاحظة بالفعل على 5 وسوم"
     },
