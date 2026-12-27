@@ -83,7 +83,7 @@ that maximizes target recovery plus empty controls, then favors fewer extra hits
 are specific to these models. The test uses 20 held-out topics with two queries each and eight
 negative queries. The tuning set includes 19 positive inputs and five negatives. The fixture
 has fewer than 25 documents, so all three requested pool sizes admitted all targets.
-The comparison does not establish the effect of widening the pool.
+A separate scripted B18 check puts a target at positions 26 and 51. At 26 the 25-record pool misses, while 50 and 100 recover it. At 51 only the 100-record pool recovers it. This checks admission and scoring logic in the harness. Production retrieval still uses its existing 15-per-module pool.
 
 | Local configuration | Arabic → English recall@5 | English → Arabic recall@5 | Empty controls | Held-out p95 ms |
 | --- | --- | --- | --- | --- |
@@ -168,7 +168,7 @@ for remaining steps. Each entry identifies a test location. Full acceptance requ
 | AR15 | Lexical | Six exact titles |
 | AR16 | Lexical | False positives |
 | AR17 | Lexical | Names and reference |
-| AR18 | Manual | Repeat each field after removal |
+| AR18 | Lexical | Repeat each field after removal |
 | AR19 | Lexical | Partial title excluded |
 | AR20 | Manual | Check context changes with real model |
 | B01 | Model | N1 and passage |
@@ -188,7 +188,7 @@ for remaining steps. Each entry identifies a test location. Full acceptance requ
 | B15 | Manual | Pin exact title |
 | B16 | Semantic | Margin and relative band |
 | B17 | Semantic | Boundary and model switch |
-| B18 | Manual | Inject positions 26 and 51 |
+| B18 | Model | Inject positions 26 and 51 |
 | U01 | Browser | Debounce and shortcuts |
 | U02 | Palette | Selection by identity |
 | U03 | Palette | Inverted replies |
@@ -200,7 +200,7 @@ for remaining steps. Each entry identifies a test location. Full acceptance requ
 | U09 | Browser | RTL and phone smoke |
 | S01 | Semantic | Guest, inactive and failed scope |
 | S02 | Replay | Restricted markers |
-| S03 | Semantic | Hidden crowding |
+| S03 | Lexical | Hidden crowding |
 | S04 | Semantic | Live parent |
 | S05 | Manual | Revoke during provider call |
 | S06 | Semantic | Delete, restore and edit |

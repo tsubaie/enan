@@ -249,3 +249,92 @@ async fn search_b23_l22_l23_l24_deterministic_limits(app: Application) -> larave
     }
     Ok(())
 }
+
+#[laravel::test]
+async fn search_b22_ar18_fields_and_removal(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    for (field, query) in [("الماليه", "مالية"), ("مالية", "الماليه")] {
+        let title = "Neutral";
+        let task = create!(Task::factory().titled(title) {
+            description:field, search_text:app::support::tasks::search_text(title,Some(field))
+        })
+        .await?;
+        let note = create!(Note::factory().titled(title) {
+            content:field, search_text:app::support::notes::search_text(title,Some(field),&[])
+        })
+        .await?;
+        let person = create!(Person::factory().named(title) {
+            role_title:field,search_text:app::support::people::search_text(title,[Some(field),None,None,None])
+        })
+        .await?;
+        let committee_name = format!("{title} {field_len}", field_len = field.len());
+        let committee = create!(Committee {
+            name: committee_name.clone(),
+            description: field,
+            search_text: app::support::committees::search_text(&committee_name, Some(field), None)
+        })
+        .await?;
+        let decision = app::actions::committees::create_decision(
+            &user,
+            &committee,
+            app::actions::committees::NewCommitteeDecision {
+                reference_code: Some(format!("TEST-{}", field.len())),
+                title: title.into(),
+                rationale: Some(field.into()),
+                decision_date: None,
+                status: app::models::DecisionStatus::PendingImplementation,
+                source_note_id: None,
+            },
+        )
+        .await?
+        .unwrap();
+        let kpi = create!(Kpi::factory().named(title) {
+            category:field,search_text:app::support::kpis::search_text(title,Some(field),None)
+        })
+        .await?;
+        let hits = keyword(&app, &user, query).await?;
+        for id in [task.id, note.id, person.id, committee.id, decision.id, kpi.id] {
+            let hit = hits.iter().find(|hit| hit["id"] == json!(id)).unwrap();
+            if !hit["excerpt"].is_null() {
+                assert_eq!(hit["excerpt"], field);
+            }
+        }
+        app::actions::notes::change(
+            &user,
+            &note,
+            app::actions::notes::EditNote {
+                revision: note.revision,
+                title: laravel::validation::Sometimes::Missing,
+                content: laravel::validation::Sometimes::Present(None),
+                note_type: laravel::validation::Sometimes::Missing,
+                note_date: laravel::validation::Sometimes::Missing,
+                committee_id: laravel::validation::Sometimes::Missing,
+                tags: laravel::validation::Sometimes::Missing,
+            },
+        )
+        .await?;
+        assert!(
+            !keyword(&app, &user, query)
+                .await?
+                .iter()
+                .any(|hit| hit["id"] == json!(note.id))
+        );
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn search_b23_s03_private_records_do_not_consume_the_limit(app: Application) -> laravel::Result<()> {
+    let a = User::factory().scoped().create().await?;
+    let b = User::factory().scoped().create().await?;
+    let target = create!(Task::factory().titled("Staff training schedule"){created_by:a.id}).await?;
+    for _ in 0..100 {
+        create!(Task::factory().titled("Training"){created_by:b.id}).await?;
+    }
+    let url = format!("{}?q=training&limit=1", route!(search::index)?);
+    let body = app.get(url.clone()).acting_as(&b).await.assert_ok().json();
+    assert_eq!(body["hits"][0]["title"], "Training");
+    let body = app.get(url).acting_as(&a).await.assert_ok().json();
+    assert_eq!(body["hits"][0]["id"], json!(target.id));
+    Ok(())
+}

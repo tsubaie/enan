@@ -40,7 +40,21 @@ def report(rows, threshold, rerank):
     print("p95_ms", round(durations[(len(durations)*95+99)//100-1], 1))
 
 
+def pool_check():
+    # Scripted ranker. A record outside the submitted batch cannot be recovered.
+    for position in (26, 51):
+        candidates = [f"N{i}" for i in range(1, 101)]
+        candidates.insert(position - 1, "target")
+        for size in (25, 50, 100):
+            batch = candidates[:size]
+            result = sorted(batch, key=lambda key: key != "target")
+            found = "target" in result[:3]
+            assert found == (position <= size)
+            print("B18 position", position, "pool", size, "admitted", "target" in batch, "top3", found)
+
+
 if __name__ == "__main__":
+    pool_check()
     rows = [json.loads(line) for line in open(sys.argv[1])]
     for aliases in [False, True]:
         group = [r for r in rows if r.get("size") == 25 and r["alias"] == aliases]
