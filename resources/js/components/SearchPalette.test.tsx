@@ -437,13 +437,12 @@ it('SEARCH-B30 mobile opens a filtered result in one tap', () => {
 });
 
 it.each([
-    ['موظف', 'Employee satisfaction survey', 'Publish the new employee welcome pack', ['Employee', 'employee']],
-    ['المُوظَّفين', 'Staff training schedule', 'Coordinate with the HR team', ['Staff']],
-    ['employee', 'استبيان رضا الموظفين', 'تَدريب المُوَظَّفَات الجدد', ['الموظفين', 'المُوَظَّفَات']],
-    ['employees', 'تدريب للموظفين', 'رضا الموظف', ['للموظفين', 'الموظف']],
+    ['موظف', 'استبيان رضا الموظفين', 'تَدريب المُوَظَّفَات الجدد', ['الموظفين', 'المُوَظَّفَات']],
     ['employee', 'Employee handbook', 'The employer has staff', ['Employee']],
-    ['موظف', 'Stafford', 'Employment opportunities', []],
-])('SEARCH-B33 highlights whole bilingual words for %s in %s', (query, title, excerpt, expected) => {
+    // Without words from the server, a result in the other language gets no guessed marks.
+    ['موظف', 'Employee satisfaction survey', 'Staff training schedule', []],
+    ['employee', 'تدريب للموظفين', 'رضا الموظف', []],
+])('SEARCH-B33 highlights whole typed words for %s in %s', (query, title, excerpt, expected) => {
     renderWithMessages(
         <SearchPalette
             open

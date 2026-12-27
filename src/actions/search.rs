@@ -326,6 +326,26 @@ async fn scope_is_current(user: &User, viewer: Option<ViewerScope>) -> laravel::
     Ok(current.is_active && current.live_viewer_scope().await? == viewer)
 }
 
+/// The nearest rows as hits, without any record that was edited, hidden or deleted after it was ranked.
+fn current_hits<T>(
+    ranked: Vec<RankedRecord>,
+    records: Vec<T>,
+    key: impl Fn(&T) -> (Uuid, i64),
+    to_hit: impl Fn(T) -> Hit,
+) -> Vec<SemanticHit> {
+    let mut current: HashMap<_, _> = records.into_iter().map(|record| (key(&record), record)).collect();
+    ranked
+        .into_iter()
+        .filter_map(|row| {
+            let record = current.remove(&(row.id, row.revision))?;
+            Some(SemanticHit {
+                hit: to_hit(record),
+                distance: row.distance,
+            })
+        })
+        .collect()
+}
+
 fn semantic_or_empty(result: laravel::Result<Vec<SemanticHit>>) -> Vec<SemanticHit> {
     result.unwrap_or_else(|_| {
         tracing::warn!("Semantic retrieval failed");

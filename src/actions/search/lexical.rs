@@ -57,10 +57,14 @@ pub(super) fn matches(phrase: &str, fuzzy: bool) -> Condition {
     if !phrase.chars().all(|c| c.is_alphanumeric() || c.is_whitespace()) {
         return literal;
     }
-    let tokens = db::raw!("enan_document_v1(search_text) @@ plainto_tsquery('simple', enan_terms_v1({phrase}))");
+    // Two characters are too short for the trigram index, so a substring match reads every row. A word
+    // prefix stays on the text index and still finds `q4` in `Q4/2026`, which is one token.
     if phrase.chars().count() == 2 && phrase.chars().any(|c| c.is_ascii_digit()) {
-        return db::all([tokens]);
+        return db::all([db::raw!(
+            "enan_document_v1(search_text) @@ to_tsquery('simple', {phrase} || ':*')"
+        )]);
     }
+    let tokens = db::raw!("enan_document_v1(search_text) @@ plainto_tsquery('simple', enan_terms_v1({phrase}))");
     literal | tokens
 }
 
@@ -138,9 +142,11 @@ fn without_article(word: &str) -> &str {
     word
 }
 
+// A copy of the first three rules of `enan_terms_v1` (the migration that indexes search terms), which
+// decides what matches. Change them together.
 fn arabic_form(word: &str) -> &str {
     let word = without_article(word);
-    for suffix in ["ات", "ون", "ين", "ة", "ه"] {
+    for suffix in ["تها", "تهم", "تنا", "ته", "ات", "ون", "ين", "ة", "ه"] {
         if let Some(base) = word.strip_suffix(suffix)
             && base.chars().count() >= 3
         {

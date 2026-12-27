@@ -80,6 +80,7 @@ pub async fn find_related_tasks(
         )
         .select((db::col("tasks.id").alias("id"), distance.clone().alias("distance")))
         .filter(Task::live())
+        .filter(tasks::live_parent())
         .filter(Task::directly_visible_to(viewer))
         .filter(distance.clone().le(max_distance));
     if open_only {
@@ -105,6 +106,7 @@ pub async fn find_related_tasks(
     let ids: Vec<Uuid> = ranked.iter().map(|row| row.id).collect();
     let mut hydrate = Task::query()
         .filter(Task::id.is_in(&ids) & Task::live())
+        .filter(tasks::live_parent())
         .filter(Task::directly_visible_to(viewer));
     if open_only {
         hydrate = hydrate.filter(Task::open());

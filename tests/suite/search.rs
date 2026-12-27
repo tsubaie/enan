@@ -1416,6 +1416,31 @@ async fn search_b27_ai_b20_a_failed_provider_call_uses_no_try(_app: Application)
 }
 
 #[laravel::test]
+async fn search_b27_ai_b20_resuming_retries_the_records_given_up_on(_app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    enable_semantic_search(&admin).await?;
+    let target = approve_refinement(&admin).await?;
+    let _queue = queue::fake();
+    ai_settings::approve_aliases(&admin, Some(&target)).await?.unwrap();
+    let profile = format!("v1:{target}");
+    for failures in [3, 1, 0] {
+        db::query!(
+            "INSERT INTO search_aliases(entity_type,entity_id,source_revision,profile,content_hash,terms,failures,updated_at)
+            VALUES ('note',gen_random_uuid(),1,{profile},'hash','',{failures},now())"
+        )
+        .statement()
+        .await?;
+    }
+    assert_eq!(ai_settings::overview().await?.semantic_search.aliases_failed, 1);
+    ai_settings::update_semantic_search(&admin, SemanticSearchAction::Resume)
+        .await?
+        .unwrap();
+    assert_eq!(db::table("search_aliases").count().await?, 2);
+    assert_eq!(ai_settings::overview().await?.semantic_search.aliases_failed, 0);
+    Ok(())
+}
+
+#[laravel::test]
 async fn search_b27_ai_b20_indexing_respects_pause_caps_retries_and_live_consent(
     _app: Application,
 ) -> laravel::Result<()> {

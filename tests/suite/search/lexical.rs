@@ -411,6 +411,29 @@ async fn search_b23_typos_that_share_no_trigram_with_the_word(app: Application) 
 }
 
 #[laravel::test]
+async fn search_b01_two_character_codes_match_inside_longer_tokens(app: Application) -> laravel::Result<()> {
+    let user = User::factory().admin().create().await?;
+    for (title, code) in [("Q4/2026 budget", "q4"), ("v2.1 rollout", "v2"), ("خطة ٢٤/٧", "24")] {
+        let note = notes_for(&user, title).await?;
+        let hits = keyword(&app, &user, code).await?;
+        assert_eq!(hits.first().map(|hit| &hit["id"]), Some(&json!(note.id)), "{code}");
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn search_b22_an_attached_pronoun_still_ranks_the_title_above_a_body_match(
+    app: Application,
+) -> laravel::Result<()> {
+    let user = User::factory().admin().create().await?;
+    create!(Task::factory().titled("خطة") { search_text: "خطة\nميزانيتها جاهزة".to_owned() }).await?;
+    Task::factory().titled("ميزانية المشروع").create().await?;
+    let hits = keyword(&app, &user, "ميزانيتها").await?;
+    assert_eq!(hits[0]["title"], "ميزانية المشروع");
+    Ok(())
+}
+
+#[laravel::test]
 async fn search_b22_word_forms_in_titles_survive_many_body_matches(app: Application) -> laravel::Result<()> {
     let user = User::factory().admin().create().await?;
     Task::factory().titled("تدريب الموظفين").create().await?;

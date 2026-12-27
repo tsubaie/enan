@@ -96,28 +96,17 @@ pub(super) async fn search_people(
             return Ok(Vec::new());
         }
         let ids: Vec<Uuid> = ranked.iter().map(|r| r.id).collect();
-        let mut by_id: HashMap<Uuid, Person> = Person::query()
+        let records = Person::query()
             .filter(Person::id.is_in(&ids) & Person::live())
             .get()
-            .await?
-            .into_iter()
-            .map(|person| (person.id, person))
-            .collect();
+            .await?;
 
-        Ok::<Vec<SemanticHit>, laravel::Error>(
-            ranked
-                .into_iter()
-                .filter_map(|row| {
-                    by_id
-                        .remove(&row.id)
-                        .filter(|record| record.revision == row.revision)
-                        .map(|person| SemanticHit {
-                            hit: person_to_hit(person, phrase),
-                            distance: row.distance,
-                        })
-                })
-                .collect(),
-        )
+        Ok::<_, laravel::Error>(current_hits(
+            ranked,
+            records,
+            |r| (r.id, r.revision),
+            |person| person_to_hit(person, phrase),
+        ))
     };
 
     let (lexical, semantic) = task::join!(lexical_fut, semantic_fut);

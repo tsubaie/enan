@@ -119,40 +119,29 @@ pub(super) async fn search_notes(
         for span in spans {
             nearest.entry(span.note_id).or_insert(span);
         }
-        let mut by_id: HashMap<Uuid, Note> = Note::query()
+        let records = Note::query()
             .filter(Note::id.is_in(&ids) & Note::live())
             .filter(Note::visible_to(viewer))
             .get()
-            .await?
-            .into_iter()
-            .map(|note| (note.id, note))
-            .collect();
+            .await?;
 
-        Ok::<Vec<SemanticHit>, laravel::Error>(
-            ranked
-                .into_iter()
-                .filter_map(|row| {
-                    by_id
-                        .remove(&row.id)
-                        .filter(|record| record.revision == row.revision)
-                        .map(|mut note| {
-                            if let (Some(span), Some(content)) = (nearest.get(&row.id), note.content.as_deref()) {
-                                note.content = Some(
-                                    content
-                                        .chars()
-                                        .skip(span.char_start as usize)
-                                        .take(span.char_end.saturating_sub(span.char_start) as usize)
-                                        .collect(),
-                                );
-                            }
-                            SemanticHit {
-                                hit: note_to_hit(note, phrase, true),
-                                distance: row.distance,
-                            }
-                        })
-                })
-                .collect(),
-        )
+        Ok::<_, laravel::Error>(current_hits(
+            ranked,
+            records,
+            |r| (r.id, r.revision),
+            |mut note| {
+                if let (Some(span), Some(content)) = (nearest.get(&note.id), note.content.as_deref()) {
+                    note.content = Some(
+                        content
+                            .chars()
+                            .skip(span.char_start as usize)
+                            .take(span.char_end.saturating_sub(span.char_start) as usize)
+                            .collect(),
+                    );
+                }
+                note_to_hit(note, phrase, true)
+            },
+        ))
     };
 
     let (lexical, semantic) = task::join!(lexical_fut, semantic_fut);

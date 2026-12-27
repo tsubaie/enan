@@ -118,29 +118,18 @@ pub(super) async fn search_committees(
             return Ok(Vec::new());
         }
         let ids: Vec<Uuid> = ranked.iter().map(|r| r.id).collect();
-        let mut by_id: HashMap<Uuid, Committee> = Committee::query()
+        let records = Committee::query()
             .filter(Committee::id.is_in(&ids) & Committee::live())
             .filter(Committee::visible_to(viewer))
             .get()
-            .await?
-            .into_iter()
-            .map(|c| (c.id, c))
-            .collect();
+            .await?;
 
-        Ok::<Vec<SemanticHit>, laravel::Error>(
-            ranked
-                .into_iter()
-                .filter_map(|row| {
-                    by_id
-                        .remove(&row.id)
-                        .filter(|record| record.revision == row.revision)
-                        .map(|c| SemanticHit {
-                            hit: committee_to_hit(c, phrase, true),
-                            distance: row.distance,
-                        })
-                })
-                .collect(),
-        )
+        Ok::<_, laravel::Error>(current_hits(
+            ranked,
+            records,
+            |r| (r.id, r.revision),
+            |c| committee_to_hit(c, phrase, true),
+        ))
     };
 
     let sem_decisions_fut = async {
@@ -178,32 +167,21 @@ pub(super) async fn search_committees(
             return Ok(Vec::new());
         }
         let ids: Vec<Uuid> = ranked.iter().map(|r| r.id).collect();
-        let mut by_id: HashMap<Uuid, CommitteeDecision> = CommitteeDecision::query()
+        let records = CommitteeDecision::query()
             .filter(CommitteeDecision::id.is_in(&ids) & CommitteeDecision::live())
             .with_required_where(
                 CommitteeDecision::committee,
                 db::all([Some(Committee::live()), Committee::visible_to(viewer)]),
             )
             .get()
-            .await?
-            .into_iter()
-            .map(|d| (d.id, d))
-            .collect();
+            .await?;
 
-        Ok::<Vec<SemanticHit>, laravel::Error>(
-            ranked
-                .into_iter()
-                .filter_map(|row| {
-                    by_id
-                        .remove(&row.id)
-                        .filter(|record| record.revision == row.revision)
-                        .map(|d| SemanticHit {
-                            hit: decision_to_hit(d, phrase, true),
-                            distance: row.distance,
-                        })
-                })
-                .collect(),
-        )
+        Ok::<_, laravel::Error>(current_hits(
+            ranked,
+            records,
+            |r| (r.id, r.revision),
+            |d| decision_to_hit(d, phrase, true),
+        ))
     };
 
     let (lex_committees, lex_decisions, sem_committees, sem_decisions) = task::join!(

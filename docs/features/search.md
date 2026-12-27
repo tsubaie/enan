@@ -29,7 +29,7 @@ or name.
 - **SEARCH-B01** Keep literal matching on normalized search text. NFKC, lowercase, Arabic
   diacritic and tatweel removal and alef and alif maqsura folding apply to both sides.
   Arabic-Indic and Persian digits fold onto 0–9. Escape user wildcards. Collapse whitespace in the query. Two-character alphanumeric codes
-  containing digits use token lookup. Preserve original spelling in results.
+  containing digits use a token-prefix lookup, so `q4` finds `Q4/2026`. Preserve original spelling in results.
 - **SEARCH-B02** A query shorter than 2 normalized characters returns empty (`hits: []`) without
   querying the database. The palette shows the minimum-length hint before the second character when recent results are absent.
 - **SEARCH-B03** Query the five modules concurrently. Order the combined candidates by exact
@@ -172,9 +172,8 @@ or name.
 - **SEARCH-B33** Highlight whole words in titles, excerpts and text subtitles while preserving
   the original spelling and Arabic joining. When translated search reranks a hit, its optional
   `highlights` array contains only normalized words visible in that record that match a translation.
-  Never return raw aliases or model replies. For common workspace terms the palette also marks
-  known Arabic–English equivalents in either direction, including موظف, employee and staff.
-  Similarity alone does not mark words. Highlighting does not change retrieval or order.
+  Never return raw aliases or model replies. The palette marks only typed words and those
+  `highlights`; it guesses no translations. Similarity alone does not mark words. Highlighting does not change retrieval or order.
 
 ## Deployment
 

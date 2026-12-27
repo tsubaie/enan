@@ -669,36 +669,6 @@ function HitSubtitle({ text, matches }: MatchProps) {
     return <bdi>{/^\d{4}-\d{2}-\d{2}$/u.test(text) ? date(text) : <Matched text={text} matches={matches} />}</bdi>;
 }
 
-// Alias and vector hits have no word alignment. These groups only annotate visible
-// equivalents across scripts. They never add results or influence ordering.
-const equivalents = [
-    ['employee employees staff', 'موظف موظفين موظفون موظفة موظفات'],
-    ['training', 'تدريب'],
-    ['survey surveys', 'استبيان استبيانات'],
-    ['satisfaction', 'رضا'],
-    ['budget budgets', 'ميزانية ميزانيات'],
-    ['contract contracts', 'عقد عقود'],
-    ['renew renewal renewals', 'تجديد'],
-    ['committee committees', 'لجنة لجان'],
-    ['performance', 'اداء'],
-    ['indicator indicators kpi kpis', 'مؤشر مؤشرات'],
-    ['task tasks', 'مهمة مهام'],
-    ['note notes', 'ملاحظة ملاحظات'],
-    ['decision decisions', 'قرار قرارات'],
-    ['project projects', 'مشروع مشاريع'],
-    ['development', 'تطوير'],
-    ['maintenance', 'صيانة'],
-    ['facility facilities', 'مرفق مرافق'],
-] as const;
-
-const translations = new Map<string, string[]>();
-for (const [en, ar] of equivalents) {
-    const english = en.split(' ');
-    const arabic = ar.split(' ');
-    for (const word of english) translations.set(word, arabic);
-    for (const word of arabic) translations.set(word, english);
-}
-
 function normalizeWord(text: string) {
     return text
         .normalize('NFKC')
@@ -709,25 +679,18 @@ function normalizeWord(text: string) {
         .replace(/[٠-٩۰-۹]/gu, (digit) => String(digit.charCodeAt(0) & 15));
 }
 
-function withoutArticle(word: string) {
-    return word.replace(/^(?:[وف]?[بك]?ال|[وف]?لل)(?=\p{Script=Arabic}{3})/u, '');
-}
-
+// Marks come from the typed words and from the words the server names for this hit. Nothing here
+// guesses a translation.
 function searchMatches(query: string, highlights: string[] = []) {
-    const normalized = normalizeWord(query);
-    const typed = normalized.split(/\s+/u).filter(Boolean);
+    const typed = normalizeWord(query).split(/\s+/u).filter(Boolean);
     const longer = typed.filter((term) => term.length > 1);
     const literal = longer.length ? longer : typed;
-    const translated = new Set<string>();
-    for (const word of normalized.match(/[\p{L}\p{N}]+/gu) ?? []) {
-        for (const term of translations.get(withoutArticle(word)) ?? []) translated.add(term);
-    }
     const visible = new Set(highlights);
     return (text: string) => {
         const word = normalizeWord(text);
         return (
             literal.some((term) => word.includes(term)) ||
-            !!word.match(/[\p{L}\p{N}]+/gu)?.some((part) => visible.has(part) || translated.has(withoutArticle(part)))
+            !!word.match(/[\p{L}\p{N}]+/gu)?.some((part) => visible.has(part))
         );
     };
 }
