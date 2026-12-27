@@ -7,15 +7,16 @@ use app::actions::settings as settings_actions;
 use app::ai::agents::{
     NotePlanMode, NotePlanOutput, NotePlannerAgent, PlannedDecision, PlannedPriority, PlannedTag, PlannedTask,
 };
+use app::ai::providers;
 use app::events::TaskAssigned;
 use app::http::handlers::{
     ai_connections, ai_proposal_commits, ai_proposals, ai_settings as admin_ai_handler, note_ai_proposals,
 };
 use app::models::{
-    AccessScope, AiProposal, AiRun, AuditEntry, Committee, CommitteeDecision, CommitteeStatus, Note, Person,
+    AccessScope, AiProposal, AiRun, AiSlot, AuditEntry, Committee, CommitteeDecision, CommitteeStatus, Note, Person,
     ProposalKind, ProposalStatus, Task, User,
 };
-use laravel::ai::{self, Agent};
+use laravel::ai::{self, Agent, Reply};
 use laravel::db::{self, Json, Vector, values};
 use laravel::event;
 use laravel::http::client;
@@ -23,7 +24,7 @@ use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::json;
 
-use crate::search::{basis_vec, enable_semantic_search};
+use crate::search::{approve_refinement, basis_vec, enable_semantic_search};
 
 async fn configure_ai_text(app: &Application, admin: &User) -> laravel::Result<()> {
     let _lists = client::fake();
@@ -1055,6 +1056,7 @@ async fn ai_b17_semantic_tools_and_note_proposal_duplicate_warnings_enforce_visi
     let agent_on = NotePlannerAgent {
         user_id: member.id,
         semantic_search_enabled: true,
+        note_search_approval: Some("approved".to_owned()),
         mode: NotePlanMode::ExtractTasksAndDecisions,
         note_id: note.id,
         viewer: member.viewer_scope().await?,
@@ -1208,5 +1210,173 @@ async fn ai_b17_semantic_tools_and_note_proposal_duplicate_warnings_enforce_visi
     );
     no_embeddings.assert_nothing_generated();
 
+    Ok(())
+}
+
+#[laravel::test]
+async fn ai_b17_duplicate_warnings_respect_the_cutoff_and_never_keep_a_title(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    configure_ai_text(&app, &admin).await?;
+    let profile = enable_semantic_search(&admin).await?;
+    let note = create!(Note::factory().titled("Planning").written("Review quarterly budget.") {
+        created_by: admin.id,
+        updated_by: admin.id,
+    })
+    .await?;
+    let existing = create!(Task::factory().titled("Quarterly budget") {
+        created_by: admin.id,
+        updated_by: admin.id,
+    })
+    .await?;
+    db::table("task_embeddings")
+        .insert([values! {
+            task_id: existing.id,
+            embedding: Vector::from(basis_vec(0)),
+            embedding_profile: profile.as_str(),
+            content_hash: "d".repeat(64),
+            source_revision: existing.revision,
+            embedded_at: laravel::time::Timestamp::from(laravel::now()),
+        }])
+        .await?;
+
+    let draft = async |query: Vec<f32>| {
+        let planner = NotePlannerAgent::fake().reply(NotePlanOutput {
+            tasks: vec![PlannedTask {
+                title: "Review the budget".to_owned(),
+                source_quote: "Review quarterly budget".to_owned(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        let embeddings = ai::fake_embeddings().reply([query]);
+        let drafted = app
+            .post(route!(note_ai_proposals::store, &note)?)
+            .acting_as(&admin)
+            .json(json!({ "revision": note.revision, "mode": "extract_tasks_and_decisions" }))
+            .await
+            .assert_ok()
+            .json();
+        drop((planner, embeddings));
+        Ok::<_, laravel::Error>(drafted["proposals"][0].clone())
+    };
+
+    // Cosine similarity 0.5: related enough to find, not close enough to call a duplicate.
+    let mut related = basis_vec(0);
+    related[0] = 0.5;
+    related[1] = 0.75_f32.sqrt();
+    assert_eq!(draft(related).await?["default_selected"], true);
+
+    // The same title would be served from the embedding cache, so clear it first.
+    laravel::cache::flush().await?;
+    let flagged = draft(basis_vec(0)).await?;
+    assert_eq!(flagged["warnings"][0]["matches"][0]["title"], "Quarterly budget");
+
+    Task::query().filter(Task::id.eq(existing.id)).delete().await?;
+    let shown = app
+        .get(route!(note_ai_proposals::index, &note)?)
+        .acting_as(&admin)
+        .await
+        .assert_ok()
+        .json();
+    assert!(!shown.to_string().contains("Quarterly budget\""));
+    assert_eq!(shown["proposals"][0]["warnings"][0]["code"], "possible_duplicate");
+    Ok(())
+}
+
+#[laravel::test]
+async fn ai_b17_note_passages_need_the_approval_at_offer_and_at_every_call(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    configure_ai_text(&app, &admin).await?;
+    enable_semantic_search(&admin).await?;
+    let attempt = providers::resolve_slot(AiSlot::TextPrimary, false)
+        .await?
+        .expect("text slot");
+    assert!(search::note_passage_approval(&attempt).await?.is_none());
+
+    approve_refinement(&admin).await?;
+    let attempt = providers::resolve_slot(AiSlot::TextPrimary, false)
+        .await?
+        .expect("approved text slot");
+    let approval = search::note_passage_approval(&attempt).await?;
+    assert!(approval.is_some());
+
+    let viewer = admin.viewer_scope().await?;
+    // Every agent carries the approval as it was when first granted.
+    let agent = || NotePlannerAgent {
+        note_search_approval: approval.clone(),
+        user_id: admin.id,
+        semantic_search_enabled: true,
+        mode: NotePlanMode::ExtractTasksAndDecisions,
+        note_id: laravel::str::uuid7(),
+        viewer,
+        committee_id: None,
+        committee_name: None,
+        allow_decisions: false,
+        note_title: "Planning".to_owned(),
+        note_date: laravel::time::civil::date(2026, 1, 1),
+        today: laravel::time::civil::date(2026, 1, 1),
+        existing_tags: Vec::new(),
+        workspace_tags: Vec::new(),
+        existing_task_titles: Vec::new(),
+        assignable_people: Vec::new(),
+    };
+    let lookup = async |agent: NotePlannerAgent, query: &str| {
+        let planner = NotePlannerAgent::fake().script([
+            Reply::call("find_related_notes", json!({ "query": query })),
+            Reply::output(NotePlanOutput::default()),
+        ]);
+        agent.prompt("Review the budget.").await?;
+        planner.assert_tool_called("find_related_notes");
+        Ok::<_, laravel::Error>(())
+    };
+
+    let embeddings = ai::fake_embeddings().reply([basis_vec(0)]);
+    lookup(agent(), "quarterly budget").await?;
+    assert!(!embeddings.recorded().is_empty());
+    drop(embeddings);
+
+    ai_settings::approve_search_text(&admin, None)
+        .await?
+        .expect("withdrawn");
+    let embeddings = ai::fake_embeddings().prevent_stray_embeddings();
+    lookup(agent(), "annual budget").await?;
+    embeddings.assert_nothing_generated();
+    Ok(())
+}
+
+#[laravel::test]
+async fn ai_b17_a_failed_duplicate_check_keeps_the_drafts(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    configure_ai_text(&app, &admin).await?;
+    enable_semantic_search(&admin).await?;
+    let note = create!(Note::factory().titled("Planning").written("Review quarterly budget.") {
+        created_by: admin.id,
+        updated_by: admin.id,
+    })
+    .await?;
+    // The lookup joins on this column, so every task check now fails.
+    db::default_connection()?
+        .query("ALTER TABLE task_embeddings RENAME COLUMN task_id TO broken_id")
+        .statement()
+        .await?;
+
+    let _planner = NotePlannerAgent::fake().reply(NotePlanOutput {
+        tasks: vec![PlannedTask {
+            title: "Review the budget".to_owned(),
+            source_quote: "Review quarterly budget".to_owned(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    let embeddings = ai::fake_embeddings().reply([basis_vec(0)]);
+    let drafted = app
+        .post(route!(note_ai_proposals::store, &note)?)
+        .acting_as(&admin)
+        .json(json!({ "revision": note.revision, "mode": "extract_tasks_and_decisions" }))
+        .await
+        .assert_ok()
+        .json();
+    assert!(!embeddings.recorded().is_empty());
+    assert_eq!(drafted["proposals"][0]["default_selected"], true);
     Ok(())
 }

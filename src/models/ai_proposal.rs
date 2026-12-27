@@ -37,9 +37,31 @@ pub enum ProposalStatus {
 pub struct ProposalWarningMatch {
     pub entity_type: String,
     pub id: Uuid,
+    /// Never stored: filled in from the live record, so a deleted or hidden one leaves no title behind.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub title: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub committee_id: Option<Uuid>,
+}
+
+impl ProposalWarningMatch {
+    pub fn task(id: Uuid, title: String) -> Self {
+        Self {
+            entity_type: "task".to_owned(),
+            id,
+            title,
+            committee_id: None,
+        }
+    }
+
+    pub fn decision(id: Uuid, committee_id: Uuid, reference_code: &str, title: &str) -> Self {
+        Self {
+            entity_type: "committee_decision".to_owned(),
+            id,
+            title: format!("{reference_code} · {title}"),
+            committee_id: Some(committee_id),
+        }
+    }
 }
 
 /// Structured disambiguation or guardrail chip attached to a proposal (`AI-B07`).

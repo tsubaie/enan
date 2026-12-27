@@ -113,6 +113,8 @@ pub struct NotePlanOutput {
 pub struct NotePlannerAgent {
     pub user_id: Uuid,
     pub semantic_search_enabled: bool,
+    /// Set only when this attempt's model may receive passages from other notes (AI-B16).
+    pub note_search_approval: Option<String>,
     pub mode: NotePlanMode,
     pub note_id: Uuid,
     pub viewer: Option<ViewerScope>,
@@ -193,7 +195,7 @@ impl Agent for NotePlannerAgent {
         };
 
         let semantic_hint = if self.semantic_search_enabled {
-            "\n- Semantic workspace lookup tools (`find_related_tasks`, `find_related_notes`, `find_related_decisions`) \
+            "\n- Semantic workspace lookup tools (`find_related_tasks`, `find_related_decisions`) \
              are available: when proposing a task or formal decision, you may check related existing workspace items \
              to stay consistent and avoid duplicates."
         } else {
@@ -238,8 +240,12 @@ impl Agent for NotePlannerAgent {
         if self.semantic_search_enabled {
             tools = tools
                 .with(find_related_tasks(self.user_id))
-                .with(find_related_notes(self.user_id, Some(self.note_id)))
                 .with(find_related_decisions(self.user_id, self.committee_id));
+        }
+        if self.semantic_search_enabled
+            && let Some(approval) = &self.note_search_approval
+        {
+            tools = tools.with(find_related_notes(self.user_id, Some(self.note_id), approval.clone()));
         }
         tools
     }

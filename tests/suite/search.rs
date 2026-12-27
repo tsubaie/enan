@@ -864,7 +864,7 @@ async fn search_b16_one_module_cannot_crowd_out_an_eligible_note_with_higher_sco
     Ok(())
 }
 
-async fn approve_refinement(admin: &User) -> laravel::Result<String> {
+pub(crate) async fn approve_refinement(admin: &User) -> laravel::Result<String> {
     let _http = client::fake().with("api.openai.com/v1/models", json!({ "data": [] }));
     ai_settings::choose_model(admin, AiSlot::TextPrimary, AiProviderKind::Openai, "gpt-4o-mini")
         .await?

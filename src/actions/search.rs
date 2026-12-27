@@ -478,6 +478,13 @@ async fn resolve_semantic_slot(user: &User) -> laravel::Result<Option<providers:
     Ok(Some(attempt))
 }
 
+/// AI-B16: passages from other notes go to a text model only when an administrator approved that model.
+pub async fn note_passage_approval(attempt: &providers::ResolvedAttempt) -> laravel::Result<Option<String>> {
+    let key = ai_settings::refinement_key(attempt);
+    let approved = settings::get("ai.search_text_approval").await?;
+    Ok((approved.as_str() == Some(key.as_str())).then_some(key))
+}
+
 /// Cheap live check whether semantic retrieval is currently active and permitted for `user`.
 pub async fn semantic_search_available_for(user: &User) -> laravel::Result<bool> {
     Box::pin(async move { Ok(resolve_semantic_slot(user).await?.is_some()) }).await

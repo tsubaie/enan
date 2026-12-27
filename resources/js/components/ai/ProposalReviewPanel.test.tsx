@@ -450,7 +450,6 @@ describe('ProposalReviewPanel', () => {
 
     it('AI-B17: possible_duplicate warning lets the user open the existing record or create anyway', () => {
         const onToggleSelect = vi.fn();
-        const onOpenEntity = vi.fn();
 
         const duplicateTask: ProposalCard = {
             id: 'dup-task-1',
@@ -524,19 +523,17 @@ describe('ProposalReviewPanel', () => {
                 onCommit={vi.fn()}
                 onRedraft={vi.fn()}
                 onSaveForLater={vi.fn()}
-                onOpenEntity={onOpenEntity}
             />,
         );
 
         expect(screen.getByText('مراجعة الميزانية الربعية')).toBeTruthy();
         expect(screen.getByText('FIN-2026-01 · اعتماد سقف الإنفاق')).toBeTruthy();
 
-        const openButtons = screen.getAllByRole('button', { name: 'Open existing' });
-        fireEvent.click(openButtons[0]);
-        expect(onOpenEntity).toHaveBeenCalledWith('task', 'existing-task-42');
-
-        fireEvent.click(openButtons[1]);
-        expect(onOpenEntity).toHaveBeenCalledWith('committee', 'comm-7');
+        const links = screen.getAllByRole('link', { name: 'Open existing' });
+        expect(links.map((link) => [link.getAttribute('href'), link.getAttribute('target')])).toEqual([
+            ['/tasks?view=all&panel=existing-task-42', '_blank'],
+            ['/committees?panel=comm-7', '_blank'],
+        ]);
 
         const createAnywayButtons = screen.getAllByRole('button', { name: 'Create anyway' });
         fireEvent.click(createAnywayButtons[0]);

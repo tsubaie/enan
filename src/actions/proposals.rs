@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::time::{Duration, Instant};
 
 use laravel::ai::Agent;
 use laravel::auth::Authorizable;
@@ -48,6 +49,7 @@ const MAX_READING_ABS: i64 = 9_999_999_999;
 const DEFAULT_PROPOSAL_RETENTION_DAYS: i64 = 7;
 const MAX_SEMANTIC_DUPLICATE_CHECKS: usize = 10;
 const MAX_DUPLICATE_MATCHES: usize = 3;
+const DUPLICATE_CHECK_BUDGET: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct TaskProposalPayload {
@@ -356,6 +358,7 @@ pub async fn draft_for_note(
         let agent = NotePlannerAgent {
             user_id: user.id,
             semantic_search_enabled,
+            note_search_approval: search::note_passage_approval(&attempt).await?,
             mode,
             note_id: note.id,
             viewer,
@@ -462,10 +465,10 @@ pub async fn draft_for_note(
         &existing_decisions,
     );
     if semantic_search_enabled {
-        attach_semantic_duplicate_warnings(user, viewer, &mut drafts).await?;
+        attach_semantic_duplicate_warnings(user, viewer, &mut drafts).await;
     }
 
-    persist_generation(
+    let mut batch = persist_generation(
         user.id,
         reservation.run_id,
         AiProposal::SOURCE_NOTE,
@@ -474,7 +477,9 @@ pub async fn draft_for_note(
         generation,
         drafts,
     )
-    .await
+    .await?;
+    title_duplicate_matches(viewer, &mut batch.proposals).await?;
+    Ok(batch)
 }
 
 /// Lists the caller's latest non-expired proposal batch for a note (`AI-B07`, `AI-B08`).
@@ -503,7 +508,7 @@ pub async fn list_for_note(user: &User, note: &Note) -> laravel::Result<Option<P
         .get()
         .await?;
 
-    let proposals: Vec<ProposalCard> = rows
+    let mut proposals: Vec<ProposalCard> = rows
         .into_iter()
         .filter(|proposal| match proposal.status {
             ProposalStatus::Pending => !proposal.is_expired(now),
@@ -516,6 +521,7 @@ pub async fn list_for_note(user: &User, note: &Note) -> laravel::Result<Option<P
     if proposals.is_empty() {
         return Ok(None);
     }
+    title_duplicate_matches(user.viewer_scope().await?, &mut proposals).await?;
 
     Ok(Some(ProposalBatch {
         run_id: latest.run_id,
@@ -525,11 +531,11 @@ pub async fn list_for_note(user: &User, note: &Note) -> laravel::Result<Option<P
     }))
 }
 
-/// Lists proposals for one or more private voice captures owned by `owner_id` (`VOICE-B08`, `VOICE-B09`).
+/// Lists proposals for one or more private voice captures owned by `user` (`VOICE-B08`, `VOICE-B09`).
 /// Preserves all `Approved` items across generations (so links to created records stay visible after re-drafts)
 /// alongside unexpired `Pending` items from the latest generation.
 pub async fn list_for_voice_captures(
-    owner_id: Uuid,
+    user: &User,
     capture_ids: &[Uuid],
 ) -> laravel::Result<HashMap<Uuid, Vec<ProposalCard>>> {
     if capture_ids.is_empty() {
@@ -539,7 +545,7 @@ pub async fn list_for_voice_captures(
     let now: Timestamp = laravel::now().into();
     let rows = AiProposal::query()
         .filter(
-            AiProposal::owner_id.eq(owner_id)
+            AiProposal::owner_id.eq(user.id)
                 & AiProposal::source_type.eq(AiProposal::SOURCE_VOICE_CAPTURE)
                 & AiProposal::source_id.is_in(capture_ids)
                 & (AiProposal::status.eq(ProposalStatus::Pending) | AiProposal::status.eq(ProposalStatus::Approved)),
@@ -577,6 +583,7 @@ pub async fn list_for_voice_captures(
             result.insert(capture_id, cards);
         }
     }
+    title_duplicate_matches(user.viewer_scope().await?, result.values_mut().flatten()).await?;
 
     Ok(result)
 }
@@ -893,7 +900,7 @@ pub async fn persist_generation(
                 depends_on_id,
                 payload: Json(draft.payload),
                 source_quote: draft.source_quote,
-                warnings: Json(draft.warnings),
+                warnings: Json(without_match_titles(draft.warnings)),
                 expires_at: Some(expires_at),
             })
             .await?;
@@ -909,6 +916,13 @@ pub async fn persist_generation(
         })
     })
     .await
+}
+
+fn without_match_titles(mut warnings: Vec<ProposalWarning>) -> Vec<ProposalWarning> {
+    for item in warnings.iter_mut().flat_map(|warning| &mut warning.matches) {
+        item.title.clear();
+    }
+    warnings
 }
 
 pub struct DraftProposal {
@@ -1012,75 +1026,132 @@ fn merge_duplicate_matches(warnings: &mut Vec<ProposalWarning>, matches: Vec<Pro
 
 /// Checks drafted task and committee-decision proposals against visible workspace embeddings and
 /// attaches `possible_duplicate` warnings with matching existing record references (`#187 Stage 5`).
+/// The warning is optional, so a failed or slow lookup stops the checks and never loses the drafts.
 pub async fn attach_semantic_duplicate_warnings(
     user: &User,
     viewer: Option<ViewerScope>,
     drafts: &mut [DraftProposal],
-) -> laravel::Result<()> {
+) {
     Box::pin(async move {
-        let mut checks = 0_usize;
+        let started = Instant::now();
+        let checkable = drafts.iter_mut().filter(|draft| {
+            matches!(
+                draft.kind,
+                ProposalKind::CreateTask | ProposalKind::CreateCommitteeDecision
+            )
+        });
 
-        for draft in drafts.iter_mut() {
-            if checks >= MAX_SEMANTIC_DUPLICATE_CHECKS {
+        for draft in checkable.take(MAX_SEMANTIC_DUPLICATE_CHECKS) {
+            if started.elapsed() >= DUPLICATE_CHECK_BUDGET {
                 break;
             }
-            match draft.kind {
-                ProposalKind::CreateTask => {
-                    let Some(title) = draft.payload.get("title").and_then(Value::as_str) else {
-                        continue;
-                    };
-                    checks += 1;
-                    let related =
-                        search::find_related_tasks(user, viewer, title, true, true, MAX_DUPLICATE_MATCHES as u64)
-                            .await?;
-                    let matches = related
-                        .into_iter()
-                        .map(|task| ProposalWarningMatch {
-                            entity_type: "task".to_owned(),
-                            id: task.id,
-                            title: task.title,
-                            committee_id: None,
-                        })
-                        .collect();
-                    merge_duplicate_matches(&mut draft.warnings, matches);
+            match semantic_duplicates(user, viewer, draft).await {
+                Ok(matches) => merge_duplicate_matches(&mut draft.warnings, matches),
+                Err(error) => {
+                    tracing::warn!(%error, "Duplicate check failed; keeping the drafts without it");
+                    break;
                 }
-                ProposalKind::CreateCommitteeDecision => {
-                    let Some(title) = draft.payload.get("title").and_then(Value::as_str) else {
-                        continue;
-                    };
-                    let committee_id = draft
-                        .payload
-                        .get("committee_id")
-                        .and_then(Value::as_str)
-                        .and_then(|raw| raw.parse::<Uuid>().ok());
-                    checks += 1;
-                    let related = search::find_related_decisions(
-                        user,
-                        viewer,
-                        title,
-                        committee_id,
-                        true,
-                        MAX_DUPLICATE_MATCHES as u64,
-                    )
-                    .await?;
-                    let matches = related
-                        .into_iter()
-                        .map(|decision| ProposalWarningMatch {
-                            entity_type: "committee_decision".to_owned(),
-                            id: decision.id,
-                            title: format!("{} · {}", decision.reference_code, decision.title),
-                            committee_id: Some(decision.committee_id),
-                        })
-                        .collect();
-                    merge_duplicate_matches(&mut draft.warnings, matches);
-                }
-                _ => {}
             }
         }
-
-        Ok(())
     })
-    .await
+    .await;
+}
+
+async fn semantic_duplicates(
+    user: &User,
+    viewer: Option<ViewerScope>,
+    draft: &DraftProposal,
+) -> laravel::Result<Vec<ProposalWarningMatch>> {
+    let Some(title) = draft.payload.get("title").and_then(Value::as_str) else {
+        return Ok(Vec::new());
+    };
+    let limit = MAX_DUPLICATE_MATCHES as u64;
+
+    if draft.kind == ProposalKind::CreateTask {
+        let related = search::find_related_tasks(user, viewer, title, true, true, limit).await?;
+        return Ok(related
+            .into_iter()
+            .map(|task| ProposalWarningMatch::task(task.id, task.title))
+            .collect());
+    }
+
+    let committee_id = draft
+        .payload
+        .get("committee_id")
+        .and_then(Value::as_str)
+        .and_then(|raw| raw.parse::<Uuid>().ok());
+    let related = search::find_related_decisions(user, viewer, title, committee_id, true, limit).await?;
+    Ok(related
+        .into_iter()
+        .map(|decision| {
+            ProposalWarningMatch::decision(
+                decision.id,
+                decision.committee_id,
+                &decision.reference_code,
+                &decision.title,
+            )
+        })
+        .collect())
+}
+
+/// Titles each duplicate match from the record as this viewer may see it now, and drops the rest.
+async fn title_duplicate_matches<'a>(
+    viewer: Option<ViewerScope>,
+    cards: impl IntoIterator<Item = &'a mut ProposalCard>,
+) -> laravel::Result<()> {
+    let mut warnings: Vec<&mut ProposalWarning> = cards
+        .into_iter()
+        .flat_map(|card| card.warnings.iter_mut())
+        .filter(|warning| !warning.matches.is_empty())
+        .collect();
+    let (tasks, decisions): (Vec<_>, Vec<_>) = warnings
+        .iter()
+        .flat_map(|warning| &warning.matches)
+        .partition(|item| item.entity_type == "task");
+    let task_ids: Vec<Uuid> = tasks.iter().map(|item| item.id).collect();
+    let decision_ids: Vec<Uuid> = decisions.iter().map(|item| item.id).collect();
+
+    let mut found: HashMap<Uuid, ProposalWarningMatch> = HashMap::new();
+    if !task_ids.is_empty() {
+        let tasks = Task::query()
+            .filter(Task::id.is_in(&task_ids) & Task::live())
+            .filter(Task::directly_visible_to(viewer))
+            .get()
+            .await?;
+        found.extend(
+            tasks
+                .into_iter()
+                .map(|task| (task.id, ProposalWarningMatch::task(task.id, task.title))),
+        );
+    }
+    if !decision_ids.is_empty() {
+        let decisions = CommitteeDecision::query()
+            .filter(CommitteeDecision::id.is_in(&decision_ids) & CommitteeDecision::live())
+            .with_required_where(
+                CommitteeDecision::committee,
+                db::all([Some(Committee::live()), Committee::visible_to(viewer)]),
+            )
+            .get()
+            .await?;
+        found.extend(decisions.into_iter().map(|decision| {
+            let item = ProposalWarningMatch::decision(
+                decision.id,
+                decision.committee_id,
+                &decision.reference_code,
+                &decision.title,
+            );
+            (decision.id, item)
+        }));
+    }
+
+    for warning in &mut warnings {
+        warning.matches = warning
+            .matches
+            .iter()
+            .filter_map(|item| found.get(&item.id).cloned())
+            .collect();
+    }
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1107,12 +1178,7 @@ fn ground_note_plan(
             if !norm.is_empty() {
                 existing_task_matches
                     .entry(norm)
-                    .or_insert_with(|| ProposalWarningMatch {
-                        entity_type: "task".to_owned(),
-                        id: task.id,
-                        title: task.title.clone(),
-                        committee_id: None,
-                    });
+                    .or_insert_with(|| ProposalWarningMatch::task(task.id, task.title.clone()));
             }
         }
 
@@ -1133,14 +1199,14 @@ fn ground_note_plan(
             for decision in existing_decisions {
                 let norm = normalize(&decision.title);
                 if !norm.is_empty() {
-                    existing_decision_matches
-                        .entry(norm)
-                        .or_insert_with(|| ProposalWarningMatch {
-                            entity_type: "committee_decision".to_owned(),
-                            id: decision.id,
-                            title: format!("{} · {}", decision.reference_code, decision.title),
-                            committee_id: Some(decision.committee_id),
-                        });
+                    existing_decision_matches.entry(norm).or_insert_with(|| {
+                        ProposalWarningMatch::decision(
+                            decision.id,
+                            decision.committee_id,
+                            &decision.reference_code,
+                            &decision.title,
+                        )
+                    });
                 }
             }
 

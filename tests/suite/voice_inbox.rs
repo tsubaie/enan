@@ -1638,7 +1638,13 @@ async fn ai_b17_voice_planning_flags_semantic_duplicate_tasks_and_decisions_with
     assert_eq!(task_card.warnings[0].matches.len(), 1);
     assert_eq!(task_card.warnings[0].matches[0].entity_type, "task");
     assert_eq!(task_card.warnings[0].matches[0].id, visible_task.id);
-    assert_eq!(task_card.warnings[0].matches[0].title, "إرسال ملف اجتماع مجلس الإدارة");
+    // Only the id is stored; the reviewer's list reads the title from the live record.
+    assert!(task_card.warnings[0].matches[0].title.is_empty());
+    let shown = app::actions::proposals::list_for_voice_captures(&member, &[capture.id]).await?;
+    assert_eq!(
+        shown[&capture.id][0].warnings[0].matches[0].title,
+        "إرسال ملف اجتماع مجلس الإدارة"
+    );
 
     // Full-access user voice capture also flags semantically matching committee decisions.
     let admin_capture = create!(VoiceCapture {

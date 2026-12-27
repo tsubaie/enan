@@ -299,6 +299,7 @@ impl PlanVoiceCapture {
             let agent = VoicePlannerAgent {
                 user_id: owner.id,
                 semantic_search_enabled,
+                note_search_approval: search::note_passage_approval(&attempt).await?,
                 mode: capture.mode,
                 viewer,
                 speaker: speaker.clone(),
@@ -425,12 +426,7 @@ impl PlanVoiceCapture {
             if !norm.is_empty() {
                 existing_task_matches
                     .entry(norm)
-                    .or_insert_with(|| ProposalWarningMatch {
-                        entity_type: "task".to_owned(),
-                        id: task.id,
-                        title: task.title.clone(),
-                        committee_id: None,
-                    });
+                    .or_insert_with(|| ProposalWarningMatch::task(task.id, task.title.clone()));
             }
         }
 
@@ -450,7 +446,7 @@ impl PlanVoiceCapture {
             &workspace_tags,
         );
         if semantic_search_enabled {
-            proposals::attach_semantic_duplicate_warnings(&owner, viewer, &mut drafts).await?;
+            proposals::attach_semantic_duplicate_warnings(&owner, viewer, &mut drafts).await;
         }
 
         let drafts_empty = drafts.is_empty();
@@ -608,11 +604,13 @@ async fn load_existing_decision_matches(
             map.entry(decision.committee_id)
                 .or_default()
                 .entry(norm)
-                .or_insert_with(|| ProposalWarningMatch {
-                    entity_type: "committee_decision".to_owned(),
-                    id: decision.id,
-                    title: format!("{} · {}", decision.reference_code, decision.title),
-                    committee_id: Some(decision.committee_id),
+                .or_insert_with(|| {
+                    ProposalWarningMatch::decision(
+                        decision.id,
+                        decision.committee_id,
+                        &decision.reference_code,
+                        &decision.title,
+                    )
                 });
         }
     }

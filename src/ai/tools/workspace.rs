@@ -2,6 +2,7 @@ use laravel::ai::{self, Tool, tools};
 use laravel::str::Uuid;
 use serde_json::{Value, json};
 
+use crate::actions::settings;
 use crate::actions::{notes, search};
 use crate::ai::agents::{NotePlannerAgent, VoicePlannerAgent};
 use crate::models::{Committee, CommitteeDecision, Note, Person, Task, User, ViewerScope};
@@ -36,17 +37,23 @@ pub fn find_related_tasks<A: ?Sized>(user_id: Uuid) -> Tool<A> {
 }
 
 /// Viewer-scoped semantic note lookup tool for AI planners (`#187 Stage 5`).
-pub fn find_related_notes<A: ?Sized>(user_id: Uuid, exclude_note_id: Option<Uuid>) -> Tool<A> {
+pub fn find_related_notes<A: ?Sized>(user_id: Uuid, exclude_note_id: Option<Uuid>, approval: String) -> Tool<A> {
     tools::similarity_search_using(
         "find_related_notes",
         "Find existing visible workspace notes or meeting minutes covering a related topic for grounding context.",
-        move |query| async move {
-            let Some((user, viewer)) = live_caller(user_id).await? else {
-                return Ok(json!({ "notes": [] }));
-            };
-            let notes =
-                search::find_related_notes(&user, viewer, &query, exclude_note_id, AGENT_SIMILARITY_LIMIT).await?;
-            Ok(json!({ "notes": notes }))
+        move |query| {
+            let approval = approval.clone();
+            async move {
+                if settings::get("ai.search_text_approval").await?.as_str() != Some(approval.as_str()) {
+                    return Ok(json!({ "notes": [] }));
+                }
+                let Some((user, viewer)) = live_caller(user_id).await? else {
+                    return Ok(json!({ "notes": [] }));
+                };
+                let notes =
+                    search::find_related_notes(&user, viewer, &query, exclude_note_id, AGENT_SIMILARITY_LIMIT).await?;
+                Ok(json!({ "notes": notes }))
+            }
         },
     )
 }

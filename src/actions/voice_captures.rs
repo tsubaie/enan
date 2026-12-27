@@ -108,7 +108,7 @@ pub async fn show(user: &User, capture: &VoiceCapture) -> laravel::Result<VoiceC
     user.authorize(VoiceCapturePolicy::view, capture).await?;
 
     let now: Timestamp = laravel::now().into();
-    let mut map = proposals::list_for_voice_captures(user.id, &[capture.id]).await?;
+    let mut map = proposals::list_for_voice_captures(user, &[capture.id]).await?;
     let cards = map.remove(&capture.id).unwrap_or_default();
     let mut labels = resolve_target_labels(user, std::slice::from_ref(capture)).await?;
     let target_label = capture
@@ -136,7 +136,7 @@ pub async fn inbox(user: &User) -> laravel::Result<Vec<VoiceCaptureView>> {
         .await?;
 
     let ids: Vec<Uuid> = captures.iter().map(|capture| capture.id).collect();
-    let mut proposals_by_capture = proposals::list_for_voice_captures(user.id, &ids).await?;
+    let mut proposals_by_capture = proposals::list_for_voice_captures(user, &ids).await?;
     let labels = resolve_target_labels(user, &captures).await?;
 
     Ok(captures

@@ -981,32 +981,22 @@ export function ProposalReviewPanel({
                                                                     >
                                                                         {match.title}
                                                                     </span>
-                                                                    {onOpenEntity && (
-                                                                        <button
-                                                                            type="button"
-                                                                            disabled={committing}
-                                                                            onClick={() =>
-                                                                                match.entity_type ===
-                                                                                    'committee_decision' &&
-                                                                                match.committee_id
-                                                                                    ? onOpenEntity(
-                                                                                          'committee',
-                                                                                          match.committee_id,
-                                                                                      )
-                                                                                    : onOpenEntity(
-                                                                                          match.entity_type,
-                                                                                          match.id,
-                                                                                      )
-                                                                            }
-                                                                            className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 font-medium text-accent transition-colors hover:bg-accent/10 disabled:opacity-50"
-                                                                        >
-                                                                            <span>{t('aiOpenExisting')}</span>
-                                                                            <ArrowUpRight
-                                                                                className="size-3"
-                                                                                aria-hidden={true}
-                                                                            />
-                                                                        </button>
-                                                                    )}
+                                                                    <a
+                                                                        href={
+                                                                            match.committee_id
+                                                                                ? `/committees?panel=${match.committee_id}`
+                                                                                : `/tasks?view=all&panel=${match.id}`
+                                                                        }
+                                                                        target="_blank"
+                                                                        rel="noreferrer"
+                                                                        className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 font-medium text-accent transition-colors hover:bg-accent/10"
+                                                                    >
+                                                                        <span>{t('aiOpenExisting')}</span>
+                                                                        <ArrowUpRight
+                                                                            className="size-3"
+                                                                            aria-hidden={true}
+                                                                        />
+                                                                    </a>
                                                                 </div>
                                                             ))}
                                                     </div>

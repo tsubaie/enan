@@ -905,7 +905,7 @@
         "aiCapability_embedding_search": "Search by meaning",
         "aiSemanticTitle": "Search by meaning",
         "aiSearchRefinement": "Translate and rank search results",
-        "aiSearchRefinementHint": "Allow {model} at {destination} to translate Arabic and English queries and review titles and short passages the member can see. Each search can add two paid text requests.",
+        "aiSearchRefinementHint": "Allow {model} at {destination} to translate Arabic and English queries and review titles and short passages the member can see. While drafting from a note or voice recording, it may also read short passages from other notes the member can see. Each search can add two paid text requests.",
         "aiSearchRefinementNeedModel": "Choose an allowed primary text model to enable translation and ranking.",
         "aiSemanticEnabled": "Enable search by meaning",
         "aiSemanticStatusLabel": "Index status",
