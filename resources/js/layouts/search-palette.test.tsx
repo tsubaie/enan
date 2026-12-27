@@ -1,4 +1,3 @@
-import { router } from '@inertiajs/react';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
@@ -6,8 +5,9 @@ import { renderWithMessages } from '@/testing/render';
 
 import { SearchPaletteProvider, useGlobalSearch, useSearchScope } from './search-palette';
 
+const { visit } = vi.hoisted(() => ({ visit: vi.fn() }));
 vi.mock('@inertiajs/react', () => ({
-    router: { visit: vi.fn() },
+    router: { visit },
 }));
 
 vi.mock('@/entity/adapter/useBreakpoint', () => ({ useBreakpoint: () => true }));
@@ -172,8 +172,8 @@ describe('SearchPaletteProvider', () => {
             await respond(4, [hit]);
             await respond(5, [{ id: 'invalid' }]);
             fireEvent.keyDown(input, { key: 'Enter' });
-            expect(router.visit).toHaveBeenCalledTimes(1);
-            expect(router.visit).toHaveBeenCalledWith(hit.href);
+            expect(visit).toHaveBeenCalledTimes(1);
+            expect(visit).toHaveBeenCalledWith(hit.href);
         } finally {
             vi.unstubAllGlobals();
             vi.useRealTimers();

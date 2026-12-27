@@ -24,12 +24,10 @@ import { useCount, usePlainDate } from '@/lib/format';
 export const MIN_SEARCH_LENGTH = 2;
 
 export function searchLength(value: string) {
-    return Array.from(
-        value
-            .normalize('NFKC')
-            .replace(/[\u0640\u064b-\u0670]/gu, '')
-            .trim(),
-    ).length;
+    return Array.from(value.normalize('NFKC').trim()).filter((letter) => {
+        const code = letter.charCodeAt(0);
+        return code !== 0x640 && (code < 0x64b || code > 0x670);
+    }).length;
 }
 
 export type SearchHit = {

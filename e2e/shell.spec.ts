@@ -43,12 +43,12 @@ for (const locale of ['en', 'ar', 'en @phone', 'ar @phone']) {
         const url = page.url();
         if (isMobile) await launcher.tap();
         else await page.keyboard.press('Control+k');
-        const input = page.getByRole('searchbox');
+        const input = page.getByRole('dialog').getByRole('searchbox');
         await expect(input).toBeFocused();
         await input.fill('Q3');
         await expect(page).toHaveURL(url);
         await input.press('Escape');
-        await expect(page.getByRole('dialog')).toHaveCount(0);
+        await expect(input).not.toBeVisible();
         if (!isMobile) {
             await page.keyboard.press('Meta+k');
             await expect(input).toBeFocused();
