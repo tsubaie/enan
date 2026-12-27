@@ -1,3 +1,5 @@
+mod evaluation;
+
 use app::actions::ai_settings::{self, ConnectInput, SemanticSearchAction};
 use app::actions::search::{Hit, fuse_module_hits, merge_hits};
 use app::actions::settings as settings_actions;
