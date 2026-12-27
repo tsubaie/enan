@@ -29,12 +29,13 @@ pub(super) async fn search_people(
     original: &str,
     run_lexical: bool,
     semantic: Option<&QueryEmbedding>,
-    fuzzy: bool,
+    pass: lexical::Pass<'_>,
 ) -> laravel::Result<ModuleCandidates> {
     if !user.can(PersonPolicy::view_any, ()).await? {
         return Ok(ModuleCandidates::default());
     }
 
+    let fuzzy = pass.fuzzy();
     let lexical_limit = CANDIDATE_POOL_LIMIT;
 
     let lexical_fut = async {
@@ -42,7 +43,7 @@ pub(super) async fn search_people(
             return Ok(Vec::new());
         }
         let rows = Person::query()
-            .filter(Person::live() & lexical::matches(phrase, fuzzy))
+            .filter(Person::live() & pass.matches(phrase, "person"))
             .order_by(db::raw!("lower(coalesce(display_name,full_name)) = lower({original})").desc())
             .order_by(lexical::order(phrase, fuzzy, 1))
             .order_by(Person::full_name.asc())

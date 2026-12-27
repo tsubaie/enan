@@ -23,24 +23,25 @@ pub(super) async fn search_notes(
     original: &str,
     run_lexical: bool,
     semantic: Option<&QueryEmbedding>,
-    fuzzy: bool,
+    pass: lexical::Pass<'_>,
 ) -> laravel::Result<ModuleCandidates> {
     if !user.can(NotePolicy::view_any, ()).await? {
         return Ok(ModuleCandidates::default());
     }
 
+    let fuzzy = pass.fuzzy();
     let lexical_limit = CANDIDATE_POOL_LIMIT;
 
     let lexical_fut = async {
         if !run_lexical {
             return Ok(Vec::new());
         }
+        let mut condition = pass.matches(phrase, "note");
+        if !matches!(pass, lexical::Pass::Aliases(_)) {
+            condition |= Note::participants.exists_where(Person::live() & lexical::matches(phrase, fuzzy));
+        }
         let rows = Note::query()
-            .filter(
-                Note::live()
-                    & (lexical::matches(phrase, fuzzy)
-                        | Note::participants.exists_where(Person::live() & lexical::matches(phrase, fuzzy))),
-            )
+            .filter(Note::live() & condition)
             .filter(Note::visible_to(viewer))
             .order_by(db::raw!("lower(title) = lower({original})").desc())
             .order_by(lexical::order(phrase, fuzzy, 1))

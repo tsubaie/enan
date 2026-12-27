@@ -8,6 +8,7 @@ use laravel::time::{Dates, Timestamp, ToSpan};
 use serde::Serialize;
 use serde_json::json;
 
+use crate::actions::search::aliases;
 use crate::actions::{audit, notifications, settings};
 use crate::ai::budget::{self, MonthlyUsageSummary};
 use crate::ai::capabilities::{self, ModelCapabilities, ModelPricing, QUALIFIED_MODELS, RECOMMENDED};
@@ -85,6 +86,8 @@ pub struct EligibleModuleCount {
 pub struct SemanticSearchOverview {
     pub refinement_target: Option<String>,
     pub refinement_enabled: bool,
+    pub aliases_enabled: bool,
+    pub aliases_indexed: u64,
     pub pgvector_enabled: bool,
     pub enabled: bool,
     pub paused: bool,
@@ -434,7 +437,7 @@ async fn semantic_search_overview(
         && !needs_reapproval
         && !blocked_by_local_only
         && active_profile.is_some()
-        && (indexed_records < total_eligible_records || crate::actions::embeddings::has_in_flight_work().await?);
+        && crate::actions::embeddings::has_in_flight_work().await?;
 
     let refinement_target = if enabled {
         let policy = providers::live_policy().await?;
@@ -447,7 +450,24 @@ async fn semantic_search_overview(
     };
     let approval = settings::get("ai.search_text_approval").await?;
     let refinement_enabled = refinement_target.is_some() && approval.as_str() == refinement_target.as_deref();
+    let aliases_enabled =
+        refinement_target.is_some() && settings::get(aliases::APPROVAL).await?.as_str() == refinement_target.as_deref();
+    let aliases_indexed = if aliases_enabled {
+        let profile = aliases::profile(refinement_target.as_deref().unwrap_or_default());
+        db::query!(
+            "SELECT count(*) FROM search_aliases a
+             JOIN search_alias_sources s USING(entity_type,entity_id,source_revision)
+             WHERE a.profile={profile} AND a.failures=0"
+        )
+        .scalar::<i64>()
+        .await?
+        .unwrap_or_default() as u64
+    } else {
+        0
+    };
     Ok(SemanticSearchOverview {
+        aliases_enabled,
+        aliases_indexed,
         refinement_target,
         refinement_enabled,
         pgvector_enabled: pg.enabled,
@@ -733,7 +753,7 @@ pub async fn disconnect(actor: &User, provider: AiProviderKind) -> laravel::Resu
             .iter()
             .any(|slot| slot.slot == AiSlot::TextPrimary.as_str())
         {
-            settings::write_quiet(Some(actor), "ai.search_text_approval", &json!(null)).await?;
+            revoke_search_text(actor).await?;
         }
         for slot in removed_slots {
             notifications::clear(&[NotificationKind::AiModelRetiring], slot.id).await?;
@@ -790,7 +810,7 @@ pub async fn choose_model(
             Some(mut saved) => {
                 if saved.provider != provider.as_str() || saved.model != model {
                     if slot == AiSlot::TextPrimary {
-                        settings::write_quiet(Some(actor), "ai.search_text_approval", &json!(null)).await?;
+                        revoke_search_text(actor).await?;
                     }
                     Notification::query()
                         .filter(
@@ -935,7 +955,7 @@ pub async fn remove_slot(actor: &User, slot: AiSlot) -> laravel::Result<()> {
             follow_backups(actor).await?;
         }
         if slot == AiSlot::TextPrimary {
-            settings::write_quiet(Some(actor), "ai.search_text_approval", &json!(null)).await?;
+            revoke_search_text(actor).await?;
         }
         if slot == AiSlot::EmbeddingPrimary {
             disable_semantic_search_in_tx(actor).await?;
@@ -964,7 +984,31 @@ pub(crate) fn refinement_key(attempt: &providers::ResolvedAttempt) -> String {
     ))
 }
 
+async fn revoke_search_text(actor: &User) -> laravel::Result<()> {
+    settings::write_quiet(Some(actor), "ai.search_text_approval", &json!(null)).await?;
+    settings::write_quiet(Some(actor), aliases::APPROVAL, &json!(null)).await?;
+    db::table("search_aliases").delete().await?;
+    Ok(())
+}
+
 pub async fn approve_search_text(actor: &User, target: Option<&str>) -> laravel::Result<Result<(), &'static str>> {
+    approve_text_use(actor, target, "ai.search_text_approval", "semantic_search.refinement").await
+}
+
+pub async fn approve_aliases(actor: &User, target: Option<&str>) -> laravel::Result<Result<(), &'static str>> {
+    let result = approve_text_use(actor, target, aliases::APPROVAL, "semantic_search.aliases").await?;
+    if result.is_ok() && target.is_some() {
+        crate::jobs::PlanSearchAliases.dispatch().await?;
+    }
+    Ok(result)
+}
+
+async fn approve_text_use(
+    actor: &User,
+    target: Option<&str>,
+    key: &str,
+    event: &str,
+) -> laravel::Result<Result<(), &'static str>> {
     db::transaction(async |_| {
         if let Some(target) = target {
             let policy = providers::live_policy().await?;
@@ -979,10 +1023,13 @@ pub async fn approve_search_text(actor: &User, target: Option<&str>) -> laravel:
                 return Ok(Err("destination_changed"));
             }
         }
-        settings::write_quiet(Some(actor), "ai.search_text_approval", &json!(target)).await?;
+        settings::write_quiet(Some(actor), key, &json!(target)).await?;
+        if key == aliases::APPROVAL && target.is_none() {
+            db::table("search_aliases").delete().await?;
+        }
         audit::record_change(
             Some(actor),
-            "semantic_search.refinement",
+            event,
             AuditEntry::WORKSPACE,
             json!({"enabled":target.is_some(),"target":target}),
         )
@@ -1002,7 +1049,7 @@ async fn disable_semantic_search_in_tx(actor: &User) -> laravel::Result<()> {
         return Ok(());
     }
 
-    settings::write_quiet(Some(actor), "ai.search_text_approval", &json!(null)).await?;
+    revoke_search_text(actor).await?;
     settings::write_quiet(Some(actor), "ai.semantic_search_enabled", &json!(false)).await?;
     settings::write_quiet(Some(actor), "ai.semantic_indexing_paused", &json!(false)).await?;
     settings::write_quiet(
@@ -1082,7 +1129,7 @@ pub async fn update_semantic_search(
         }
         SemanticSearchAction::Disable => {
             db::transaction(async |_| {
-                settings::write_quiet(Some(actor), "ai.search_text_approval", &json!(null)).await?;
+                revoke_search_text(actor).await?;
                 settings::write_quiet(Some(actor), "ai.semantic_search_enabled", &json!(false)).await?;
                 settings::write_quiet(Some(actor), "ai.semantic_indexing_paused", &json!(false)).await?;
                 audit::record_change(
@@ -1119,6 +1166,7 @@ pub async fn update_semantic_search(
             .await?;
 
             if !paused && providers::live_policy().await?.enabled {
+                aliases::schedule().await?;
                 let _ = crate::jobs::PlanEmbeddingBatch.dispatch().await?;
                 let _ = crate::jobs::BackfillEmbeddings.dispatch().await?;
             }

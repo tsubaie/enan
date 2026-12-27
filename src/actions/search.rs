@@ -1,3 +1,4 @@
+pub(crate) mod aliases;
 mod committees;
 mod kpis;
 mod lexical;
@@ -218,7 +219,12 @@ pub async fn search_with_mode(
     let run_lexical = mode != SearchMode::Semantic;
     let semantic = query_embedding.as_ref();
 
-    let refinement = if semantic.is_some() && mode == SearchMode::Hybrid {
+    let alias_profile = if run_lexical && !identifier {
+        aliases::for_viewer(user).await.unwrap_or_default()
+    } else {
+        None
+    };
+    let refinement = if alias_profile.is_none() && semantic.is_some() && mode == SearchMode::Hybrid {
         refine::Refinement::expand(user, viewer, phrase)
             .await
             .unwrap_or_default()
@@ -239,21 +245,39 @@ pub async fn search_with_mode(
         query,
         run_lexical,
         broad.as_ref().or(semantic),
-        false,
+        lexical::Pass::Direct,
     )
     .await;
     if run_lexical && lexical::typo_candidate(phrase) && ready.iter().all(|group| group.lexical.is_empty()) {
-        let (fallback, _) = collect_candidates(user, viewer, phrase, query, true, None, true).await;
+        let (fallback, _) = collect_candidates(user, viewer, phrase, query, true, None, lexical::Pass::Typo).await;
         for candidates in &mut ready {
             if let Some(group) = fallback.iter().find(|g| g.kind == candidates.kind) {
                 candidates.lexical = group.lexical.clone();
             }
         }
     }
+    if let Some(profile) = alias_profile.as_deref()
+        && phrase.chars().count() >= MIN_SEMANTIC_QUERY_LENGTH
+    {
+        let (matches, _) =
+            collect_candidates(user, viewer, phrase, query, true, None, lexical::Pass::Aliases(profile)).await;
+        for group in matches {
+            if let Some(pool) = ready.iter_mut().find(|pool| pool.kind == group.kind) {
+                for mut hit in group.lexical {
+                    if !pool.lexical.iter().any(|item| item.identity() == hit.identity()) {
+                        hit.relevance = 2;
+                        hit.rank = 1;
+                        hit.related = true;
+                        pool.lexical.push(hit);
+                    }
+                }
+            }
+        }
+    }
     if let Some(plan) = refinement {
         let mut expanded = Vec::new();
         for term in &plan.terms {
-            let (translated, _) = collect_candidates(user, viewer, term, term, true, None, false).await;
+            let (translated, _) = collect_candidates(user, viewer, term, term, true, None, lexical::Pass::Direct).await;
             expanded.extend(merge_hits(
                 translated.into_iter().map(|group| group.lexical).collect(),
                 9,
@@ -269,7 +293,7 @@ pub async fn search_with_mode(
     }
 
     if let Some(query) = semantic {
-        select_semantic_hits(&mut ready, query.max_distance);
+        select_semantic_hits(&mut ready, query.max_distance, alias_profile.is_some());
     }
     let mut lexical = Vec::new();
     let mut vectors = Vec::new();
@@ -281,8 +305,11 @@ pub async fn search_with_mode(
     vectors.sort_by(|a, b| a.distance.total_cmp(&b.distance).then_with(|| a.hit.id.cmp(&b.hit.id)));
     let vector_hits = vectors.into_iter().map(|item| item.hit).collect();
     let fused = fuse_module_hits(lexical, vector_hits, usize::MAX);
-    let hits = merge_hits(vec![fused], limit.min(DEFAULT_LIMIT));
-    let hits = if semantic.is_some() {
+    let mut hits = merge_hits(vec![fused], limit.min(DEFAULT_LIMIT));
+    if alias_profile.is_some() && aliases::for_viewer(user).await? != alias_profile {
+        hits.retain(|hit| !hit.related);
+    }
+    let hits = if semantic.is_some() || alias_profile.is_some() {
         visibility::retain_current(user, viewer, hits).await?
     } else {
         hits
@@ -311,14 +338,14 @@ async fn collect_candidates(
     original: &str,
     run_lexical: bool,
     semantic: Option<&QueryEmbedding>,
-    fuzzy: bool,
+    pass: lexical::Pass<'_>,
 ) -> (Vec<ModuleCandidates>, Vec<&'static str>) {
     let (tasks, notes, people, committees, kpis) = task::join!(
-        search_tasks(user, viewer, phrase, original, run_lexical, semantic, fuzzy),
-        search_notes(user, viewer, phrase, original, run_lexical, semantic, fuzzy),
-        search_people(user, phrase, original, run_lexical, semantic, fuzzy),
-        search_committees(user, viewer, phrase, original, run_lexical, semantic, fuzzy),
-        search_kpis(user, viewer, phrase, original, run_lexical, semantic, fuzzy),
+        search_tasks(user, viewer, phrase, original, run_lexical, semantic, pass),
+        search_notes(user, viewer, phrase, original, run_lexical, semantic, pass),
+        search_people(user, phrase, original, run_lexical, semantic, pass),
+        search_committees(user, viewer, phrase, original, run_lexical, semantic, pass),
+        search_kpis(user, viewer, phrase, original, run_lexical, semantic, pass),
     );
 
     let results: [(&'static str, laravel::Result<ModuleCandidates>); 5] = [

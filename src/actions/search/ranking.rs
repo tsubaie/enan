@@ -6,7 +6,7 @@ const SEMANTIC_ONLY_LIMIT: usize = 5;
 const SEMANTIC_ONLY_MARGIN: f64 = 0.02;
 pub(super) const SEMANTIC_RELATIVE_BAND: f64 = 0.10;
 
-pub(super) fn select_semantic_hits(groups: &mut [ModuleCandidates], max_distance: f64) {
+pub(super) fn select_semantic_hits(groups: &mut [ModuleCandidates], max_distance: f64, indexed_keywords: bool) {
     let best = groups
         .iter()
         .flat_map(|group| &group.semantic)
@@ -24,6 +24,18 @@ pub(super) fn select_semantic_hits(groups: &mut [ModuleCandidates], max_distance
         });
     }
     suggestions.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.id.cmp(&b.1.id)));
+    if indexed_keywords {
+        // With bilingual evidence already searched, use vectors to break ties or recover
+        // a single clear miss. A cluster of nearly equal neighbours is not evidence.
+        let clear_winner = suggestions.first().is_some_and(|(first, _)| {
+            let next = suggestions.get(1).map_or(max_distance, |(distance, _)| *distance);
+            next - first >= 2.0 * SEMANTIC_ONLY_MARGIN
+        });
+        if !clear_winner || groups.iter().any(|group| !group.lexical.is_empty()) {
+            return;
+        }
+        suggestions.truncate(1);
+    }
     let mut seen = HashSet::new();
     let mut counts = HashMap::new();
     for (distance, hit) in suggestions {

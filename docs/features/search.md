@@ -132,6 +132,17 @@ or name.
 - **SEARCH-B26** Numbers typed in Arabic-Indic, Persian or Western digits find each other. A
   forward migration rebuilds the search text of records that hold native digits, leaving revisions
   and timestamps unchanged. An excerpt shows the match even after vowel-marked text.
+- **SEARCH-B27** With AI-B20 approval, keyword and hybrid search match normalized Arabic
+  and English aliases without query translation or text reranking. Require all terms in one
+  generated phrase. Preserve original fields, identifiers, direct matches, module permissions,
+  live viewer scope, revisions and parent checks. Mark additional results as related and show
+  only source content. Queries with fewer than three characters and compact numeric identifiers
+  skip aliases. In this mode vectors reinforce matches. Only if there are no text matches
+  can a single vector-only result enter, with a minimum 0.04 lead over the runner-up or
+  the model cutoff when there is no runner-up. This heuristic needs held-out calibration.
+  Search remains usable with an empty or partially built index. See the
+  `search_b27_ai_b20_*` tests for all six record types, consent revocation, malformed output,
+  permission changes, stale revisions and deleted records.
 
 ## Deployment
 
@@ -144,6 +155,18 @@ rebuilds stored search text that lost its digits. Writes update the same express
 and monitor `pg_stat_progress_create_index`. Keep the previous application image
 available for rollback. Keyword search requires PostgreSQL and the existing pg_trgm extension.
 The optional vector migration and embedding backfill follow SEARCH-B13 and AI-B15.
+
+Apply `2026_12_27_140000_create_search_aliases` and restart web, scheduler and queue workers.
+This forward migration creates an empty companion table, a GIN index and a source view. It
+does not call a provider or rewrite source records. No new service is required. The index
+uses the existing semantic search controls and requires [separate approval](ai.md#optional-bilingual-keyword-indexing).
+The embedding planner schedules a keyword pass after edits. Approval queues a backfill in
+groups of 24. The 15-minute reconciliation sweep catches missed work, removes orphaned rows
+and retries failures after a minimum of ten minutes, up to three attempts per input. Unchanged
+input hashes reuse keywords across revisions. A changed source or versioned model profile
+requires fresh keywords. If progress stalls, check worker health, consent, pricing and both
+caps. After repeated failures, correct the provider or input before approving a rebuild.
+Turning indexing off and back on rebuilds every eligible record and may incur charges again.
 
 ## Evaluating relevance
 

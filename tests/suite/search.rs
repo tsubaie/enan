@@ -1280,3 +1280,322 @@ async fn search_b17_rechecks_revision_parent_approval_and_account_at_settlement(
     assert_eq!(body["hits"], json!([]));
     Ok(())
 }
+
+#[laravel::test]
+async fn search_b27_ai_b20_indexed_phrases_are_scoped_fresh_and_skip_both_text_calls(
+    app: Application,
+) -> laravel::Result<()> {
+    use app::http::handlers::ai_semantic_search;
+    use app::jobs::{IndexSearchAliases, PlanSearchAliases};
+    let admin = User::factory().admin().create().await?;
+    let member = User::factory().scoped().create().await?;
+    enable_semantic_search(&admin).await?;
+    let target = approve_refinement(&admin).await?;
+    let visible = create!(Task::factory().titled("صيانة المرافق"){created_by:member.id}).await?;
+    let private = create!(Task::factory().titled("صيانة المباني"){created_by:admin.id}).await?;
+    let queue = queue::fake();
+    assert!(
+        settings_actions::update(&admin, "ai.search_alias_approval", &json!(target))
+            .await?
+            .is_err()
+    );
+    app.put(route!(ai_semantic_search::update)?)
+        .from("/")
+        .acting_as(&admin)
+        .json(json!({"action":"aliases","target":"old"}))
+        .await
+        .assert_invalid_messages(&[("semantic_search", "destination_changed")]);
+    app.put(route!(ai_semantic_search::update)?)
+        .from("/")
+        .acting_as(&admin)
+        .json(json!({"action":"aliases","target":target}))
+        .await
+        .assert_redirect_to("/");
+    queue.assert_pushed::<PlanSearchAliases>();
+    PlanSearchAliases.handle().await?;
+    queue.assert_pushed_where::<IndexSearchAliases>(|job| job.entity_id == visible.id);
+    let job = |id| IndexSearchAliases {
+        entity_type: "task".into(),
+        entity_id: id,
+        profile: format!("v1:{target}"),
+        continue_batch: false,
+    };
+    let response = r#"{"ar":["صيانة المرافق"],"en":["Facility maintenance","Building repairs"]}"#;
+    let fake = ai::fake()
+        .reply::<ai::AnonymousAgent>(response)
+        .reply::<ai::AnonymousAgent>(response)
+        .prevent_stray_prompts();
+    job(visible.id).handle().await?;
+    job(private.id).handle().await?;
+    job(visible.id).handle().await?;
+    assert_eq!(ai_settings::overview().await?.semantic_search.aliases_indexed, 2);
+    let _vectors = ai::fake_embeddings().reply([basis_vec(0)]);
+    for mode in ["keyword", "hybrid"] {
+        let result = app
+            .get(format!("{}?q=maintenance+facility&mode={mode}", route!(search::index)?))
+            .acting_as(&member)
+            .await
+            .assert_ok()
+            .json();
+        assert_eq!(result["hits"].as_array().unwrap().len(), 1, "{result}");
+        assert_eq!(result["hits"][0]["id"], json!(visible.id));
+        assert_eq!(result["hits"][0]["related"], true);
+        assert!(!result.to_string().contains("Building repairs"));
+    }
+    let url = |phrase: &str| format!("/search?q={phrase}&mode=keyword");
+    let unrelated = app
+        .get(url("facility+repairs"))
+        .acting_as(&member)
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(unrelated["hits"], json!([]));
+    let id = visible.id;
+    db::query!("UPDATE tasks SET revision=revision+1 WHERE id={id}")
+        .statement()
+        .await?;
+    let stale = app.get(url("facility")).acting_as(&member).await.assert_ok().json();
+    assert_eq!(stale["hits"], json!([]));
+    job(id).handle().await?;
+    let refreshed = app.get(url("facility")).acting_as(&member).await.assert_ok().json();
+    assert_eq!(refreshed["hits"][0]["id"], json!(id));
+    db::query!("UPDATE tasks SET deleted_at=now() WHERE id={id}")
+        .statement()
+        .await?;
+    let trashed = app.get(url("facility")).acting_as(&member).await.assert_ok().json();
+    assert_eq!(trashed["hits"], json!([]));
+    ai_settings::approve_aliases(&admin, None).await?.unwrap();
+    job(private.id).handle().await?;
+    assert_eq!(db::table("search_aliases").count().await?, 0);
+    fake.assert_prompted_times::<ai::AnonymousAgent>(2);
+    Ok(())
+}
+
+#[laravel::test]
+async fn search_b27_ai_b20_indexing_respects_pause_caps_retries_and_live_consent(
+    _app: Application,
+) -> laravel::Result<()> {
+    use app::jobs::IndexSearchAliases;
+    let admin = User::factory().admin().create().await?;
+    enable_semantic_search(&admin).await?;
+    let target = approve_refinement(&admin).await?;
+    let _queue = queue::fake();
+    let note = Note::factory().titled("Fleet repairs").create().await?;
+    let id = note.id;
+    let job = || IndexSearchAliases {
+        entity_type: "note".into(),
+        entity_id: id,
+        profile: format!("v1:{target}"),
+        continue_batch: false,
+    };
+    let fake = ai::fake()
+        .reply::<ai::AnonymousAgent>("invalid")
+        .reply::<ai::AnonymousAgent>(r#"{"ar":["إصلاح المركبات"],"en":["Vehicle maintenance"]}"#)
+        .prevent_stray_prompts();
+    job().handle().await?;
+    ai_settings::approve_aliases(&admin, Some(&target)).await?.unwrap();
+    ai_settings::update_semantic_search(&admin, SemanticSearchAction::Pause)
+        .await?
+        .unwrap();
+    job().handle().await?;
+    ai_settings::update_semantic_search(&admin, SemanticSearchAction::Resume)
+        .await?
+        .unwrap();
+    settings_actions::update(&admin, "ai.local_only", &json!(true))
+        .await?
+        .unwrap();
+    job().handle().await?;
+    settings_actions::update(&admin, "ai.local_only", &json!(false))
+        .await?
+        .unwrap();
+    settings_actions::update(&admin, "ai.semantic_backfill_budget_micros", &json!(0))
+        .await?
+        .unwrap();
+    job().handle().await?;
+    assert_eq!(db::table("search_aliases").count().await?, 0);
+    settings_actions::update(&admin, "ai.semantic_backfill_budget_micros", &json!(null))
+        .await?
+        .unwrap();
+    job().handle().await?;
+    job().handle().await?;
+    fake.assert_prompted_times::<ai::AnonymousAgent>(1);
+    assert_eq!(ai_settings::overview().await?.semantic_search.aliases_indexed, 0);
+    db::query!("UPDATE search_aliases SET updated_at=now()-interval '15 minutes'")
+        .statement()
+        .await?;
+    job().handle().await?;
+    fake.assert_prompted_times::<ai::AnonymousAgent>(2);
+    assert_eq!(ai_settings::overview().await?.semantic_search.aliases_indexed, 1);
+    db::query!("UPDATE notes SET title='Revised',revision=revision+1 WHERE id={id}")
+        .statement()
+        .await?;
+    db::query!(
+        "CREATE OR REPLACE FUNCTION revoke_aliases() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN DELETE FROM settings WHERE key='ai.search_alias_approval'; RETURN NEW; END $$"
+    )
+    .statement()
+    .await?;
+    db::query!("CREATE TRIGGER revoke_aliases BEFORE INSERT ON ai_runs FOR EACH ROW WHEN (NEW.capability='search_alias_index') EXECUTE FUNCTION revoke_aliases()").statement().await?;
+    job().handle().await?;
+    fake.assert_prompted_times::<ai::AnonymousAgent>(2);
+    assert_eq!(
+        AiRun::query()
+            .filter(AiRun::capability.eq("search_alias_index") & AiRun::status.eq("cancelled"))
+            .count()
+            .await?,
+        1
+    );
+    Ok(())
+}
+
+#[laravel::test]
+async fn search_b27_ai_b20_bilingual_lookup_across_modules_rechecks_parents_and_access(
+    app: Application,
+) -> laravel::Result<()> {
+    use app::actions::committees::{NewCommitteeDecision, create_decision};
+    use app::jobs::IndexSearchAliases;
+    let admin = User::factory().admin().create().await?;
+    let member = User::factory().create().await?;
+    enable_semantic_search(&admin).await?;
+    let target = approve_refinement(&admin).await?;
+    let _queue = queue::fake();
+    ai_settings::approve_aliases(&admin, Some(&target)).await?.unwrap();
+    let note = Note::factory().titled("Wind power").create().await?;
+    let person =
+        create!(Person::factory().named("Renewable Analyst"){notes:Some("Never include this".to_owned())}).await?;
+    let kpi = Kpi::factory().named("Energy use").create().await?;
+    let committee = Committee::factory().named("Power").create().await?;
+    let decision = create_decision(
+        &admin,
+        &committee,
+        NewCommitteeDecision {
+            reference_code: Some("E-491".into()),
+            title: "Energy".into(),
+            rationale: None,
+            decision_date: None,
+            status: app::models::DecisionStatus::PendingImplementation,
+            source_note_id: None,
+        },
+    )
+    .await?
+    .unwrap();
+    let response = r#"{"ar":["الطاقة المتجددة"],"en":["Renewable energy"]}"#;
+    let fake = ai::fake()
+        .reply::<ai::AnonymousAgent>(response)
+        .reply::<ai::AnonymousAgent>(response)
+        .reply::<ai::AnonymousAgent>(response)
+        .reply::<ai::AnonymousAgent>(response)
+        .reply::<ai::AnonymousAgent>(response)
+        .prevent_stray_prompts();
+    for (kind, id) in [
+        ("note", note.id),
+        ("person", person.id),
+        ("kpi", kpi.id),
+        ("committee", committee.id),
+        ("committee_decision", decision.id),
+    ] {
+        IndexSearchAliases {
+            entity_type: kind.into(),
+            entity_id: id,
+            profile: format!("v1:{target}"),
+            continue_batch: false,
+        }
+        .handle()
+        .await?;
+    }
+    fake.assert_prompted::<ai::AnonymousAgent>(|p| {
+        p.text().contains("Renewable Analyst") && !p.text().contains("Never include this")
+    });
+    let url = "/search?q=الطاقة+المتجددة&mode=keyword";
+    let results = app.get(url).acting_as(&member).await.assert_ok().json();
+    assert_eq!(results["hits"].as_array().unwrap().len(), 5, "{results}");
+    let id = committee.id;
+    db::query!("UPDATE committees SET deleted_at=now() WHERE id={id}")
+        .statement()
+        .await?;
+    let results = app.get(url).acting_as(&member).await.assert_ok().json();
+    assert_eq!(results["hits"].as_array().unwrap().len(), 3, "{results}");
+    settings_actions::update(&admin, "ai.access", &json!("admins"))
+        .await?
+        .unwrap();
+    let results = app.get(url).acting_as(&member).await.assert_ok().json();
+    assert_eq!(results["hits"], json!([]));
+    Ok(())
+}
+
+#[laravel::test]
+async fn search_b27_vector_fallback_requires_a_clear_winner_without_lexical_evidence(
+    app: Application,
+) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let profile = enable_semantic_search(&admin).await?;
+    let target = approve_refinement(&admin).await?;
+    let _queue = queue::fake();
+    ai_settings::approve_aliases(&admin, Some(&target)).await?.unwrap();
+    for (title, score) in [("Wind energy", 0.78_f32), ("Soil testing", 0.77)] {
+        let task = Task::factory().titled(title).create().await?;
+        let mut vector = basis_vec(0);
+        vector[0] = score;
+        vector[1] = (1.0 - score * score).sqrt();
+        db::table("task_embeddings")
+            .insert(values! {
+                task_id:task.id,embedding:Vector::from(vector),embedding_profile:profile.as_str(),
+                source_revision:task.revision,content_hash:"e".repeat(64),embedded_at:laravel::now(),
+            })
+            .await?;
+    }
+    let _vectors = ai::fake_embeddings()
+        .reply([basis_vec(0)])
+        .reply([basis_vec(0)])
+        .reply([basis_vec(0)]);
+    let _fake = ai::fake().prevent_stray_prompts();
+    let clustered = app.get("/search?q=traffic").acting_as(&admin).await.assert_ok().json();
+    assert_eq!(clustered["hits"], json!([]));
+    let task = Task::factory().titled("تحسين الطرق").create().await?;
+    db::table("task_embeddings")
+        .insert(values! {
+            task_id:task.id,embedding:Vector::from(basis_vec(0)),embedding_profile:profile.as_str(),
+            source_revision:task.revision,content_hash:"a".repeat(64),embedded_at:laravel::now(),
+        })
+        .await?;
+    let clear = app
+        .get("/search?q=road+improvements")
+        .acting_as(&admin)
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(clear["hits"].as_array().unwrap().len(), 1);
+    assert_eq!(clear["hits"][0]["id"], json!(task.id));
+    let exact = app
+        .get("/search?q=wind+energy")
+        .acting_as(&admin)
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(exact["hits"].as_array().unwrap().len(), 1);
+    assert_eq!(exact["hits"][0]["title"], "Wind energy");
+    Ok(())
+}
+
+#[laravel::test]
+async fn ai_b15_cleared_index_waits_until_a_backfill_is_requested(app: Application) -> laravel::Result<()> {
+    use app::http::handlers::ai_semantic_search;
+    use app::jobs::BackfillEmbeddings;
+    let admin = User::factory().admin().create().await?;
+    enable_semantic_search(&admin).await?;
+    Task::factory().titled("Planning").create().await?;
+    let queue = queue::fake();
+    ai_settings::clear_semantic_index(&admin).await?;
+    let state = ai_settings::overview().await?.semantic_search;
+    assert_eq!(state.total_eligible_records, 1);
+    assert_eq!(state.indexed_records, 0);
+    assert!(!state.indexing_in_progress);
+    app.put(route!(ai_semantic_search::update)?)
+        .from("/")
+        .acting_as(&admin)
+        .json(json!({"action":"resume"}))
+        .await
+        .assert_redirect_to("/");
+    queue.assert_pushed::<BackfillEmbeddings>();
+    Ok(())
+}

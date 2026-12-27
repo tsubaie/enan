@@ -2,7 +2,7 @@ use super::*;
 use serde_json::json;
 
 const MAX_CANDIDATES: usize = 18;
-const MAX_OUTPUT: u32 = 384;
+pub(super) const MAX_OUTPUT: u32 = 384;
 
 pub(super) struct Refinement {
     approval: String,
@@ -68,60 +68,11 @@ impl Refinement {
             budget::settle(reservation.run_id, Settlement::Cancelled { attempts: 0 }).await?;
             return Ok(None);
         }
-        let result = ai::prompt(prompt)
-            .provider(attempt.target)
-            .model(attempt.model.as_str())
-            .max_tokens(MAX_OUTPUT)
-            .timeout(4.seconds())
-            .await;
-        let response = match result {
-            Ok(response) => response,
-            Err(error) => {
-                let code = providers::classify_provider_error(&error);
-                let outcome = if matches!(code, "timeout" | "network") {
-                    Settlement::Uncertain {
-                        held_micros: reservation.reserved_micros,
-                        attempts: 1,
-                        error_code: code,
-                    }
-                } else {
-                    Settlement::Failed {
-                        actual_micros: 0,
-                        input_tokens: 0,
-                        output_tokens: 0,
-                        audio_seconds: 0,
-                        attempts: 1,
-                        error_code: code,
-                    }
-                };
-                budget::settle(reservation.run_id, outcome).await?;
-                return Ok(None);
-            }
-        };
-        let input_tokens = response.usage.input_tokens;
-        let output_tokens = response.usage.output_tokens;
-        let actual_micros =
-            capabilities::text_cost_micros(attempt.pricing, input_tokens, output_tokens).unwrap_or(cost);
-        budget::settle(
-            reservation.run_id,
-            Settlement::Completed {
-                actual_micros,
-                input_tokens,
-                output_tokens,
-                audio_seconds: 0,
-                attempts: 1,
-            },
-        )
-        .await?;
+        let result = send_prompt(attempt, prompt, reservation, cost, 4).await?;
         if self.target(user).await?.is_none() {
             return Ok(None);
         }
-        let text = response.output.trim();
-        let text = text
-            .strip_prefix("```json")
-            .and_then(|t| t.strip_suffix("```"))
-            .unwrap_or(text);
-        Ok(serde_json::from_str(text).ok())
+        Ok(result)
     }
 
     pub(super) async fn expand(
@@ -222,4 +173,63 @@ impl Refinement {
         }
         Ok(Some(result))
     }
+}
+
+pub(super) async fn send_prompt<T: serde::de::DeserializeOwned>(
+    attempt: providers::ResolvedAttempt,
+    prompt: String,
+    reservation: budget::BudgetReservation,
+    cost: u64,
+    timeout: i64,
+) -> laravel::Result<Option<T>> {
+    let result = ai::prompt(prompt)
+        .provider(attempt.target)
+        .model(attempt.model.as_str())
+        .max_tokens(MAX_OUTPUT)
+        .timeout(timeout.seconds())
+        .await;
+    let response = match result {
+        Ok(response) => response,
+        Err(error) => {
+            let code = providers::classify_provider_error(&error);
+            let outcome = if matches!(code, "timeout" | "network") {
+                Settlement::Uncertain {
+                    held_micros: reservation.reserved_micros,
+                    attempts: 1,
+                    error_code: code,
+                }
+            } else {
+                Settlement::Failed {
+                    actual_micros: 0,
+                    input_tokens: 0,
+                    output_tokens: 0,
+                    audio_seconds: 0,
+                    attempts: 1,
+                    error_code: code,
+                }
+            };
+            budget::settle(reservation.run_id, outcome).await?;
+            return Ok(None);
+        }
+    };
+    let input_tokens = response.usage.input_tokens;
+    let output_tokens = response.usage.output_tokens;
+    let actual_micros = capabilities::text_cost_micros(attempt.pricing, input_tokens, output_tokens).unwrap_or(cost);
+    budget::settle(
+        reservation.run_id,
+        Settlement::Completed {
+            actual_micros,
+            input_tokens,
+            output_tokens,
+            audio_seconds: 0,
+            attempts: 1,
+        },
+    )
+    .await?;
+    let text = response.output.trim();
+    let text = text
+        .strip_prefix("```json")
+        .and_then(|t| t.strip_suffix("```"))
+        .unwrap_or(text);
+    Ok(serde_json::from_str(text).ok())
 }

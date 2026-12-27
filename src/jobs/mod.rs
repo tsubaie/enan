@@ -13,7 +13,10 @@ mod transcribe_voice_capture;
 mod warn_retiring_models;
 
 pub use create_backup::CreateBackup;
-pub use embeddings::{BackfillEmbeddings, EmbedRecordBatch, PlanEmbeddingBatch, ReconcileEmbeddings};
+pub use embeddings::{
+    BackfillEmbeddings, EmbedRecordBatch, IndexSearchAliases, PlanEmbeddingBatch, PlanSearchAliases,
+    ReconcileEmbeddings,
+};
 pub use plan_voice_capture::PlanVoiceCapture;
 pub use purge_connections::PurgeConnections;
 pub use purge_notifications::PurgeNotifications;

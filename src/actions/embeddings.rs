@@ -363,6 +363,10 @@ pub async fn delete_for(entity: EmbeddingEntity, ids: &[Uuid]) -> laravel::Resul
 
     Box::pin(async move {
         let entity_type = entity.as_str();
+        db::table("search_aliases")
+            .filter(db::col("entity_type").eq(entity_type) & db::col("entity_id").is_in(ids))
+            .delete()
+            .await?;
         db::table("embedding_dirty_records")
             .filter(db::col("entity_type").eq(entity_type) & db::col("entity_id").is_in(ids))
             .delete()
@@ -383,6 +387,7 @@ pub async fn delete_for(entity: EmbeddingEntity, ids: &[Uuid]) -> laravel::Resul
 
 /// Clear all stored vectors across the six companion tables and pending dirty markers (`AI-B15`).
 pub async fn clear_all() -> laravel::Result<()> {
+    db::table("search_aliases").delete().await?;
     db::table("embedding_dirty_records").delete().await?;
 
     let conn = db::default_connection()?;

@@ -98,6 +98,45 @@ queries. The cross-encoder rejected all 20 negatives but kept only 11/20 and 15/
 models out of production. No hosted API was called. The scripts and raw results were removed
 once the decision was made.
 
+## SEARCH-B27 local indexing trial
+
+This small tuning sample uses two runs per mode against an isolated release container with
+PostgreSQL 19 and pgvector. Seed the four default records and add the ten task titles below.
+Choose local Qwen3 4B Instruct via Ollama and multilingual-e5-large (1,024 dimensions) via
+the OpenAI-compatible endpoint. Approve semantic search and live text refinement on
+`8139a9b`. After indexing, request each query in order, first with `mode=keyword`, then
+`mode=hybrid`. Repeat for warm timings. Upgrade the same workspace, enable AI-B20 and
+wait for 14 of 14. Repeat both passes twice. Record the 1-based rank of the exact target
+and the result count for controls. A dash means absent.
+
+| Title | Query | Previous hybrid | Indexed keyword | Indexed hybrid |
+| --- | --- | ---: | ---: | ---: |
+| استبيان رضا الموظفين | employee satisfaction | — | 2 | 2 |
+| تجديد عقد المورد | supplier contract | 1 | 1 | 1 |
+| تدريب فريق المبيعات | sales | 2 | 2 | 2 |
+| إصلاح المصعد | elevator | 1 | 1 | 1 |
+| صيانة المرافق | facility maintenance | 1 | — | 1 |
+| Employee satisfaction survey | رضا الموظفين | 2 | 2 | 2 |
+| Office relocation | نقل المكتب | 1 | 1 | 1 |
+| Quarterly sales report | تقرير المبيعات | 1 | 1 | 1 |
+| Water conservation | المياه | 1 | 1 | 1 |
+| Travel expenses | السفر | — | 1 | 1 |
+
+The original keyword pass found none of the ten opposite-language targets. Both controls
+(`oceanography`, `رياضة التزلج`) returned zero hits before and after. The intermediate build
+without the vector separation check added five unrelated hits per control. This informed
+the heuristic, so these are tuning observations, not independent accuracy evidence.
+
+Second-pass local HTTP median / nearest-rank p95 across 12 requests, including controls,
+went from 3 / 14 ms to 11.5 / 26 ms for keywords and 136 / 270 ms to 17 / 25 ms for hybrid.
+The extra work on the keyword path includes live authorization and a second scoped lookup.
+The hybrid comparison used cached query vectors, excluding the palette debounce. Each set of
+12 hybrid queries previously produced 12 translations and 12 ranking requests. After 14
+one-time keyword generations, the same searches produced zero text requests. Both runs
+cost $0 using the local providers. An isolated 100,000-row synthetic PostgreSQL check
+returned 10 matching rows through a GIN bitmap index scan in 7.0 ms for the alias predicate
+alone. These timings cannot predict hosted latency or cost.
+
 ## Traceability
 
 The matrix maps each scenario to its closest check. Each check covers part of the scenario. Use the [issue's full input and override instructions](https://github.com/tsubaie/enan/issues/192)

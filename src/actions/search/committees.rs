@@ -39,12 +39,13 @@ pub(super) async fn search_committees(
     original: &str,
     run_lexical: bool,
     semantic: Option<&QueryEmbedding>,
-    fuzzy: bool,
+    pass: lexical::Pass<'_>,
 ) -> laravel::Result<ModuleCandidates> {
     if !user.can(CommitteePolicy::view_any, ()).await? {
         return Ok(ModuleCandidates::default());
     }
 
+    let fuzzy = pass.fuzzy();
     let lexical_limit = CANDIDATE_POOL_LIMIT;
 
     let lex_committees_fut = async {
@@ -52,7 +53,7 @@ pub(super) async fn search_committees(
             return Ok(Vec::new());
         }
         Committee::query()
-            .filter(Committee::live() & lexical::matches(phrase, fuzzy))
+            .filter(Committee::live() & pass.matches(phrase, "committee"))
             .filter(Committee::visible_to(viewer))
             .order_by(db::raw!("lower(name) = lower({original})").desc())
             .order_by(lexical::order(phrase, fuzzy, 1))
@@ -68,7 +69,7 @@ pub(super) async fn search_committees(
             return Ok(Vec::new());
         }
         CommitteeDecision::query()
-            .filter(CommitteeDecision::live() & lexical::matches(phrase, fuzzy))
+            .filter(CommitteeDecision::live() & pass.matches(phrase, "committee_decision"))
             .with_required_where(
                 CommitteeDecision::committee,
                 db::all([Some(Committee::live()), Committee::visible_to(viewer)]),

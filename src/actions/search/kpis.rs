@@ -23,12 +23,13 @@ pub(super) async fn search_kpis(
     original: &str,
     run_lexical: bool,
     semantic: Option<&QueryEmbedding>,
-    fuzzy: bool,
+    pass: lexical::Pass<'_>,
 ) -> laravel::Result<ModuleCandidates> {
     if !user.can(KpiPolicy::view_any, ()).await? {
         return Ok(ModuleCandidates::default());
     }
 
+    let fuzzy = pass.fuzzy();
     let lexical_limit = CANDIDATE_POOL_LIMIT;
 
     let lexical_fut = async {
@@ -36,7 +37,7 @@ pub(super) async fn search_kpis(
             return Ok(Vec::new());
         }
         let rows = Kpi::query()
-            .filter(Kpi::live() & lexical::matches(phrase, fuzzy))
+            .filter(Kpi::live() & pass.matches(phrase, "kpi"))
             .filter(Kpi::visible_to(viewer))
             .order_by(db::raw!("lower(name) = lower({original})").desc())
             .order_by(lexical::order(phrase, fuzzy, 1))

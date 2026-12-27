@@ -2,6 +2,34 @@ use laravel::db::{self, Condition, Order};
 
 use super::{Hit, SearchKind, normalize};
 
+#[derive(Clone, Copy)]
+pub(super) enum Pass<'a> {
+    Direct,
+    Typo,
+    Aliases(&'a str),
+}
+
+impl Pass<'_> {
+    pub fn fuzzy(self) -> bool {
+        matches!(self, Self::Typo)
+    }
+
+    pub fn matches(self, phrase: &str, kind: &str) -> Condition {
+        let Self::Aliases(profile) = self else {
+            return matches(phrase, self.fuzzy());
+        };
+        // Require all words in one phrase, not a union of unrelated aliases.
+        db::all([db::raw!(
+            "(id,revision) IN (
+            SELECT entity_id,source_revision FROM search_aliases WHERE entity_type={kind}
+            AND profile={profile} AND failures=0
+            AND enan_document_v1(terms) @@ plainto_tsquery('simple', enan_terms_v1({phrase}))
+            AND EXISTS (SELECT FROM unnest(string_to_array(terms,chr(10))) AS term
+                WHERE enan_document_v1(term) @@ plainto_tsquery('simple', enan_terms_v1({phrase}))))"
+        )])
+    }
+}
+
 // Expression indexes and pg_trgm operators require PostgreSQL-specific expressions...
 pub(super) fn matches(phrase: &str, fuzzy: bool) -> Condition {
     if fuzzy && phrase.len() < TRIGRAM_SAFE_LENGTH {

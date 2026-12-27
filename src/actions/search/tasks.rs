@@ -31,20 +31,28 @@ pub(super) async fn search_tasks(
     original: &str,
     run_lexical: bool,
     semantic: Option<&QueryEmbedding>,
-    fuzzy: bool,
+    pass: lexical::Pass<'_>,
 ) -> laravel::Result<ModuleCandidates> {
     if !user.can(TaskPolicy::view_any, ()).await? {
         return Ok(ModuleCandidates::default());
     }
 
+    let fuzzy = pass.fuzzy();
     let lexical_limit = CANDIDATE_POOL_LIMIT;
 
     let lexical_fut = async {
+        let parent_live = matches!(pass, lexical::Pass::Aliases(_)).then(|| {
+            db::all([db::raw!(
+                "(tasks.parent_id IS NULL OR EXISTS
+                    (SELECT FROM tasks p WHERE p.id=tasks.parent_id AND p.deleted_at IS NULL))"
+            )])
+        });
         if !run_lexical {
             return Ok(Vec::new());
         }
         let rows = Task::query()
-            .filter(Task::live() & lexical::matches(phrase, fuzzy))
+            .filter(Task::live() & pass.matches(phrase, "task"))
+            .filter(parent_live)
             .filter(Task::directly_visible_to(viewer))
             .with_where(
                 Task::committee,
