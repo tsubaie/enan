@@ -58,7 +58,7 @@ def model(folder, name, embed):
         ids = np.array([item.ids for item in batch], dtype=np.int64)
         mask = np.array([item.attention_mask for item in batch], dtype=np.int64)
         inputs = {"input_ids": ids, "attention_mask": mask}
-        if embed:
+        if "token_type_ids" in {item.name for item in runtime.get_inputs()}:
             inputs["token_type_ids"] = np.zeros_like(ids)
         result = runtime.run(None, inputs)[0]
         if not embed:
@@ -135,8 +135,23 @@ def main():
     held_queries.extend(("negative", q, "-") for q in [
         "coral bleaching", "مراقبة النجوم", "sourdough starter", "زراعة الزيتون",
         "optical microscope", "العلاج الطبيعي", "mountain climbing", "تربية الخيول"])
+    held_queries.extend(("negative", q, "-") for q in [
+        "marine fossils", "تضاريس القمر", "orchid pollination", "أسماء الكواكب",
+        "concert violin", "حساء العدس", "snowshoe trails", "شجرة التفاح",
+        "volcanic ash cloud", "فنون النحت", "whale migration", "وصفات الحلوى"])
+    # Cross the largest candidate boundary with distinct, comparable workplace records.
+    distractors = {f"DIST{i}-{j}": f"{area} {topic}"
+                   for i, area in enumerate(["Regional", "Municipal", "Central", "Field", "Branch",
+                                             "الإدارة", "الشركة", "اللجنة", "الوحدة", "المؤسسة"])
+                   for j, topic in enumerate(
+                       ["equipment transfer", "quarterly audit", "vacation schedule", "employee training",
+                        "supplier onboarding", "lease amendments", "payment approvals", "facility repairs",
+                        "vendor complaints", "network monitoring"] if i < 5 else
+                       ["وتسليم الأجهزة", "وتقرير المراجعة", "وجدول الإجازات", "وتدريب الموظفين",
+                        "وتسجيل الموردين", "وتعديل العقود", "واعتماد الصرف", "وصيانة المرافق",
+                        "وشكاوى الموردين", "ومراقبة الشبكة"])}
     aliases = {}
-    corpus = docs | held_docs
+    corpus = docs | held_docs | distractors
     for direction in ["en-ar", "ar-en"]:
         selected = {k: text for k, text in corpus.items()
                     if bool(re.search("[ء-ي]", text)) == (direction == "ar-en")}
@@ -148,8 +163,8 @@ def main():
         print(json.dumps(dict(model=direction, indexing_ms=(time.perf_counter() - started)*1000)))
     embed = model(args.models / "embed", "model_qint8_avx512_vnni.onnx", True)
     rank = model(args.models / "rank", "model_quint8_avx2.onnx", False)
-    evaluate(docs, queries, embed, rank, aliases, "tuning")
-    evaluate(held_docs, held_queries, embed, rank, aliases, "held-out")
+    evaluate(docs | distractors, queries, embed, rank, aliases, "tuning")
+    evaluate(held_docs | distractors, held_queries, embed, rank, aliases, "held-out")
 
 
 if __name__ == "__main__":

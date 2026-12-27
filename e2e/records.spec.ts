@@ -54,3 +54,27 @@ test('PEOPLE-B01 NOTES-B08 a person is added and a note that mentions them lists
     await expect(record.locator('mark', { hasText: person })).toBeVisible();
     await expect(record.getByRole('link', { name: person })).toBeVisible();
 });
+
+test('SEARCH-B10 U08 recent records resolve from identities after reload', async ({ page }) => {
+    const title = `Venue inspection ${unique()}`;
+    await page.goto('/tasks?new=1');
+    await page.getByRole('textbox', { name: 'Task title', exact: true }).fill(title);
+    await page.getByRole('button', { name: 'Create', exact: true }).last().click();
+    await page.waitForURL(/panel=/);
+    await page.goto('/');
+    await page.keyboard.press('Control+k');
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('searchbox').fill(title);
+    await dialog.getByRole('option').filter({ hasText: title }).click();
+    await page.waitForURL(/panel=/);
+    const history = await page.evaluate(
+        () => Object.entries(localStorage).find(([key]) => key.startsWith('enan.search.recent.'))?.[1],
+    );
+    expect(history).toBeTruthy();
+    expect(history).not.toContain(title);
+    await page.goto('/');
+    const loaded = page.waitForResponse((response) => response.url().includes('/search/recent?'));
+    await page.keyboard.press('Control+k');
+    expect((await loaded).status()).toBe(200);
+    await expect(dialog.getByRole('option').filter({ hasText: title })).toBeVisible();
+});

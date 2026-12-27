@@ -1,4 +1,5 @@
 """Fit on tuning queries only. Evaluate held-out targets by query direction."""
+import csv
 import json
 import statistics
 import sys
@@ -30,14 +31,19 @@ def report(rows, threshold, rerank):
     positive = [r for r in rows if r["target"] != "-"]
     negative = [r for r in rows if r["target"] == "-"]
     print("cutoff", round(threshold, 5), "empty", sum(not select(r, threshold, rerank) for r in negative), "/", len(negative))
+    empty = sum(not select(r, threshold, rerank) for r in negative)
+    counts = []
     for direction in ["ar", "en"]:
         group = [r for r in positive if any("ء" <= c <= "ي" for c in r["query"]) == (direction == "ar")]
         results = [select(r, threshold, rerank) for r in group]
         ranks = [picks.index(r["target"]) + 1 if r["target"] in picks else 0 for r, picks in zip(group, results)]
+        counts.append((sum(rank > 0 for rank in ranks),len(group)))
         print(direction, "top3", sum(0 < rank <= 3 for rank in ranks), "top5", sum(rank > 0 for rank in ranks),
               "/", len(group), "MRR", round(statistics.mean(1/rank if rank else 0 for rank in ranks), 3))
     durations = sorted(r["retrieval_ms"] + (r["rank_ms"] if rerank else 0) for r in rows)
-    print("p95_ms", round(durations[(len(durations)*95+99)//100-1], 1))
+    p95 = round(durations[(len(durations)*95+99)//100-1], 1)
+    print("p95_ms", p95)
+    return counts, empty, len(negative), p95
 
 
 def pool_check():
@@ -56,12 +62,29 @@ def pool_check():
 if __name__ == "__main__":
     pool_check()
     rows = [json.loads(line) for line in open(sys.argv[1])]
-    for aliases in [False, True]:
-        group = [r for r in rows if r.get("size") == 25 and r["alias"] == aliases]
-        tuning = [r for r in group if r["split"] == "tuning"]
-        held = [r for r in group if r["split"] == "held-out"]
-        for rerank in [False, True]:
-            print("aliases", aliases, "rerank", rerank)
-            cutoff = fit(tuning, rerank)
-            report(tuning, cutoff, rerank)
-            report(held, cutoff, rerank)
+    qualified = []
+    for size in [25, 50, 100]:
+        print("pool", size)
+        for aliases in [False, True]:
+            group = [r for r in rows if r.get("size") == size and r["alias"] == aliases]
+            tuning = [r for r in group if r["split"] == "tuning"]
+            held = [r for r in group if r["split"] == "held-out"]
+            positives = [r for r in held if r["target"] != "-"]
+            print("admitted", sum(r["target"] in r["candidates"] for r in positives), "/", len(positives))
+            for rerank in [False, True]:
+                print("aliases", aliases, "rerank", rerank)
+                cutoff = fit(tuning, rerank)
+                report(tuning, cutoff, rerank)
+                directions, empty, negatives, p95 = report(held, cutoff, rerank)
+                passed = (negatives >= 20 and empty >= 0.95 * negatives and p95 < 400
+                          and all(n >= 20 and hits >= 0.90 * n for hits, n in directions))
+                if passed:
+                    qualified.append((size, aliases, rerank))
+                if "--csv" in sys.argv:
+                    writer = csv.writer(sys.stdout, lineterminator="\n")
+                    admitted = sum(r["target"] in r["candidates"] for r in positives)
+                    writer.writerow(["RESULT", size, aliases, rerank, round(cutoff, 5), admitted,
+                                     *(hits for hits, _ in directions), empty, p95, passed])
+    print("Quality and local inference checks passed for", qualified)
+    if "--qualify" in sys.argv and not qualified:
+        sys.exit("No configuration qualified")

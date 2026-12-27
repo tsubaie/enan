@@ -211,6 +211,7 @@ async fn fixture(a: &User, b: &User) -> laravel::Result<Keys> {
 async fn replay(app: &Application, user: &User, keys: &Keys, mode: &str) -> laravel::Result<()> {
     let queries: Vec<(String, String, String)> = serde_json::from_str(include_str!("queries.json")).unwrap();
     let mut samples = Vec::new();
+    let mut passed = 0;
     for (case, query, target) in queries {
         let url = format!(
             "{}?q={}&mode={}",
@@ -242,12 +243,25 @@ async fn replay(app: &Application, user: &User, keys: &Keys, mode: &str) -> lara
             .iter()
             .filter(|key| case.starts_with('B') && matches!(**key, "T4" | "T5" | "T6" | "T7" | "T8" | "T9"))
             .collect();
+        if case.starts_with('L') || target == "-" {
+            assert!(pass, "{mode} {case} {query:?} expected {target} in {api:?}");
+        }
+        if matches!(case.as_str(), "L01" | "L02") && target != "-" {
+            assert_eq!(api.first(), Some(&target.as_str()));
+            assert_eq!(calls, 0);
+        }
+        assert!(forbidden.is_empty(), "{mode} {case} {query:?} returned {forbidden:?}");
+        if mode == "keyword" {
+            assert_eq!(calls, 0);
+        }
+        passed += usize::from(pass);
         println!(
             "EVAL {}",
             json!({"case":case,"query":query,"target":target,"mode":mode,"api":api,"forbidden":forbidden,"pass":pass,"micros":micros,"calls":calls,"cost_micros":cost})
         );
         samples.push(micros);
     }
+    assert!(passed >= 58, "{mode} regressed to {passed} successes");
     samples.sort_unstable();
     println!(
         "SUMMARY {mode} n={} p50={} p95={}",
@@ -259,7 +273,6 @@ async fn replay(app: &Application, user: &User, keys: &Keys, mode: &str) -> lara
 }
 
 #[laravel::test]
-#[ignore = "synthetic evaluation, run separately with --ignored --nocapture"]
 async fn search_b22_evaluation(app: Application) -> laravel::Result<()> {
     app.travel_to(date(2026, 12, 27).at(12, 0, 0, 0).in_tz("UTC")?);
     app.freeze_time();
@@ -375,6 +388,27 @@ async fn search_b25_load(app: Application) -> laravel::Result<()> {
             }
         }
         for viewer in [&user, &scoped] {
+            if size == 100000 {
+                for concurrency in [10, 25] {
+                    let mut times = laravel::task::map(0..100, concurrency, async |i| {
+                        let q = ["annual+review", "schedule", "Q3", "budegt", "project+404"][i % 5];
+                        let url = format!("{}?q={q}&mode=keyword", route!(search::index)?);
+                        let start = Instant::now();
+                        let response = app.get(url).acting_as(viewer).await.assert_ok().json();
+                        assert_eq!(response["unavailable"], json!([]));
+                        Ok::<_, laravel::Error>(start.elapsed().as_micros())
+                    })
+                    .await?;
+                    times.sort_unstable();
+                    println!(
+                        "CONCURRENT {concurrency} all={} p50={} p95={} p99={}",
+                        viewer.sees_all(),
+                        times[49],
+                        times[94],
+                        times[98]
+                    );
+                }
+            }
             for _ in 0..3 {
                 let mut durations = Vec::new();
                 let mut query_times = [0_u128; 5];
