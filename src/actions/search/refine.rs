@@ -68,11 +68,13 @@ impl Refinement {
             budget::settle(reservation.run_id, Settlement::Cancelled { attempts: 0 }).await?;
             return Ok(None);
         }
-        let result = send_prompt(attempt, prompt, reservation, cost, 4).await?;
+        let Ok(text) = send_prompt(attempt, prompt, reservation, cost, 4).await? else {
+            return Ok(None);
+        };
         if self.target(user).await?.is_none() {
             return Ok(None);
         }
-        Ok(result)
+        Ok(parse_reply(&text))
     }
 
     pub(super) async fn expand(
@@ -175,13 +177,14 @@ impl Refinement {
     }
 }
 
-pub(super) async fn send_prompt<T: serde::de::DeserializeOwned>(
+/// The reply's text, or the error code of a call that failed. Either way the run is settled.
+pub(super) async fn send_prompt(
     attempt: providers::ResolvedAttempt,
     prompt: String,
     reservation: budget::BudgetReservation,
     cost: u64,
     timeout: i64,
-) -> laravel::Result<Option<T>> {
+) -> laravel::Result<Result<String, &'static str>> {
     let result = ai::prompt(prompt)
         .provider(attempt.target)
         .model(attempt.model.as_str())
@@ -209,7 +212,7 @@ pub(super) async fn send_prompt<T: serde::de::DeserializeOwned>(
                 }
             };
             budget::settle(reservation.run_id, outcome).await?;
-            return Ok(None);
+            return Ok(Err(code));
         }
     };
     let input_tokens = response.usage.input_tokens;
@@ -226,10 +229,14 @@ pub(super) async fn send_prompt<T: serde::de::DeserializeOwned>(
         },
     )
     .await?;
-    let text = response.output.trim();
+    Ok(Ok(response.output))
+}
+
+pub(super) fn parse_reply<T: serde::de::DeserializeOwned>(text: &str) -> Option<T> {
+    let text = text.trim();
     let text = text
         .strip_prefix("```json")
         .and_then(|t| t.strip_suffix("```"))
         .unwrap_or(text);
-    Ok(serde_json::from_str(text).ok())
+    serde_json::from_str(text).ok()
 }

@@ -52,7 +52,8 @@ For an isolated trial, select a priced primary text model or a trusted local mod
 text destination and both spending caps before enabling **Index Arabic and English keywords**
 under **Search by meaning**. The count and cost estimate for embedding backfill do not include
 text generation. Existing and changed records can each incur a text request. Two additional
-attempts are possible for invalid output or provider failure. Both the monthly and semantic
+attempts are possible for invalid output, a refused input or a timeout. A rate limit, rejected
+key or refused connection uses no attempt. Both the monthly and semantic
 backfill caps cover keyword generation, including incremental updates. Review usage under
 `search_alias_index`. Keep this option off for production until the chosen model passes the
 held-out quality, privacy, cost and latency checks in AI-B19.

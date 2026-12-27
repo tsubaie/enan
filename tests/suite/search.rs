@@ -1321,7 +1321,7 @@ async fn search_b27_ai_b20_indexed_phrases_are_scoped_fresh_and_skip_both_text_c
         continue_batch: false,
     };
     let response = r#"{"ar":["صيانة المرافق"],"en":["Facility maintenance","Building repairs"]}"#;
-    let fake = ai::fake()
+    let mut fake = ai::fake()
         .reply::<ai::AnonymousAgent>(response)
         .reply::<ai::AnonymousAgent>(response)
         .prevent_stray_prompts();
@@ -1354,11 +1354,21 @@ async fn search_b27_ai_b20_indexed_phrases_are_scoped_fresh_and_skip_both_text_c
     db::query!("UPDATE tasks SET revision=revision+1 WHERE id={id}")
         .statement()
         .await?;
+    let bumped = app.get(url("facility")).acting_as(&member).await.assert_ok().json();
+    assert_eq!(bumped["hits"][0]["id"], json!(id), "{bumped}");
+    db::query!("UPDATE tasks SET title='صيانة الحدائق',revision=revision+1 WHERE id={id}")
+        .statement()
+        .await?;
     let stale = app.get(url("facility")).acting_as(&member).await.assert_ok().json();
     assert_eq!(stale["hits"], json!([]));
+    fake = fake.reply::<ai::AnonymousAgent>(r#"{"ar":["صيانة الحدائق"],"en":["Children's facility Q3/Q4 R&D"]}"#);
     job(id).handle().await?;
     let refreshed = app.get(url("facility")).acting_as(&member).await.assert_ok().json();
     assert_eq!(refreshed["hits"][0]["id"], json!(id));
+    db::query!("UPDATE tasks SET revision=revision+1 WHERE id={id}")
+        .statement()
+        .await?;
+    assert_eq!(ai_settings::overview().await?.semantic_search.aliases_indexed, 2);
     db::query!("UPDATE tasks SET deleted_at=now() WHERE id={id}")
         .statement()
         .await?;
@@ -1367,7 +1377,38 @@ async fn search_b27_ai_b20_indexed_phrases_are_scoped_fresh_and_skip_both_text_c
     ai_settings::approve_aliases(&admin, None).await?.unwrap();
     job(private.id).handle().await?;
     assert_eq!(db::table("search_aliases").count().await?, 0);
-    fake.assert_prompted_times::<ai::AnonymousAgent>(2);
+    fake.assert_prompted_times::<ai::AnonymousAgent>(3);
+    Ok(())
+}
+
+#[laravel::test]
+async fn search_b27_ai_b20_a_failed_provider_call_uses_no_try(_app: Application) -> laravel::Result<()> {
+    use app::jobs::IndexSearchAliases;
+    let admin = User::factory().admin().create().await?;
+    enable_semantic_search(&admin).await?;
+    let target = approve_refinement(&admin).await?;
+    let _queue = queue::fake();
+    let note = Note::factory().titled("Fleet repairs").create().await?;
+    ai_settings::approve_aliases(&admin, Some(&target)).await?.unwrap();
+    let _fake = ai::fake().prevent_stray_prompts();
+    let job = || IndexSearchAliases {
+        entity_type: "note".into(),
+        entity_id: note.id,
+        profile: format!("v1:{target}"),
+        continue_batch: false,
+    };
+    let runs = || AiRun::query().filter(AiRun::capability.eq("search_alias_index"));
+    let failures = || db::table("search_aliases");
+    // Asking again at once waits; after ten minutes it asks again, still on the first try.
+    for (calls, age) in [(1, "0 minutes"), (1, "15 minutes"), (2, "0 minutes")] {
+        job().handle().await?;
+        assert_eq!(runs().count().await?, calls);
+        assert_eq!(failures().value::<i32>("failures").await?, Some(1));
+        db::query!("UPDATE search_aliases SET updated_at=updated_at-{age}::interval")
+            .statement()
+            .await?;
+    }
+    assert_eq!(runs().first_or_fail().await?.error_code.as_deref(), Some("network"));
     Ok(())
 }
 

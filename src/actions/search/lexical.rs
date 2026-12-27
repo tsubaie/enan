@@ -20,9 +20,15 @@ impl Pass<'_> {
         };
         // Require all words in one phrase, not a union of unrelated aliases.
         db::all([db::raw!(
-            "(id,revision) IN (
-            SELECT entity_id,source_revision FROM search_aliases WHERE entity_type={kind}
-            AND profile={profile} AND failures=0
+            "id IN (
+            SELECT a.entity_id FROM search_aliases a
+            -- OFFSET 0 looks up only the matches; a plain join built the text of every record.
+            CROSS JOIN LATERAL (SELECT source_revision,body FROM search_alias_sources
+                WHERE entity_type={kind} AND entity_id=a.entity_id OFFSET 0) s
+            WHERE a.entity_type={kind} AND profile={profile} AND failures=0
+            -- Completing or snoozing bumps the revision but leaves the words as they were.
+            AND (a.source_revision = s.source_revision
+                OR content_hash = encode(sha256(convert_to(s.body,'UTF8')),'hex'))
             AND enan_document_v1(terms) @@ plainto_tsquery('simple', enan_terms_v1({phrase}))
             AND EXISTS (SELECT FROM unnest(string_to_array(terms,chr(10))) AS term
                 WHERE enan_document_v1(term) @@ plainto_tsquery('simple', enan_terms_v1({phrase}))))"

@@ -456,8 +456,9 @@ async fn semantic_search_overview(
         let profile = aliases::profile(refinement_target.as_deref().unwrap_or_default());
         db::query!(
             "SELECT count(*) FROM search_aliases a
-             JOIN search_alias_sources s USING(entity_type,entity_id,source_revision)
-             WHERE a.profile={profile} AND a.failures=0"
+             JOIN search_alias_sources s USING(entity_type,entity_id)
+             WHERE a.profile={profile} AND a.failures=0
+             AND (a.source_revision=s.source_revision OR a.content_hash=encode(sha256(convert_to(s.body,'UTF8')),'hex'))"
         )
         .scalar::<i64>()
         .await?

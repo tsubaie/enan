@@ -135,7 +135,8 @@ or name.
 - **SEARCH-B27** With AI-B20 approval, keyword and hybrid search match normalized Arabic
   and English aliases without query translation or text reranking. Require all terms in one
   generated phrase. Preserve original fields, identifiers, direct matches, module permissions,
-  live viewer scope, revisions and parent checks. Mark additional results as related and show
+  live viewer scope and parent checks. Keywords count while the indexed text is unchanged, so completing
+  or snoozing a record keeps them. Mark additional results as related and show
   only source content. Queries with fewer than three characters and compact numeric identifiers
   skip aliases. In this mode vectors reinforce matches. Only if there are no text matches
   can a single vector-only result enter, with a minimum 0.04 lead over the runner-up or
@@ -162,7 +163,9 @@ does not call a provider or rewrite source records. No new service is required. 
 uses the existing semantic search controls and requires [separate approval](ai.md#optional-bilingual-keyword-indexing).
 The embedding planner schedules a keyword pass after edits. Approval queues a backfill in
 groups of 24. The 15-minute reconciliation sweep catches missed work, removes orphaned rows
-and retries failures after a minimum of ten minutes, up to three attempts per input. Unchanged
+and retries unusable replies after a minimum of ten minutes, up to three attempts per input. A refused
+call (rate limit, rejected key, overloaded server or refused connection) waits the same ten minutes and uses no
+attempt. Records already queued, up to 24, are still tried once each. The next group is not queued if the last of them fails. A timeout may be billed, so it uses one, even when an outage caused it. Unchanged
 input hashes reuse keywords across revisions. A changed source or versioned model profile
 requires fresh keywords. If progress stalls, check worker health, consent, pricing and both
 caps. After repeated failures, correct the provider or input before approving a rebuild.
