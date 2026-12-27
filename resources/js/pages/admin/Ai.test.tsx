@@ -204,6 +204,8 @@ function makeOverview(overrides: Partial<AiOverview> = {}): AiOverview {
         },
         semantic_search: {
             refinement_enabled: false,
+            rerank_enabled: false,
+            rerank_target: null,
             aliases_enabled: false,
             aliases_indexed: 0,
             refinement_target: null,
@@ -678,5 +680,20 @@ test('AI-B15: an empty idle index offers backfill without claiming to be running
     expect(visit).toHaveBeenCalledWith(
         '/admin/ai/semantic-search',
         expect.objectContaining({ method: 'put', data: { action: 'resume' } }),
+    );
+});
+
+test('AI-B21: Cohere ranking requires its own destination approval', () => {
+    const base = makeOverview();
+    show(
+        makeOverview({ semantic_search: { ...base.semantic_search, enabled: true, rerank_target: 'router-target' } }),
+        makeSettings({ 'ai.enabled': true }),
+    );
+    const toggle = screen.getByRole('checkbox', { name: 'Rank related results with Cohere Rerank 4 Fast' });
+    expect(screen.getByText(/12 visible titles/).textContent).toContain('openrouter.ai');
+    fireEvent.click(toggle);
+    expect(visit).toHaveBeenCalledWith(
+        '/admin/ai/semantic-search',
+        expect.objectContaining({ method: 'put', data: { action: 'rerank', target: 'router-target' } }),
     );
 });

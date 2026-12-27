@@ -1,5 +1,9 @@
 use super::*;
 
+pub(super) fn live_parent() -> db::Condition {
+    Task::parent_id.is_null() | Task::parent_id.is_in(Task::query().select_column(Task::id).filter(Task::live()))
+}
+
 pub(super) fn task_to_hit(task: Task, phrase: &str, semantic_context: bool) -> Hit {
     let subtitle = task
         .committee
@@ -41,18 +45,12 @@ pub(super) async fn search_tasks(
     let lexical_limit = CANDIDATE_POOL_LIMIT;
 
     let lexical_fut = async {
-        let parent_live = matches!(pass, lexical::Pass::Aliases(_)).then(|| {
-            db::all([db::raw!(
-                "(tasks.parent_id IS NULL OR EXISTS
-                    (SELECT FROM tasks p WHERE p.id=tasks.parent_id AND p.deleted_at IS NULL))"
-            )])
-        });
         if !run_lexical {
             return Ok(Vec::new());
         }
         let rows = Task::query()
             .filter(Task::live() & pass.matches(phrase, "task"))
-            .filter(parent_live)
+            .filter(live_parent())
             .filter(Task::directly_visible_to(viewer))
             .with_where(
                 Task::committee,
@@ -98,6 +96,7 @@ pub(super) async fn search_tasks(
                 distance.clone().alias("distance"),
             ))
             .filter(Task::live())
+            .filter(live_parent())
             .filter(Task::directly_visible_to(viewer))
             .filter(distance.clone().le(q.max_distance))
             .order_by(distance)
@@ -113,6 +112,7 @@ pub(super) async fn search_tasks(
         let ids: Vec<Uuid> = ranked.iter().map(|r| r.id).collect();
         let mut by_id: HashMap<Uuid, Task> = Task::query()
             .filter(Task::id.is_in(&ids) & Task::live())
+            .filter(live_parent())
             .filter(Task::directly_visible_to(viewer))
             .with_where(
                 Task::committee,

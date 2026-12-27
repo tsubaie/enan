@@ -26,6 +26,7 @@ impl RecentQuery {
         Ok(SearchResult {
             hits,
             unavailable: Vec::new(),
+            reranked: false,
         })
     }
 }
@@ -70,6 +71,7 @@ async fn load(user: &User, viewer: Option<ViewerScope>, keys: &[Identity]) -> la
     if !keys.is_empty() && user.can(TaskPolicy::view_any, ()).await? {
         for row in Task::query()
             .filter(Task::id.is_in(&keys) & Task::live())
+            .filter(tasks::live_parent())
             .filter(Task::directly_visible_to(viewer))
             .with_where(
                 Task::committee,

@@ -1,5 +1,6 @@
 mod evaluation;
 mod lexical;
+mod rerank;
 
 use app::actions::ai_settings::{self, ConnectInput, SemanticSearchAction};
 use app::actions::search::{Hit, SearchKind, fuse_module_hits, merge_hits};

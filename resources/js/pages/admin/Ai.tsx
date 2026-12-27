@@ -134,6 +134,8 @@ export type EligibleModuleCount = {
 export type SemanticSearchOverview = {
     refinement_target: string | null;
     refinement_enabled: boolean;
+    rerank_enabled: boolean;
+    rerank_target: string | null;
     aliases_enabled: boolean;
     aliases_indexed: number;
     pgvector_enabled: boolean;
@@ -1067,13 +1069,41 @@ function SemanticSearch({ settings, ai, save, disabled }: Props & { save: Save; 
 
                 {semantic.enabled && (
                     <SwitchRow
+                        label={t('aiSearchRerank')}
+                        hint={semantic.rerank_target ? t('aiSearchRerankHint') : t('aiSearchRerankUnavailable')}
+                        checked={semantic.rerank_enabled}
+                        disabled={
+                            control.pending ||
+                            (!semantic.rerank_enabled && (!aiEnabled || !semantic.rerank_target || blockedByLocalOnly))
+                        }
+                        onChange={(next) =>
+                            control.send({
+                                url: '/admin/ai/semantic-search',
+                                method: 'put',
+                                data: next
+                                    ? { action: 'rerank', target: semantic.rerank_target }
+                                    : { action: 'stop_rerank' },
+                            })
+                        }
+                    />
+                )}
+
+                {semantic.enabled && (
+                    <SwitchRow
                         label={t('aiSearchRefinement')}
                         hint={
                             semantic.refinement_target
-                                ? t(semantic.aliases_enabled ? 'aiSearchRefinementIndexed' : 'aiSearchRefinementHint', {
-                                      model: textDestination.model ?? '',
-                                      destination: textDestination.destination_label ?? '',
-                                  })
+                                ? t(
+                                      semantic.rerank_enabled
+                                          ? 'aiSearchRefinementReranked'
+                                          : semantic.aliases_enabled
+                                            ? 'aiSearchRefinementIndexed'
+                                            : 'aiSearchRefinementHint',
+                                      {
+                                          model: textDestination.model ?? '',
+                                          destination: textDestination.destination_label ?? '',
+                                      },
+                                  )
                                 : t('aiSearchRefinementNeedModel')
                         }
                         checked={semantic.refinement_enabled}

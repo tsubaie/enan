@@ -3,6 +3,7 @@ import { MIN_SEARCH_LENGTH, searchLength, type SearchHit } from '@/components/Se
 
 type ResponseState = {
     hits: SearchHit[];
+    reranked?: boolean;
     unavailable: string[];
 };
 
@@ -35,6 +36,7 @@ function isValidHit(value: unknown): value is SearchHit {
 
 export function parseResponse(data: ResponseState): ResponseState {
     if (
+        (data.reranked !== undefined && typeof data.reranked !== 'boolean') ||
         !Array.isArray(data.hits) ||
         !data.hits.every(isValidHit) ||
         !Array.isArray(data.unavailable) ||

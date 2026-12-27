@@ -65,6 +65,7 @@ type PaletteProps = {
     returnFocus?: RefObject<HTMLElement | null>;
     query: string;
     pending: boolean;
+    reranked?: boolean;
     hits: SearchHit[];
     recent?: SearchHit[];
     unavailable: string[];
@@ -84,6 +85,7 @@ export function SearchPalette({
     returnFocus,
     query,
     pending,
+    reranked = false,
     hits,
     recent = [],
     unavailable,
@@ -341,6 +343,11 @@ export function SearchPalette({
                         </Button>
                     )}
 
+                    {reranked && !showingRecent && (
+                        <p role="status" className="mx-2 mb-2 text-xs text-text-muted">
+                            {t('globalSearch.reranked')}
+                        </p>
+                    )}
                     {unavailable.length > 0 && (
                         <p
                             role="status"

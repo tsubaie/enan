@@ -223,6 +223,7 @@ export function SearchPaletteProvider({
                     returnFocus={opener}
                     query={query}
                     pending={pending}
+                    reranked={response.reranked === true}
                     hits={response.hits}
                     recent={recent}
                     unavailable={response.unavailable}

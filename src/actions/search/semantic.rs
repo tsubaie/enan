@@ -31,6 +31,7 @@ pub fn duplicate_min_similarity_for(provider: AiProviderKind, model: &str) -> f6
 pub(super) struct SearchPolicy {
     pub(super) local_only: bool,
     embedding: String,
+    pub(super) rerank: bool,
     pub(super) aliases: Option<String>,
     pub(super) text: Option<String>,
 }
@@ -44,6 +45,7 @@ pub(super) async fn search_policy(user: &User) -> laravel::Result<Option<SearchP
             "ai.enabled",
             "ai.local_only",
             aliases::APPROVAL,
+            rerank::APPROVAL,
             "ai.access",
             "ai.access_members",
             "ai.semantic_search_enabled",
@@ -65,12 +67,13 @@ pub(super) async fn search_policy(user: &User) -> laravel::Result<Option<SearchP
     Ok(text("ai.semantic_approved_destination").map(|target| SearchPolicy {
         local_only: enabled("ai.local_only"),
         embedding: target.to_owned(),
+        rerank: text(rerank::APPROVAL) == Some(rerank::approval_key().as_str()),
         aliases: text(aliases::APPROVAL).map(str::to_owned),
         text: text("ai.search_text_approval").map(str::to_owned),
     }))
 }
 
-async fn resolve_semantic_slot(user: &User) -> laravel::Result<Option<providers::ResolvedAttempt>> {
+pub(super) async fn resolve_semantic_slot(user: &User) -> laravel::Result<Option<providers::ResolvedAttempt>> {
     let Some(policy) = search_policy(user).await? else {
         return Ok(None);
     };

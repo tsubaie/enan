@@ -137,6 +137,23 @@ cost $0 using the local providers. An isolated 100,000-row synthetic PostgreSQL 
 returned 10 matching rows through a GIN bitmap index scan in 7.0 ms for the alias predicate
 alone. These timings cannot predict hosted latency or cost.
 
+## SEARCH-B28 OpenRouter trial
+
+The standalone trial of `cohere/rerank-4-fast` used the ten SEARCH-B27 titles as a fixed
+candidate list. It covered the same queries except “sales” and “تقرير المبيعات”. Both
+employee satisfaction searches ranked the other language second behind the same language.
+The other six positives ranked the designated title first. The two negative queries had
+top scores of 0.4432 and 0.2795. The lowest designated positive scored 0.6545. The initial
+0.60 cutoff is provisional and chosen from this small sample. It needs validation on unseen
+records including body excerpts. The trial did not evaluate candidate retrieval.
+
+The successful requests cost $0.002 each. Median provider latency was 471.5 ms and the
+slowest call took 1,994 ms. Reranking alone exceeded the 400 ms hybrid target. Keep the
+switch off by default. For a deployment comparison, run the same synthetic queries with
+the switch off and on, inspect the palette indicator and compare the AI usage entries,
+first and final response times, missing candidates and rejected unrelated suggestions.
+Obtain separate approval before paid evaluation.
+
 ## Traceability
 
 The matrix maps each scenario to its closest check. Each check covers part of the scenario. Use the [issue's full input and override instructions](https://github.com/tsubaie/enan/issues/192)

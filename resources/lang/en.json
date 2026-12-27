@@ -239,6 +239,7 @@
             "voiceReady": "Your voice capture is ready to review"
         },
         "globalSearch": {
+            "reranked": "Related results ranked by Cohere",
             "related": "Related results",
             "more": "Show more ({count})",
             "less": "Show fewer",
@@ -904,6 +905,10 @@
         "aiCapability_search_rerank": "Search ranking",
         "aiCapability_embedding_search": "Search by meaning",
         "aiSemanticTitle": "Search by meaning",
+        "aiSearchRerank": "Rank related results with Cohere Rerank 4 Fast",
+        "aiSearchRerankHint": "Send the search query and up to 12 visible titles and short excerpts to openrouter.ai for cohere/rerank-4-fast. Up to $0.0022 per eligible search. Direct matches stay first. This replaces live translation and ranking.",
+        "aiSearchRerankUnavailable": "Connect OpenRouter at its default address and approve semantic search. External ranking is unavailable in local-only mode.",
+        "aiSearchRefinementReranked": "Cohere handles related results. This permission still allows {model} at {destination} to read visible note passages for drafting proposals.",
         "aiSearchAliases": "Index Arabic and English keywords",
         "aiSearchAliasesHint": "Each new or changed record can send up to 1,200 characters from its title and text to {model} at {destination}. This includes existing records and may incur charges. Searches skip live translation and ranking. Turning this off deletes generated keywords. Indexed {indexed} of {total}.",
         "aiSearchRefinementIndexed": "Indexed keywords replace live translation and ranking. This permission still allows {model} at {destination} to read visible note passages for drafting proposals.",
