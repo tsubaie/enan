@@ -1,6 +1,6 @@
 use laravel::db::{self, Condition, Order};
 
-use super::{Hit, normalize};
+use super::{Hit, SearchKind, normalize};
 
 // Expression indexes and pg_trgm operators require PostgreSQL-specific expressions...
 pub(super) fn matches(phrase: &str, fuzzy: bool) -> Condition {
@@ -30,14 +30,67 @@ pub(super) fn order(phrase: &str, fuzzy: bool) -> Order {
     if fuzzy {
         return db::raw!("word_similarity({phrase}, search_text)").desc();
     }
+    if !phrase.contains(' ') {
+        return db::raw!(
+            "CASE WHEN split_part(search_text, chr(10), 1) = {phrase} THEN 10
+            WHEN starts_with(search_text, {phrase}) THEN 9
+            WHEN strpos(split_part(search_text, chr(10), 1), {phrase}) > 0 THEN 8
+            WHEN strpos(search_text, {phrase}) > 0 THEN 5
+            ELSE 2 END"
+        )
+        .desc();
+    }
     db::raw!(
-        "CASE WHEN split_part(search_text, chr(10), 1) = {phrase} THEN 3
-        WHEN starts_with(search_text, {phrase}) THEN 2
-        WHEN strpos(split_part(search_text, chr(10), 1), {phrase}) > 0 THEN 1
-        WHEN strpos(search_text, {phrase}) > 0 THEN 0
-        ELSE ts_rank(enan_document_v1(search_text), plainto_tsquery('simple', enan_terms_v1({phrase}))) END"
+        "CASE WHEN split_part(search_text, chr(10), 1) = {phrase} THEN 10
+        WHEN starts_with(search_text, {phrase}) THEN 9
+        WHEN strpos(split_part(search_text, chr(10), 1), {phrase}) > 0 THEN 8
+        WHEN to_tsvector('simple', split_part(search_text, chr(10), 1)) @@ plainto_tsquery('simple', {phrase}) THEN 7
+        WHEN strpos(search_text, {phrase}) > 0 THEN 5
+        WHEN to_tsvector('simple', search_text) @@ plainto_tsquery('simple', {phrase}) THEN 4
+        ELSE 2 END"
     )
     .desc()
+}
+
+fn without_article(word: &str) -> &str {
+    for prefix in [
+        "وبال", "فبال", "وكال", "فكال", "وال", "فال", "بال", "كال", "ولل", "فلل", "لل", "ال",
+    ] {
+        if let Some(rest) = word.strip_prefix(prefix)
+            && rest.chars().count() >= 3
+        {
+            return rest;
+        }
+    }
+    word
+}
+
+fn arabic_form(word: &str) -> &str {
+    let word = without_article(word);
+    for suffix in ["ات", "ون", "ين", "ة", "ه"] {
+        if let Some(base) = word.strip_suffix(suffix)
+            && base.chars().count() >= 3
+        {
+            return base;
+        }
+    }
+    word
+}
+
+// These comparisons only rank rows already admitted by PostgreSQL...
+fn secondary_title(title: &str, phrase: &str) -> u8 {
+    if !phrase.chars().any(|c| ('ء'..='ي').contains(&c)) {
+        return 0;
+    }
+    for (score, form) in [(7, without_article as fn(&str) -> &str), (6, arabic_form)] {
+        if phrase
+            .split_whitespace()
+            .all(|term| words(title).any(|word| form(term) == form(word)))
+        {
+            return score;
+        }
+    }
+    0
 }
 
 pub(super) fn typo_candidate(phrase: &str) -> bool {
@@ -73,7 +126,7 @@ pub(super) fn all_terms(text: &str, phrase: &str) -> bool {
 pub(super) fn grade(hit: &mut Hit, phrase: &str, original: &str, text: &str, metadata: &str, fuzzy: bool) {
     let title = normalize(&hit.title);
     let raw = original.trim().to_lowercase();
-    let code = hit.module == "committees"
+    let code = hit.kind == SearchKind::Decisions
         && text.split_once('\n').is_some_and(|(first, _)| first == phrase)
         && title.starts_with(phrase)
         && title != phrase;
@@ -97,6 +150,8 @@ pub(super) fn grade(hit: &mut Hit, phrase: &str, original: &str, text: &str, met
         8
     } else if all_terms(&title, phrase) {
         7
+    } else if let score @ 6..=7 = secondary_title(&title, phrase) {
+        score
     } else if metadata.contains(phrase) || all_terms(metadata, phrase) {
         6
     } else if text.contains(phrase) {

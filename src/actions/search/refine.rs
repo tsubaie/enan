@@ -161,12 +161,12 @@ impl Refinement {
         &self,
         user: &User,
         phrase: &str,
-        groups: &[(usize, ModuleCandidates)],
+        groups: &[ModuleCandidates],
         expanded: Vec<Hit>,
     ) -> laravel::Result<Option<Vec<Hit>>> {
         let mut seen: HashSet<_> = groups
             .iter()
-            .flat_map(|(_, c)| c.lexical.iter().map(Hit::identity))
+            .flat_map(|c| c.lexical.iter().map(Hit::identity))
             .collect();
         let mut candidates = Vec::new();
         let mut add = |mut hit: Hit| {
@@ -179,7 +179,7 @@ impl Refinement {
         for hit in expanded.into_iter().take(MAX_CANDIDATES / 2) {
             add(hit);
         }
-        let mut vectors: Vec<_> = groups.iter().flat_map(|(_, group)| &group.semantic).collect();
+        let mut vectors: Vec<_> = groups.iter().flat_map(|group| &group.semantic).collect();
         vectors.sort_by(|a, b| a.distance.total_cmp(&b.distance));
         for item in vectors {
             add(item.hit.clone());

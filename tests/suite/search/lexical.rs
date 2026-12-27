@@ -338,3 +338,51 @@ async fn search_b23_s03_private_records_do_not_consume_the_limit(app: Applicatio
     assert_eq!(body["hits"][0]["id"], json!(target.id));
     Ok(())
 }
+
+#[laravel::test]
+async fn search_b23_l20_l21_exact_and_reordered_titles_survive_large_pools(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let exact = Task::factory().titled("إجراءات التأمين").create().await?;
+    let reordered = Task::factory()
+        .titled("Charter for seabird conservation")
+        .create()
+        .await?;
+    for n in 1..=100 {
+        let title = "اجراءات التامين";
+        let description = "conservation charter";
+        create!(Task::factory().titled(title) {
+            description:description,search_text:app::support::tasks::search_text(title,Some(description))
+        })
+        .await?;
+        if [25, 50, 100].contains(&n) {
+            assert_eq!(keyword(&app, &user, "إجراءات التأمين").await?[0]["id"], json!(exact.id));
+            assert_eq!(
+                keyword(&app, &user, "conservation charter").await?[0]["id"],
+                json!(reordered.id)
+            );
+        }
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn search_b22_ar17_ar20_unseen_article_gender_and_unrelated_neighbors(app: Application) -> laravel::Result<()> {
+    let member = User::factory().scoped().create().await?;
+    for title in ["الباحثات", "باحثة", "باحث", "البحر", "الحدائق", "مراقبات", "محاسبات"]
+    {
+        notes_for(&member, title).await?;
+    }
+    for (query, expected) in [
+        ("للباحثات", "الباحثات"),
+        ("والمراقبة", "مراقبات"),
+        ("بالمحاسبة", "محاسبات"),
+    ] {
+        let hits = keyword(&app, &member, query).await?;
+        assert_eq!(hits[0]["title"], expected);
+        assert!(
+            hits.iter()
+                .all(|hit| hit["title"] != "البحر" && hit["title"] != "الحدائق")
+        );
+    }
+    Ok(())
+}

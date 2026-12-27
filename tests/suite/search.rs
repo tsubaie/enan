@@ -1204,3 +1204,79 @@ async fn search_b17_revocation_after_reservation_cancels_outbound_passages(app: 
     );
     Ok(())
 }
+
+#[laravel::test]
+async fn search_b17_rechecks_revision_parent_approval_and_account_at_settlement(
+    app: Application,
+) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let member = User::factory().create().await?;
+    enable_semantic_search(&admin).await?;
+    approve_refinement(&admin).await?;
+    Task::factory().titled("Training plan").create().await?;
+    let committee = Committee::factory().named("Council").create().await?;
+    app::actions::committees::create_decision(
+        &admin,
+        &committee,
+        app::actions::committees::NewCommitteeDecision {
+            reference_code: Some("WORK-91".into()),
+            title: "Delegation".into(),
+            rationale: None,
+            decision_date: None,
+            status: app::models::DecisionStatus::PendingImplementation,
+            source_note_id: None,
+        },
+    )
+    .await?
+    .unwrap();
+    Task::factory().titled("Transport").create().await?;
+    let _vectors = ai::fake_embeddings().reply([basis_vec(0)]);
+    let fake = ai::fake()
+        .reply::<ai::AnonymousAgent>(r#"["training"]"#)
+        .reply::<ai::AnonymousAgent>("[0]")
+        .reply::<ai::AnonymousAgent>(r#"["delegation"]"#)
+        .reply::<ai::AnonymousAgent>("[0]")
+        .reply::<ai::AnonymousAgent>(r#"["transport"]"#)
+        .reply::<ai::AnonymousAgent>("[0]")
+        .prevent_stray_prompts();
+    db::query!(
+        "CREATE OR REPLACE FUNCTION test_search_settled() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+            CASE (SELECT count(*) FROM ai_runs WHERE capability = 'search_rerank')
+              WHEN 1 THEN UPDATE tasks SET revision = revision+1, description = 'Changed' WHERE title = 'Training plan';
+              WHEN 2 THEN UPDATE committees SET deleted_at = now() WHERE name = 'Council';
+              WHEN 3 THEN DELETE FROM settings WHERE key = 'ai.search_text_approval';
+              ELSE NULL;
+            END CASE;
+            RETURN NEW;
+        END $$"
+    )
+    .statement()
+    .await?;
+    db::query!("CREATE OR REPLACE TRIGGER test_search_settled AFTER UPDATE ON ai_runs FOR EACH ROW WHEN (NEW.capability = 'search_rerank' AND NEW.settled_at IS NOT NULL) EXECUTE FUNCTION test_search_settled()").statement().await?;
+    for query in ["التدريب", "التفويض", "النقل"] {
+        let body = app
+            .get(format!("{}?q={query}", route!(search::index)?))
+            .acting_as(&member)
+            .await
+            .assert_ok()
+            .json();
+        assert_eq!(body["hits"], json!([]), "{query}");
+    }
+    fake.assert_prompted_times::<ai::AnonymousAgent>(6);
+    db::query!(
+        "CREATE OR REPLACE FUNCTION test_search_inactive() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN UPDATE users SET is_active = false WHERE id = NEW.actor_id; RETURN NEW; END $$"
+    )
+    .statement()
+    .await?;
+    db::query!("CREATE OR REPLACE TRIGGER test_search_inactive AFTER UPDATE ON ai_runs FOR EACH ROW WHEN (NEW.capability = 'embedding_search' AND NEW.settled_at IS NOT NULL) EXECUTE FUNCTION test_search_inactive()").statement().await?;
+    let body = app
+        .get(format!("{}?q=transport", route!(search::index)?))
+        .acting_as(&member)
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(body["hits"], json!([]));
+    Ok(())
+}
