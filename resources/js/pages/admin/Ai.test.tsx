@@ -204,6 +204,8 @@ function makeOverview(overrides: Partial<AiOverview> = {}): AiOverview {
         },
         semantic_search: {
             refinement_enabled: false,
+            aliases_enabled: false,
+            aliases_indexed: 0,
             refinement_target: null,
             pgvector_enabled: true,
             enabled: false,
@@ -629,5 +631,52 @@ test('AI-B16: translation and ranking require approval for the displayed text mo
     expect(visit).toHaveBeenCalledWith(
         '/admin/ai/semantic-search',
         expect.objectContaining({ method: 'put', data: { action: 'refine', target: 'approved-target' } }),
+    );
+});
+
+test('AI-B20: bilingual indexing requires separate approval for the displayed model', () => {
+    const base = makeOverview();
+    show(
+        makeOverview({
+            semantic_search: { ...base.semantic_search, enabled: true, refinement_target: 'approved-target' },
+        }),
+        makeSettings({ 'ai.enabled': true }),
+    );
+    expect(screen.getByText(/Each new or changed record/).textContent).toContain('openrouter.ai');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Index Arabic and English keywords' }));
+    expect(visit).toHaveBeenCalledWith(
+        '/admin/ai/semantic-search',
+        expect.objectContaining({ method: 'put', data: { action: 'aliases', target: 'approved-target' } }),
+    );
+});
+
+test('AI-B15: an empty idle index offers backfill without claiming to be running', () => {
+    const base = makeOverview();
+    show(
+        makeOverview({
+            destinations: {
+                ...base.destinations,
+                embedding: {
+                    ...base.destinations.embedding,
+                    configured: true,
+                    model: 'text-embedding-3-large',
+                    destination_label: 'api.openai.com',
+                },
+            },
+            semantic_search: {
+                ...base.semantic_search,
+                enabled: true,
+                indexed_records: 0,
+                indexing_in_progress: false,
+            },
+        }),
+        makeSettings({ 'ai.enabled': true }),
+    );
+    expect(screen.getByText('Waiting to index')).toBeTruthy();
+    expect(screen.queryByText(/Indexing in background/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Index missing records' }));
+    expect(visit).toHaveBeenCalledWith(
+        '/admin/ai/semantic-search',
+        expect.objectContaining({ method: 'put', data: { action: 'resume' } }),
     );
 });

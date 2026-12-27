@@ -1,5 +1,8 @@
+mod evaluation;
+mod lexical;
+
 use app::actions::ai_settings::{self, ConnectInput, SemanticSearchAction};
-use app::actions::search::{Hit, fuse_module_hits, merge_hits};
+use app::actions::search::{Hit, SearchKind, fuse_module_hits, merge_hits};
 use app::actions::settings as settings_actions;
 use app::http::handlers::{search, sessions};
 use app::models::{
@@ -129,9 +132,7 @@ async fn search_b02_short_query_returns_empty(app: Application) -> laravel::Resu
 }
 
 #[laravel::test]
-async fn search_b03_prefix_matches_come_first_and_modules_interleave_round_robin(
-    app: Application,
-) -> laravel::Result<()> {
+async fn search_b03_prefix_matches_come_first_globally(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
     let substring = Task::factory().titled("Review roadmap").create().await?;
     let prefix = Task::factory().titled("Roadmap for 2027").create().await?;
@@ -150,8 +151,14 @@ async fn search_b03_prefix_matches_come_first_and_modules_interleave_round_robin
     assert_eq!(hits[1]["id"], json!(substring.id));
     assert_eq!(hits[1]["rank"], json!(1));
 
-    // Direct unit check on `merge_hits`: round-robin interleaving, rank ordering, and total cap.
+    // Direct unit check on `merge_hits`: global rank ordering, and total cap.
     let hit = |module: &'static str, title: &str, rank: u8| Hit {
+        kind: if module == "tasks" {
+            SearchKind::Tasks
+        } else {
+            SearchKind::Notes
+        },
+        revision: 1,
         module,
         id: laravel::str::uuid7(),
         title: title.to_owned(),
@@ -160,6 +167,7 @@ async fn search_b03_prefix_matches_come_first_and_modules_interleave_round_robin
         related: false,
         href: format!("/{module}"),
         rank,
+        relevance: 0,
     };
     let merged = merge_hits(
         vec![
@@ -172,7 +180,7 @@ async fn search_b03_prefix_matches_come_first_and_modules_interleave_round_robin
     let order: Vec<(&str, &str)> = merged.iter().map(|h| (h.module, h.title.as_str())).collect();
     assert_eq!(
         order,
-        vec![("tasks", "pre"), ("notes", "n1"), ("tasks", "sub"), ("notes", "n2")]
+        vec![("tasks", "pre"), ("notes", "n1"), ("tasks", "sub"), ("tasks", "t3")]
     );
 
     Ok(())
@@ -595,6 +603,8 @@ async fn search_b14_hybrid_semantic_search_finds_meaning_matches_pins_prefix_hit
 
     // Direct unit check on RRF fusion: prefix hit stays #1, item in both lexical & semantic beats single-list items.
     let mk = |id: laravel::str::Uuid, title: &str, rank: u8| Hit {
+        kind: SearchKind::Tasks,
+        revision: 1,
         module: "tasks",
         id,
         title: title.to_owned(),
@@ -603,6 +613,7 @@ async fn search_b14_hybrid_semantic_search_finds_meaning_matches_pins_prefix_hit
         related: false,
         href: "/tasks".to_owned(),
         rank,
+        relevance: 0,
     };
     let id_prefix = laravel::str::uuid7();
     let id_both = laravel::str::uuid7();
@@ -792,9 +803,7 @@ async fn search_b14_semantic_search_enforces_visibility_trash_access_budget_and_
 }
 
 #[laravel::test]
-async fn search_b16_one_module_cannot_crowd_out_an_eligible_note_with_higher_scoring_tasks(
-    app: Application,
-) -> laravel::Result<()> {
+async fn search_b16_global_similarity_and_title_deduplication(app: Application) -> laravel::Result<()> {
     let admin = User::factory().admin().create().await?;
     let profile = enable_semantic_search(&admin).await?;
     let hash = "c".repeat(64);
@@ -856,10 +865,10 @@ async fn search_b16_one_module_cannot_crowd_out_an_eligible_note_with_higher_sco
             .json();
         let hits = result["hits"].as_array().unwrap();
         assert_eq!(hits.len(), 5);
-        assert_eq!(hits[1]["id"], json!(note.id));
+        assert!(!hits.iter().any(|hit| hit["id"] == json!(note.id)));
         assert_eq!(hits.iter().filter(|hit| hit["title"] == "Prepare slides").count(), 1);
         assert!(hits.iter().any(|hit| hit["title"] == "Follow up"));
-        assert!(!hits.iter().any(|hit| hit["title"] == "Fifth distinct task"));
+        assert!(hits.iter().any(|hit| hit["title"] == "Fifth distinct task"));
     }
     Ok(())
 }
@@ -1019,7 +1028,7 @@ async fn search_b17_arabic_expansion_respects_visibility_and_can_return_no_resul
     let _vectors = ai::fake_embeddings().reply([basis_vec(0)]).reply([basis_vec(0)]);
     let fake = ai::fake()
         .reply::<ai::AnonymousAgent>(r#"["training"]"#)
-        .reply::<ai::AnonymousAgent>("[0,0]")
+        .reply::<ai::AnonymousAgent>("[0]")
         .reply::<ai::AnonymousAgent>("[]")
         .reply::<ai::AnonymousAgent>("[]")
         .prevent_stray_prompts();
@@ -1046,9 +1055,7 @@ async fn search_b17_arabic_expansion_respects_visibility_and_can_return_no_resul
 }
 
 #[laravel::test]
-async fn search_b21_an_eligible_cross_language_hit_survives_a_crowded_shortlist(
-    app: Application,
-) -> laravel::Result<()> {
+async fn search_b21_a_weak_cross_language_hit_cannot_displace_stronger_hits(app: Application) -> laravel::Result<()> {
     let admin = User::factory().admin().create().await?;
     let profile = enable_semantic_search(&admin).await?;
     for (title, score) in [
@@ -1086,8 +1093,581 @@ async fn search_b21_an_eligible_cross_language_hit_survives_a_crowded_shortlist(
     let hits = body["hits"].as_array().unwrap();
     assert_eq!(hits.len(), 5);
     assert_eq!(hits[0]["title"], "خطة سنوية");
-    assert!(hits.iter().take(3).any(|hit| hit["title"] == "Staff training"));
+    assert!(!hits.iter().any(|hit| hit["title"] == "Staff training"));
+    assert!(hits.iter().any(|hit| hit["title"] == "التطوير"));
     assert!(!hits.iter().any(|hit| hit["title"] == "Other suggestion"));
     text.assert_nothing_prompted();
+    Ok(())
+}
+
+#[laravel::test]
+async fn search_b10_recent_rechecks_access_order_and_identity(app: Application) -> laravel::Result<()> {
+    use app::http::handlers::recent_searches;
+    let member = User::factory().scoped().create().await?;
+    let other = User::factory().scoped().create().await?;
+    let task = create!(Task::factory().titled("Internal review"){created_by:member.id}).await?;
+    let hidden = create!(Task::factory().titled("Private review"){created_by:other.id}).await?;
+    let note = create!(Note::factory().titled("Current name"){created_by:member.id,content:"Private passage"}).await?;
+    let endpoint = route!(recent_searches::index)?;
+    app.get(endpoint.clone())
+        .await
+        .assert_redirect_to(route!(sessions::create)?);
+    let keys = json!([
+        {"kind":"notes","id":note.id},{"kind":"tasks","id":hidden.id},
+        {"kind":"tasks","id":task.id},{"kind":"tasks","id":task.id},{"kind":"people","id":task.id}
+    ]);
+    let records = keys
+        .to_string()
+        .replace('"', "%22")
+        .replace('{', "%7B")
+        .replace('}', "%7D")
+        .replace('[', "%5B")
+        .replace(']', "%5D");
+    let url = format!("{endpoint}?records={records}");
+    let hits = app.get(url.clone()).acting_as(&member).await.assert_ok().json()["hits"].clone();
+    assert_eq!(hits.as_array().unwrap().len(), 2);
+    assert_eq!(hits[0]["title"], "Current name");
+    assert!(hits[0].get("excerpt").is_none());
+    assert_eq!(hits[1]["id"], json!(task.id));
+    db::table("tasks")
+        .filter(Task::id.eq(task.id))
+        .update(values! {created_by:other.id})
+        .await?;
+    db::table("notes")
+        .filter(Note::id.eq(note.id))
+        .update(values! {deleted_at:laravel::now()})
+        .await?;
+    assert_eq!(
+        app.get(url).acting_as(&member).await.assert_ok().json()["hits"],
+        json!([])
+    );
+    for records in ["invalid", "%5B1,2,3,4,5,6%5D"] {
+        assert_eq!(
+            app.get(format!("{endpoint}?records={records}"))
+                .acting_as(&member)
+                .await
+                .assert_ok()
+                .json()["hits"],
+            json!([])
+        );
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn search_b17_revocation_after_reservation_cancels_outbound_passages(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let member = User::factory().scoped().create().await?;
+    enable_semantic_search(&admin).await?;
+    approve_refinement(&admin).await?;
+    let person = create!(Person::factory().named("Search participant"){user_id:member.id,kind:app::models::PersonKind::Internal}).await?;
+    Task::factory()
+        .titled("Training confidential")
+        .owned_by(&person)
+        .create()
+        .await?;
+    let note = create!(Note::factory().titled("Training agenda"){created_by:admin.id}).await?;
+    note.people().attach(person.id).await?;
+    let _vectors = ai::fake_embeddings().reply([basis_vec(0)]);
+    let fake = ai::fake()
+        .reply::<ai::AnonymousAgent>(r#"["training"]"#)
+        .prevent_stray_prompts();
+    // The reservation is the last deterministic database boundary before dispatch...
+    db::query!(
+        "CREATE OR REPLACE FUNCTION test_search_revoke() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+            UPDATE tasks SET owner_id = NULL WHERE title = 'Training confidential';
+            DELETE FROM note_person WHERE person_id IN (SELECT id FROM people WHERE user_id = NEW.actor_id);
+            RETURN NEW;
+        END $$"
+    )
+    .statement()
+    .await?;
+    db::query!("CREATE OR REPLACE TRIGGER test_search_revoke AFTER INSERT ON ai_runs FOR EACH ROW WHEN (NEW.capability = 'search_rerank') EXECUTE FUNCTION test_search_revoke()").statement().await?;
+    let response = app
+        .get(format!("{}?q=التدريب", route!(search::index)?))
+        .acting_as(&member)
+        .await;
+    db::query!("DROP TRIGGER test_search_revoke ON ai_runs")
+        .statement()
+        .await?;
+    db::query!("DROP FUNCTION test_search_revoke()").statement().await?;
+    assert_eq!(response.assert_ok().json()["hits"], json!([]));
+    fake.assert_prompted_times::<ai::AnonymousAgent>(1);
+    assert_eq!(
+        AiRun::query()
+            .filter(AiRun::capability.eq("search_rerank"))
+            .first_or_fail()
+            .await?
+            .attempts,
+        0
+    );
+    Ok(())
+}
+
+#[laravel::test]
+async fn search_b17_rechecks_revision_parent_approval_and_account_at_settlement(
+    app: Application,
+) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let member = User::factory().create().await?;
+    enable_semantic_search(&admin).await?;
+    approve_refinement(&admin).await?;
+    Task::factory().titled("Training plan").create().await?;
+    let committee = Committee::factory().named("Council").create().await?;
+    app::actions::committees::create_decision(
+        &admin,
+        &committee,
+        app::actions::committees::NewCommitteeDecision {
+            reference_code: Some("WORK-91".into()),
+            title: "Delegation".into(),
+            rationale: None,
+            decision_date: None,
+            status: app::models::DecisionStatus::PendingImplementation,
+            source_note_id: None,
+        },
+    )
+    .await?
+    .unwrap();
+    Task::factory().titled("Transport").create().await?;
+    let _vectors = ai::fake_embeddings().reply([basis_vec(0)]);
+    let fake = ai::fake()
+        .reply::<ai::AnonymousAgent>(r#"["training"]"#)
+        .reply::<ai::AnonymousAgent>("[0]")
+        .reply::<ai::AnonymousAgent>(r#"["delegation"]"#)
+        .reply::<ai::AnonymousAgent>("[0]")
+        .reply::<ai::AnonymousAgent>(r#"["transport"]"#)
+        .reply::<ai::AnonymousAgent>("[0]")
+        .prevent_stray_prompts();
+    db::query!(
+        "CREATE OR REPLACE FUNCTION test_search_settled() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+            CASE (SELECT count(*) FROM ai_runs WHERE capability = 'search_rerank')
+              WHEN 1 THEN UPDATE tasks SET revision = revision+1, description = 'Changed' WHERE title = 'Training plan';
+              WHEN 2 THEN UPDATE committees SET deleted_at = now() WHERE name = 'Council';
+              WHEN 3 THEN DELETE FROM settings WHERE key = 'ai.search_text_approval';
+              ELSE NULL;
+            END CASE;
+            RETURN NEW;
+        END $$"
+    )
+    .statement()
+    .await?;
+    db::query!("CREATE OR REPLACE TRIGGER test_search_settled AFTER UPDATE ON ai_runs FOR EACH ROW WHEN (NEW.capability = 'search_rerank' AND NEW.settled_at IS NOT NULL) EXECUTE FUNCTION test_search_settled()").statement().await?;
+    for query in ["التدريب", "التفويض", "النقل"] {
+        let body = app
+            .get(format!("{}?q={query}", route!(search::index)?))
+            .acting_as(&member)
+            .await
+            .assert_ok()
+            .json();
+        assert_eq!(body["hits"], json!([]), "{query}");
+    }
+    fake.assert_prompted_times::<ai::AnonymousAgent>(6);
+    db::query!(
+        "CREATE OR REPLACE FUNCTION test_search_inactive() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN UPDATE users SET is_active = false WHERE id = NEW.actor_id; RETURN NEW; END $$"
+    )
+    .statement()
+    .await?;
+    db::query!("CREATE OR REPLACE TRIGGER test_search_inactive AFTER UPDATE ON ai_runs FOR EACH ROW WHEN (NEW.capability = 'embedding_search' AND NEW.settled_at IS NOT NULL) EXECUTE FUNCTION test_search_inactive()").statement().await?;
+    let body = app
+        .get(format!("{}?q=transport", route!(search::index)?))
+        .acting_as(&member)
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(body["hits"], json!([]));
+    Ok(())
+}
+
+#[laravel::test]
+async fn search_b27_ai_b20_indexed_phrases_are_scoped_fresh_and_skip_both_text_calls(
+    app: Application,
+) -> laravel::Result<()> {
+    use app::http::handlers::ai_semantic_search;
+    use app::jobs::{IndexSearchAliases, PlanSearchAliases};
+    let admin = User::factory().admin().create().await?;
+    let member = User::factory().scoped().create().await?;
+    enable_semantic_search(&admin).await?;
+    let target = approve_refinement(&admin).await?;
+    let visible = create!(Task::factory().titled("صيانة المرافق"){created_by:member.id}).await?;
+    let private = create!(Task::factory().titled("صيانة المباني"){created_by:admin.id}).await?;
+    let queue = queue::fake();
+    assert!(
+        settings_actions::update(&admin, "ai.search_alias_approval", &json!(target))
+            .await?
+            .is_err()
+    );
+    app.put(route!(ai_semantic_search::update)?)
+        .from("/")
+        .acting_as(&admin)
+        .json(json!({"action":"aliases","target":"old"}))
+        .await
+        .assert_invalid_messages(&[("semantic_search", "destination_changed")]);
+    app.put(route!(ai_semantic_search::update)?)
+        .from("/")
+        .acting_as(&admin)
+        .json(json!({"action":"aliases","target":target}))
+        .await
+        .assert_redirect_to("/");
+    queue.assert_pushed::<PlanSearchAliases>();
+    PlanSearchAliases.handle().await?;
+    queue.assert_pushed_where::<IndexSearchAliases>(|job| job.entity_id == visible.id);
+    let job = |id| IndexSearchAliases {
+        entity_type: "task".into(),
+        entity_id: id,
+        profile: format!("v1:{target}"),
+        continue_batch: false,
+    };
+    let response = r#"{"ar":["صيانة المرافق"],"en":["Facility maintenance","Building repairs"]}"#;
+    let mut fake = ai::fake()
+        .reply::<ai::AnonymousAgent>(response)
+        .reply::<ai::AnonymousAgent>(response)
+        .prevent_stray_prompts();
+    job(visible.id).handle().await?;
+    job(private.id).handle().await?;
+    job(visible.id).handle().await?;
+    assert_eq!(ai_settings::overview().await?.semantic_search.aliases_indexed, 2);
+    let _vectors = ai::fake_embeddings().reply([basis_vec(0)]);
+    for mode in ["keyword", "hybrid"] {
+        let result = app
+            .get(format!("{}?q=maintenance+facility&mode={mode}", route!(search::index)?))
+            .acting_as(&member)
+            .await
+            .assert_ok()
+            .json();
+        assert_eq!(result["hits"].as_array().unwrap().len(), 1, "{result}");
+        assert_eq!(result["hits"][0]["id"], json!(visible.id));
+        assert_eq!(result["hits"][0]["related"], true);
+        assert!(!result.to_string().contains("Building repairs"));
+    }
+    let url = |phrase: &str| format!("/search?q={phrase}&mode=keyword");
+    let unrelated = app
+        .get(url("facility+repairs"))
+        .acting_as(&member)
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(unrelated["hits"], json!([]));
+    let id = visible.id;
+    db::query!("UPDATE tasks SET revision=revision+1 WHERE id={id}")
+        .statement()
+        .await?;
+    let bumped = app.get(url("facility")).acting_as(&member).await.assert_ok().json();
+    assert_eq!(bumped["hits"][0]["id"], json!(id), "{bumped}");
+    db::query!("UPDATE tasks SET title='صيانة الحدائق',revision=revision+1 WHERE id={id}")
+        .statement()
+        .await?;
+    let stale = app.get(url("facility")).acting_as(&member).await.assert_ok().json();
+    assert_eq!(stale["hits"], json!([]));
+    fake = fake.reply::<ai::AnonymousAgent>(r#"{"ar":["صيانة الحدائق"],"en":["Children's facility Q3/Q4 R&D"]}"#);
+    job(id).handle().await?;
+    let refreshed = app.get(url("facility")).acting_as(&member).await.assert_ok().json();
+    assert_eq!(refreshed["hits"][0]["id"], json!(id));
+    db::query!("UPDATE tasks SET revision=revision+1 WHERE id={id}")
+        .statement()
+        .await?;
+    assert_eq!(ai_settings::overview().await?.semantic_search.aliases_indexed, 2);
+    db::query!("UPDATE tasks SET deleted_at=now() WHERE id={id}")
+        .statement()
+        .await?;
+    let trashed = app.get(url("facility")).acting_as(&member).await.assert_ok().json();
+    assert_eq!(trashed["hits"], json!([]));
+    ai_settings::approve_aliases(&admin, None).await?.unwrap();
+    job(private.id).handle().await?;
+    assert_eq!(db::table("search_aliases").count().await?, 0);
+    fake.assert_prompted_times::<ai::AnonymousAgent>(3);
+    Ok(())
+}
+
+#[laravel::test]
+async fn search_b27_ai_b20_a_failed_provider_call_uses_no_try(_app: Application) -> laravel::Result<()> {
+    use app::jobs::IndexSearchAliases;
+    let admin = User::factory().admin().create().await?;
+    enable_semantic_search(&admin).await?;
+    let target = approve_refinement(&admin).await?;
+    let _queue = queue::fake();
+    let note = Note::factory().titled("Fleet repairs").create().await?;
+    ai_settings::approve_aliases(&admin, Some(&target)).await?.unwrap();
+    let _fake = ai::fake().prevent_stray_prompts();
+    let job = || IndexSearchAliases {
+        entity_type: "note".into(),
+        entity_id: note.id,
+        profile: format!("v1:{target}"),
+        continue_batch: false,
+    };
+    let runs = || AiRun::query().filter(AiRun::capability.eq("search_alias_index"));
+    let failures = || db::table("search_aliases");
+    // Asking again at once waits; after ten minutes it asks again, still on the first try.
+    for (calls, age) in [(1, "0 minutes"), (1, "15 minutes"), (2, "0 minutes")] {
+        job().handle().await?;
+        assert_eq!(runs().count().await?, calls);
+        assert_eq!(failures().value::<i32>("failures").await?, Some(1));
+        db::query!("UPDATE search_aliases SET updated_at=updated_at-{age}::interval")
+            .statement()
+            .await?;
+    }
+    assert_eq!(runs().first_or_fail().await?.error_code.as_deref(), Some("network"));
+    Ok(())
+}
+
+#[laravel::test]
+async fn search_b27_ai_b20_indexing_respects_pause_caps_retries_and_live_consent(
+    _app: Application,
+) -> laravel::Result<()> {
+    use app::jobs::IndexSearchAliases;
+    let admin = User::factory().admin().create().await?;
+    enable_semantic_search(&admin).await?;
+    let target = approve_refinement(&admin).await?;
+    let _queue = queue::fake();
+    let note = Note::factory().titled("Fleet repairs").create().await?;
+    let id = note.id;
+    let job = || IndexSearchAliases {
+        entity_type: "note".into(),
+        entity_id: id,
+        profile: format!("v1:{target}"),
+        continue_batch: false,
+    };
+    let fake = ai::fake()
+        .reply::<ai::AnonymousAgent>("invalid")
+        .reply::<ai::AnonymousAgent>(r#"{"ar":["إصلاح المركبات"],"en":["Vehicle maintenance"]}"#)
+        .prevent_stray_prompts();
+    job().handle().await?;
+    ai_settings::approve_aliases(&admin, Some(&target)).await?.unwrap();
+    ai_settings::update_semantic_search(&admin, SemanticSearchAction::Pause)
+        .await?
+        .unwrap();
+    job().handle().await?;
+    ai_settings::update_semantic_search(&admin, SemanticSearchAction::Resume)
+        .await?
+        .unwrap();
+    settings_actions::update(&admin, "ai.local_only", &json!(true))
+        .await?
+        .unwrap();
+    job().handle().await?;
+    settings_actions::update(&admin, "ai.local_only", &json!(false))
+        .await?
+        .unwrap();
+    settings_actions::update(&admin, "ai.semantic_backfill_budget_micros", &json!(0))
+        .await?
+        .unwrap();
+    job().handle().await?;
+    assert_eq!(db::table("search_aliases").count().await?, 0);
+    settings_actions::update(&admin, "ai.semantic_backfill_budget_micros", &json!(null))
+        .await?
+        .unwrap();
+    job().handle().await?;
+    job().handle().await?;
+    fake.assert_prompted_times::<ai::AnonymousAgent>(1);
+    assert_eq!(ai_settings::overview().await?.semantic_search.aliases_indexed, 0);
+    db::query!("UPDATE search_aliases SET updated_at=now()-interval '15 minutes'")
+        .statement()
+        .await?;
+    job().handle().await?;
+    fake.assert_prompted_times::<ai::AnonymousAgent>(2);
+    assert_eq!(ai_settings::overview().await?.semantic_search.aliases_indexed, 1);
+    db::query!("UPDATE notes SET title='Revised',revision=revision+1 WHERE id={id}")
+        .statement()
+        .await?;
+    db::query!(
+        "CREATE OR REPLACE FUNCTION revoke_aliases() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN DELETE FROM settings WHERE key='ai.search_alias_approval'; RETURN NEW; END $$"
+    )
+    .statement()
+    .await?;
+    db::query!("CREATE TRIGGER revoke_aliases BEFORE INSERT ON ai_runs FOR EACH ROW WHEN (NEW.capability='search_alias_index') EXECUTE FUNCTION revoke_aliases()").statement().await?;
+    job().handle().await?;
+    fake.assert_prompted_times::<ai::AnonymousAgent>(2);
+    assert_eq!(
+        AiRun::query()
+            .filter(AiRun::capability.eq("search_alias_index") & AiRun::status.eq("cancelled"))
+            .count()
+            .await?,
+        1
+    );
+    Ok(())
+}
+
+#[laravel::test]
+async fn search_b27_ai_b20_bilingual_lookup_across_modules_rechecks_parents_and_access(
+    app: Application,
+) -> laravel::Result<()> {
+    use app::actions::committees::{NewCommitteeDecision, create_decision};
+    use app::jobs::IndexSearchAliases;
+    let admin = User::factory().admin().create().await?;
+    let member = User::factory().create().await?;
+    enable_semantic_search(&admin).await?;
+    let target = approve_refinement(&admin).await?;
+    let _queue = queue::fake();
+    ai_settings::approve_aliases(&admin, Some(&target)).await?.unwrap();
+    let note = Note::factory().titled("Wind power").create().await?;
+    let person =
+        create!(Person::factory().named("Renewable Analyst"){notes:Some("Never include this".to_owned())}).await?;
+    let kpi = Kpi::factory().named("Energy use").create().await?;
+    let committee = Committee::factory().named("Power").create().await?;
+    let decision = create_decision(
+        &admin,
+        &committee,
+        NewCommitteeDecision {
+            reference_code: Some("E-491".into()),
+            title: "Energy".into(),
+            rationale: None,
+            decision_date: None,
+            status: app::models::DecisionStatus::PendingImplementation,
+            source_note_id: None,
+        },
+    )
+    .await?
+    .unwrap();
+    let response = r#"{"ar":["الطاقة المتجددة"],"en":["Renewable energy"]}"#;
+    let fake = ai::fake()
+        .reply::<ai::AnonymousAgent>(response)
+        .reply::<ai::AnonymousAgent>(response)
+        .reply::<ai::AnonymousAgent>(response)
+        .reply::<ai::AnonymousAgent>(response)
+        .reply::<ai::AnonymousAgent>(response)
+        .prevent_stray_prompts();
+    for (kind, id) in [
+        ("note", note.id),
+        ("person", person.id),
+        ("kpi", kpi.id),
+        ("committee", committee.id),
+        ("committee_decision", decision.id),
+    ] {
+        IndexSearchAliases {
+            entity_type: kind.into(),
+            entity_id: id,
+            profile: format!("v1:{target}"),
+            continue_batch: false,
+        }
+        .handle()
+        .await?;
+    }
+    fake.assert_prompted::<ai::AnonymousAgent>(|p| {
+        p.text().contains("Renewable Analyst") && !p.text().contains("Never include this")
+    });
+    let url = "/search?q=الطاقة+المتجددة&mode=keyword";
+    let results = app.get(url).acting_as(&member).await.assert_ok().json();
+    assert_eq!(results["hits"].as_array().unwrap().len(), 5, "{results}");
+    let id = committee.id;
+    db::query!("UPDATE committees SET deleted_at=now() WHERE id={id}")
+        .statement()
+        .await?;
+    let results = app.get(url).acting_as(&member).await.assert_ok().json();
+    assert_eq!(results["hits"].as_array().unwrap().len(), 3, "{results}");
+    settings_actions::update(&admin, "ai.access", &json!("admins"))
+        .await?
+        .unwrap();
+    let results = app.get(url).acting_as(&member).await.assert_ok().json();
+    assert_eq!(results["hits"], json!([]));
+    Ok(())
+}
+
+#[laravel::test]
+async fn search_b27_vector_fallback_requires_a_clear_winner_without_lexical_evidence(
+    app: Application,
+) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let profile = enable_semantic_search(&admin).await?;
+    let target = approve_refinement(&admin).await?;
+    let _queue = queue::fake();
+    ai_settings::approve_aliases(&admin, Some(&target)).await?.unwrap();
+    for (title, score) in [("Wind energy", 0.78_f32), ("Soil testing", 0.77)] {
+        let task = Task::factory().titled(title).create().await?;
+        let mut vector = basis_vec(0);
+        vector[0] = score;
+        vector[1] = (1.0 - score * score).sqrt();
+        db::table("task_embeddings")
+            .insert(values! {
+                task_id:task.id,embedding:Vector::from(vector),embedding_profile:profile.as_str(),
+                source_revision:task.revision,content_hash:"e".repeat(64),embedded_at:laravel::now(),
+            })
+            .await?;
+    }
+    let _vectors = ai::fake_embeddings()
+        .reply([basis_vec(0)])
+        .reply([basis_vec(0)])
+        .reply([basis_vec(0)]);
+    let _fake = ai::fake().prevent_stray_prompts();
+    let clustered = app.get("/search?q=traffic").acting_as(&admin).await.assert_ok().json();
+    assert_eq!(clustered["hits"], json!([]));
+    let task = Task::factory().titled("تحسين الطرق").create().await?;
+    db::table("task_embeddings")
+        .insert(values! {
+            task_id:task.id,embedding:Vector::from(basis_vec(0)),embedding_profile:profile.as_str(),
+            source_revision:task.revision,content_hash:"a".repeat(64),embedded_at:laravel::now(),
+        })
+        .await?;
+    let clear = app
+        .get("/search?q=road+improvements")
+        .acting_as(&admin)
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(clear["hits"].as_array().unwrap().len(), 1);
+    assert_eq!(clear["hits"][0]["id"], json!(task.id));
+    let exact = app
+        .get("/search?q=wind+energy")
+        .acting_as(&admin)
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(exact["hits"].as_array().unwrap().len(), 1);
+    assert_eq!(exact["hits"][0]["title"], "Wind energy");
+    Ok(())
+}
+
+#[laravel::test]
+async fn ai_b15_cleared_index_waits_until_a_backfill_is_requested(app: Application) -> laravel::Result<()> {
+    use app::http::handlers::ai_semantic_search;
+    use app::jobs::BackfillEmbeddings;
+    let admin = User::factory().admin().create().await?;
+    enable_semantic_search(&admin).await?;
+    Task::factory().titled("Planning").create().await?;
+    let queue = queue::fake();
+    ai_settings::clear_semantic_index(&admin).await?;
+    let state = ai_settings::overview().await?.semantic_search;
+    assert_eq!(state.total_eligible_records, 1);
+    assert_eq!(state.indexed_records, 0);
+    assert!(!state.indexing_in_progress);
+    app.put(route!(ai_semantic_search::update)?)
+        .from("/")
+        .acting_as(&admin)
+        .json(json!({"action":"resume"}))
+        .await
+        .assert_redirect_to("/");
+    queue.assert_pushed::<BackfillEmbeddings>();
+    Ok(())
+}
+
+#[laravel::test]
+async fn search_b05_b10_trashed_parents_hide_subtasks_from_search_and_recents(app: Application) -> laravel::Result<()> {
+    use app::http::handlers::recent_searches;
+    let user = User::factory().admin().create().await?;
+    let parent = Task::factory().titled("Weekly planning").create().await?;
+    let child = Task::factory()
+        .subtask_of(&parent)
+        .titled("Workshop agenda")
+        .create()
+        .await?;
+    let search = format!("{}?q=workshop&mode=keyword", route!(search::index)?);
+    let recent = format!(
+        "{}?records=%5B%7B%22kind%22:%22tasks%22,%22id%22:%22{}%22%7D%5D",
+        route!(recent_searches::index)?,
+        child.id
+    );
+    for url in [&search, &recent] {
+        let body = app.get(url.as_str()).acting_as(&user).await.assert_ok().json();
+        assert_eq!(body["hits"][0]["id"], json!(child.id));
+    }
+    db::table("tasks")
+        .filter(Task::id.eq(parent.id))
+        .update(values! {deleted_at:laravel::now()})
+        .await?;
+    for url in [search, recent] {
+        let body = app.get(url).acting_as(&user).await.assert_ok().json();
+        assert_eq!(body["hits"], json!([]));
+    }
     Ok(())
 }

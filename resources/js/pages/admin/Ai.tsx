@@ -134,6 +134,8 @@ export type EligibleModuleCount = {
 export type SemanticSearchOverview = {
     refinement_target: string | null;
     refinement_enabled: boolean;
+    aliases_enabled: boolean;
+    aliases_indexed: number;
     pgvector_enabled: boolean;
     enabled: boolean;
     paused: boolean;
@@ -926,6 +928,14 @@ function SemanticSearch({ settings, ai, save, disabled }: Props & { save: Save; 
 
     const canApprove =
         semantic.pgvector_enabled && dest.configured && !dest.blocked_by_local_only && !dest.unusable_reason;
+    const missingEmbeddings =
+        semantic.enabled &&
+        !semantic.indexing_in_progress &&
+        semantic.indexed_records < semantic.total_eligible_records &&
+        !semantic.paused &&
+        !semantic.needs_reapproval &&
+        !waitingForAi &&
+        !blockedByLocalOnly;
     const statusKey = !semantic.enabled
         ? 'aiSemanticStatus_off'
         : blockedByLocalOnly
@@ -938,10 +948,12 @@ function SemanticSearch({ settings, ai, save, disabled }: Props & { save: Save; 
                 ? 'aiSemanticStatus_paused'
                 : semantic.indexing_in_progress
                   ? 'aiSemanticStatus_indexing'
-                  : 'aiSemanticStatus_active';
+                  : missingEmbeddings
+                    ? 'aiSemanticStatus_waiting'
+                    : 'aiSemanticStatus_active';
     const statusTone = !semantic.enabled
         ? 'bg-text/[0.06] text-text-muted'
-        : blockedByLocalOnly || semantic.needs_reapproval
+        : blockedByLocalOnly || semantic.needs_reapproval || missingEmbeddings
           ? 'bg-warning/15 text-warning'
           : waitingForAi || semantic.paused
             ? 'bg-warning/10 text-warning'
@@ -972,13 +984,22 @@ function SemanticSearch({ settings, ai, save, disabled }: Props & { save: Save; 
     const progressFillTone =
         blockedByLocalOnly || semantic.needs_reapproval || semantic.paused || waitingForAi ? 'bg-warning' : 'bg-accent';
 
+    const updatingAliases =
+        semantic.aliases_enabled &&
+        semantic.aliases_indexed < totalEligible &&
+        !semantic.paused &&
+        !waitingForAi &&
+        !semantic.needs_reapproval &&
+        !blockedByLocalOnly;
     useEffect(() => {
-        if (!semantic.indexing_in_progress) return;
+        if (!semantic.indexing_in_progress && !updatingAliases && !missingEmbeddings) return;
+        let polls = 0;
         const timer = window.setInterval(() => {
             router.reload({ only: ['ai'] });
+            if (!semantic.indexing_in_progress && ++polls >= 20) window.clearInterval(timer);
         }, 3000);
         return () => window.clearInterval(timer);
-    }, [semantic.indexing_in_progress]);
+    }, [semantic.indexing_in_progress, updatingAliases, semantic.aliases_indexed, missingEmbeddings, indexedCount]);
 
     const saveCap = () => {
         const trimmed = capDollars.trim();
@@ -1012,10 +1033,44 @@ function SemanticSearch({ settings, ai, save, disabled }: Props & { save: Save; 
 
                 {semantic.enabled && (
                     <SwitchRow
+                        label={t('aiSearchAliases')}
+                        hint={
+                            semantic.refinement_target
+                                ? t('aiSearchAliasesHint', {
+                                      model: textDestination.model ?? '',
+                                      destination: textDestination.destination_label ?? '',
+                                      indexed: semantic.aliases_indexed,
+                                      total: totalEligible,
+                                  })
+                                : t('aiSearchRefinementNeedModel')
+                        }
+                        checked={semantic.aliases_enabled}
+                        disabled={
+                            control.pending ||
+                            (!semantic.aliases_enabled &&
+                                (!aiEnabled ||
+                                    !semantic.refinement_target ||
+                                    semantic.needs_reapproval ||
+                                    blockedByLocalOnly))
+                        }
+                        onChange={(next) =>
+                            control.send({
+                                url: '/admin/ai/semantic-search',
+                                method: 'put',
+                                data: next
+                                    ? { action: 'aliases', target: semantic.refinement_target }
+                                    : { action: 'stop_aliases' },
+                            })
+                        }
+                    />
+                )}
+
+                {semantic.enabled && (
+                    <SwitchRow
                         label={t('aiSearchRefinement')}
                         hint={
                             semantic.refinement_target
-                                ? t('aiSearchRefinementHint', {
+                                ? t(semantic.aliases_enabled ? 'aiSearchRefinementIndexed' : 'aiSearchRefinementHint', {
                                       model: textDestination.model ?? '',
                                       destination: textDestination.destination_label ?? '',
                                   })
@@ -1251,6 +1306,16 @@ function SemanticSearch({ settings, ai, save, disabled }: Props & { save: Save; 
                                 onClick={() => sendAction(semantic.paused ? 'resume' : 'pause')}
                             >
                                 {semantic.paused ? t('aiSemanticResume') : t('aiSemanticPause')}
+                            </Button>
+                        )}
+                        {missingEmbeddings && canApprove && (
+                            <Button
+                                type="button"
+                                size="sm"
+                                disabled={control.pending}
+                                onClick={() => sendAction('resume')}
+                            >
+                                {t('aiSemanticRebuild')}
                             </Button>
                         )}
                         <div className="ms-auto flex items-center gap-2">

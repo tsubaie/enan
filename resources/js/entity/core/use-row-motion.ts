@@ -22,6 +22,14 @@ const BATCH = 3;
 // rows.
 export function useRowMotion<T extends Entity>(items: T[], pending: boolean): Rendered<T>[] {
     const previous = useRef<T[]>(items);
+    const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
+    useEffect(() => {
+        const active = timers.current;
+        return () => {
+            active.forEach((timer) => clearTimeout(timer));
+            active.clear();
+        };
+    }, []);
     const [leaving, setLeaving] = useState<Leaving<T>[]>([]);
     const [entering, setEntering] = useState<string[]>([]);
 
@@ -30,6 +38,14 @@ export function useRowMotion<T extends Entity>(items: T[], pending: boolean): Re
             previous.current = [];
 
             return;
+        }
+
+        function schedule(callback: () => void, delay: number) {
+            const timer = setTimeout(() => {
+                timers.current.delete(timer);
+                callback();
+            }, delay);
+            timers.current.add(timer);
         }
 
         const ids = new Set(items.map((item) => item.id));
@@ -46,7 +62,7 @@ export function useRowMotion<T extends Entity>(items: T[], pending: boolean): Re
 
         if (arrived.length > 0 && !fresh && !replaced && arrived.length <= BATCH) {
             setEntering((current) => [...current, ...arrived]);
-            setTimeout(() => setEntering((current) => current.filter((id) => !arrived.includes(id))), ENTER_MS);
+            schedule(() => setEntering((current) => current.filter((id) => !arrived.includes(id))), ENTER_MS);
         }
 
         if (gone.length === 0 || gone.length > BATCH || replaced) {
@@ -54,7 +70,7 @@ export function useRowMotion<T extends Entity>(items: T[], pending: boolean): Re
         }
 
         setLeaving((current) => [...current, ...gone]);
-        setTimeout(() => setLeaving((current) => current.filter((entry) => !gone.includes(entry))), EXIT_MS);
+        schedule(() => setLeaving((current) => current.filter((entry) => !gone.includes(entry))), EXIT_MS);
     }, [items, pending]);
 
     const arriving = new Set(entering);

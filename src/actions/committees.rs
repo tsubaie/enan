@@ -1,4 +1,5 @@
 mod decisions;
+pub(crate) use decisions::decision_search_text;
 mod members;
 
 use std::collections::HashSet;

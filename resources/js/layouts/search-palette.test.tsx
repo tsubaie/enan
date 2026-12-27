@@ -5,8 +5,9 @@ import { renderWithMessages } from '@/testing/render';
 
 import { SearchPaletteProvider, useGlobalSearch, useSearchScope } from './search-palette';
 
+const { visit } = vi.hoisted(() => ({ visit: vi.fn() }));
 vi.mock('@inertiajs/react', () => ({
-    router: { visit: vi.fn() },
+    router: { visit },
 }));
 
 vi.mock('@/entity/adapter/useBreakpoint', () => ({ useBreakpoint: () => true }));
@@ -124,7 +125,8 @@ describe('SearchPaletteProvider', () => {
             expect(fetchMock.mock.calls[1]?.[0]).toBe('/search?q=budget&mode=hybrid');
             fireEvent.click(screen.getByText('Semantic meaning hit'));
             const history = localStorage.getItem('enan.search.recent.search-test');
-            expect(history).toContain('Semantic meaning hit');
+            expect(history).not.toContain('Semantic meaning hit');
+            expect(JSON.parse(history!)).toEqual([{ kind: 'notes', id: '22222222-2222-2222-2222-222222222222' }]);
             expect(history).not.toContain('Private excerpt');
             localStorage.removeItem('enan.search.recent.search-test');
         } finally {
@@ -132,4 +134,80 @@ describe('SearchPaletteProvider', () => {
             vi.useRealTimers();
         }
     });
+
+    it('SEARCH-B24 U01 U02 U03 U06 keeps selection and ignores stale and malformed responses', async () => {
+        vi.useFakeTimers();
+        const replies: ((value: unknown) => void)[] = [];
+        const fetchMock = vi.fn(() => new Promise((resolve) => replies.push(resolve)));
+        vi.stubGlobal('fetch', fetchMock);
+        const respond = (index: number, hits: unknown) =>
+            act(async () => {
+                replies[index]?.({ ok: true, json: async () => ({ hits, unavailable: [] }) });
+            });
+        const hit = { id: 'one', module: 'tasks', title: 'Review', subtitle: null, href: '/tasks?panel=one', rank: 1 };
+        try {
+            renderWithMessages(
+                <SearchPaletteProvider enabled semanticEnabled>
+                    <Launcher />
+                </SearchPaletteProvider>,
+            );
+            fireEvent.click(screen.getByText('Open search'));
+            const input = screen.getByRole('searchbox');
+            fireEvent.change(input, { target: { value: 'bu' } });
+            await act(async () => vi.advanceTimersByTimeAsync(100));
+            fireEvent.change(input, { target: { value: 'budget' } });
+            await act(async () => vi.advanceTimersByTimeAsync(199));
+            expect(fetchMock).not.toHaveBeenCalled();
+            await act(async () => vi.advanceTimersByTimeAsync(1));
+            await respond(0, [hit]);
+            await act(async () => vi.advanceTimersByTimeAsync(300));
+            await respond(1, [{ ...hit, id: 'two', title: 'New first' }, hit]);
+            expect(screen.getByText('Review').closest('[role=option]')?.getAttribute('aria-selected')).toBe('true');
+            fireEvent.change(input, { target: { value: 'center' } });
+            await act(async () => vi.advanceTimersByTimeAsync(500));
+            await respond(3, [hit]);
+            await respond(2, [{ ...hit, title: 'Late' }]);
+            expect(screen.queryByText('Late')).toBeNull();
+            fireEvent.change(input, { target: { value: 'contract' } });
+            await act(async () => vi.advanceTimersByTimeAsync(500));
+            await respond(4, [hit]);
+            await respond(5, [{ id: 'invalid' }]);
+            fireEvent.keyDown(input, { key: 'Enter' });
+            expect(visit).toHaveBeenCalledTimes(1);
+            expect(visit).toHaveBeenCalledWith(hit.href);
+        } finally {
+            vi.unstubAllGlobals();
+            vi.useRealTimers();
+        }
+    });
+});
+
+it('SEARCH-B10 removes legacy metadata and shows only live recent records', async () => {
+    const key = 'enan.search.recent.history';
+    const record = { kind: 'notes', id: '22222222-2222-2222-2222-222222222222' };
+    localStorage.setItem(
+        key,
+        JSON.stringify([
+            { module: 'tasks', id: 'old', title: 'Legacy title' },
+            { ...record, title: 'Revoked' },
+        ]),
+    );
+    const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ hits: [], unavailable: [] }) }));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+        renderWithMessages(
+            <SearchPaletteProvider enabled userKey="history">
+                <Launcher />
+            </SearchPaletteProvider>,
+        );
+        expect(localStorage.getItem(key)).toBe(JSON.stringify([record]));
+        fireEvent.click(screen.getByText('Open search'));
+        await waitFor(() => expect(localStorage.getItem(key)).toBeNull());
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(screen.queryByText('Revoked')).toBeNull();
+        expect(screen.queryByText('Legacy title')).toBeNull();
+    } finally {
+        localStorage.removeItem(key);
+        vi.unstubAllGlobals();
+    }
 });

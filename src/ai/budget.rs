@@ -180,7 +180,7 @@ async fn configured_warning_percent() -> laravel::Result<u64> {
 pub async fn reserve(request: ReservationRequest) -> laravel::Result<Result<BudgetReservation, BudgetRefusal>> {
     let month = current_month().await?;
     let limit = configured_limit_micros().await?;
-    let backfill_limit = if request.capability == "embedding_backfill" {
+    let backfill_limit = if matches!(request.capability.as_str(), "embedding_backfill" | "search_alias_index") {
         configured_backfill_limit_micros().await?
     } else {
         None
@@ -240,7 +240,7 @@ pub async fn reserve(request: ReservationRequest) -> laravel::Result<Result<Budg
                     END
                 ), 0)::BIGINT
                  FROM ai_runs
-                 WHERE budget_month = {month} AND capability = 'embedding_backfill'"
+                 WHERE budget_month = {month} AND capability IN ('embedding_backfill','search_alias_index')"
             )
             .scalar()
             .await?

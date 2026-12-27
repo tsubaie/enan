@@ -23,7 +23,16 @@ import { useCount, usePlainDate } from '@/lib/format';
 
 export const MIN_SEARCH_LENGTH = 2;
 
+export function searchLength(value: string) {
+    return Array.from(value.normalize('NFKC').trim()).filter((letter) => {
+        const code = letter.charCodeAt(0);
+        // U+0660–0669 are the Arabic-Indic digits, which count.
+        return code !== 0x640 && (code < 0x64b || code > 0x670 || (code >= 0x660 && code <= 0x669));
+    }).length;
+}
+
 export type SearchHit = {
+    kind?: string;
     module: string;
     id: string;
     title: string;
@@ -92,17 +101,16 @@ export function SearchPalette({
 
     const trimmed = query.trim();
     const emptyQuery = trimmed.length === 0;
-    const short = trimmed.length < MIN_SEARCH_LENGTH;
+    const short = searchLength(trimmed) < MIN_SEARCH_LENGTH;
     const showingRecent = emptyQuery && recent.length > 0;
     const hasScopeRow = scope !== null && !short;
 
-    // SEARCH-B03: the server interleaves round-robin so every matching module is represented;
-    // the palette regroups them under their module heading for fast visual scanning.
+    // Keep the ranked order, including when the same module appears in separate runs.
     const [expandedQuery, setExpandedQuery] = useState<string | null>(null);
     const expanded = expandedQuery === trimmed;
     const relatedCount = hits.filter((hit) => hit.related).length;
     const groups = useMemo(() => {
-        const byModule = new Map<string, SearchHit[]>();
+        const sections: [string, SearchHit[]][] = [];
         const related: SearchHit[] = [];
 
         for (const hit of hits) {
@@ -110,16 +118,16 @@ export function SearchPalette({
                 if (expanded || related.length < 3) related.push(hit);
                 continue;
             }
-            const bucket = byModule.get(hit.module);
-            if (bucket) {
-                bucket.push(hit);
+            const previous = sections.at(-1);
+            if (previous?.[0] === hit.module) {
+                previous[1].push(hit);
             } else {
-                byModule.set(hit.module, [hit]);
+                sections.push([hit.module, [hit]]);
             }
         }
 
-        if (related.length > 0) byModule.set('related', related);
-        return [...byModule.entries()];
+        if (related.length > 0) sections.push(['related', related]);
+        return sections;
     }, [hits, expanded]);
 
     // Ordered flat list of displayed hits matching visual order for ↑/↓/Enter navigation (SEARCH-B08).
@@ -128,7 +136,7 @@ export function SearchPalette({
         [showingRecent, recent, groups],
     );
     const rowKeys = useMemo(() => {
-        const keys = orderedHits.map((hit) => `${hit.module}:${hit.id}`);
+        const keys = orderedHits.map((hit) => `${hit.kind ?? hit.module}:${hit.id}`);
         return hasScopeRow ? ['scope', ...keys] : keys;
     }, [hasScopeRow, orderedHits]);
     const totalRows = rowKeys.length;
@@ -146,7 +154,7 @@ export function SearchPalette({
             ? lastActiveRef.current.key
             : null;
     const matchedIndex = preferredKey !== null ? rowKeys.indexOf(preferredKey) : -1;
-    const clampedActive = totalRows === 0 ? -1 : matchedIndex >= 0 ? matchedIndex : 0;
+    const clampedActive = totalRows === 0 ? -1 : preferredKey !== null ? matchedIndex : 0;
 
     useEffect(() => {
         if (!open) {
@@ -157,9 +165,9 @@ export function SearchPalette({
         }
         lastActiveRef.current = {
             query: trimmed,
-            key: clampedActive >= 0 ? (rowKeys[clampedActive] ?? null) : null,
+            key: clampedActive >= 0 ? (rowKeys[clampedActive] ?? null) : preferredKey,
         };
-    }, [open, trimmed, clampedActive, rowKeys]);
+    }, [open, trimmed, clampedActive, rowKeys, preferredKey]);
 
     // Keep the keyboard-selected row scrolled into view inside the results container.
     useEffect(() => {
@@ -204,7 +212,7 @@ export function SearchPalette({
             selectIndex((clampedActive + 1) % totalRows);
         } else if (event.key === 'ArrowUp') {
             event.preventDefault();
-            selectIndex((clampedActive - 1 + totalRows) % totalRows);
+            selectIndex(clampedActive < 0 ? totalRows - 1 : (clampedActive - 1 + totalRows) % totalRows);
         } else if (event.key === 'Enter' && clampedActive >= 0) {
             event.preventDefault();
             if (hasScopeRow && clampedActive === 0) {
@@ -367,7 +375,7 @@ export function SearchPalette({
 
                                 return (
                                     <HitRow
-                                        key={`recent:${hit.module}:${hit.id}`}
+                                        key={`recent:${hit.kind ?? hit.module}:${hit.id}`}
                                         hit={hit}
                                         query=""
                                         index={index}
@@ -415,7 +423,7 @@ export function SearchPalette({
                         </div>
                     ) : (
                         groups.map(([module, items]) => (
-                            <section key={module} className="mb-2 last:mb-0">
+                            <section key={items[0]?.id} className="mb-2 last:mb-0">
                                 <div className="mx-2 mt-2 mb-1 flex items-center justify-between gap-2 first:mt-0.5">
                                     <h2 className="text-xs font-medium ltr:tracking-wider text-text-muted uppercase">
                                         {module === 'related' ? t('globalSearch.related') : moduleLabel(t, module)}
@@ -430,7 +438,7 @@ export function SearchPalette({
 
                                     return (
                                         <HitRow
-                                            key={`${hit.module}:${hit.id}`}
+                                            key={`${hit.kind ?? hit.module}:${hit.id}`}
                                             hit={hit}
                                             query={trimmed}
                                             index={index}
@@ -540,7 +548,7 @@ function HitRow({
                 {Icon && <Icon aria-hidden={true} className="size-4" strokeWidth={1.85} />}
             </span>
             <span className="grid min-w-0 flex-1 gap-0.5">
-                <span className="truncate text-sm leading-snug" dir="auto">
+                <span className="line-clamp-2 whitespace-normal break-words text-sm leading-snug" dir="auto">
                     <Matched text={hit.title} query={query} />
                 </span>
                 {hit.excerpt && (

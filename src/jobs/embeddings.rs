@@ -10,6 +10,7 @@ pub struct PlanEmbeddingBatch;
 #[job(unique)]
 impl PlanEmbeddingBatch {
     pub async fn handle(self) -> laravel::Result<()> {
+        crate::actions::search::aliases::schedule().await?;
         let _ = embeddings::plan_dirty_batch().await?;
         Ok(())
     }
@@ -63,7 +64,40 @@ pub struct ReconcileEmbeddings;
 #[job(unique)]
 impl ReconcileEmbeddings {
     pub async fn handle(self) -> laravel::Result<()> {
+        crate::actions::search::aliases::reconcile().await?;
         let _ = embeddings::reconcile_embeddings().await?;
+        Ok(())
+    }
+}
+
+#[derive(Queueable)]
+pub struct PlanSearchAliases;
+
+#[job(unique)]
+impl PlanSearchAliases {
+    pub async fn handle(self) -> laravel::Result<()> {
+        crate::actions::search::aliases::plan().await
+    }
+}
+
+#[derive(Queueable)]
+pub struct IndexSearchAliases {
+    pub entity_type: String,
+    pub entity_id: Uuid,
+    pub profile: String,
+    pub continue_batch: bool,
+}
+
+#[job(unique)]
+impl IndexSearchAliases {
+    fn unique_id(&self) -> String {
+        format!("{}:{}:{}", self.profile, self.entity_type, self.entity_id)
+    }
+
+    pub async fn handle(self) -> laravel::Result<()> {
+        if crate::actions::search::aliases::index(&self).await? && self.continue_batch {
+            PlanSearchAliases.dispatch().await?;
+        }
         Ok(())
     }
 }

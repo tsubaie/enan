@@ -26,19 +26,21 @@ or name.
 
 ## Behaviors
 
-- **SEARCH-B01** The query is normalized with `support::search::normalize` (NFKC, lowercase, Arabic
-  diacritics and tatweel stripped, `أإآٱى` folded onto `ا`/`ي`) and matched as a literal substring
-  against `search_text` (`%`, `_`, and `\` in user input are escaped automatically).
+- **SEARCH-B01** Keep literal matching on normalized search text. NFKC, lowercase, Arabic
+  diacritic and tatweel removal and alef and alif maqsura folding apply to both sides.
+  Arabic-Indic and Persian digits fold onto 0–9. Escape user wildcards. Collapse whitespace in the query. Two-character alphanumeric codes
+  containing digits use token lookup. Preserve original spelling in results.
 - **SEARCH-B02** A query shorter than 2 normalized characters returns empty (`hits: []`) without
   querying the database. The palette shows the minimum-length hint before the second character when recent results are absent.
-- **SEARCH-B03** All five modules run concurrently (`laravel::task::join!`). Each returns at most 5
-  hits; the merged list is capped at `limit` (default 20, max 20). Within each module, prefix
-  matches on the title/name (`rank: 0`) come before substring matches (`rank: 1`). Across modules,
-  results interleave round-robin so no single module crowds out the others.
+- **SEARCH-B03** Query the five modules concurrently. Order the combined candidates by exact
+  reference, exact title or name, title prefix, title phrase, title terms, structured fields,
+  body evidence and secondary matches. Apply the five-per-module and 20 overall caps after
+  ranking. Use the resource kind and UUID for identity, including distinct kinds for committees
+  and decisions within the committees module. The API rank field still identifies normalized prefixes.
 - **SEARCH-B04** If one module's query fails, its module name is reported in `unavailable` and the
   other modules' hits are still returned.
 - **SEARCH-B05** Each module enforces its own `view_any` policy and list visibility: soft-deleted
-  records in the trash are excluded. If the viewer’s scope cannot be resolved, the request fails before any module runs.
+  records in the trash and subtasks of trashed parents are excluded from search and recents. If the viewer’s scope cannot be resolved, the request fails before any module runs.
 - **SEARCH-B06** Responses return only `{ hits, unavailable }` — never total counts across tables.
 - **SEARCH-B07** Opening a hit navigates to the module's list route with `?panel={id}` so the
   record opens in the entity detail panel.
@@ -46,8 +48,11 @@ or name.
   URL. With no recent records it shows a focused search field, a short hint and muted labels for the five searchable modules. Phones use the shorter “Search everywhere” prompt. Desktop keeps the keyboard legend visible and the Esc keycap also closes the palette. `Esc` closes it, `↑`/`↓` move through results, and `Enter` opens the selected hit.
 - **SEARCH-B09** Typing debounces at 200 ms and cancels superseded in-flight requests so an older
   response never overwrites a newer one.
-- **SEARCH-B10** The last 5 records opened from the palette are saved per user in `localStorage`
-  and shown under **Recent** when the palette opens with an empty query (with a Clear action).
+- **SEARCH-B10** Keep the five most recent identities per user in `localStorage`. Store only the
+  resource kind and UUID. Discard legacy summaries. Opening the empty palette resolves these
+  through authenticated `GET /search/recent` with a JSON `records` query parameter. Preserve
+  order, remove duplicates and inaccessible rows, and return current summaries without excerpts.
+  Clear removes the local list. The endpoint accepts at most five identities and never invokes AI.
 - **SEARCH-B11** The header launcher is a compact rounded pill at the end of the header, beside the
   notification bell (left in Arabic, right in English): icon + label + `⌘K` hint on desktop, icon
   alone on mobile. It is never a second text input above the list's own search field.
@@ -67,12 +72,13 @@ or name.
   pre-reserved `embedding_search` budget (`AI-B04`), 24-hour cache (settling `0` micros on hit),
   and 2-second timeout. Each module runs exact cosine search against its companion table under the
   same row-level visibility and `::live()` policies (aggregating `note_chunks` by `MIN(distance)`),
-  fuses top-15 lexical and semantic candidates via Reciprocal Rank Fusion while keeping exact prefix
-  hits (`rank: 0`) pinned first, and silently degrades to lexical search on disable, refusal, budget
+  fuses up to 15 lexical and semantic candidates per module using global reciprocal rank fusion within evidence tiers, and silently degrades to lexical search on disable, refusal, budget
   exhaustion, or provider failure without marking any module unavailable. The `⌘K` palette sends
   instant keyword search at 200 ms (`mode=keyword`), upgrades via `mode=hybrid` at 500 ms when
   semantic search is active, cancels stale requests, and preserves the keyboard-selected row by
-  stable identity so pressing `Enter` never jumps onto a late-arriving hit.
+  stable identity so pressing `Enter` never jumps onto a late-arriving hit. If a selected
+  record disappears, require a fresh selection. A vector query failure preserves successful
+  keyword results from that same module.
 
 - **SEARCH-B15** Without text reranking, hybrid and semantic searches keep at most five semantic-only suggestions across
   the workspace, selected before module fusion. Suggestions must clear
@@ -81,18 +87,15 @@ or name.
   do not count against the five suggestions. Within the same 0.10 band, semantic evidence can
   still boost those keyword candidates through rank fusion. Existing module and response limits apply.
 
-- **SEARCH-B16** Among eligible semantic-only suggestions, take the strongest candidate from
-  each module first, then fill any remaining slots by similarity across all modules. No module
-  gets a slot for a candidate below the relevance cutoffs. Within a module, identical titles with
-  identical cosine distance occupy one suggestion slot. Keyword matches remain separate. This
-  selection uses the same rules for all queries and languages.
-
+- **SEARCH-B16** Order eligible suggestions by distance with a stable identity tie-breaker.
+  Identical titles and identical distances in the same module occupy one suggestion slot.
+  Distinct direct records keep their own rows.
 - **SEARCH-B17** After separate text approval (AI-B16), hybrid search can expand a query with
   up to two Arabic or English translations. Search them as normalized literal phrases through
   the existing permission checks. Combine translated results with the nearest visible vector
   candidates, including candidates below the ordinary similarity cutoff. The primary text model
   may choose only indices from this bounded list. Keep direct matches first. An empty selection
-  means no related results. A timeout, refused budget, invalid index or malformed response falls
+  means no related results. A timeout, refused budget, duplicate or invalid index or malformed response falls
   back to standard hybrid ranking. Keyword and semantic-only modes never call a text model.
 - **SEARCH-B18** Index separate blank-line paragraphs with Unicode character offsets. Long
   paragraphs use overlapping windows. If a note needs more than 64 chunks, pack it using the
@@ -103,16 +106,70 @@ or name.
 - **SEARCH-B19** Keep the keyword and hybrid passes at 200 and 500 ms. Display the first three
   related results after direct matches. Expand and collapse remaining results locally without
   another provider request. Arrow keys and Enter follow visible rows. Ignore obsolete replies
-  after a changed query or a closed palette.
+  after a changed query or a closed palette. Preserve server order across repeated module sections.
+  Keep direct results on malformed hybrid responses and clear them on explicit access denial.
 
 - **SEARCH-B20** Sample tasks index the actual title and description at creation. The repair
   migration recalculates stale task search text with the same normalization as ordinary edits,
   leaving record contents, revisions and timestamps unchanged.
-- **SEARCH-B21** In the embedding fallback, when at least one match clears the usual margin, allow
-  the strongest title in the other script (Arabic or Latin) to use one of the five suggestion slots.
-  It must meet the provider floor and remain within 0.10 of the best visible similarity. If it
-  would be collapsed, bring it into the first three related rows. Mixed-script and numeric queries
-  skip this preference. Direct keyword matches and text-model ranking are unchanged.
+- **SEARCH-B21** Apply the same relevance cutoff across scripts. A weaker opposite-script result
+  receives no automatic promotion. Skip query AI for single tokens containing ASCII digits.
+- **SEARCH-B22** A secondary Arabic form handles articles and attached prepositions, variants of
+  hamza and feminine endings, selected suffixes and bounded plural patterns. Keep exact spelling
+  ahead of normalized alternatives. Match all terms for reordered queries. Test both directions
+  and negative pairs with `cargo test --test suite search_b22_ar`.
+- **SEARCH-B23** Use a weighted simple PostgreSQL text vector on existing search text. When no
+  direct result exists, look for single Latin words of 5–32 letters, matching every one-edit
+  spelling below 8 letters and shared trigrams from 8, accepting at most one insertion, deletion, substitution or adjacent transposition. Prioritize
+  original spellings and reordered titles before the 15-row candidate limit, including
+  competing sets of 25, 50 and 100 rows. Test identifiers, escaped inputs, ordering and caps with `cargo test --test suite search_b23`.
+  Word forms in a title rank above body matches in the database too, before the 15-row limit.
+- **SEARCH-B24** Maintain selection by identity and keep the direct result order through both
+  palette passes. Check `resources/js/layouts/search-palette.test.tsx` and `e2e/shell.spec.ts`.
+- **SEARCH-B25** Run the isolated fixture replay and PostgreSQL load tests described in the
+  [evaluation report](search-evaluation.md). The report links the individual queries, query
+  plans, optional model experiments and 93-case matrix.
+- **SEARCH-B26** Numbers typed in Arabic-Indic, Persian or Western digits find each other. A
+  forward migration rebuilds the search text of records that hold native digits, leaving revisions
+  and timestamps unchanged. An excerpt shows the match even after vowel-marked text.
+- **SEARCH-B27** With AI-B20 approval, keyword and hybrid search match normalized Arabic
+  and English aliases without query translation or text reranking. Require all terms in one
+  generated phrase. Preserve original fields, identifiers, direct matches, module permissions,
+  live viewer scope and parent checks. Keywords count while the indexed text is unchanged, so completing
+  or snoozing a record keeps them. Mark additional results as related and show
+  only source content. Queries with fewer than three characters and compact numeric identifiers
+  skip aliases. In this mode vectors reinforce matches. Only if there are no text matches
+  can a single vector-only result enter, with a minimum 0.04 lead over the runner-up or
+  the model cutoff when there is no runner-up. This heuristic needs held-out calibration.
+  Search remains usable with an empty or partially built index. See the
+  `search_b27_ai_b20_*` tests for all six record types, consent revocation, malformed output,
+  permission changes, stale revisions and deleted records.
+
+## Deployment
+
+Apply the forward migration `2026_12_27_120000_index_search_terms` with `laravel migrate --force`
+before routing traffic to the new version. It creates two versioned immutable SQL functions
+and builds six expression GIN indexes concurrently. Existing rows enter the indexes during
+construction. The migration drops each index before building it, so running it again after an
+interrupted build leaves no invalid index behind. `2026_12_27_130000_repair_native_digits` then
+rebuilds stored search text that lost its digits. Writes update the same expressions automatically. Allow space for the new indexes
+and monitor `pg_stat_progress_create_index`. Keep the previous application image
+available for rollback. Keyword search requires PostgreSQL and the existing pg_trgm extension.
+The optional vector migration and embedding backfill follow SEARCH-B13 and AI-B15.
+
+Apply `2026_12_27_140000_create_search_aliases` and restart web, scheduler and queue workers.
+This forward migration creates an empty companion table, a GIN index and a source view. It
+does not call a provider or rewrite source records. No new service is required. The index
+uses the existing semantic search controls and requires [separate approval](ai.md#optional-bilingual-keyword-indexing).
+The embedding planner schedules a keyword pass after edits. Approval queues a backfill in
+groups of 24. The 15-minute reconciliation sweep catches missed work, removes orphaned rows
+and retries unusable replies after a minimum of ten minutes, up to three attempts per input. A refused
+call (rate limit, rejected key, overloaded server or refused connection) waits the same ten minutes and uses no
+attempt. Records already queued, up to 24, are still tried once each. The next group is not queued if the last of them fails. A timeout may be billed, so it uses one, even when an outage caused it. Unchanged
+input hashes reuse keywords across revisions. A changed source or versioned model profile
+requires fresh keywords. If progress stalls, check worker health, consent, pricing and both
+caps. After repeated failures, correct the provider or input before approving a rebuild.
+Turning indexing off and back on rebuilds every eligible record and may incur charges again.
 
 ## Evaluating relevance
 

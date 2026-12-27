@@ -102,6 +102,21 @@ impl User {
         }))
     }
 
+    pub async fn live_viewer_scope(&self) -> laravel::Result<Option<ViewerScope>> {
+        if self.sees_all() {
+            return Ok(None);
+        }
+        let person_id = Person::query()
+            .filter(Person::live() & Person::user_id.eq(self.id))
+            .first()
+            .await?
+            .map(|person| person.id);
+        Ok(Some(ViewerScope {
+            user_id: self.id,
+            person_id,
+        }))
+    }
+
     /// ADMIN-B04: the administrators who can still sign in.
     pub fn active_admins() -> Condition {
         User::role.eq(Role::Admin) & User::is_active.eq(true)

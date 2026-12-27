@@ -12,6 +12,18 @@ const ids = (rendered: Rendered<Row>[], key: 'entering' | 'leaving') =>
 afterEach(() => vi.useRealTimers());
 
 describe('row motion', () => {
+    it('EP-B12 cancels overlapping entrance and exit timers on unmount', () => {
+        vi.useFakeTimers();
+        const view = renderHook(({ items }) => useRowMotion(items, false), {
+            initialProps: { items: rows('a', 'b') },
+        });
+        const baseline = vi.getTimerCount();
+        view.rerender({ items: rows('a', 'c') });
+        expect(vi.getTimerCount()).toBe(baseline + 2);
+        view.unmount();
+        expect(vi.getTimerCount()).toBe(baseline);
+    });
+
     it('EP-B12: a row created into a list already on screen arrives, and the entrance ends', () => {
         vi.useFakeTimers();
         const view = renderHook(({ items }) => useRowMotion(items, false), {

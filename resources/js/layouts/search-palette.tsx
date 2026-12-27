@@ -1,7 +1,8 @@
 import { router } from '@inertiajs/react';
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import { MIN_SEARCH_LENGTH, SearchPalette, type SearchHit, type SearchScope } from '@/components/SearchPalette';
+import { SearchPalette, type SearchHit, type SearchScope } from '@/components/SearchPalette';
+import { parseResponse, useSearchResults } from './useSearchResults';
 import { useBreakpoint } from '@/entity/adapter/useBreakpoint';
 
 type SearchApi = {
@@ -32,65 +33,46 @@ export function useSearchScope(label: string, onSearch: (query: string) => void)
     }, [api, label]);
 }
 
-type ResponseState = {
-    hits: SearchHit[];
-    unavailable: string[];
-};
-
-const EMPTY: ResponseState = { hits: [], unavailable: [] };
 const RECENT_LIMIT = 5;
-const MIN_SEMANTIC_LENGTH = 3;
-const LEXICAL_DEBOUNCE_MS = 200;
-const SEMANTIC_DEBOUNCE_MS = 500;
-
+type Recent = { kind: string; id: string };
 function recentKey(userKey: string) {
     return `enan.search.recent.${userKey}`;
 }
 
-function isValidHit(value: unknown): value is SearchHit {
-    if (typeof value !== 'object' || value === null) {
-        return false;
-    }
-    const candidate = value as Record<string, unknown>;
-    return (
-        typeof candidate.module === 'string' &&
-        typeof candidate.id === 'string' &&
-        typeof candidate.title === 'string' &&
-        (candidate.subtitle === null || typeof candidate.subtitle === 'string') &&
-        typeof candidate.href === 'string' &&
-        candidate.href.startsWith('/') &&
-        (candidate.rank === 0 || candidate.rank === 1)
-    );
+function identity(hit: SearchHit): Recent {
+    return { kind: hit.kind ?? hit.module, id: hit.id };
 }
 
-function readRecent(userKey: string | null): SearchHit[] {
-    if (!userKey || typeof window === 'undefined') {
-        return [];
-    }
+function readRecent(userKey: string): Recent[] {
     try {
-        const raw = window.localStorage.getItem(recentKey(userKey));
-        if (!raw) {
-            return [];
-        }
-        const parsed: unknown = JSON.parse(raw);
-        return Array.isArray(parsed) ? parsed.filter(isValidHit).slice(0, RECENT_LIMIT) : [];
+        const parsed: unknown = JSON.parse(localStorage.getItem(recentKey(userKey)) ?? '[]');
+        if (!Array.isArray(parsed)) return [];
+        return parsed
+            .flatMap((item: unknown) => {
+                if (
+                    !item ||
+                    typeof item !== 'object' ||
+                    !('kind' in item) ||
+                    !('id' in item) ||
+                    typeof item.kind !== 'string' ||
+                    typeof item.id !== 'string'
+                )
+                    return [];
+                return [{ kind: item.kind, id: item.id }];
+            })
+            .slice(0, RECENT_LIMIT);
     } catch {
         return [];
     }
 }
 
-function writeRecent(userKey: string | null, items: SearchHit[]) {
-    if (!userKey || typeof window === 'undefined') {
-        return;
-    }
+function writeRecent(userKey: string | null, items: Recent[]) {
+    if (!userKey) return;
     try {
-        if (items.length === 0) {
-            window.localStorage.removeItem(recentKey(userKey));
-        } else {
-            window.localStorage.setItem(recentKey(userKey), JSON.stringify(items.slice(0, RECENT_LIMIT)));
-        }
+        if (items.length === 0) localStorage.removeItem(recentKey(userKey));
+        else localStorage.setItem(recentKey(userKey), JSON.stringify(items.slice(0, RECENT_LIMIT)));
     } catch {
-        // Storage can be unavailable in private browsing; recent hits are optional convenience.
+        // Private browsing may disable storage...
     }
 }
 
@@ -109,9 +91,8 @@ export function SearchPaletteProvider({
     const [open, setOpen] = useState(false);
     const [query, setQuery] = useState('');
     const [scope, setScope] = useState<SearchScope | null>(null);
-    const [pending, setPending] = useState(false);
-    const [response, setResponse] = useState<ResponseState>(EMPTY);
-    const [recent, setRecent] = useState<SearchHit[]>(() => readRecent(userKey));
+    const [recent, setRecent] = useState<SearchHit[]>([]);
+    const showingHistory = enabled && open && query.trim() === '';
     // The palette has no trigger of its own, so focus goes back to whatever opened it.
     const opener = useRef<HTMLElement | null>(null);
     const show = useCallback(() => {
@@ -120,8 +101,33 @@ export function SearchPaletteProvider({
     }, []);
 
     useEffect(() => {
-        setRecent(readRecent(userKey));
+        if (userKey) writeRecent(userKey, readRecent(userKey));
     }, [userKey]);
+
+    useEffect(() => {
+        setRecent([]);
+        if (!showingHistory || !userKey) return;
+        const records = readRecent(userKey);
+        if (!records.length) return;
+        const controller = new AbortController();
+        const params = new URLSearchParams({ records: JSON.stringify(records) });
+        fetch(`/search/recent?${params}`, {
+            signal: controller.signal,
+            cache: 'no-store',
+            headers: { Accept: 'application/json' },
+        })
+            .then((res) => (res.ok ? res.json() : Promise.reject(new Error())))
+            .then(parseResponse)
+            .then(({ hits }) => {
+                if (controller.signal.aborted) return;
+                setRecent(hits);
+                writeRecent(userKey, hits.map(identity));
+            })
+            .catch(() => {
+                if (!controller.signal.aborted) setRecent([]);
+            });
+        return () => controller.abort();
+    }, [showingHistory, userKey]);
 
     const openPalette = useCallback(
         (initialQuery = '') => {
@@ -134,8 +140,7 @@ export function SearchPaletteProvider({
     const closePalette = useCallback(() => {
         setOpen(false);
         setQuery('');
-        setResponse(EMPTY);
-        setPending(false);
+        setRecent([]);
     }, []);
 
     const handleOpenChange = useCallback(
@@ -179,114 +184,16 @@ export function SearchPaletteProvider({
         return () => window.removeEventListener('keydown', onKeyDown, true);
     }, [enabled, open, show, closePalette]);
 
-    // SEARCH-B09, SEARCH-B14: two-speed progressive search.
-    // Pass 1 (200 ms): instant keyword search.
-    // Pass 2 (500 ms, when semantic search is enabled and query >= 3 chars): hybrid semantic merge.
-    // Both passes cancel cleanly via AbortController on any new keystroke or close.
-    useEffect(() => {
-        if (!open || !enabled) {
-            return;
-        }
-
-        const trimmed = query.trim();
-        if (trimmed.length < MIN_SEARCH_LENGTH) {
-            setResponse(EMPTY);
-            setPending(false);
-            return;
-        }
-
-        const shouldEnhance = semanticEnabled && trimmed.length >= MIN_SEMANTIC_LENGTH;
-        const lexicalController = new AbortController();
-        const semanticController = new AbortController();
-        let lexicalDone = false;
-        let semanticDone = !shouldEnhance;
-        let semanticArrived = false;
-        const updatePending = () => setPending(!(lexicalDone && semanticDone));
-
-        setResponse(EMPTY);
-        setPending(true);
-
-        const lexicalTimer = setTimeout(() => {
-            fetch(`/search?q=${encodeURIComponent(trimmed)}&mode=keyword`, {
-                headers: { Accept: 'application/json' },
-                signal: lexicalController.signal,
-            })
-                .then((res) => (res.ok ? (res.json() as Promise<ResponseState>) : Promise.reject(new Error())))
-                .then((data) => {
-                    // Never overwrite a hybrid semantic response that already arrived.
-                    if (lexicalController.signal.aborted) return;
-                    if (!semanticArrived) {
-                        setResponse({
-                            hits: Array.isArray(data.hits) ? data.hits : [],
-                            unavailable: Array.isArray(data.unavailable) ? data.unavailable : [],
-                        });
-                    }
-                    lexicalDone = true;
-                    updatePending();
-                })
-                .catch((error: unknown) => {
-                    if (error instanceof DOMException && error.name === 'AbortError') {
-                        return;
-                    }
-                    if (lexicalController.signal.aborted) return;
-                    if (!semanticArrived) {
-                        setResponse(EMPTY);
-                    }
-                    lexicalDone = true;
-                    updatePending();
-                });
-        }, LEXICAL_DEBOUNCE_MS);
-
-        const semanticTimer = shouldEnhance
-            ? setTimeout(() => {
-                  fetch(`/search?q=${encodeURIComponent(trimmed)}&mode=hybrid`, {
-                      headers: { Accept: 'application/json' },
-                      signal: semanticController.signal,
-                  })
-                      .then((res) => (res.ok ? (res.json() as Promise<ResponseState>) : Promise.reject(new Error())))
-                      .then((data) => {
-                          if (semanticController.signal.aborted) return;
-                          semanticArrived = true;
-                          setResponse({
-                              hits: Array.isArray(data.hits) ? data.hits : [],
-                              unavailable: Array.isArray(data.unavailable) ? data.unavailable : [],
-                          });
-                          semanticDone = true;
-                          updatePending();
-                      })
-                      .catch((error: unknown) => {
-                          if (error instanceof DOMException && error.name === 'AbortError') {
-                              return;
-                          }
-                          if (semanticController.signal.aborted) return;
-                          // SEARCH-B14: keep lexical results intact if semantic enhancement fails.
-                          semanticDone = true;
-                          updatePending();
-                      });
-              }, SEMANTIC_DEBOUNCE_MS)
-            : null;
-
-        return () => {
-            clearTimeout(lexicalTimer);
-            if (semanticTimer !== null) {
-                clearTimeout(semanticTimer);
-            }
-            lexicalController.abort();
-            semanticController.abort();
-        };
-    }, [open, enabled, semanticEnabled, query]);
-
+    const { response, pending } = useSearchResults(open, enabled, semanticEnabled, query, userKey);
     const openHit = useCallback(
         (hit: SearchHit) => {
-            setRecent((prev) => {
-                const summary = { ...hit, excerpt: undefined, related: undefined };
-                const next = [
-                    summary,
-                    ...prev.filter((item) => item.id !== hit.id || item.module !== hit.module),
-                ].slice(0, RECENT_LIMIT);
-                writeRecent(userKey, next);
-                return next;
-            });
+            if (userKey) {
+                const record = identity(hit);
+                writeRecent(userKey, [
+                    record,
+                    ...readRecent(userKey).filter((item) => item.kind !== record.kind || item.id !== record.id),
+                ]);
+            }
             closePalette();
             router.visit(hit.href);
         },

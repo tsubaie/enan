@@ -1,0 +1,124 @@
+INSERT 1000 26
+MEANS 1000 all=true [10249, 5933, 5903, 8307, 10672]
+LOAD 1000 all=true p50=8107 p95=11161 p99=13971
+MEANS 1000 all=true [9890, 5995, 5821, 8187, 10441]
+LOAD 1000 all=true p50=8149 p95=10725 p99=10960
+MEANS 1000 all=true [10161, 6154, 5848, 8406, 10704]
+LOAD 1000 all=true p50=8347 p95=10977 p99=11172
+MEANS 1000 all=false [6071, 5796, 6099, 8384, 5948]
+LOAD 1000 all=false p50=5946 p95=8488 p99=9800
+MEANS 1000 all=false [6396, 6280, 6102, 8377, 6131]
+LOAD 1000 all=false p50=6267 p95=9009 p99=9543
+MEANS 1000 all=false [6255, 5905, 6010, 8373, 6108]
+LOAD 1000 all=false p50=6151 p95=8604 p99=8985
+INSERT 10000 201
+MEANS 10000 all=true [11531, 12067, 7366, 12551, 12121]
+LOAD 10000 all=true p50=10978 p95=15308 p99=16460
+MEANS 10000 all=true [10666, 11585, 6948, 11561, 11056]
+LOAD 10000 all=true p50=10831 p95=12993 p99=13618
+MEANS 10000 all=true [10912, 11368, 6933, 11736, 11612]
+LOAD 10000 all=true p50=10842 p95=13669 p99=14808
+MEANS 10000 all=false [7338, 6405, 6603, 9039, 6780]
+LOAD 10000 all=false p50=6871 p95=9424 p99=9734
+MEANS 10000 all=false [6745, 5960, 6324, 8536, 6382]
+LOAD 10000 all=false p50=6455 p95=9346 p99=9924
+MEANS 10000 all=false [6364, 5651, 5871, 7949, 6053]
+LOAD 10000 all=false p50=6070 p95=7983 p99=8536
+INSERT 100000 2239
+PLAN 100000 annual review Limit  (cost=2172.42..2172.44 rows=9 width=20) (actual time=6.242..6.244 rows=15.00 loops=1)
+PLAN 100000 annual review   Buffers: shared hit=888
+PLAN 100000 annual review   ->  Sort  (cost=2172.42..2172.44 rows=9 width=20) (actual time=6.242..6.243 rows=15.00 loops=1)
+PLAN 100000 annual review         Sort Key: (CASE WHEN starts_with(search_text, 'annual review'::text) THEN '2'::real WHEN (strpos(split_part(search_text, '
+PLAN 100000 annual review '::text, 1), 'annual review'::text) > 0) THEN '1'::real WHEN (strpos(search_text, 'annual review'::text) > 0) THEN '0'::real ELSE ts_rank(((setweight(to_tsvector('simple'::regconfig, split_part(search_text, '
+PLAN 100000 annual review '::text, 1)), 'A'::"char") || setweight(to_tsvector('simple'::regconfig, search_text), 'B'::"char")) || setweight(to_tsvector('simple'::regconfig, regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(translate(search_text, 'ؤئ'::text, 'ءء'::text), '\m[وف]?([بك]?ال|لل)([ء-ي]{3,})\M'::text, '\2'::text, 'g'::text), '\m[وف]?([ء-ي]{3,})ت(ها|هم|نا|ه)\M'::text, '\1'::text, 'g'::text), '\m([ء-ي]{3,})(ات|ون|ين|ة|ه)\M'::text, '\1'::text, 'g'::text), '\m([ء-ي]{2}ا[ء-ي])ي\M'::text, '\1'::text, 'g'::text), '\m(م[ء-ي])ا([ء-ي])ي([ء-ي])\M'::text, '\1\2و\3'::text, 'g'::text), '\m([ء-ي]{2})ا([ء-ي]ي[ء-ي])\M'::text, '\1\2'::text, 'g'::text)), 'D'::"char")), '''annual'' & ''review'''::tsquery) END) DESC
+PLAN 100000 annual review         Sort Method: top-N heapsort  Memory: 26kB
+PLAN 100000 annual review         Buffers: shared hit=888
+PLAN 100000 annual review         ->  Bitmap Heap Scan on tasks  (cost=2123.31..2172.27 rows=9 width=20) (actual time=3.947..6.226 rows=200.00 loops=1)
+PLAN 100000 annual review               Recheck Cond: ((search_text ~~ '%annual review%'::text) OR (((setweight(to_tsvector('simple'::regconfig, split_part(search_text, '
+PLAN 100000 annual review '::text, 1)), 'A'::"char") || setweight(to_tsvector('simple'::regconfig, search_text), 'B'::"char")) || setweight(to_tsvector('simple'::regconfig, regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(translate(search_text, 'ؤئ'::text, 'ءء'::text), '\m[وف]?([بك]?ال|لل)([ء-ي]{3,})\M'::text, '\2'::text, 'g'::text), '\m[وف]?([ء-ي]{3,})ت(ها|هم|نا|ه)\M'::text, '\1'::text, 'g'::text), '\m([ء-ي]{3,})(ات|ون|ين|ة|ه)\M'::text, '\1'::text, 'g'::text), '\m([ء-ي]{2}ا[ء-ي])ي\M'::text, '\1'::text, 'g'::text), '\m(م[ء-ي])ا([ء-ي])ي([ء-ي])\M'::text, '\1\2و\3'::text, 'g'::text), '\m([ء-ي]{2})ا([ء-ي]ي[ء-ي])\M'::text, '\1\2'::text, 'g'::text)), 'D'::"char")) @@ '''annual'' & ''review'''::tsquery))
+PLAN 100000 annual review               Filter: (deleted_at IS NULL)
+PLAN 100000 annual review               Heap Blocks: exact=400
+PLAN 100000 annual review               Buffers: shared hit=888
+PLAN 100000 annual review               ->  BitmapOr  (cost=2123.31..2123.31 rows=9 width=0) (actual time=3.788..3.789 rows=0.00 loops=1)
+PLAN 100000 annual review                     Buffers: shared hit=488
+PLAN 100000 annual review                     ->  Bitmap Index Scan on tasks_search_index  (cost=0.00..2038.01 rows=9 width=0) (actual time=3.610..3.610 rows=400.00 loops=1)
+PLAN 100000 annual review                           Index Cond: (search_text ~~ '%annual review%'::text)
+PLAN 100000 annual review                           Index Searches: 1
+PLAN 100000 annual review                           Buffers: shared hit=468
+PLAN 100000 annual review                     ->  Bitmap Index Scan on tasks_terms_v1  (cost=0.00..85.30 rows=1 width=0) (actual time=0.178..0.178 rows=400.00 loops=1)
+PLAN 100000 annual review                           Index Cond: (((setweight(to_tsvector('simple'::regconfig, split_part(search_text, '
+PLAN 100000 annual review '::text, 1)), 'A'::"char") || setweight(to_tsvector('simple'::regconfig, search_text), 'B'::"char")) || setweight(to_tsvector('simple'::regconfig, regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(translate(search_text, 'ؤئ'::text, 'ءء'::text), '\m[وف]?([بك]?ال|لل)([ء-ي]{3,})\M'::text, '\2'::text, 'g'::text), '\m[وف]?([ء-ي]{3,})ت(ها|هم|نا|ه)\M'::text, '\1'::text, 'g'::text), '\m([ء-ي]{3,})(ات|ون|ين|ة|ه)\M'::text, '\1'::text, 'g'::text), '\m([ء-ي]{2}ا[ء-ي])ي\M'::text, '\1'::text, 'g'::text), '\m(م[ء-ي])ا([ء-ي])ي([ء-ي])\M'::text, '\1\2و\3'::text, 'g'::text), '\m([ء-ي]{2})ا([ء-ي]ي[ء-ي])\M'::text, '\1\2'::text, 'g'::text)), 'D'::"char")) @@ '''annual'' & ''review'''::tsquery)
+PLAN 100000 annual review                           Index Searches: 1
+PLAN 100000 annual review                           Buffers: shared hit=20
+PLAN 100000 annual review Planning:
+PLAN 100000 annual review   Buffers: shared hit=104
+PLAN 100000 annual review Planning Time: 0.364 ms
+PLAN 100000 annual review Execution Time: 6.260 ms
+PLAN 100000 schedule Limit  (cost=5034.85..5036.60 rows=15 width=20) (actual time=9.977..11.673 rows=15.00 loops=1)
+PLAN 100000 schedule   Buffers: shared hit=3365
+PLAN 100000 schedule   ->  Gather Merge  (cost=5034.85..6696.36 rows=14266 width=20) (actual time=9.976..11.671 rows=15.00 loops=1)
+PLAN 100000 schedule         Workers Planned: 2
+PLAN 100000 schedule         Workers Launched: 2
+PLAN 100000 schedule         Buffers: shared hit=3365
+PLAN 100000 schedule         ->  Sort  (cost=4034.83..4049.69 rows=5944 width=20) (actual time=3.962..3.962 rows=15.00 loops=3)
+PLAN 100000 schedule               Sort Key: (CASE WHEN (split_part(search_text, '
+PLAN 100000 schedule '::text, 1) = 'schedule'::text) THEN 3 WHEN starts_with(search_text, 'schedule'::text) THEN 2 WHEN (strpos(split_part(search_text, '
+PLAN 100000 schedule '::text, 1), 'schedule'::text) > 0) THEN 1 ELSE 0 END) DESC
+PLAN 100000 schedule               Sort Method: top-N heapsort  Memory: 26kB
+PLAN 100000 schedule               Buffers: shared hit=3365
+PLAN 100000 schedule               Worker 0:  Sort Method: top-N heapsort  Memory: 26kB
+PLAN 100000 schedule               Worker 1:  Sort Method: top-N heapsort  Memory: 26kB
+PLAN 100000 schedule               ->  Parallel Seq Scan on tasks  (cost=0.00..3888.99 rows=5944 width=20) (actual time=0.246..3.743 rows=4752.33 loops=3)
+PLAN 100000 schedule                     Filter: ((deleted_at IS NULL) AND (search_text ~~ '%schedule%'::text))
+PLAN 100000 schedule                     Rows Removed by Filter: 28581
+PLAN 100000 schedule                     Buffers: shared hit=3279
+PLAN 100000 schedule Planning:
+PLAN 100000 schedule   Buffers: shared hit=3
+PLAN 100000 schedule Planning Time: 0.081 ms
+PLAN 100000 schedule Execution Time: 11.684 ms
+PLAN 100000 Q3 Limit  (cost=72.37..104.97 rows=7 width=16) (actual time=0.092..0.092 rows=0.00 loops=1)
+PLAN 100000 Q3   Buffers: shared hit=17
+PLAN 100000 Q3   ->  Bitmap Heap Scan on tasks  (cost=72.37..104.97 rows=7 width=16) (actual time=0.092..0.092 rows=0.00 loops=1)
+PLAN 100000 Q3         Recheck Cond: (((setweight(to_tsvector('simple'::regconfig, split_part(search_text, '
+PLAN 100000 Q3 '::text, 1)), 'A'::"char") || setweight(to_tsvector('simple'::regconfig, search_text), 'B'::"char")) || setweight(to_tsvector('simple'::regconfig, regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(translate(search_text, 'ؤئ'::text, 'ءء'::text), '\m[وف]?([بك]?ال|لل)([ء-ي]{3,})\M'::text, '\2'::text, 'g'::text), '\m[وف]?([ء-ي]{3,})ت(ها|هم|نا|ه)\M'::text, '\1'::text, 'g'::text), '\m([ء-ي]{3,})(ات|ون|ين|ة|ه)\M'::text, '\1'::text, 'g'::text), '\m([ء-ي]{2}ا[ء-ي])ي\M'::text, '\1'::text, 'g'::text), '\m(م[ء-ي])ا([ء-ي])ي([ء-ي])\M'::text, '\1\2و\3'::text, 'g'::text), '\m([ء-ي]{2})ا([ء-ي]ي[ء-ي])\M'::text, '\1\2'::text, 'g'::text)), 'D'::"char")) @@ '''q3'''::tsquery)
+PLAN 100000 Q3         Filter: (deleted_at IS NULL)
+PLAN 100000 Q3         Buffers: shared hit=17
+PLAN 100000 Q3         ->  Bitmap Index Scan on tasks_terms_v1  (cost=0.00..72.37 rows=7 width=0) (actual time=0.089..0.089 rows=0.00 loops=1)
+PLAN 100000 Q3               Index Cond: (((setweight(to_tsvector('simple'::regconfig, split_part(search_text, '
+PLAN 100000 Q3 '::text, 1)), 'A'::"char") || setweight(to_tsvector('simple'::regconfig, search_text), 'B'::"char")) || setweight(to_tsvector('simple'::regconfig, regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(translate(search_text, 'ؤئ'::text, 'ءء'::text), '\m[وف]?([بك]?ال|لل)([ء-ي]{3,})\M'::text, '\2'::text, 'g'::text), '\m[وف]?([ء-ي]{3,})ت(ها|هم|نا|ه)\M'::text, '\1'::text, 'g'::text), '\m([ء-ي]{3,})(ات|ون|ين|ة|ه)\M'::text, '\1'::text, 'g'::text), '\m([ء-ي]{2}ا[ء-ي])ي\M'::text, '\1'::text, 'g'::text), '\m(م[ء-ي])ا([ء-ي])ي([ء-ي])\M'::text, '\1\2و\3'::text, 'g'::text), '\m([ء-ي]{2})ا([ء-ي]ي[ء-ي])\M'::text, '\1\2'::text, 'g'::text)), 'D'::"char")) @@ '''q3'''::tsquery)
+PLAN 100000 Q3               Index Searches: 1
+PLAN 100000 Q3               Buffers: shared hit=17
+PLAN 100000 Q3 Planning:
+PLAN 100000 Q3   Buffers: shared hit=3
+PLAN 100000 Q3 Planning Time: 0.177 ms
+PLAN 100000 Q3 Execution Time: 0.100 ms
+PLAN 100000 budegt Limit  (cost=5138.45..5138.49 rows=15 width=20) (actual time=8.270..10.692 rows=15.00 loops=1)
+PLAN 100000 budegt   Buffers: shared hit=3279
+PLAN 100000 budegt   ->  Sort  (cost=5138.45..5138.97 rows=208 width=20) (actual time=8.270..10.691 rows=15.00 loops=1)
+PLAN 100000 budegt         Sort Key: (word_similarity('budegt'::text, search_text)) DESC
+PLAN 100000 budegt         Sort Method: top-N heapsort  Memory: 26kB
+PLAN 100000 budegt         Buffers: shared hit=3279
+PLAN 100000 budegt         ->  Gather  (cost=1000.00..5133.35 rows=208 width=20) (actual time=0.763..10.678 rows=200.00 loops=1)
+PLAN 100000 budegt               Workers Planned: 2
+PLAN 100000 budegt               Workers Launched: 2
+PLAN 100000 budegt               Buffers: shared hit=3279
+PLAN 100000 budegt               ->  Parallel Seq Scan on tasks  (cost=0.00..4112.55 rows=87 width=20) (actual time=0.307..5.954 rows=66.67 loops=3)
+PLAN 100000 budegt                     Filter: ((deleted_at IS NULL) AND ((search_text ~~ '%bud%'::text) OR (search_text ~~ '%ude%'::text) OR (search_text ~~ '%deg%'::text) OR (search_text ~~ '%egt%'::text)))
+PLAN 100000 budegt                     Rows Removed by Filter: 33267
+PLAN 100000 budegt                     Buffers: shared hit=3279
+PLAN 100000 budegt Planning:
+PLAN 100000 budegt   Buffers: shared hit=6
+PLAN 100000 budegt Planning Time: 0.074 ms
+PLAN 100000 budegt Execution Time: 10.700 ms
+MEANS 100000 all=true [12908, 20870, 6190, 20673, 12793]
+LOAD 100000 all=true p50=13157 p95=22029 p99=22579
+MEANS 100000 all=true [12618, 21176, 5849, 19877, 12517]
+LOAD 100000 all=true p50=12799 p95=21531 p99=21958
+MEANS 100000 all=true [12991, 21741, 6289, 20441, 12868]
+LOAD 100000 all=true p50=13200 p95=22171 p99=23711
+MEANS 100000 all=false [12002, 6242, 5768, 8997, 10493]
+LOAD 100000 all=false p50=8812 p95=12407 p99=12840
+MEANS 100000 all=false [11888, 6268, 5855, 9190, 10458]
+LOAD 100000 all=false p50=9273 p95=12229 p99=12315
+MEANS 100000 all=false [11756, 6071, 5704, 8904, 10352]
+LOAD 100000 all=false p50=8656 p95=11938 p99=12324
