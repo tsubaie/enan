@@ -185,21 +185,33 @@ export function SearchPaletteProvider({
     }, [enabled, open, show, closePalette]);
 
     const { response, pending } = useSearchResults(open, enabled, semanticEnabled, query, userKey);
+    const remember = useCallback(
+        (hit: SearchHit) => {
+            if (!userKey) return;
+            const record = identity(hit);
+            writeRecent(userKey, [
+                record,
+                ...readRecent(userKey).filter((item) => item.kind !== record.kind || item.id !== record.id),
+            ]);
+        },
+        [userKey],
+    );
     const openHit = useCallback(
         (hit: SearchHit) => {
-            if (userKey) {
-                const record = identity(hit);
-                writeRecent(userKey, [
-                    record,
-                    ...readRecent(userKey).filter((item) => item.kind !== record.kind || item.id !== record.id),
-                ]);
-            }
+            remember(hit);
             closePalette();
             router.visit(hit.href);
         },
-        [closePalette, userKey],
+        [closePalette, remember],
     );
-
+    // SEARCH-B28: the palette stays open so several results can be opened side by side.
+    const openHitInNewTab = useCallback(
+        (hit: SearchHit) => {
+            remember(hit);
+            window.open(hit.href, '_blank', 'noopener');
+        },
+        [remember],
+    );
     const clearRecent = useCallback(() => {
         setRecent([]);
         writeRecent(userKey, []);
@@ -230,6 +242,7 @@ export function SearchPaletteProvider({
                     onOpenChange={handleOpenChange}
                     onQueryChange={setQuery}
                     onOpenHit={openHit}
+                    onOpenHitInNewTab={openHitInNewTab}
                     onClearRecent={clearRecent}
                     onScope={handOver}
                 />

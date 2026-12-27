@@ -140,7 +140,7 @@ describe('SearchPalette', () => {
                 query=""
                 pending={false}
                 hits={[]}
-                recent={[taskHit]}
+                recent={[taskHit, noteHit]}
                 unavailable={[]}
                 scope={null}
                 onOpenChange={() => {}}
@@ -153,6 +153,9 @@ describe('SearchPalette', () => {
 
         expect(screen.getByRole('heading', { name: 'Recent' })).toBeTruthy();
         expect(screen.getByText('Budget review')).toBeTruthy();
+        // SEARCH-B28: a past record is muted until it is the selected row.
+        expect(screen.getByText('Budget review').closest('span')?.className).not.toContain('text-text-muted');
+        expect(screen.getByText('Q4 budget notes').closest('span')?.className).toContain('text-text-muted');
         fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
         expect(onClearRecent).toHaveBeenCalledTimes(1);
     });
@@ -276,4 +279,72 @@ it('SEARCH-B24 removing the selected record requires a new choice before Enter',
 it('SEARCH-B26 counts Arabic-Indic digits and ignores vowel marks', () => {
     expect(searchLength('٢٠٢٦')).toBe(4);
     expect(searchLength('مَ')).toBe(1);
+});
+
+it('SEARCH-B28 marks every word holding a typed term and opens a result in a new tab on a modified Enter or click', () => {
+    const onOpenHit = vi.fn();
+    const onOpenHitInNewTab = vi.fn();
+    renderWithMessages(
+        <SearchPalette
+            open
+            query="budget review"
+            pending={false}
+            hits={[{ ...taskHit, excerpt: 'Reviewing the budgets a second time' }, noteHit]}
+            unavailable={[]}
+            scope={null}
+            onOpenChange={() => {}}
+            onQueryChange={() => {}}
+            onOpenHit={onOpenHit}
+            onOpenHitInNewTab={onOpenHitInNewTab}
+            onScope={() => {}}
+        />,
+    );
+    const marked = (row: HTMLElement) => [...row.querySelectorAll('mark')].map((mark) => mark.textContent);
+    const [task, note] = screen.getAllByRole('option');
+
+    expect(marked(task!)).toEqual(['Budget', 'review', 'Reviewing', 'budgets']);
+    expect(marked(note!)).toEqual(['budget']);
+
+    fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'Enter', ctrlKey: true });
+    expect(onOpenHitInNewTab).toHaveBeenCalledWith(expect.objectContaining({ id: taskHit.id }));
+    fireEvent.click(note!, { metaKey: true });
+    expect(onOpenHitInNewTab).toHaveBeenLastCalledWith(noteHit);
+    expect(onOpenHit).not.toHaveBeenCalled();
+});
+
+it('SEARCH-B28 narrows the loaded results to one module and names the module on related rows', () => {
+    const related = { ...noteHit, id: 'related', title: 'Spending minutes', related: true };
+    function Palette() {
+        const [query, setQuery] = useState('budget');
+        return (
+            <SearchPalette
+                open
+                query={query}
+                pending={false}
+                hits={[taskHit, noteHit, related]}
+                unavailable={[]}
+                scope={null}
+                onOpenChange={() => {}}
+                onQueryChange={setQuery}
+                onOpenHit={() => {}}
+                onScope={() => {}}
+            />
+        );
+    }
+    renderWithMessages(<Palette />);
+
+    expect(screen.getAllByRole('option')).toHaveLength(3);
+    expect(screen.getByText('Spending minutes').closest('[role=option]')?.textContent).toContain('Notes');
+
+    fireEvent.click(screen.getByRole('button', { name: /Tasks/u }));
+    expect(screen.getAllByRole('option').map((row) => row.textContent)).toEqual(['Budget reviewFinance Committee']);
+    expect(screen.getByRole('button', { name: /Tasks/u }).getAttribute('aria-pressed')).toBe('true');
+
+    fireEvent.click(screen.getByRole('button', { name: /All/u }));
+    expect(screen.getAllByRole('option')).toHaveLength(3);
+
+    // A new phrase starts unfiltered.
+    fireEvent.click(screen.getByRole('button', { name: /Notes/u }));
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'budgets' } });
+    expect(screen.getAllByRole('option')).toHaveLength(3);
 });

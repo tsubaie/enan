@@ -144,6 +144,16 @@ or name.
   Search remains usable with an empty or partially built index. See the
   `search_b27_ai_b20_*` tests for all six record types, consent revocation, malformed output,
   permission changes, stale revisions and deleted records.
+- **SEARCH-B28** Results are easy to tell apart at a glance. Every word that holds a typed term
+  of two or more characters is marked with a tinted background in titles and excerpts; the rest of
+  the title keeps full contrast. When
+  the loaded results span more than one module, filter chips (All plus one per module, each with
+  its loaded count) narrow them in place without another request; a new phrase clears the filter.
+  Related and recent rows name their module beside the subtitle. Recent rows read as past: a
+  history icon and a muted title until the row is selected. Titles and excerpts in the other
+  script keep their own reading direction but align to the row's start edge. `⌘Enter` /
+  `Ctrl+Enter`, a modified click or a middle click opens a result in a new tab, records it as
+  recent and keeps the palette open.
 
 ## Deployment
 
