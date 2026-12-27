@@ -300,29 +300,6 @@ async fn search_b22_evaluation(app: Application) -> laravel::Result<()> {
             );
         }
     }
-    for (id, key) in &keys {
-        if key.starts_with('X') {
-            continue;
-        }
-        let text = match key.as_bytes()[0] {
-            b'T' => Task::find_or_fail(*id).await?.search_text,
-            b'N' => Note::find_or_fail(*id).await?.search_text,
-            b'P' => {
-                let person = Person::find_or_fail(*id).await?;
-                app::support::embeddings::render_person(
-                    &person.full_name,
-                    person.display_name.as_deref(),
-                    person.role_title.as_deref(),
-                    person.organization.as_deref(),
-                )
-            }
-            b'C' => Committee::find_or_fail(*id).await?.search_text,
-            b'D' => CommitteeDecision::find_or_fail(*id).await?.search_text,
-            b'K' => Kpi::find_or_fail(*id).await?.search_text,
-            _ => unreachable!(),
-        };
-        println!("FIXTURE {}", json!([key, text]));
-    }
     replay(&app, &a, &keys, "keyword").await?;
     let profile = enable_semantic_search(&admin).await?;
     let _embedding = ai::fake_embeddings();

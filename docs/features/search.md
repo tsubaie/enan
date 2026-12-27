@@ -28,7 +28,7 @@ or name.
 
 - **SEARCH-B01** Keep literal matching on normalized search text. NFKC, lowercase, Arabic
   diacritic and tatweel removal and alef and alif maqsura folding apply to both sides.
-  Escape user wildcards. Collapse whitespace in the query. Two-character alphanumeric codes
+  Arabic-Indic and Persian digits fold onto 0–9. Escape user wildcards. Collapse whitespace in the query. Two-character alphanumeric codes
   containing digits use token lookup. Preserve original spelling in results.
 - **SEARCH-B02** A query shorter than 2 normalized characters returns empty (`hits: []`) without
   querying the database. The palette shows the minimum-length hint before the second character when recent results are absent.
@@ -119,25 +119,29 @@ or name.
   ahead of normalized alternatives. Match all terms for reordered queries. Test both directions
   and negative pairs with `cargo test --test suite search_b22_ar`.
 - **SEARCH-B23** Use a weighted simple PostgreSQL text vector on existing search text. When no
-  direct result exists, use indexed trigram candidates for single Latin words of 5–32 letters,
-  accepting at most one insertion, deletion, substitution or adjacent transposition. Prioritize
+  direct result exists, look for single Latin words of 5–32 letters, matching every one-edit
+  spelling below 8 letters and shared trigrams from 8, accepting at most one insertion, deletion, substitution or adjacent transposition. Prioritize
   original spellings and reordered titles before the 15-row candidate limit, including
   competing sets of 25, 50 and 100 rows. Test identifiers, escaped inputs, ordering and caps with `cargo test --test suite search_b23`.
+  Word forms in a title rank above body matches in the database too, before the 15-row limit.
 - **SEARCH-B24** Maintain selection by identity and keep the direct result order through both
   palette passes. Check `resources/js/layouts/search-palette.test.tsx` and `e2e/shell.spec.ts`.
 - **SEARCH-B25** Run the isolated fixture replay and PostgreSQL load tests described in the
   [evaluation report](search-evaluation.md). The report links the individual queries, query
   plans, optional model experiments and 93-case matrix.
+- **SEARCH-B26** Numbers typed in Arabic-Indic, Persian or Western digits find each other. A
+  forward migration rebuilds the search text of records that hold native digits, leaving revisions
+  and timestamps unchanged. An excerpt shows the match even after vowel-marked text.
 
 ## Deployment
 
 Apply the forward migration `2026_12_27_120000_index_search_terms` with `laravel migrate --force`
 before routing traffic to the new version. It creates two versioned immutable SQL functions
 and builds six expression GIN indexes concurrently. Existing rows enter the indexes during
-construction. Writes update the same expressions automatically. Allow space for the new indexes
-and monitor `pg_stat_progress_create_index`. Check `pg_index.indisvalid` for all six
-`*_terms_v1` indexes after a disrupted build. Rebuild any invalid index using
-`REINDEX INDEX CONCURRENTLY` before serving traffic. Keep the previous application image
+construction. The migration drops each index before building it, so running it again after an
+interrupted build leaves no invalid index behind. `2026_12_27_130000_repair_native_digits` then
+rebuilds stored search text that lost its digits. Writes update the same expressions automatically. Allow space for the new indexes
+and monitor `pg_stat_progress_create_index`. Keep the previous application image
 available for rollback. Keyword search requires PostgreSQL and the existing pg_trgm extension.
 The optional vector migration and embedding backfill follow SEARCH-B13 and AI-B15.
 

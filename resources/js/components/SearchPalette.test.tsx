@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import { renderWithMessages } from '@/testing/render';
 
-import { SearchPalette, type SearchHit } from './SearchPalette';
+import { searchLength, SearchPalette, type SearchHit } from './SearchPalette';
 
 const taskHit: SearchHit = {
     module: 'tasks',
@@ -271,4 +271,9 @@ it('SEARCH-B24 removing the selected record requires a new choice before Enter',
     fireEvent.keyDown(input, { key: 'ArrowDown' });
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(openHit).toHaveBeenCalledWith(taskHit);
+});
+
+it('SEARCH-B26 counts Arabic-Indic digits and ignores vowel marks', () => {
+    expect(searchLength('٢٠٢٦')).toBe(4);
+    expect(searchLength('مَ')).toBe(1);
 });

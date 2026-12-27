@@ -44,7 +44,7 @@ pub(super) async fn search_people(
         let rows = Person::query()
             .filter(Person::live() & lexical::matches(phrase, fuzzy))
             .order_by(db::raw!("lower(coalesce(display_name,full_name)) = lower({original})").desc())
-            .order_by(lexical::order(phrase, fuzzy))
+            .order_by(lexical::order(phrase, fuzzy, 1))
             .order_by(Person::full_name.asc())
             .order_by(Person::id.asc())
             .limit(lexical_limit)

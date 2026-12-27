@@ -476,7 +476,7 @@ async fn note_belongs_to_committee(note_id: Uuid, committee_id: Uuid) -> laravel
         .await
 }
 
-fn decision_search_text(reference_code: &str, title: &str, rationale: Option<&str>) -> String {
+pub(crate) fn decision_search_text(reference_code: &str, title: &str, rationale: Option<&str>) -> String {
     let mut parts = vec![normalize(reference_code), normalize(title)];
     if let Some(rationale) = rationale {
         parts.push(normalize(rationale));

@@ -19,7 +19,7 @@ key even when other records are relevant. It does not measure comprehensive prec
 
 ```sh
 cargo test --test suite search::
-cargo test --test suite search_b22_evaluation -- --nocapture > /tmp/search-fixture
+cargo test --test suite search_b22_evaluation
 cargo test --test suite search_b25_load -- --ignored --nocapture > /tmp/search-load
 ```
 
@@ -54,7 +54,9 @@ concurrency or cold caches. The single-viewer p95 met the 50 ms target at each s
 | 100,000 | 21.5–22.2 | 11.9–12.4 |
 
 At 100k, the short code used the token index after the fix, reducing the plan from about
-201 ms to 0.100 ms. The planner chose a sequential scan for the typo probe. Case-sensitive comparisons on already folded Latin text reduced the 100k broad-view p95 from about 98 ms to 22 ms. The five per-query means are listed in request order in the load output. Reordered terms
+201 ms to 0.100 ms. The planner chose a sequential scan for the typo probe. That probe predates the
+one-edit patterns now used below 8 letters. Some of those, such as `plxns`, hold no trigram and
+scan the table: about 130 ms over 100,000 short rows, only when nothing else matched. Case-sensitive comparisons on already folded Latin text reduced the 100k broad-view p95 from about 98 ms to 22 ms. The five per-query means are listed in request order in the load output. Reordered terms
 used both GIN indexes. Run with 10 and 25 independent authenticated clients and cold caches on
 a disposable workspace before making a deployment latency claim.
 
@@ -88,80 +90,13 @@ machine loads differed, so the improvement cannot be attributed to vacuum alone.
 
 ## Offline model experiments
 
-Run the synthetic replay above first. Install Python packages `numpy`, `onnxruntime`,
-`tokenizers==0.22.2` and `sentencepiece` in a separate environment. Use four folders under
-a local weights directory. Download these files from the named model repositories. Record
-the resolved revisions and hashes before comparing future runs.
-
-- `embed` uses [multilingual-e5-small](https://huggingface.co/intfloat/multilingual-e5-small/tree/main/onnx)
-  with `tokenizer.json` and `onnx/model_qint8_avx512_vnni.onnx`.
-- `rank` uses [mmarco-mMiniLMv2](https://huggingface.co/cross-encoder/mmarco-mMiniLMv2-L12-H384-v1/tree/main/onnx)
-  with `tokenizer.json` and `onnx/model_quint8_avx2.onnx`.
-- `en-ar` and `ar-en` use the respective [Marian English to Arabic](https://huggingface.co/onnx-community/opus-mt-en-ar/tree/main/onnx)
-  and [Arabic to English](https://huggingface.co/onnx-community/opus-mt-ar-en/tree/main/onnx)
-  quantized encoder and decoder ONNX files, `config.json`, and the original Helsinki-NLP
-  `source.spm`, `target.spm` and `vocab.json`. Place the files directly inside each folder.
-
-```sh
-python3 tests/suite/search/models.py /tmp/search-fixture /tmp/search-weights > /tmp/search-models
-python3 tests/suite/search/report.py /tmp/search-models
-```
-
-The initial [model results](search-models.csv) record candidate keys, selected keys and timings.
-The initial experiment used separate synthetic data and a 384-dimensional CPU model. It does not
-alter the application's 1,024-dimensional embedding slot. It evaluates local token overlap,
-passage-level cosine scores, translation aliases and raw cross-encoder logits. The script
-hashes source text and writes separate alias records. It checks the tuning set for a threshold
-that maximizes target recovery plus empty controls, then favors fewer extra hits. Thresholds
-are specific to these models. The test uses 20 held-out topics with two queries each and eight
-negative queries. The tuning set includes 19 positive inputs and five negatives. The original fixture
-had fewer than 25 documents, so all three requested pool sizes admitted all targets.
-A separate scripted B18 check puts a target at positions 26 and 51. At 26 the 25-record pool misses, while 50 and 100 recover it. At 51 only the 100-record pool recovers it. This checks admission and scoring logic in the harness. Production retrieval still uses its existing 15-per-module pool.
-
-| Local configuration | Arabic → English recall@5 | English → Arabic recall@5 | Empty controls | Held-out p95 ms |
-| --- | --- | --- | --- | --- |
-| Embeddings | 15/20 | 16/20 | 2/8 | 32.1 |
-| Embeddings with aliases | 15/20 | 16/20 | 2/8 | 32.1 |
-| Cross-encoder | 11/20 | 14/20 | 8/8 | 189.1 |
-| Cross-encoder with aliases | 12/20 | 14/20 | 8/8 | 148.2 |
-
-Local alias generation took about 4 seconds for 42 records. The embedding cutoff was 0.79583
-and the cross-encoder logit cutoff was −1.19919. The reranker found the center passage but
-missed performance. Neither recovered the designated budget task reliably. These measurements
-include local inference only. The 90% bidirectional recall target and 95% negative target must
-both pass before activation. No hosted API was called. Actual service cost was zero.
-
-### Expanded comparison
-
-The current scripts add 100 workplace distractors to each split and expand held-out negative
-controls from eight to twenty. Run the commands above once for each embedding folder. For the
-second run replace the small model and tokenizer with the matching files from
-[multilingual-e5-large](https://huggingface.co/intfloat/multilingual-e5-large/tree/main/onnx).
-Each split uses the same distractors. Held-out topics and evaluation queries stay separate
-from threshold selection. The large model uses 1,024 dimensions. Both runs use local CPU
-inference. No hosted request or paid service is involved.
-
-Use `python3 tests/suite/search/report.py /tmp/search-models --csv` to print RESULT rows,
-or pass `--qualify` to exit unsuccessfully when no configuration meets both directional recall
-targets, the negative control target and the local 400 ms p95 ceiling. Passing that check
-would still require end-to-end latency, governance and cost validation.
-
-[All 24 configurations](search-expanded.csv) missed at least one target. At 25 candidates,
-the large model admitted 39 of 40 targets. The tuned cutoff retained 15/20 Arabic queries
-and 13/20 English queries in the top five and rejected 15/20 negatives. The cross-encoder
-rejected all 20 negatives but retained only 11/20 and 15/20. At 50 and 100 candidates the
-large model admitted all 40 targets and still missed recall. The small model admitted 37/40
-at 25. These results separate candidate recall from final selection. Tuning on a small set
-was sensitive to competing records. Keep the additional models offline.
-
-For a future hosted evaluation, Cohere v2 uses a bearer token and a single POST to
-`/v2/rerank` with model, query and document strings. Validate returned indices and scores.
-Budget per search using the current contracted price and check billed units. The local TEI
-route accepts a query and texts at `/rerank`. Check its deployed model, authentication,
-maximum batch and score direction independently. The local experiment used ONNX directly.
-Neither endpoint has production approval. [Cohere API](https://docs.cohere.com/v2/reference/rerank),
-[Cohere pricing](https://docs.cohere.com/docs/how-does-cohere-pricing-work),
-[TEI guide](https://huggingface.co/docs/text-embeddings-inference/en/quick_tour).
+A local, synthetic comparison tried multilingual-e5-small and multilingual-e5-large embeddings,
+Marian translation aliases and the mmarco-mMiniLMv2 cross-encoder over 24 configurations. None
+met both the 90% bidirectional recall target and the 95% empty-control target. The large model
+admitted every target from 50 candidates but its tuned cutoff kept 15/20 Arabic and 13/20 English
+queries. The cross-encoder rejected all 20 negatives but kept only 11/20 and 15/20. Keep these
+models out of production. No hosted API was called. The scripts and raw results were removed
+once the decision was made.
 
 ## Traceability
 
@@ -171,7 +106,7 @@ for remaining steps. Each entry identifies a test location. Full acceptance requ
 - **Replay** uses `tests/suite/search/evaluation.rs` and `queries.json`.
 - **Lexical** uses `tests/suite/search/lexical.rs` and the replay. Arabic pair tests use
   isolated note titles. Repeat across the other modules and with distractors.
-- **Model** uses the local scripts and the replay. Run missing fixture overrides separately.
+- **Model** uses the replay. Run missing fixture overrides separately with a real model.
 - **Semantic** uses `tests/suite/search.rs` and related governance tests. Repeat with live
   revocations, failures and cache variations for full security qualification.
 - **Palette** uses both SearchPalette component and layout tests.
@@ -244,7 +179,7 @@ for remaining steps. Each entry identifies a test location. Full acceptance requ
 | B15 | Manual | Pin exact title |
 | B16 | Semantic | Margin and relative band |
 | B17 | Semantic | Boundary and model switch |
-| B18 | Model | Inject positions 26 and 51 |
+| B18 | Manual | Inject positions 26 and 51 |
 | U01 | Browser | Debounce and shortcuts |
 | U02 | Palette | Selection by identity |
 | U03 | Palette | Inverted replies |

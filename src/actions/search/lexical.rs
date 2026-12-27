@@ -4,6 +4,10 @@ use super::{Hit, SearchKind, normalize};
 
 // Expression indexes and pg_trgm operators require PostgreSQL-specific expressions...
 pub(super) fn matches(phrase: &str, fuzzy: bool) -> Condition {
+    if fuzzy && phrase.len() < TRIGRAM_SAFE_LENGTH {
+        let pattern = one_edit_pattern(phrase);
+        return db::all([db::raw!("search_text ~ {pattern}")]);
+    }
     if fuzzy {
         return db::any(phrase.as_bytes().windows(3).filter_map(|gram| {
             std::str::from_utf8(gram)
@@ -26,25 +30,60 @@ pub(super) fn matches(phrase: &str, fuzzy: bool) -> Condition {
     literal | tokens
 }
 
-pub(super) fn order(phrase: &str, fuzzy: bool) -> Order {
+// From this length one edit always leaves three letters in a row, so a shared trigram finds the word.
+// Shorter words may share none (`bugdet`, `budget`).
+const TRIGRAM_SAFE_LENGTH: usize = 8;
+
+// Every spelling one edit from the word, matched as a whole word. Typo candidates are ASCII letters,
+// so they need no escaping.
+fn one_edit_pattern(word: &str) -> String {
+    let mut spellings = Vec::new();
+    for at in 0..=word.len() {
+        let (head, tail) = word.split_at(at);
+        spellings.push(format!("{head}.{tail}"));
+        let Some(rest) = tail.get(1..) else { continue };
+        spellings.push(format!("{head}{rest}"));
+        spellings.push(format!("{head}.{rest}"));
+        if let Some(after) = tail.get(2..) {
+            spellings.push(format!("{head}{}{}{after}", &rest[..1], &tail[..1]));
+        }
+    }
+    format!(r"\m(?:{})\M", spellings.join("|"))
+}
+
+fn is_arabic(phrase: &str) -> bool {
+    phrase.chars().any(|c| ('ء'..='ي').contains(&c))
+}
+
+/// `title_line` is the line of `search_text` that holds the title: 2 for decisions, after their code.
+pub(super) fn order(phrase: &str, fuzzy: bool, title_line: i32) -> Order {
     if fuzzy {
         return db::raw!("word_similarity({phrase}, search_text)").desc();
     }
+    // The database picks the candidates, so it must rank word forms in titles above body matches too.
+    // Stemming the query once is cheap; reshaping every matching title in SQL was not.
+    let arabic = is_arabic(phrase);
+    let stems = words(phrase)
+        .map(|word| format!("%{}%", arabic_form(word)))
+        .collect::<Vec<_>>()
+        .join(" ");
     if !phrase.contains(' ') {
         return db::raw!(
-            "CASE WHEN split_part(search_text, chr(10), 1) = {phrase} THEN 10
+            "CASE WHEN split_part(search_text, chr(10), {title_line}::int) = {phrase} THEN 10
             WHEN starts_with(search_text, {phrase}) THEN 9
-            WHEN strpos(split_part(search_text, chr(10), 1), {phrase}) > 0 THEN 8
+            WHEN strpos(split_part(search_text, chr(10), {title_line}::int), {phrase}) > 0 THEN 8
+            WHEN {arabic} AND split_part(search_text, chr(10), {title_line}::int) LIKE ALL(string_to_array({stems}, ' ')) THEN 6
             WHEN strpos(search_text, {phrase}) > 0 THEN 5
             ELSE 2 END"
         )
         .desc();
     }
     db::raw!(
-        "CASE WHEN split_part(search_text, chr(10), 1) = {phrase} THEN 10
+        "CASE WHEN split_part(search_text, chr(10), {title_line}::int) = {phrase} THEN 10
         WHEN starts_with(search_text, {phrase}) THEN 9
-        WHEN strpos(split_part(search_text, chr(10), 1), {phrase}) > 0 THEN 8
-        WHEN to_tsvector('simple', split_part(search_text, chr(10), 1)) @@ plainto_tsquery('simple', {phrase}) THEN 7
+        WHEN strpos(split_part(search_text, chr(10), {title_line}::int), {phrase}) > 0 THEN 8
+        WHEN to_tsvector('simple', split_part(search_text, chr(10), {title_line}::int)) @@ plainto_tsquery('simple', {phrase}) THEN 7
+        WHEN {arabic} AND split_part(search_text, chr(10), {title_line}::int) LIKE ALL(string_to_array({stems}, ' ')) THEN 6
         WHEN strpos(search_text, {phrase}) > 0 THEN 5
         WHEN to_tsvector('simple', search_text) @@ plainto_tsquery('simple', {phrase}) THEN 4
         ELSE 2 END"
@@ -79,7 +118,7 @@ fn arabic_form(word: &str) -> &str {
 
 // These comparisons only rank rows already admitted by PostgreSQL...
 fn secondary_title(title: &str, phrase: &str) -> u8 {
-    if !phrase.chars().any(|c| ('ء'..='ي').contains(&c)) {
+    if !is_arabic(phrase) {
         return 0;
     }
     for (score, form) in [(7, without_article as fn(&str) -> &str), (6, arabic_form)] {

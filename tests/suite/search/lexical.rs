@@ -1,4 +1,5 @@
 use super::*;
+use laravel::time::civil::date;
 
 async fn keyword(app: &Application, user: &User, q: &str) -> laravel::Result<Vec<serde_json::Value>> {
     let url = format!("{}?mode=keyword&q={}", route!(search::index)?, q.replace(' ', "+"));
@@ -383,6 +384,145 @@ async fn search_b22_ar17_ar20_unseen_article_gender_and_unrelated_neighbors(app:
             hits.iter()
                 .all(|hit| hit["title"] != "البحر" && hit["title"] != "الحدائق")
         );
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn search_b23_typos_that_share_no_trigram_with_the_word(app: Application) -> laravel::Result<()> {
+    let user = User::factory().admin().create().await?;
+    for title in ["Budget review", "Staff handbook", "Annual plans"] {
+        Task::factory().titled(title).create().await?;
+    }
+    for (query, title) in [
+        ("bugdet", "Budget review"),
+        ("satff", "Staff handbook"),
+        ("plxns", "Annual plans"),
+        ("budet", "Budget review"),
+        ("buddget", "Budget review"),
+        ("handbokk", "Staff handbook"),
+    ] {
+        let hits = keyword(&app, &user, query).await?;
+        assert_eq!(hits.len(), 1, "{query}");
+        assert_eq!(hits[0]["title"], title, "{query}");
+    }
+    assert!(keyword(&app, &user, "bxdgxt").await?.is_empty());
+    Ok(())
+}
+
+#[laravel::test]
+async fn search_b22_word_forms_in_titles_survive_many_body_matches(app: Application) -> laravel::Result<()> {
+    let user = User::factory().admin().create().await?;
+    Task::factory().titled("تدريب الموظفين").create().await?;
+    for _ in 0..15 {
+        create!(Task::factory().titled("مهمة") { search_text: "مهمة\nملاحظة عن التدريب".to_owned() }).await?;
+    }
+    let hits = keyword(&app, &user, "التدريب").await?;
+    assert_eq!(hits[0]["title"], "تدريب الموظفين");
+
+    // A decision's title is on the second line, after its reference code.
+    let committee = Committee::factory().named("اللجنة").create().await?;
+    for number in 0..16 {
+        let (title, rationale) = if number == 0 {
+            ("اعتماد ميزانية", "")
+        } else {
+            ("قرار", "مراجعة الميزانية")
+        };
+        create!(CommitteeDecision {
+            committee_id: committee.id,
+            reference_code: format!("D-{number}"),
+            title: title,
+            decision_date: date(2026, 1, 1 + number),
+            search_text: format!("d-{number}\n{title}\n{rationale}"),
+            created_by: user.id,
+            updated_by: user.id,
+        })
+        .await?;
+    }
+    let hits = keyword(&app, &user, "الميزانية").await?;
+    assert!(hits[0]["title"].as_str().unwrap().ends_with("اعتماد ميزانية"));
+    Ok(())
+}
+
+#[laravel::test]
+async fn search_b26_native_digits_and_excerpts_after_vowel_marks(app: Application) -> laravel::Result<()> {
+    let user = User::factory().admin().create().await?;
+    let task = Task::factory().titled("خطة ٢٠٢٦").create().await?;
+    for query in ["٢٠٢٦", "2026", "۲۰۲۶"] {
+        assert_eq!(keyword(&app, &user, query).await?.len(), 1, "{query}");
+    }
+
+    // What the older normalization stored.
+    db::table("tasks")
+        .filter(Task::id.eq(task.id))
+        .update(values! {search_text: "خطة \n"})
+        .await?;
+    db::transaction(async |tx| app::support::search::repair_native_digits(tx).await).await?;
+    let repaired = Task::find_or_fail(task.id).await?;
+    assert_eq!(repaired.search_text, "خطة 2026\n");
+    assert_eq!(repaired.revision, task.revision);
+
+    let content = format!("{}oceanography", "مُحَمَّدٌ ".repeat(80));
+    create!(Note::factory().titled("Vocalised") { content: content, search_text: "vocalised\noceanography".to_owned() })
+        .await?;
+    let hits = keyword(&app, &user, "oceanography").await?;
+    assert!(hits[0]["excerpt"].as_str().unwrap().contains("oceanography"));
+    Ok(())
+}
+
+#[laravel::test]
+async fn search_b26_the_repair_rebuilds_every_kind_of_record(_app: Application) -> laravel::Result<()> {
+    let user = User::factory().admin().create().await?;
+    Task::factory().titled("Task ٥").create().await?;
+    Note::factory().titled("Note ٥").create().await?;
+    Person::factory().named("Person ٥").create().await?;
+    let committee = Committee::factory().named("Committee ٥").create().await?;
+    Kpi::factory().named("Measure ٥").create().await?;
+    create!(CommitteeDecision {
+        committee_id: committee.id,
+        reference_code: "D-١",
+        title: "Decision ٥",
+        rationale: "why ٢".to_owned(),
+        decision_date: date(2026, 1, 1),
+        search_text: "",
+        created_by: user.id,
+        updated_by: user.id,
+    })
+    .await?;
+    for statement in [
+        "UPDATE tasks SET description = 'body ١', search_text = ''",
+        r#"UPDATE notes SET content = 'body ١', tags = '["tag٢"]', search_text = ''"#,
+        "UPDATE people SET display_name = 'shown ١', organization = 'org ٢', role_title = 'role ٣', \
+         email = 'four4@example.com', search_text = ''",
+        "UPDATE committees SET description = 'about ١', ownership = 'owner ٢', search_text = ''",
+        "UPDATE kpis SET category = 'group ١', notes = 'detail ٢', search_text = ''",
+    ] {
+        db::default_connection()?.query(statement).statement().await?;
+    }
+
+    db::transaction(async |tx| app::support::search::repair_native_digits(tx).await).await?;
+
+    for (found, expected) in [
+        (Task::query().first_or_fail().await?.search_text, "task 5\nbody 1"),
+        (Note::query().first_or_fail().await?.search_text, "note 5\nbody 1\ntag2"),
+        (
+            Person::query().first_or_fail().await?.search_text,
+            "person 5\nshown 1 org 2 role 3 four4@example.com",
+        ),
+        (
+            Committee::query().first_or_fail().await?.search_text,
+            "committee 5\nabout 1 owner 2",
+        ),
+        (
+            Kpi::query().first_or_fail().await?.search_text,
+            "measure 5\ngroup 1 detail 2",
+        ),
+        (
+            CommitteeDecision::query().first_or_fail().await?.search_text,
+            "d-1\ndecision 5\nwhy 2",
+        ),
+    ] {
+        assert_eq!(found, expected);
     }
     Ok(())
 }

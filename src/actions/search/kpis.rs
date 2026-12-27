@@ -39,7 +39,7 @@ pub(super) async fn search_kpis(
             .filter(Kpi::live() & lexical::matches(phrase, fuzzy))
             .filter(Kpi::visible_to(viewer))
             .order_by(db::raw!("lower(name) = lower({original})").desc())
-            .order_by(lexical::order(phrase, fuzzy))
+            .order_by(lexical::order(phrase, fuzzy, 1))
             .order_by(Kpi::sort_order.asc())
             .order_by(Kpi::id.asc())
             .limit(lexical_limit)

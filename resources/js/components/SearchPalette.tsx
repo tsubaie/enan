@@ -26,7 +26,8 @@ export const MIN_SEARCH_LENGTH = 2;
 export function searchLength(value: string) {
     return Array.from(value.normalize('NFKC').trim()).filter((letter) => {
         const code = letter.charCodeAt(0);
-        return code !== 0x640 && (code < 0x64b || code > 0x670);
+        // U+0660–0669 are the Arabic-Indic digits, which count.
+        return code !== 0x640 && (code < 0x64b || code > 0x670 || (code >= 0x660 && code <= 0x669));
     }).length;
 }
 

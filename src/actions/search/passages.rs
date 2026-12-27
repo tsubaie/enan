@@ -10,8 +10,16 @@ pub(super) fn passage(content: Option<&str>, phrase: &str, include_context: bool
         return None;
     }
     let normalized = normalize(text);
+    // Normalizing drops vowel marks, so a byte offset in `normalized` is not one in `text`.
     let position = normalized
         .find(phrase)
+        .and_then(|found| {
+            let mut kept = 0;
+            text.chars().position(|letter| {
+                kept += normalize(letter.encode_utf8(&mut [0; 4])).len();
+                kept > found
+            })
+        })
         .or_else(|| {
             text.split_inclusive('\n')
                 .scan(0, |offset, line| {
@@ -20,9 +28,8 @@ pub(super) fn passage(content: Option<&str>, phrase: &str, include_context: bool
                     Some((start, normalize(line)))
                 })
                 .find(|(_, line)| lexical::all_terms(line, phrase))
-                .map(|(start, _)| start)
-        })
-        .map(|byte| text.get(..byte).unwrap_or_default().chars().count());
+                .map(|(start, _)| text[..start].chars().count())
+        });
     if position.is_none() && !include_context && !phrase.chars().any(|c| ('ء'..='ي').contains(&c)) {
         return None;
     }

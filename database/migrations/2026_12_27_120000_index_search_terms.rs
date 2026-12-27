@@ -29,7 +29,10 @@ pub async fn migrate(conn: &Connection) -> laravel::Result<()> {
     ").statement().await?;
 
     for table in ["tasks","notes","people","committees","committee_decisions","kpis"] {
-        conn.query(AssertSqlSafe(format!("CREATE INDEX CONCURRENTLY IF NOT EXISTS {table}_terms_v1 ON {table} USING gin (enan_document_v1(search_text))")))
+        // An interrupted concurrent build leaves an invalid index that `IF NOT EXISTS` would keep.
+        conn.query(AssertSqlSafe(format!("DROP INDEX CONCURRENTLY IF EXISTS {table}_terms_v1")))
+            .statement().await?;
+        conn.query(AssertSqlSafe(format!("CREATE INDEX CONCURRENTLY {table}_terms_v1 ON {table} USING gin (enan_document_v1(search_text))")))
             .statement().await?;
     }
     Ok(())

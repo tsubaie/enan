@@ -73,7 +73,7 @@ export function useSearchResults(
             return;
         }
 
-        const identifier = /\d/u.test(trimmed) && !/\s/u.test(trimmed);
+        const identifier = /\p{Nd}/u.test(trimmed) && !/\s/u.test(trimmed);
         const shouldEnhance = semanticEnabled && length >= MIN_SEMANTIC_LENGTH && !identifier;
         const lexicalController = new AbortController();
         const semanticController = new AbortController();
@@ -81,7 +81,7 @@ export function useSearchResults(
             lexicalController.abort();
             semanticController.abort();
             setPending(false);
-        }, 10000);
+        }, 13000);
         let lexicalDone = false;
         let semanticDone = !shouldEnhance;
         let semanticArrived = false;

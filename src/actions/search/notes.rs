@@ -43,7 +43,7 @@ pub(super) async fn search_notes(
             )
             .filter(Note::visible_to(viewer))
             .order_by(db::raw!("lower(title) = lower({original})").desc())
-            .order_by(lexical::order(phrase, fuzzy))
+            .order_by(lexical::order(phrase, fuzzy, 1))
             .order_by(Note::note_date.desc())
             .order_by(Note::id.desc())
             .limit(lexical_limit)

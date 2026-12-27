@@ -51,7 +51,7 @@ pub(super) async fn search_tasks(
                 db::all([Some(Committee::live()), Committee::visible_to(viewer)]),
             )
             .order_by(db::raw!("lower(title) = lower({original})").desc())
-            .order_by(lexical::order(phrase, fuzzy))
+            .order_by(lexical::order(phrase, fuzzy, 1))
             .order_by((!Task::open()).into_expr())
             .order_by(Task::updated_at.desc())
             .order_by(Task::id.desc())
