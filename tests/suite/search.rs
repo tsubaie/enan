@@ -2,7 +2,7 @@ mod evaluation;
 mod lexical;
 
 use app::actions::ai_settings::{self, ConnectInput, SemanticSearchAction};
-use app::actions::search::{Hit, fuse_module_hits, merge_hits};
+use app::actions::search::{Hit, SearchKind, fuse_module_hits, merge_hits};
 use app::actions::settings as settings_actions;
 use app::http::handlers::{search, sessions};
 use app::models::{
@@ -153,6 +153,12 @@ async fn search_b03_prefix_matches_come_first_globally(app: Application) -> lara
 
     // Direct unit check on `merge_hits`: global rank ordering, and total cap.
     let hit = |module: &'static str, title: &str, rank: u8| Hit {
+        kind: if module == "tasks" {
+            SearchKind::Tasks
+        } else {
+            SearchKind::Notes
+        },
+        revision: 1,
         module,
         id: laravel::str::uuid7(),
         title: title.to_owned(),
@@ -597,6 +603,8 @@ async fn search_b14_hybrid_semantic_search_finds_meaning_matches_pins_prefix_hit
 
     // Direct unit check on RRF fusion: prefix hit stays #1, item in both lexical & semantic beats single-list items.
     let mk = |id: laravel::str::Uuid, title: &str, rank: u8| Hit {
+        kind: SearchKind::Tasks,
+        revision: 1,
         module: "tasks",
         id,
         title: title.to_owned(),
@@ -1089,5 +1097,110 @@ async fn search_b21_a_weak_cross_language_hit_cannot_displace_stronger_hits(app:
     assert!(hits.iter().any(|hit| hit["title"] == "التطوير"));
     assert!(!hits.iter().any(|hit| hit["title"] == "Other suggestion"));
     text.assert_nothing_prompted();
+    Ok(())
+}
+
+#[laravel::test]
+async fn search_b10_recent_rechecks_access_order_and_identity(app: Application) -> laravel::Result<()> {
+    use app::http::handlers::recent_searches;
+    let member = User::factory().scoped().create().await?;
+    let other = User::factory().scoped().create().await?;
+    let task = create!(Task::factory().titled("Internal review"){created_by:member.id}).await?;
+    let hidden = create!(Task::factory().titled("Private review"){created_by:other.id}).await?;
+    let note = create!(Note::factory().titled("Current name"){created_by:member.id,content:"Private passage"}).await?;
+    let endpoint = route!(recent_searches::index)?;
+    app.get(endpoint.clone())
+        .await
+        .assert_redirect_to(route!(sessions::create)?);
+    let keys = json!([
+        {"kind":"notes","id":note.id},{"kind":"tasks","id":hidden.id},
+        {"kind":"tasks","id":task.id},{"kind":"tasks","id":task.id},{"kind":"people","id":task.id}
+    ]);
+    let records = keys
+        .to_string()
+        .replace('"', "%22")
+        .replace('{', "%7B")
+        .replace('}', "%7D")
+        .replace('[', "%5B")
+        .replace(']', "%5D");
+    let url = format!("{endpoint}?records={records}");
+    let hits = app.get(url.clone()).acting_as(&member).await.assert_ok().json()["hits"].clone();
+    assert_eq!(hits.as_array().unwrap().len(), 2);
+    assert_eq!(hits[0]["title"], "Current name");
+    assert!(hits[0].get("excerpt").is_none());
+    assert_eq!(hits[1]["id"], json!(task.id));
+    db::table("tasks")
+        .filter(Task::id.eq(task.id))
+        .update(values! {created_by:other.id})
+        .await?;
+    db::table("notes")
+        .filter(Note::id.eq(note.id))
+        .update(values! {deleted_at:laravel::now()})
+        .await?;
+    assert_eq!(
+        app.get(url).acting_as(&member).await.assert_ok().json()["hits"],
+        json!([])
+    );
+    for records in ["invalid", "%5B1,2,3,4,5,6%5D"] {
+        assert_eq!(
+            app.get(format!("{endpoint}?records={records}"))
+                .acting_as(&member)
+                .await
+                .assert_ok()
+                .json()["hits"],
+            json!([])
+        );
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn search_b17_revocation_after_reservation_cancels_outbound_passages(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let member = User::factory().scoped().create().await?;
+    enable_semantic_search(&admin).await?;
+    approve_refinement(&admin).await?;
+    let person = create!(Person::factory().named("Search participant"){user_id:member.id,kind:app::models::PersonKind::Internal}).await?;
+    Task::factory()
+        .titled("Training confidential")
+        .owned_by(&person)
+        .create()
+        .await?;
+    let note = create!(Note::factory().titled("Training agenda"){created_by:admin.id}).await?;
+    note.people().attach(person.id).await?;
+    let _vectors = ai::fake_embeddings().reply([basis_vec(0)]);
+    let fake = ai::fake()
+        .reply::<ai::AnonymousAgent>(r#"["training"]"#)
+        .prevent_stray_prompts();
+    // The reservation is the last deterministic database boundary before dispatch...
+    db::query!(
+        "CREATE OR REPLACE FUNCTION test_search_revoke() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+            UPDATE tasks SET owner_id = NULL WHERE title = 'Training confidential';
+            DELETE FROM note_person WHERE person_id IN (SELECT id FROM people WHERE user_id = NEW.actor_id);
+            RETURN NEW;
+        END $$"
+    )
+    .statement()
+    .await?;
+    db::query!("CREATE OR REPLACE TRIGGER test_search_revoke AFTER INSERT ON ai_runs FOR EACH ROW WHEN (NEW.capability = 'search_rerank') EXECUTE FUNCTION test_search_revoke()").statement().await?;
+    let response = app
+        .get(format!("{}?q=التدريب", route!(search::index)?))
+        .acting_as(&member)
+        .await;
+    db::query!("DROP TRIGGER test_search_revoke ON ai_runs")
+        .statement()
+        .await?;
+    db::query!("DROP FUNCTION test_search_revoke()").statement().await?;
+    assert_eq!(response.assert_ok().json()["hits"], json!([]));
+    fake.assert_prompted_times::<ai::AnonymousAgent>(1);
+    assert_eq!(
+        AiRun::query()
+            .filter(AiRun::capability.eq("search_rerank"))
+            .first_or_fail()
+            .await?
+            .attempts,
+        0
+    );
     Ok(())
 }

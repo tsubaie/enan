@@ -41,6 +41,7 @@ pub mod people;
 pub mod person_deletions;
 pub mod person_restorations;
 pub mod person_users;
+pub mod recent_searches;
 pub mod search;
 pub mod sessions;
 pub mod task_closures;

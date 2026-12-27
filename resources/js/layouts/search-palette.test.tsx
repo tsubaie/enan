@@ -125,7 +125,8 @@ describe('SearchPaletteProvider', () => {
             expect(fetchMock.mock.calls[1]?.[0]).toBe('/search?q=budget&mode=hybrid');
             fireEvent.click(screen.getByText('Semantic meaning hit'));
             const history = localStorage.getItem('enan.search.recent.search-test');
-            expect(history).toContain('Semantic meaning hit');
+            expect(history).not.toContain('Semantic meaning hit');
+            expect(JSON.parse(history!)).toEqual([{ kind: 'notes', id: '22222222-2222-2222-2222-222222222222' }]);
             expect(history).not.toContain('Private excerpt');
             localStorage.removeItem('enan.search.recent.search-test');
         } finally {
@@ -179,4 +180,34 @@ describe('SearchPaletteProvider', () => {
             vi.useRealTimers();
         }
     });
+});
+
+it('SEARCH-B10 removes legacy metadata and shows only live recent records', async () => {
+    const key = 'enan.search.recent.history';
+    const record = { kind: 'notes', id: '22222222-2222-2222-2222-222222222222' };
+    localStorage.setItem(
+        key,
+        JSON.stringify([
+            { module: 'tasks', id: 'old', title: 'Legacy title' },
+            { ...record, title: 'Revoked' },
+        ]),
+    );
+    const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ hits: [], unavailable: [] }) }));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+        renderWithMessages(
+            <SearchPaletteProvider enabled userKey="history">
+                <Launcher />
+            </SearchPaletteProvider>,
+        );
+        expect(localStorage.getItem(key)).toBe(JSON.stringify([record]));
+        fireEvent.click(screen.getByText('Open search'));
+        await waitFor(() => expect(localStorage.getItem(key)).toBeNull());
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(screen.queryByText('Revoked')).toBeNull();
+        expect(screen.queryByText('Legacy title')).toBeNull();
+    } finally {
+        localStorage.removeItem(key);
+        vi.unstubAllGlobals();
+    }
 });

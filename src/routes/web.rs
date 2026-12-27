@@ -17,8 +17,8 @@ use crate::http::handlers::{
     committee_members, committee_orders, committee_restorations, committee_tasks, committees, home, locale,
     login_codes, note_ai_improvement_previews, note_ai_improvements, note_ai_proposals, note_archives,
     note_bulk_archives, note_bulk_tags, note_checklist_items, note_deletions, note_exports, note_people,
-    note_restorations, note_tasks, notes, people, person_deletions, person_restorations, person_users, search,
-    sessions, task_closures, task_completions, task_deletions, task_groups, task_promotions, task_reopenings,
+    note_restorations, note_tasks, notes, people, person_deletions, person_restorations, person_users, recent_searches,
+    search, sessions, task_closures, task_completions, task_deletions, task_groups, task_promotions, task_reopenings,
     task_restorations, task_snoozes, task_subtask_orders, tasks,
 };
 use crate::http::handlers::{
@@ -61,6 +61,7 @@ pub fn routes(route: &mut Router) {
     route.middleware((Authenticate, ensure_active)).group(|route| {
         route.get("/", home::show);
         route.get("/search", search::index);
+        route.get("/search/recent", recent_searches::index);
         route.get("/tasks", tasks::index);
         route.post("/tasks", tasks::store);
         route.patch("/tasks/{task}", tasks::update);

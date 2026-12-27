@@ -31,6 +31,7 @@ export function searchLength(value: string) {
 }
 
 export type SearchHit = {
+    kind?: string;
     module: string;
     id: string;
     title: string;
@@ -134,7 +135,7 @@ export function SearchPalette({
         [showingRecent, recent, groups],
     );
     const rowKeys = useMemo(() => {
-        const keys = orderedHits.map((hit) => `${hit.module}:${hit.id}`);
+        const keys = orderedHits.map((hit) => `${hit.kind ?? hit.module}:${hit.id}`);
         return hasScopeRow ? ['scope', ...keys] : keys;
     }, [hasScopeRow, orderedHits]);
     const totalRows = rowKeys.length;
@@ -152,7 +153,7 @@ export function SearchPalette({
             ? lastActiveRef.current.key
             : null;
     const matchedIndex = preferredKey !== null ? rowKeys.indexOf(preferredKey) : -1;
-    const clampedActive = totalRows === 0 ? -1 : matchedIndex >= 0 ? matchedIndex : 0;
+    const clampedActive = totalRows === 0 ? -1 : preferredKey !== null ? matchedIndex : 0;
 
     useEffect(() => {
         if (!open) {
@@ -163,9 +164,9 @@ export function SearchPalette({
         }
         lastActiveRef.current = {
             query: trimmed,
-            key: clampedActive >= 0 ? (rowKeys[clampedActive] ?? null) : null,
+            key: clampedActive >= 0 ? (rowKeys[clampedActive] ?? null) : preferredKey,
         };
-    }, [open, trimmed, clampedActive, rowKeys]);
+    }, [open, trimmed, clampedActive, rowKeys, preferredKey]);
 
     // Keep the keyboard-selected row scrolled into view inside the results container.
     useEffect(() => {
@@ -210,7 +211,7 @@ export function SearchPalette({
             selectIndex((clampedActive + 1) % totalRows);
         } else if (event.key === 'ArrowUp') {
             event.preventDefault();
-            selectIndex((clampedActive - 1 + totalRows) % totalRows);
+            selectIndex(clampedActive < 0 ? totalRows - 1 : (clampedActive - 1 + totalRows) % totalRows);
         } else if (event.key === 'Enter' && clampedActive >= 0) {
             event.preventDefault();
             if (hasScopeRow && clampedActive === 0) {
@@ -373,7 +374,7 @@ export function SearchPalette({
 
                                 return (
                                     <HitRow
-                                        key={`recent:${hit.module}:${hit.id}`}
+                                        key={`recent:${hit.kind ?? hit.module}:${hit.id}`}
                                         hit={hit}
                                         query=""
                                         index={index}
@@ -436,7 +437,7 @@ export function SearchPalette({
 
                                     return (
                                         <HitRow
-                                            key={`${hit.module}:${hit.id}`}
+                                            key={`${hit.kind ?? hit.module}:${hit.id}`}
                                             hit={hit}
                                             query={trimmed}
                                             index={index}

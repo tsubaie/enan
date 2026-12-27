@@ -240,3 +240,35 @@ it('SEARCH-B19: keeps direct results visible and expands related excerpts for ke
     fireEvent.click(screen.getByRole('button', { name: 'Show fewer' }));
     expect(screen.queryByText('Translated passage 3')).toBeNull();
 });
+
+it('SEARCH-B24 removing the selected record requires a new choice before Enter', () => {
+    const openHit = vi.fn();
+    let removeSelected = () => {};
+    function Selection() {
+        const [hits, setHits] = useState([taskHit, noteHit]);
+        removeSelected = () => setHits([taskHit]);
+        return (
+            <SearchPalette
+                open
+                query="budget"
+                hits={hits}
+                pending={false}
+                unavailable={[]}
+                scope={null}
+                onOpenChange={() => {}}
+                onOpenHit={openHit}
+                onScope={() => {}}
+                onQueryChange={() => {}}
+            />
+        );
+    }
+    renderWithMessages(<Selection />);
+    const input = screen.getByRole('searchbox');
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    act(removeSelected);
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(openHit).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(openHit).toHaveBeenCalledWith(taskHit);
+});

@@ -1,3 +1,5 @@
+mod visibility;
+pub use visibility::RecentQuery;
 mod lexical;
 mod refine;
 
@@ -65,8 +67,37 @@ impl SearchQuery {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SearchKind {
+    Tasks,
+    Notes,
+    People,
+    Committees,
+    Decisions,
+    Kpis,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
+struct Identity {
+    kind: SearchKind,
+    id: Uuid,
+}
+
+impl Hit {
+    fn identity(&self) -> Identity {
+        Identity {
+            kind: self.kind,
+            id: self.id,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Hit {
+    pub kind: SearchKind,
+    #[serde(skip)]
+    pub revision: i64,
     pub module: &'static str,
     pub id: Uuid,
     pub title: String,
@@ -186,7 +217,7 @@ fn select_semantic_hits(groups: &mut [(usize, ModuleCandidates)], max_distance: 
     let mut suggestions = Vec::new();
     for (_, group) in groups.iter_mut() {
         group.semantic.retain_mut(|item| {
-            item.hit.related = !group.lexical.iter().any(|hit| hit.id == item.hit.id);
+            item.hit.related = !group.lexical.iter().any(|hit| hit.identity() == item.hit.identity());
             if item.hit.related && item.distance <= cutoff {
                 suggestions.push((item.distance, item.hit.clone()));
             }
@@ -197,7 +228,7 @@ fn select_semantic_hits(groups: &mut [(usize, ModuleCandidates)], max_distance: 
     let mut seen = HashSet::new();
     let mut counts = HashMap::new();
     for (distance, hit) in suggestions {
-        if !seen.insert((hit.module, hit.title.clone(), distance.to_bits())) {
+        if !seen.insert((hit.kind, hit.title.clone(), distance.to_bits())) {
             continue;
         }
         let Some((_, group)) = groups.iter_mut().find(|(_, group)| group.kind == hit.module) else {
@@ -302,49 +333,13 @@ pub async fn search_with_mode(
             ));
         }
         if let Ok(Some(mut related)) = plan.rank(user, phrase, &ready, expanded).await {
-            let Some(current) = User::find(user.id).await?.filter(|u| u.is_active) else {
-                return Ok(SearchResult::default());
-            };
-            let scope = current.live_viewer_scope().await?;
-            let (fresh, unavailable) =
-                collect_candidates(&current, scope, phrase, query, true, broad.as_ref(), false).await;
-            let mut valid = Vec::new();
-            for term in &plan.terms {
-                let (translated, _) = collect_candidates(&current, scope, term, term, true, None, false).await;
-                valid.extend(translated.into_iter().flat_map(|(_, group)| group.lexical));
-            }
-            valid.extend(
-                fresh
-                    .iter()
-                    .flat_map(|(_, group)| group.semantic.iter().map(|item| item.hit.clone())),
-            );
-            related.retain(|hit| {
-                valid.iter().any(|candidate| {
-                    candidate.id == hit.id
-                        && candidate.module == hit.module
-                        && candidate.title == hit.title
-                        && candidate.excerpt == hit.excerpt
-                        && candidate.subtitle == hit.subtitle
-                })
-            });
-            let ready = fresh;
             let mut hits = merge_hits(
-                ready
-                    .into_iter()
-                    .map(|(_, group)| group.lexical.into_iter().take(PER_MODULE_LIMIT as usize).collect())
-                    .collect(),
-                limit.min(DEFAULT_LIMIT),
+                ready.into_iter().map(|(_, group)| group.lexical).collect(),
+                DEFAULT_LIMIT,
             );
-            for hit in related {
-                if hits.len() >= limit.min(DEFAULT_LIMIT)
-                    || hits.iter().filter(|h| h.related).count() >= SEMANTIC_ONLY_LIMIT
-                {
-                    break;
-                }
-                if hits.iter().filter(|existing| existing.module == hit.module).count() < PER_MODULE_LIMIT as usize {
-                    hits.push(hit);
-                }
-            }
+            hits.append(&mut related);
+            let mut hits = visibility::retain_current(user, viewer, hits).await?;
+            apply_limits(&mut hits, limit.min(DEFAULT_LIMIT));
             return Ok(SearchResult { hits, unavailable });
         }
     }
@@ -363,9 +358,11 @@ pub async fn search_with_mode(
     let vector_hits = vectors.into_iter().map(|item| item.hit).collect();
     let fused = fuse_module_hits(lexical, vector_hits, usize::MAX);
     let hits = merge_hits(vec![fused], limit.min(DEFAULT_LIMIT));
-    if semantic.is_some() && !scope_is_current(user, viewer).await? {
-        return Ok(SearchResult::default());
-    }
+    let hits = if semantic.is_some() {
+        visibility::retain_current(user, viewer, hits).await?
+    } else {
+        hits
+    };
     Ok(SearchResult { hits, unavailable })
 }
 
@@ -374,6 +371,13 @@ async fn scope_is_current(user: &User, viewer: Option<ViewerScope>) -> laravel::
         return Ok(false);
     };
     Ok(current.is_active && current.live_viewer_scope().await? == viewer)
+}
+
+fn semantic_or_empty(result: laravel::Result<Vec<SemanticHit>>) -> Vec<SemanticHit> {
+    result.unwrap_or_else(|_| {
+        tracing::warn!("Semantic retrieval failed");
+        Vec::new()
+    })
 }
 
 async fn collect_candidates(
@@ -420,25 +424,49 @@ async fn collect_candidates(
     (ready, unavailable)
 }
 
+struct SearchPolicy {
+    local_only: bool,
+    embedding: String,
+    text: Option<String>,
+}
+
+// Consent can be revoked while a provider call is in flight. Bypass the workspace settings cache...
+async fn search_policy(user: &User) -> laravel::Result<Option<SearchPolicy>> {
+    use crate::models::Setting;
+    let rows = Setting::query()
+        .filter(Setting::owner.eq(Setting::WORKSPACE))
+        .filter(Setting::key.is_in([
+            "ai.enabled",
+            "ai.local_only",
+            "ai.access",
+            "ai.access_members",
+            "ai.semantic_search_enabled",
+            "ai.semantic_approved_destination",
+            "ai.search_text_approval",
+        ]))
+        .get()
+        .await?;
+    let values: HashMap<_, _> = rows.into_iter().map(|row| (row.key, row.value)).collect();
+    let text = |key: &str| values.get(key).and_then(serde_json::Value::as_str);
+    let enabled = |key: &str| values.get(key).and_then(serde_json::Value::as_bool) == Some(true);
+    if !user.is_active
+        || !enabled("ai.enabled")
+        || !enabled("ai.semantic_search_enabled")
+        || !providers::allows_from(user, text("ai.access"), values.get("ai.access_members"))
+    {
+        return Ok(None);
+    }
+    Ok(text("ai.semantic_approved_destination").map(|target| SearchPolicy {
+        local_only: enabled("ai.local_only"),
+        embedding: target.to_owned(),
+        text: text("ai.search_text_approval").map(str::to_owned),
+    }))
+}
+
 async fn resolve_semantic_slot(user: &User) -> laravel::Result<Option<providers::ResolvedAttempt>> {
-    let policy = providers::live_policy().await?;
-    if !policy.enabled {
+    let Some(policy) = search_policy(user).await? else {
         return Ok(None);
-    }
-
-    let semantic_enabled = settings::get("ai.semantic_search_enabled")
-        .await?
-        .as_bool()
-        .unwrap_or(false);
-    if !semantic_enabled {
-        return Ok(None);
-    }
-
-    // AI-B14: members outside the allowed AI access list never trigger outbound embedding calls.
-    if !providers::allows(user).await? {
-        return Ok(None);
-    }
-
+    };
     let conn = db::default_connection()?;
     let pg = pgvector::status_on(&conn).await?;
     if !pg.enabled || !pgvector::embedding_tables_ready_on(&conn).await? {
@@ -449,13 +477,9 @@ async fn resolve_semantic_slot(user: &User) -> laravel::Result<Option<providers:
         return Ok(None);
     };
 
-    let approved = settings::get("ai.semantic_approved_destination")
-        .await?
-        .as_str()
-        .map(str::to_owned);
     let expected =
         ai_settings::semantic_approval_target(attempt.provider, &attempt.endpoint.canonical_url, &attempt.model);
-    if approved.as_deref() != Some(expected.as_str()) {
+    if policy.embedding != expected {
         return Ok(None);
     }
 
@@ -940,12 +964,12 @@ pub fn fuse_module_hits(lexical: Vec<Hit>, semantic: Vec<Hit>, cap: usize) -> Ve
         semantic_pos: usize,
     }
 
-    let mut by_id: HashMap<Uuid, Entry> = HashMap::with_capacity(lexical.len() + semantic.len());
+    let mut by_id: HashMap<Identity, Entry> = HashMap::with_capacity(lexical.len() + semantic.len());
 
     for (idx, hit) in lexical.into_iter().enumerate() {
         let rrf = 1.0 / (RRF_K + (idx as f64) + 1.0);
         by_id.insert(
-            hit.id,
+            hit.identity(),
             Entry {
                 hit,
                 score: rrf,
@@ -957,12 +981,12 @@ pub fn fuse_module_hits(lexical: Vec<Hit>, semantic: Vec<Hit>, cap: usize) -> Ve
 
     for (idx, hit) in semantic.into_iter().enumerate() {
         let rrf = 1.0 / (RRF_K + (idx as f64) + 1.0);
-        if let Some(existing) = by_id.get_mut(&hit.id) {
+        if let Some(existing) = by_id.get_mut(&hit.identity()) {
             existing.score += rrf;
             existing.semantic_pos = existing.semantic_pos.min(idx);
         } else {
             by_id.insert(
-                hit.id,
+                hit.identity(),
                 Entry {
                     hit,
                     score: rrf,
@@ -991,14 +1015,17 @@ pub fn fuse_module_hits(lexical: Vec<Hit>, semantic: Vec<Hit>, cap: usize) -> Ve
 pub fn merge_hits(groups: Vec<Vec<Hit>>, limit: usize) -> Vec<Hit> {
     let mut hits: Vec<_> = groups.into_iter().flatten().collect();
     hits.sort_by_key(|hit| (std::cmp::Reverse(hit.relevance), hit.rank));
+    apply_limits(&mut hits, limit);
+    hits
+}
+
+fn apply_limits(hits: &mut Vec<Hit>, limit: usize) {
     let mut counts = HashMap::new();
     let mut seen = HashSet::new();
     let mut related = 0;
     hits.retain(|hit| {
         let count = counts.entry(hit.module).or_insert(0);
-        if *count >= PER_MODULE_LIMIT
-            || !seen.insert((hit.module, hit.id))
-            || (hit.related && related >= SEMANTIC_ONLY_LIMIT)
+        if *count >= PER_MODULE_LIMIT || !seen.insert(hit.identity()) || (hit.related && related >= SEMANTIC_ONLY_LIMIT)
         {
             return false;
         }
@@ -1007,10 +1034,12 @@ pub fn merge_hits(groups: Vec<Vec<Hit>>, limit: usize) -> Vec<Hit> {
         true
     });
     hits.truncate(limit);
-    hits
 }
 
 fn passage(content: Option<&str>, phrase: &str, include_context: bool) -> Option<String> {
+    if phrase.is_empty() {
+        return None;
+    }
     let plain = crate::support::markdown::plain_text(content?);
     let text = plain.trim();
     if text.is_empty() {
@@ -1057,6 +1086,8 @@ fn task_to_hit(task: Task, phrase: &str, semantic_context: bool) -> Hit {
     let panel = task.parent_id.unwrap_or(task.id);
 
     Hit {
+        kind: SearchKind::Tasks,
+        revision: task.revision,
         related: false,
         excerpt: passage(task.description.as_deref(), phrase, semantic_context),
         module: "tasks",
@@ -1169,7 +1200,9 @@ async fn search_tasks(
         )
     };
 
-    let (mut lexical, semantic) = task::try_join!(lexical_fut, semantic_fut)?;
+    let (lexical, semantic) = task::join!(lexical_fut, semantic_fut);
+    let mut lexical = lexical?;
+    let semantic = semantic_or_empty(semantic);
     lexical.sort_by_key(|hit| std::cmp::Reverse(hit.relevance));
     Ok(ModuleCandidates {
         lexical,
@@ -1180,6 +1213,8 @@ async fn search_tasks(
 
 fn note_to_hit(note: Note, phrase: &str, semantic_context: bool) -> Hit {
     Hit {
+        kind: SearchKind::Notes,
+        revision: note.revision,
         related: false,
         excerpt: passage(note.content.as_deref(), phrase, semantic_context),
         module: "notes",
@@ -1321,7 +1356,9 @@ async fn search_notes(
         )
     };
 
-    let (mut lexical, semantic) = task::try_join!(lexical_fut, semantic_fut)?;
+    let (lexical, semantic) = task::join!(lexical_fut, semantic_fut);
+    let mut lexical = lexical?;
+    let semantic = semantic_or_empty(semantic);
     lexical.sort_by_key(|hit| std::cmp::Reverse(hit.relevance));
     Ok(ModuleCandidates {
         lexical,
@@ -1339,6 +1376,8 @@ fn person_to_hit(person: Person, phrase: &str) -> Hit {
     };
 
     Hit {
+        kind: SearchKind::People,
+        revision: person.revision,
         related: false,
         excerpt: None,
         module: "people",
@@ -1438,7 +1477,9 @@ async fn search_people(
         )
     };
 
-    let (mut lexical, semantic) = task::try_join!(lexical_fut, semantic_fut)?;
+    let (lexical, semantic) = task::join!(lexical_fut, semantic_fut);
+    let mut lexical = lexical?;
+    let semantic = semantic_or_empty(semantic);
     lexical.sort_by_key(|hit| std::cmp::Reverse(hit.relevance));
     Ok(ModuleCandidates {
         lexical,
@@ -1449,6 +1490,8 @@ async fn search_people(
 
 fn committee_to_hit(committee: Committee, phrase: &str, semantic_context: bool) -> Hit {
     Hit {
+        kind: SearchKind::Committees,
+        revision: committee.revision,
         related: false,
         excerpt: passage(committee.description.as_deref(), phrase, semantic_context),
         module: "committees",
@@ -1463,6 +1506,8 @@ fn committee_to_hit(committee: Committee, phrase: &str, semantic_context: bool) 
 
 fn decision_to_hit(decision: CommitteeDecision, phrase: &str, semantic_context: bool) -> Hit {
     Hit {
+        kind: SearchKind::Decisions,
+        revision: decision.revision,
         related: false,
         excerpt: passage(decision.rationale.as_deref(), phrase, semantic_context),
         module: "committees",
@@ -1631,12 +1676,16 @@ async fn search_committees(
         )
     };
 
-    let (lex_committees, lex_decisions, sem_committees, sem_decisions) = task::try_join!(
+    let (lex_committees, lex_decisions, sem_committees, sem_decisions) = task::join!(
         lex_committees_fut,
         lex_decisions_fut,
         sem_committees_fut,
         sem_decisions_fut,
-    )?;
+    );
+    let lex_committees = lex_committees?;
+    let lex_decisions = lex_decisions?;
+    let sem_committees = semantic_or_empty(sem_committees);
+    let sem_decisions = semantic_or_empty(sem_decisions);
 
     let mut lexical: Vec<Hit> = lex_committees
         .into_iter()
@@ -1680,6 +1729,8 @@ async fn search_committees(
 
 fn kpi_to_hit(kpi: Kpi, phrase: &str, semantic_context: bool) -> Hit {
     Hit {
+        kind: SearchKind::Kpis,
+        revision: kpi.revision,
         related: false,
         excerpt: passage(kpi.notes.as_deref(), phrase, semantic_context),
         module: "kpis",
@@ -1783,7 +1834,9 @@ async fn search_kpis(
         )
     };
 
-    let (mut lexical, semantic) = task::try_join!(lexical_fut, semantic_fut)?;
+    let (lexical, semantic) = task::join!(lexical_fut, semantic_fut);
+    let mut lexical = lexical?;
+    let semantic = semantic_or_empty(semantic);
     lexical.sort_by_key(|hit| std::cmp::Reverse(hit.relevance));
     Ok(ModuleCandidates {
         lexical,
