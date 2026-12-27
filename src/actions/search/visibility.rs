@@ -26,7 +26,6 @@ impl RecentQuery {
         Ok(SearchResult {
             hits,
             unavailable: Vec::new(),
-            reranked: false,
         })
     }
 }

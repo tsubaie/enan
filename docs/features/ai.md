@@ -28,7 +28,6 @@ Each planned test uses its requirement ID. HTTP and job tests use isolated Postg
 | AI-B18 | Search checks the live embedding destination, model, user access and policy again before sending a reserved query and after settlement. It cancels unused reservations, discards late results after policy changes, checks source revisions on single-vector records and excludes dirty notes. Search reads consent and AI access directly from workspace settings. After budget reservation, revalidate all bounded ranking candidates against their live policies, parent visibility, revisions and display fields. Cancel without transmission if any changed. Recheck selected identities after ranking and on hybrid fallback. The database and provider do not share an atomic transaction. Revocations after dispatch cannot retract transmitted data. | `cargo test --test suite search::` and the restricted fixture replay in [the evaluation report](search-evaluation.md). |
 | AI-B19 | The initial Marian and cross-encoder comparisons are synthetic experiments. Enable production use only after held-out improvements, budget and latency qualification, separate administrator approval and successful privacy checks. | Neither experiment qualified; see [the evaluation report](search-evaluation.md). |
 | AI-B20 | Bilingual keyword indexing requires separate workspace approval for the primary text model and endpoint. The generic settings editor cannot grant it. Keep it off by default. Apply both spending caps, honor local-only mode and pause, and check the live destination and input again before sending. Use one record per request and only opaque identifiers in jobs. The usage capability is `search_alias_index`. Do not include generated phrases or source text in audit or usage records. | `search_b27_ai_b20_*` in `tests/suite/search.rs` and AI-B20 in `resources/js/pages/admin/Ai.test.tsx`. |
-| AI-B21 | Optional Cohere Rerank 4 Fast requires separate approval for the verified OpenRouter connection at its default HTTPS endpoint and the exact model. Only run with live semantic access. Never use an external reranker in local-only mode. Recheck the workspace, account, current records and permissions after reserving money and after receiving scores. Keep prompts and documents out of logs. | `search_b28_ai_b21_*` in `tests/suite/search/rerank.rs` and AI-B21 in `resources/js/pages/admin/Ai.test.tsx`. |
 
 ## Search configuration
 
@@ -38,7 +37,7 @@ choose member access, then approve Search by meaning. For a private deployment u
 local endpoint and local-only mode. Check indexing progress and run `laravel embeddings:backfill`
 for an approved rebuild. The optional primary text comparison has its own consent and can add
 two requests per eligible query. Leave that approval unset for embedding-only search. Disable
-semantic search to return to keyword-only behavior. The earlier offline cross-encoder experiment is separate from AI-B21.
+semantic search to return to keyword-only behavior. The cross-encoder remains offline only.
 
 When an approved index has missing records but no pending batch, the status reads **Waiting to
 index**. Choose **Index missing records** to dispatch the existing backfill with the current
@@ -71,27 +70,3 @@ keyword indexing off deletes the generated terms and restores any previously app
 refinement. To avoid live text calls in both modes, turn off AI-B16 too. Disabling semantic
 search or replacing the primary text model clears keyword approval. Reapprove after changing
 destinations. See [SEARCH-B27](search.md) for deployment and recovery.
-
-
-### Optional Cohere reranking
-
-For a trial, verify OpenRouter under **Administration → AI**. Enable semantic search with
-an approved embedding model and choose **Rank related results with Cohere Rerank 4 Fast**.
-Check that the key permits [cohere/rerank-4-fast](https://openrouter.ai/cohere/rerank-4-fast).
-The [OpenRouter rerank API](https://openrouter.ai/docs/guides/overview/multimodal/rerank)
-receives one normalized query and up to 12 candidate documents per eligible hybrid search.
-Each document contains at most 160 title characters and 220 excerpt characters. Excerpts
-can include sensitive record text. No application IDs or URLs are attached.
-
-No migration, reindex, new credentials file or replacement embedding model is required.
-The switch starts off. Disconnecting OpenRouter, changing its endpoint or disabling semantic
-search revokes consent. Turning the switch off restores the previous search strategy.
-Keyword indexing can stay enabled. When Cohere is enabled, live generative translation
-and ranking are skipped. Permission to use note passages for proposals stays separate.
-
-Usage appears as `search_cohere_rerank`. Reserve $0.0022 per search under the monthly cap.
-Request a per-request price limit and no token fees. Settle the reported cost when available,
-otherwise charge the reserved amount for a successful request. A network timeout can leave
-a hold requiring review. On a 404 check the API key's model access and provider restrictions.
-A denied budget, timeout, invalid ranking or unavailable provider preserves ordinary hybrid
-results. No automatic provider substitution. See SEARCH-B28 for experimental limitations.

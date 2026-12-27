@@ -122,7 +122,6 @@ pub async fn update(actor: &User, key: &str, value: &Value) -> laravel::Result<R
         "ai.semantic_search_enabled"
             | "ai.semantic_indexing_paused"
             | "ai.semantic_approved_destination"
-            | "ai.search_rerank_approval"
             | "ai.search_alias_approval"
             | "ai.search_text_approval"
     ) {

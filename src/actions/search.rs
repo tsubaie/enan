@@ -8,7 +8,6 @@ mod people;
 mod ranking;
 mod refine;
 mod related;
-pub(crate) mod rerank;
 mod semantic;
 mod tasks;
 mod visibility;
@@ -137,8 +136,6 @@ pub struct Hit {
 
 #[derive(Debug, Default, PartialEq, Eq, Serialize)]
 pub struct SearchResult {
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub reranked: bool,
     pub hits: Vec<Hit>,
     pub unavailable: Vec<&'static str>,
 }
@@ -227,22 +224,17 @@ pub async fn search_with_mode(
     } else {
         None
     };
-    let use_reranker = mode == SearchMode::Hybrid
-        && semantic.is_some()
-        && search_policy(user).await?.is_some_and(|policy| policy.rerank);
-    let refinement = if !use_reranker && alias_profile.is_none() && semantic.is_some() && mode == SearchMode::Hybrid {
+    let refinement = if alias_profile.is_none() && semantic.is_some() && mode == SearchMode::Hybrid {
         refine::Refinement::expand(user, viewer, phrase)
             .await
             .unwrap_or_default()
     } else {
         None
     };
-    let broad = semantic
-        .filter(|_| refinement.is_some() || use_reranker)
-        .map(|query| QueryEmbedding {
-            max_distance: 2.0,
-            ..query.clone()
-        });
+    let broad = semantic.filter(|_| refinement.is_some()).map(|query| QueryEmbedding {
+        max_distance: 2.0,
+        ..query.clone()
+    });
     if mode != SearchMode::Keyword && !scope_is_current(user, viewer).await? {
         return Ok(SearchResult::default());
     }
@@ -282,11 +274,7 @@ pub async fn search_with_mode(
             }
         }
     }
-    let ranked = if use_reranker {
-        Box::pin(rerank::run(user, viewer, phrase, &ready))
-            .await
-            .unwrap_or_default()
-    } else if let Some(plan) = refinement {
+    if let Some(plan) = refinement {
         let mut expanded = Vec::new();
         for term in &plan.terms {
             let (translated, _) = collect_candidates(user, viewer, term, term, true, None, lexical::Pass::Direct).await;
@@ -295,24 +283,13 @@ pub async fn search_with_mode(
                 9,
             ));
         }
-        plan.rank(user, phrase, &ready, expanded).await.unwrap_or_default()
-    } else {
-        None
-    };
-    if let Some(mut related) = ranked {
-        let direct = ready
-            .into_iter()
-            .map(|group| group.lexical.into_iter().filter(|hit| !hit.related).collect())
-            .collect();
-        let mut hits = merge_hits(direct, DEFAULT_LIMIT);
-        hits.append(&mut related);
-        let mut hits = visibility::retain_current(user, viewer, hits).await?;
-        apply_limits(&mut hits, limit.min(DEFAULT_LIMIT));
-        return Ok(SearchResult {
-            hits,
-            unavailable,
-            reranked: use_reranker,
-        });
+        if let Ok(Some(mut related)) = plan.rank(user, phrase, &ready, expanded).await {
+            let mut hits = merge_hits(ready.into_iter().map(|group| group.lexical).collect(), DEFAULT_LIMIT);
+            hits.append(&mut related);
+            let mut hits = visibility::retain_current(user, viewer, hits).await?;
+            apply_limits(&mut hits, limit.min(DEFAULT_LIMIT));
+            return Ok(SearchResult { hits, unavailable });
+        }
     }
 
     if let Some(query) = semantic {
@@ -337,11 +314,7 @@ pub async fn search_with_mode(
     } else {
         hits
     };
-    Ok(SearchResult {
-        hits,
-        unavailable,
-        reranked: false,
-    })
+    Ok(SearchResult { hits, unavailable })
 }
 
 async fn scope_is_current(user: &User, viewer: Option<ViewerScope>) -> laravel::Result<bool> {

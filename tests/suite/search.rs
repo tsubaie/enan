@@ -1,6 +1,5 @@
 mod evaluation;
 mod lexical;
-mod rerank;
 
 use app::actions::ai_settings::{self, ConnectInput, SemanticSearchAction};
 use app::actions::search::{Hit, SearchKind, fuse_module_hits, merge_hits};
@@ -1598,5 +1597,36 @@ async fn ai_b15_cleared_index_waits_until_a_backfill_is_requested(app: Applicati
         .await
         .assert_redirect_to("/");
     queue.assert_pushed::<BackfillEmbeddings>();
+    Ok(())
+}
+
+#[laravel::test]
+async fn search_b05_b10_trashed_parents_hide_subtasks_from_search_and_recents(app: Application) -> laravel::Result<()> {
+    use app::http::handlers::recent_searches;
+    let user = User::factory().admin().create().await?;
+    let parent = Task::factory().titled("Weekly planning").create().await?;
+    let child = Task::factory()
+        .subtask_of(&parent)
+        .titled("Workshop agenda")
+        .create()
+        .await?;
+    let search = format!("{}?q=workshop&mode=keyword", route!(search::index)?);
+    let recent = format!(
+        "{}?records=%5B%7B%22kind%22:%22tasks%22,%22id%22:%22{}%22%7D%5D",
+        route!(recent_searches::index)?,
+        child.id
+    );
+    for url in [&search, &recent] {
+        let body = app.get(url.as_str()).acting_as(&user).await.assert_ok().json();
+        assert_eq!(body["hits"][0]["id"], json!(child.id));
+    }
+    db::table("tasks")
+        .filter(Task::id.eq(parent.id))
+        .update(values! {deleted_at:laravel::now()})
+        .await?;
+    for url in [search, recent] {
+        let body = app.get(url).acting_as(&user).await.assert_ok().json();
+        assert_eq!(body["hits"], json!([]));
+    }
     Ok(())
 }

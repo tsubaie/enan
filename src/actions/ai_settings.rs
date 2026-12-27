@@ -8,7 +8,7 @@ use laravel::time::{Dates, Timestamp, ToSpan};
 use serde::Serialize;
 use serde_json::json;
 
-use crate::actions::search::{aliases, rerank};
+use crate::actions::search::aliases;
 use crate::actions::{audit, notifications, settings};
 use crate::ai::budget::{self, MonthlyUsageSummary};
 use crate::ai::capabilities::{self, ModelCapabilities, ModelPricing, QUALIFIED_MODELS, RECOMMENDED};
@@ -86,8 +86,6 @@ pub struct EligibleModuleCount {
 pub struct SemanticSearchOverview {
     pub refinement_target: Option<String>,
     pub refinement_enabled: bool,
-    pub rerank_target: Option<String>,
-    pub rerank_enabled: bool,
     pub aliases_enabled: bool,
     pub aliases_indexed: u64,
     pub pgvector_enabled: bool,
@@ -467,15 +465,7 @@ async fn semantic_search_overview(
     } else {
         0
     };
-    let rerank_target = if enabled && !needs_reapproval && rerank::connection(local_only).await?.is_some() {
-        Some(rerank::approval_key())
-    } else {
-        None
-    };
-    let rerank_enabled = settings::get(rerank::APPROVAL).await?.as_str() == Some(rerank::approval_key().as_str());
     Ok(SemanticSearchOverview {
-        rerank_target,
-        rerank_enabled,
         aliases_enabled,
         aliases_indexed,
         refinement_target,
@@ -696,9 +686,6 @@ pub async fn connect(actor: &User, input: ConnectInput) -> laravel::Result<Resul
     let name = input.provider.as_str();
 
     db::transaction(async |_| {
-        if input.provider == AiProviderKind::Openrouter && !same_endpoint {
-            settings::write_quiet(Some(actor), rerank::APPROVAL, &json!(null)).await?;
-        }
         if replaces_unreadable {
             AiConnection::query()
                 .filter(AiConnection::provider.eq(name))
@@ -758,9 +745,6 @@ pub async fn disconnect(actor: &User, provider: AiProviderKind) -> laravel::Resu
     let name = provider.as_str();
 
     db::transaction(async |_| {
-        if provider == AiProviderKind::Openrouter {
-            settings::write_quiet(Some(actor), rerank::APPROVAL, &json!(null)).await?;
-        }
         let removed_slots = AiSettings::query().filter(AiSettings::provider.eq(name)).get().await?;
         let removes_embedding = removed_slots
             .iter()
@@ -1019,10 +1003,6 @@ pub async fn approve_aliases(actor: &User, target: Option<&str>) -> laravel::Res
     Ok(result)
 }
 
-pub async fn approve_rerank(actor: &User, target: Option<&str>) -> laravel::Result<Result<(), &'static str>> {
-    approve_text_use(actor, target, rerank::APPROVAL, "semantic_search.rerank").await
-}
-
 async fn approve_text_use(
     actor: &User,
     target: Option<&str>,
@@ -1035,21 +1015,11 @@ async fn approve_text_use(
             if !policy.enabled || settings::get("ai.semantic_search_enabled").await? != true {
                 return Ok(Err("semantic_not_enabled"));
             }
-            let expected = if key == rerank::APPROVAL {
-                if rerank::connection(policy.local_only).await?.is_none()
-                    || !crate::actions::search::semantic_search_available_for(actor).await?
-                {
-                    return Ok(Err("destination_changed"));
-                }
-                rerank::approval_key()
-            } else {
-                let attempt = match providers::resolve_slot(AiSlot::TextPrimary, policy.local_only).await? {
-                    Ok(attempt) => attempt,
-                    Err(reason) => return Ok(Err(reason.code())),
-                };
-                refinement_key(&attempt)
+            let attempt = match providers::resolve_slot(AiSlot::TextPrimary, policy.local_only).await? {
+                Ok(attempt) => attempt,
+                Err(reason) => return Ok(Err(reason.code())),
             };
-            if expected != target {
+            if refinement_key(&attempt) != target {
                 return Ok(Err("destination_changed"));
             }
         }
@@ -1080,7 +1050,6 @@ async fn disable_semantic_search_in_tx(actor: &User) -> laravel::Result<()> {
     }
 
     revoke_search_text(actor).await?;
-    settings::write_quiet(Some(actor), rerank::APPROVAL, &json!(null)).await?;
     settings::write_quiet(Some(actor), "ai.semantic_search_enabled", &json!(false)).await?;
     settings::write_quiet(Some(actor), "ai.semantic_indexing_paused", &json!(false)).await?;
     settings::write_quiet(
@@ -1161,7 +1130,6 @@ pub async fn update_semantic_search(
         SemanticSearchAction::Disable => {
             db::transaction(async |_| {
                 revoke_search_text(actor).await?;
-                settings::write_quiet(Some(actor), rerank::APPROVAL, &json!(null)).await?;
                 settings::write_quiet(Some(actor), "ai.semantic_search_enabled", &json!(false)).await?;
                 settings::write_quiet(Some(actor), "ai.semantic_indexing_paused", &json!(false)).await?;
                 audit::record_change(

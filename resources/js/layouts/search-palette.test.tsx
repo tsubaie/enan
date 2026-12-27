@@ -63,7 +63,6 @@ describe('SearchPaletteProvider', () => {
                 ok: true,
                 json: () =>
                     Promise.resolve({
-                        reranked: url.includes('mode=hybrid'),
                         hits: url.includes('mode=hybrid')
                             ? [
                                   {
@@ -124,7 +123,6 @@ describe('SearchPaletteProvider', () => {
             });
             expect(fetchMock).toHaveBeenCalledTimes(2);
             expect(fetchMock.mock.calls[1]?.[0]).toBe('/search?q=budget&mode=hybrid');
-            expect(screen.getByText('Related results ranked by Cohere')).toBeTruthy();
             fireEvent.click(screen.getByText('Semantic meaning hit'));
             const history = localStorage.getItem('enan.search.recent.search-test');
             expect(history).not.toContain('Semantic meaning hit');

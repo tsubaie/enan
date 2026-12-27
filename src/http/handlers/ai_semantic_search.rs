@@ -9,7 +9,7 @@ use crate::models::{AiSettingsPolicy, User};
 #[laravel::input]
 #[validate(authorize(AiSettingsPolicy::update))]
 pub struct UpdateSemanticSearch {
-    #[validate(required, one_of(["enable", "disable", "pause", "resume", "refine", "stop_refining", "aliases", "stop_aliases", "rerank", "stop_rerank"]))]
+    #[validate(required, one_of(["enable", "disable", "pause", "resume", "refine", "stop_refining", "aliases", "stop_aliases"]))]
     pub action: String,
     #[validate(max_length(64))]
     pub target: Option<String>,
@@ -19,16 +19,14 @@ pub struct UpdateSemanticSearch {
 pub async fn update(user: Authenticated<User>, Valid(input): Valid<UpdateSemanticSearch>) -> laravel::Result<Redirect> {
     if matches!(
         input.action.as_str(),
-        "refine" | "stop_refining" | "aliases" | "stop_aliases" | "rerank" | "stop_rerank"
+        "refine" | "stop_refining" | "aliases" | "stop_aliases"
     ) {
         let target = match (input.action.as_str(), input.target.as_deref()) {
-            ("refine" | "aliases" | "rerank", Some(target)) => Some(target),
-            ("stop_refining" | "stop_aliases" | "stop_rerank", _) => None,
+            ("refine" | "aliases", Some(target)) => Some(target),
+            ("stop_refining" | "stop_aliases", _) => None,
             _ => invalid!(semantic_search => "destination_changed"),
         };
-        let result = if matches!(input.action.as_str(), "rerank" | "stop_rerank") {
-            actions::ai_settings::approve_rerank(&user, target).await?
-        } else if matches!(input.action.as_str(), "aliases" | "stop_aliases") {
+        let result = if matches!(input.action.as_str(), "aliases" | "stop_aliases") {
             actions::ai_settings::approve_aliases(&user, target).await?
         } else {
             actions::ai_settings::approve_search_text(&user, target).await?

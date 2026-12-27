@@ -40,7 +40,7 @@ or name.
 - **SEARCH-B04** If one module's query fails, its module name is reported in `unavailable` and the
   other modules' hits are still returned.
 - **SEARCH-B05** Each module enforces its own `view_any` policy and list visibility: soft-deleted
-  records in the trash are excluded. If the viewer’s scope cannot be resolved, the request fails before any module runs.
+  records in the trash and subtasks of trashed parents are excluded from search and recents. If the viewer’s scope cannot be resolved, the request fails before any module runs.
 - **SEARCH-B06** Responses return only `{ hits, unavailable }` — never total counts across tables.
 - **SEARCH-B07** Opening a hit navigates to the module's list route with `?panel={id}` so the
   record opens in the entity detail panel.
@@ -143,17 +143,6 @@ or name.
   Search remains usable with an empty or partially built index. See the
   `search_b27_ai_b20_*` tests for all six record types, consent revocation, malformed output,
   permission changes, stale revisions and deleted records.
-
-- **SEARCH-B28** With AI-B21 approval, keep the keyword pass unchanged and use one
-  OpenRouter request for additional related hits in the hybrid pass. Keep direct results
-  first. Deduplicate by module kind and record ID, take indexed keyword matches before
-  nearest vectors and send at most 12 candidates. Skip empty candidate sets and identifier
-  searches. Recheck live visibility and revisions. Require unique, in-range scores for
-  every candidate. Filter scores below 0.60 and preserve the five-related-result cap.
-  A valid empty selection suppresses suggestions. A two-second timeout or malformed response
-  falls back to the usual distance and visibility checks. Show the localized Cohere indicator
-  only after a valid ranking. See `tests/suite/search/rerank.rs` and
-  `resources/js/layouts/search-palette.test.tsx`.
 
 ## Deployment
 
