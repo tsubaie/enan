@@ -4,6 +4,7 @@ pub(super) fn kpi_to_hit(kpi: Kpi, phrase: &str, semantic_context: bool) -> Hit 
     Hit {
         kind: SearchKind::Kpis,
         revision: kpi.revision,
+        highlights: Vec::new(),
         related: false,
         excerpt: passage(kpi.notes.as_deref(), phrase, semantic_context),
         module: "kpis",

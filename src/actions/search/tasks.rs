@@ -16,6 +16,7 @@ pub(super) fn task_to_hit(task: Task, phrase: &str, semantic_context: bool) -> H
     Hit {
         kind: SearchKind::Tasks,
         revision: task.revision,
+        highlights: Vec::new(),
         related: false,
         excerpt: passage(task.description.as_deref(), phrase, semantic_context),
         module: "tasks",

@@ -4,6 +4,7 @@ pub(super) fn committee_to_hit(committee: Committee, phrase: &str, semantic_cont
     Hit {
         kind: SearchKind::Committees,
         revision: committee.revision,
+        highlights: Vec::new(),
         related: false,
         excerpt: passage(committee.description.as_deref(), phrase, semantic_context),
         module: "committees",
@@ -20,6 +21,7 @@ pub(super) fn decision_to_hit(decision: CommitteeDecision, phrase: &str, semanti
     Hit {
         kind: SearchKind::Decisions,
         revision: decision.revision,
+        highlights: Vec::new(),
         related: false,
         excerpt: passage(decision.rationale.as_deref(), phrase, semantic_context),
         module: "committees",

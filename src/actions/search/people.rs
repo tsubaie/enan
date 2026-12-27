@@ -11,6 +11,7 @@ pub(super) fn person_to_hit(person: Person, phrase: &str) -> Hit {
     Hit {
         kind: SearchKind::People,
         revision: person.revision,
+        highlights: Vec::new(),
         related: false,
         excerpt: None,
         module: "people",

@@ -171,7 +171,9 @@ impl Refinement {
             if !chosen.insert(index) {
                 return Ok(None);
             }
-            result.push(hit.clone());
+            let mut hit = hit.clone();
+            hit.highlights = lexical::translated_words(&hit, &self.terms);
+            result.push(hit);
         }
         Ok(Some(result))
     }

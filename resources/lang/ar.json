@@ -239,6 +239,18 @@
             "voiceReady": "تسجيلك الصوتي جاهز للمراجعة"
         },
         "globalSearch": {
+            "openResult": "فتح {title}",
+            "newTab": "تبويب جديد",
+            "best": "أفضل النتائج",
+            "types": {
+                "tasks": "مهمة",
+                "notes": "ملاحظة",
+                "kpis": "مؤشر أداء",
+                "people": "شخص",
+                "committees": "لجنة",
+                "decisions": "قرار"
+            },
+            "newTabResult": "فتح {title} في تبويب جديد",
             "related": "نتائج ذات صلة",
             "more": "عرض المزيد ({count})",
             "less": "عرض أقل",

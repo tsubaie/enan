@@ -130,8 +130,8 @@ export function SearchPaletteProvider({
     }, [showingHistory, userKey]);
 
     const openPalette = useCallback(
-        (initialQuery = '') => {
-            setQuery(initialQuery);
+        (initialQuery?: string) => {
+            if (initialQuery !== undefined) setQuery(initialQuery);
             show();
         },
         [show],
@@ -142,6 +142,10 @@ export function SearchPaletteProvider({
         setQuery('');
         setRecent([]);
     }, []);
+
+    useEffect(() => {
+        closePalette();
+    }, [userKey, closePalette]);
 
     const handleOpenChange = useCallback(
         (next: boolean) => {
@@ -199,10 +203,11 @@ export function SearchPaletteProvider({
     const openHit = useCallback(
         (hit: SearchHit) => {
             remember(hit);
-            closePalette();
+            // Keep the phrase in this shell only. Reopening fetches fresh, authorized results.
+            setOpen(false);
             router.visit(hit.href);
         },
-        [closePalette, remember],
+        [remember],
     );
     // SEARCH-B28: the palette stays open so several results can be opened side by side.
     const openHitInNewTab = useCallback(

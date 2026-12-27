@@ -164,6 +164,7 @@ async fn search_b03_prefix_matches_come_first_globally(app: Application) -> lara
         title: title.to_owned(),
         subtitle: None,
         excerpt: None,
+        highlights: Vec::new(),
         related: false,
         href: format!("/{module}"),
         rank,
@@ -610,6 +611,7 @@ async fn search_b14_hybrid_semantic_search_finds_meaning_matches_pins_prefix_hit
         title: title.to_owned(),
         subtitle: None,
         excerpt: None,
+        highlights: Vec::new(),
         related: false,
         href: "/tasks".to_owned(),
         rank,
@@ -890,7 +892,7 @@ pub(crate) async fn approve_refinement(admin: &User) -> laravel::Result<String> 
 }
 
 #[laravel::test]
-async fn search_b17_b18_translation_finds_a_low_scoring_passage_and_rejects_unrelated_hits(
+async fn search_b17_b18_search_b33_translation_finds_a_low_scoring_passage_and_rejects_unrelated_hits(
     app: Application,
 ) -> laravel::Result<()> {
     let admin = User::factory().admin().create().await?;
@@ -926,6 +928,7 @@ async fn search_b17_b18_translation_finds_a_low_scoring_passage_and_rejects_unre
     assert_eq!(hits[0]["id"], json!(note.id));
     assert_eq!(hits[0]["related"], true);
     assert!(hits[0]["excerpt"].as_str().unwrap().contains("تجديد العقود"));
+    assert_eq!(hits[0]["highlights"], json!(["تجديد", "العقود"]));
     fake.assert_prompted::<ai::AnonymousAgent>(|p| {
         p.text().contains("تجديد العقود") && p.text().contains("Prepare slides")
     });

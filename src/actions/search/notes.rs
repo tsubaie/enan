@@ -4,6 +4,7 @@ pub(super) fn note_to_hit(note: Note, phrase: &str, semantic_context: bool) -> H
     Hit {
         kind: SearchKind::Notes,
         revision: note.revision,
+        highlights: Vec::new(),
         related: false,
         excerpt: passage(note.content.as_deref(), phrase, semantic_context),
         module: "notes",

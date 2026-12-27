@@ -190,6 +190,29 @@ pub(super) fn words(text: &str) -> impl Iterator<Item = &str> {
         .filter(|word| !word.is_empty())
 }
 
+// Only return words already visible on this hit. Neither aliases nor raw model output
+// belong in the response, even when they helped retrieve a record.
+pub(super) fn translated_words(hit: &Hit, translations: &[String]) -> Vec<String> {
+    let terms: Vec<_> = translations
+        .iter()
+        .flat_map(|phrase| words(phrase))
+        .filter(|term| term.chars().count() > 1 && term.chars().any(char::is_alphabetic))
+        .map(arabic_form)
+        .collect();
+    let mut found = Vec::new();
+    for field in [Some(&hit.title), hit.excerpt.as_ref(), hit.subtitle.as_ref()]
+        .into_iter()
+        .flatten()
+    {
+        for word in words(&normalize(field)) {
+            if terms.contains(&arabic_form(word)) && !found.iter().any(|item| item == word) {
+                found.push(word.to_owned());
+            }
+        }
+    }
+    found
+}
+
 pub(super) fn all_terms(text: &str, phrase: &str) -> bool {
     phrase
         .split_whitespace()

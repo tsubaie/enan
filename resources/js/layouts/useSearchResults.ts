@@ -27,6 +27,8 @@ function isValidHit(value: unknown): value is SearchHit {
         candidate.href.startsWith('/') &&
         !candidate.href.startsWith('//') &&
         !candidate.href.includes('\\') &&
+        (candidate.highlights === undefined ||
+            (Array.isArray(candidate.highlights) && candidate.highlights.every((term) => typeof term === 'string'))) &&
         (candidate.excerpt === undefined || typeof candidate.excerpt === 'string') &&
         (candidate.related === undefined || typeof candidate.related === 'boolean') &&
         (candidate.rank === 0 || candidate.rank === 1)

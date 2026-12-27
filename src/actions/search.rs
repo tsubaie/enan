@@ -125,6 +125,8 @@ pub struct Hit {
     pub subtitle: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub excerpt: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub highlights: Vec<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub related: bool,
     pub href: String,

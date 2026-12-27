@@ -1,6 +1,6 @@
 import {
     Clock,
-    CornerDownLeft,
+    ExternalLink,
     History,
     Landmark,
     ListTodo,
@@ -13,7 +13,7 @@ import {
     X,
     type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { Button } from '@/components/Button';
@@ -41,6 +41,7 @@ export type SearchHit = {
     href: string;
     rank: 0 | 1;
     excerpt?: string;
+    highlights?: string[];
     related?: boolean;
 };
 
@@ -110,9 +111,6 @@ export function SearchPalette({
     const emptyQuery = trimmed.length === 0;
     const short = searchLength(trimmed) < MIN_SEARCH_LENGTH;
     const showingRecent = emptyQuery && recent.length > 0;
-    const hasScopeRow = scope !== null && !short;
-
-    // Keep the ranked order, including when the same module appears in separate runs.
     const [expandedQuery, setExpandedQuery] = useState<string | null>(null);
     const expanded = expandedQuery === trimmed;
 
@@ -125,37 +123,14 @@ export function SearchPalette({
         [hits, activeModule],
     );
 
-    const relatedCount = visibleHits.filter((hit) => hit.related).length;
-    const groups = useMemo(() => {
-        const sections: [string, SearchHit[]][] = [];
-        const related: SearchHit[] = [];
-
-        for (const hit of visibleHits) {
-            if (hit.related) {
-                if (expanded || related.length < 3) related.push(hit);
-                continue;
-            }
-            const previous = sections.at(-1);
-            if (previous?.[0] === hit.module) {
-                previous[1].push(hit);
-            } else {
-                sections.push([hit.module, [hit]]);
-            }
-        }
-
-        if (related.length > 0) sections.push(['related', related]);
-        return sections;
-    }, [visibleHits, expanded]);
-
-    // Ordered flat list of displayed hits matching visual order for ↑/↓/Enter navigation (SEARCH-B08).
-    const orderedHits = useMemo(
-        () => (showingRecent ? recent : groups.flatMap(([, items]) => items)),
-        [showingRecent, recent, groups],
-    );
-    const rowKeys = useMemo(() => {
-        const keys = orderedHits.map(hitKey);
-        return hasScopeRow ? ['scope', ...keys] : keys;
-    }, [hasScopeRow, orderedHits]);
+    const direct = visibleHits.filter((hit) => !hit.related);
+    const related = visibleHits.filter((hit) => hit.related);
+    const groups: [string, SearchHit[]][] = [
+        ['best', direct],
+        ['related', expanded ? related : related.slice(0, 3)],
+    ];
+    const orderedHits = showingRecent ? recent : groups.flatMap(([, items]) => items);
+    const rowKeys = orderedHits.map(hitKey);
     const totalRows = rowKeys.length;
 
     // SEARCH-B14: track selection by stable row key so late-arriving semantic hits never shift
@@ -173,10 +148,8 @@ export function SearchPalette({
     const matchedIndex = preferredKey !== null ? rowKeys.indexOf(preferredKey) : -1;
     const clampedActive = totalRows === 0 ? -1 : preferredKey !== null ? matchedIndex : 0;
 
-    const selectedHit =
-        clampedActive < 0 || (hasScopeRow && clampedActive === 0)
-            ? null
-            : (orderedHits[hasScopeRow ? clampedActive - 1 : clampedActive] ?? null);
+    const selectedKey = rowKeys[clampedActive];
+    const selectedHit = orderedHits[clampedActive];
 
     function chooseModule(module: string | null) {
         setFilter(module ? { query: trimmed, module } : null);
@@ -187,17 +160,15 @@ export function SearchPalette({
 
     useEffect(() => {
         if (!open) {
+            if (trimmed) return;
             setFilter(null);
             setExpandedQuery(null);
             setSelection({ query: '', key: null });
             lastActiveRef.current = { query: '', key: null };
             return;
         }
-        lastActiveRef.current = {
-            query: trimmed,
-            key: clampedActive >= 0 ? (rowKeys[clampedActive] ?? null) : preferredKey,
-        };
-    }, [open, trimmed, clampedActive, rowKeys, preferredKey]);
+        lastActiveRef.current = { query: trimmed, key: selectedKey ?? preferredKey };
+    }, [open, trimmed, selectedKey, preferredKey]);
 
     // Keep the keyboard-selected row scrolled into view inside the results container.
     useEffect(() => {
@@ -235,6 +206,7 @@ export function SearchPalette({
     }
 
     function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+        if (event.nativeEvent.isComposing) return;
         if (totalRows === 0) {
             return;
         }
@@ -247,9 +219,7 @@ export function SearchPalette({
             selectIndex(clampedActive < 0 ? totalRows - 1 : (clampedActive - 1 + totalRows) % totalRows);
         } else if (event.key === 'Enter' && clampedActive >= 0) {
             event.preventDefault();
-            if (hasScopeRow && clampedActive === 0) {
-                onScope();
-            } else if (selectedHit && modifier && onOpenHitInNewTab) {
+            if (selectedHit && modifier && onOpenHitInNewTab) {
                 onOpenHitInNewTab(selectedHit);
             } else if (selectedHit) {
                 onOpenHit(selectedHit);
@@ -257,12 +227,22 @@ export function SearchPalette({
         }
     }
 
-    const rowActions = (hit: SearchHit) => ({
-        onOpen: () => onOpenHit(hit),
-        onNewTab: onOpenHitInNewTab && (() => onOpenHitInNewTab(hit)),
-    });
-
-    let rowIndex = hasScopeRow ? 1 : 0;
+    function result(hit: SearchHit) {
+        const index = orderedHits.indexOf(hit);
+        return (
+            <HitRow
+                key={hitKey(hit)}
+                hit={hit}
+                query={trimmed}
+                past={showingRecent}
+                index={index}
+                selected={clampedActive === index}
+                onSelect={() => selectIndex(index)}
+                onOpen={() => onOpenHit(hit)}
+                onNewTab={onOpenHitInNewTab && (() => onOpenHitInNewTab(hit))}
+            />
+        );
+    }
 
     return (
         <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -270,13 +250,13 @@ export function SearchPalette({
                 sheet={true}
                 closeLabel={null}
                 finalFocus={returnFocus ?? true}
-                className="search-palette gap-0 overflow-hidden rounded-t-[24px] p-0 lg:top-[16dvh] lg:max-w-[660px] lg:translate-y-0 lg:rounded-[24px]"
+                className="search-palette flex max-h-[90dvh] flex-col gap-0 overflow-hidden rounded-t-[24px] p-0 pb-[env(safe-area-inset-bottom)] lg:top-[12dvh] lg:max-h-[84dvh] lg:max-w-[700px] lg:translate-y-0 lg:rounded-[24px] lg:pb-0"
             >
                 <DialogTitle className="sr-only">{t('search')}</DialogTitle>
                 <DialogDescription className="sr-only">{t('globalSearch.description')}</DialogDescription>
 
                 {/* Spotlight input bar */}
-                <div className="flex items-center gap-3 px-5 py-1">
+                <div className="flex items-center gap-3 px-5 py-1 ltr:[&_input]:text-left rtl:[&_input]:text-right">
                     {pending ? (
                         <Loader2
                             aria-hidden={true}
@@ -332,13 +312,13 @@ export function SearchPalette({
                     </button>
                 </div>
 
-                <div aria-hidden={true} className="mx-5 h-px bg-border" />
+                <div aria-hidden={true} className="mx-5 h-px shrink-0 bg-border" />
 
                 {!short && modules.length > 1 && (
                     <div
                         role="group"
                         aria-label={t('filter')}
-                        className="flex items-center gap-1.5 overflow-x-auto px-4 pt-2.5 pb-0.5"
+                        className="flex items-center shrink-0 gap-3 overflow-x-auto px-4 border-b border-border lg:gap-5 lg:px-6"
                     >
                         <FilterChip
                             label={t('all')}
@@ -349,7 +329,6 @@ export function SearchPalette({
                         {modules.map((module) => (
                             <FilterChip
                                 key={module}
-                                icon={moduleIcons[module]}
                                 label={moduleLabel(t, module)}
                                 count={count(hits.filter((hit) => hit.module === module).length)}
                                 pressed={activeModule === module}
@@ -359,49 +338,20 @@ export function SearchPalette({
                     </div>
                 )}
 
-                {/* Results body */}
                 <div
                     ref={listRef}
-                    className="max-h-[54dvh] min-h-28 overflow-y-auto px-2.5 py-2"
-                    role="listbox"
+                    className="min-h-0 max-h-[68dvh] overflow-y-auto overscroll-contain px-2.5 py-2 lg:max-h-[60dvh]"
+                    role="group"
                     aria-label={t('search')}
                 >
-                    {hasScopeRow && (
-                        <Button
-                            variant="ghost"
-                            role="option"
-                            data-row-index={0}
-                            aria-selected={clampedActive === 0}
-                            data-active={clampedActive === 0 ? '' : undefined}
-                            className={cn(
-                                'spotlight-hit mb-1.5 h-auto w-full justify-start gap-3 rounded-xl border-0 px-2.5 py-2 text-start font-normal transition-colors focus-visible:ring-0',
-                                clampedActive === 0 && 'bg-muted/80 text-text',
-                            )}
-                            onMouseEnter={() => selectIndex(0)}
-                            onClick={onScope}
-                        >
-                            <span
-                                className={cn(
-                                    'inline-flex size-8 shrink-0 items-center justify-center rounded-xl transition-colors',
-                                    clampedActive === 0
-                                        ? 'bg-accent-soft text-accent'
-                                        : 'bg-surface-raised/70 text-text-muted',
-                                )}
-                            >
-                                <Search aria-hidden={true} className="size-4" />
-                            </span>
-                            <span className="min-w-0 flex-1 truncate text-sm" dir="auto">
+                    {scope && !short && (
+                        <Button variant="ghost" className="w-full justify-start text-xs font-medium" onClick={onScope}>
+                            <Search aria-hidden />
+                            <span className="truncate">
                                 {t('globalSearch.scope', { module: scope.label, query: trimmed })}
                             </span>
-                            {clampedActive === 0 && (
-                                <CornerDownLeft
-                                    aria-hidden={true}
-                                    className="size-3.5 shrink-0 text-text-muted rtl:-scale-x-100"
-                                />
-                            )}
                         </Button>
                     )}
-
                     {unavailable.length > 0 && (
                         <p
                             role="status"
@@ -430,24 +380,7 @@ export function SearchPalette({
                                     </button>
                                 )}
                             </div>
-                            {recent.map((hit) => {
-                                const index = rowIndex;
-                                rowIndex += 1;
-
-                                return (
-                                    <HitRow
-                                        key={`recent:${hitKey(hit)}`}
-                                        hit={hit}
-                                        query=""
-                                        past={true}
-                                        moduleName={moduleLabel(t, hit.module)}
-                                        index={index}
-                                        selected={clampedActive === index}
-                                        onSelect={() => selectIndex(index)}
-                                        {...rowActions(hit)}
-                                    />
-                                );
-                            })}
+                            {recent.map(result)}
                         </section>
                     ) : short ? (
                         <div className="grid justify-items-center gap-2.5 px-3 py-5 text-center">
@@ -485,54 +418,45 @@ export function SearchPalette({
                             </p>
                         </div>
                     ) : (
-                        groups.map(([module, items]) => (
-                            <section key={items[0]?.id} className="mb-2 last:mb-0">
-                                <h2 className="mx-2 mt-2 mb-1 text-xs font-medium ltr:tracking-wider text-text-muted uppercase">
-                                    {module === 'related' ? t('globalSearch.related') : moduleLabel(t, module)}
-                                </h2>
-                                {items.map((hit) => {
-                                    const index = rowIndex;
-                                    rowIndex += 1;
-
-                                    return (
-                                        <HitRow
-                                            key={hitKey(hit)}
-                                            hit={hit}
-                                            query={trimmed}
-                                            moduleName={module === 'related' ? moduleLabel(t, hit.module) : undefined}
-                                            index={index}
-                                            selected={clampedActive === index}
-                                            onSelect={() => selectIndex(index)}
-                                            {...rowActions(hit)}
-                                        />
-                                    );
-                                })}
-                                {module === 'related' && relatedCount > 3 && (
-                                    <Button
-                                        variant="ghost"
-                                        className="mt-1 w-full text-xs text-text-muted"
-                                        aria-expanded={expanded}
-                                        onClick={() => {
-                                            setExpandedQuery(expanded ? null : trimmed);
-                                            inputRef.current?.focus();
-                                        }}
-                                    >
-                                        {expanded
-                                            ? t('globalSearch.less')
-                                            : t('globalSearch.more', { count: relatedCount - 3 })}
-                                    </Button>
-                                )}
-                            </section>
-                        ))
+                        groups.map(
+                            ([module, items]) =>
+                                items.length > 0 && (
+                                    <section key={module} className="mb-2 last:mb-0">
+                                        <h2 className="mx-3 mt-2 mb-1 flex items-center gap-3 text-xs font-semibold ltr:tracking-wider text-text-muted uppercase after:h-px after:flex-1 after:bg-border/60">
+                                            {module === 'related' ? t('globalSearch.related') : t('globalSearch.best')}
+                                        </h2>
+                                        {items.map(result)}
+                                        {module === 'related' && related.length > 3 && (
+                                            <Button
+                                                variant="ghost"
+                                                className="mt-1 w-full text-xs text-text-muted"
+                                                aria-expanded={expanded}
+                                                onClick={() => {
+                                                    setExpandedQuery(expanded ? null : trimmed);
+                                                    inputRef.current?.focus();
+                                                }}
+                                            >
+                                                {expanded
+                                                    ? t('globalSearch.less')
+                                                    : t('globalSearch.more', { count: related.length - 3 })}
+                                            </Button>
+                                        )}
+                                    </section>
+                                ),
+                        )
                     )}
                 </div>
 
-                {/* Quiet keyboard legend footer on desktop */}
-                <div className="hidden items-center justify-between gap-3 border-t border-border/70 bg-text/[0.025] px-5 py-3 text-xs text-text-faint lg:flex">
+                <span aria-live="polite" className="sr-only">
+                    {selectedHit && t('globalSearch.openResult', { title: selectedHit.title })}
+                </span>
+                <div className="hidden shrink-0 items-center justify-between gap-3 border-t border-border/70 bg-text/[0.025] px-5 py-3 text-xs text-text-faint lg:flex">
                     <div className="flex items-center gap-3.5">
                         <Shortcut keys="↑↓" label={t('globalSearch.navigate')} />
                         <Shortcut keys="↵" label={t('globalSearch.open')} />
-                        <Shortcut keys="Esc" label={t('close')} />
+                        {onOpenHitInNewTab && selectedHit && (
+                            <Shortcut keys="Ctrl / ⌘ ↵" label={t('globalSearch.newTab')} />
+                        )}
                     </div>
                     {!short && orderedHits.length > 0 && (
                         <span className="tabular-nums">{t('showingCount', { shown: orderedHits.length })}</span>
@@ -559,13 +483,11 @@ function Shortcut({ keys, label }: { keys: string; label: string }) {
 }
 
 function FilterChip({
-    icon: Icon,
     label,
     count,
     pressed,
     onClick,
 }: {
-    icon?: LucideIcon;
     label: string;
     count: string;
     pressed: boolean;
@@ -576,16 +498,13 @@ function FilterChip({
             type="button"
             aria-pressed={pressed}
             className={cn(
-                'press inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none lg:min-h-7 lg:px-2.5',
-                pressed
-                    ? 'border-accent/40 bg-accent-soft text-accent'
-                    : 'border-border/60 text-text-muted hover:bg-muted hover:text-text',
+                'inline-flex min-h-11 shrink-0 items-center gap-1.5 border-b-2 px-0.5 text-xs font-medium focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring lg:min-h-12 lg:text-sm',
+                pressed ? 'border-accent text-accent' : 'border-transparent text-text-muted hover:text-text',
             )}
             onClick={onClick}
         >
-            {Icon && <Icon aria-hidden={true} className="size-3.5" strokeWidth={1.85} />}
             {label}
-            <span className="tabular-nums opacity-70">{count}</span>
+            <span className="text-xs tabular-nums opacity-80">{count}</span>
         </button>
     );
 }
@@ -593,8 +512,7 @@ function FilterChip({
 function HitRow({
     hit,
     query,
-    moduleName,
-    past = false,
+    past,
     index,
     selected,
     onSelect,
@@ -603,86 +521,130 @@ function HitRow({
 }: {
     hit: SearchHit;
     query: string;
-    /** Named on rows whose section heading does not already say the module. */
-    moduleName?: string;
-    /** A record opened before: quieter than a result of the current search (SEARCH-B28). */
-    past?: boolean;
+    past: boolean;
     index: number;
     selected: boolean;
     onSelect: () => void;
     onOpen: () => void;
     onNewTab?: () => void;
 }) {
-    const Icon = past ? History : moduleIcons[hit.module];
-
+    const t = useTranslations('common');
+    const matches = useMemo(() => searchMatches(query, hit.highlights), [query, hit.highlights]);
+    const type = resultType(t, hit.kind ?? hit.module);
     return (
-        <div role="presentation" className="relative" onMouseEnter={onSelect}>
+        <div
+            data-row-index={index}
+            data-active={selected ? '' : undefined}
+            onMouseEnter={onSelect}
+            onFocus={onSelect}
+            className={cn(
+                'spotlight-hit group flex items-center rounded-xl border border-transparent pe-1',
+                selected && 'border-accent/30 bg-accent-soft',
+            )}
+        >
             <Button
                 variant="ghost"
-                role="option"
-                data-row-index={index}
-                aria-selected={selected}
-                data-active={selected ? '' : undefined}
-                className={cn(
-                    // The end padding keeps the text clear of the Enter hint, selected or not, so rows never reflow.
-                    'spotlight-hit h-auto w-full justify-start gap-3 rounded-xl border-0 py-2 ps-3 pe-9 text-start font-normal transition-colors focus-visible:ring-0',
-                    selected && 'bg-muted/80 text-text',
-                )}
-                onClick={(event) => (onNewTab && (event.metaKey || event.ctrlKey) ? onNewTab() : onOpen())}
+                aria-current={selected}
+                aria-label={t('globalSearch.openResult', { title: hit.title })}
+                aria-description={[type.label, hit.subtitle, hit.excerpt].filter(Boolean).join(' · ')}
+                className="h-auto min-h-12 min-w-0 flex-1 shrink justify-start gap-3 ps-2 pe-1 py-3 text-start font-normal hover:bg-transparent focus-visible:ring-inset dark:hover:bg-transparent lg:ps-3 lg:pe-2"
+                onClick={(event) => {
+                    onSelect();
+                    if (onNewTab && (event.metaKey || event.ctrlKey)) onNewTab();
+                    else onOpen();
+                }}
                 onAuxClick={(event) => event.button === 1 && onNewTab?.()}
             >
-                <span
-                    className={cn(
-                        'inline-flex size-8 shrink-0 items-center justify-center rounded-xl transition-colors',
-                        selected ? 'bg-accent-soft text-accent' : 'bg-surface-raised/70 text-text-muted',
-                    )}
-                >
-                    {Icon && <Icon aria-hidden={true} className="size-4" strokeWidth={1.85} />}
-                </span>
-                {/* Each text is isolated in a <bdi>, so an English title in the Arabic interface reads
-                    left to right but still lines up with the row's start edge. */}
-                <span className="grid min-w-0 flex-1 gap-0.5 text-start">
+                {past && <History aria-hidden className="size-4 text-text-muted" />}
+                <span className="grid min-w-0 flex-1 grid-cols-1 gap-0.5">
                     <span
                         className={cn(
-                            'line-clamp-2 whitespace-normal break-words text-[0.9375rem] leading-snug transition-colors',
+                            'line-clamp-2 whitespace-normal break-words text-[0.9375rem] leading-snug',
                             past && !selected ? 'font-normal text-text-muted' : 'font-medium text-text',
                         )}
                     >
                         <bdi>
-                            <Matched text={hit.title} query={query} />
+                            <Matched text={hit.title} matches={matches} />
                         </bdi>
                     </span>
                     {hit.excerpt && (
-                        <span className="line-clamp-2 whitespace-normal text-xs leading-relaxed text-text-muted">
+                        <span className="line-clamp-2 whitespace-normal break-words text-[0.8125rem] leading-relaxed text-text-muted">
                             <bdi>
-                                <Matched text={hit.excerpt} query={query} />
+                                <Matched text={hit.excerpt} matches={matches} />
                             </bdi>
                         </span>
                     )}
-                    {(moduleName || hit.subtitle) && (
-                        <span className="flex min-w-0 items-center gap-1.5 text-xs font-light text-text-muted">
-                            {moduleName && (
-                                <span className="shrink-0 rounded-md border border-border/70 bg-surface-raised px-1.5 py-0.5 text-[0.6875rem] leading-none font-medium text-text">
-                                    {moduleName}
-                                </span>
-                            )}
-                            {hit.subtitle && (
-                                <span className="truncate">
-                                    <HitSubtitle text={hit.subtitle} />
-                                </span>
-                            )}
+                    {hit.subtitle && (
+                        <span className="truncate text-xs text-text-muted [&_mark]:bg-transparent! [&_mark]:px-0 [&_mark]:font-semibold">
+                            <HitSubtitle text={hit.subtitle} matches={matches} />
                         </span>
                     )}
                 </span>
+                <span
+                    className={cn(
+                        'shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium leading-4 rtl:text-meta',
+                        type.color,
+                    )}
+                >
+                    {type.label}
+                </span>
             </Button>
-            {selected && (
-                <CornerDownLeft
-                    aria-hidden={true}
-                    className="pointer-events-none absolute end-3 top-1/2 size-3.5 -translate-y-1/2 text-text-muted rtl:-scale-x-100"
-                />
+            {onNewTab && (
+                <Button
+                    variant="ghost"
+                    size="icon"
+                    className={cn(
+                        'size-11 pointer-fine:size-9',
+                        selected
+                            ? 'text-accent'
+                            : 'pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:group-focus-within:opacity-100',
+                    )}
+                    aria-label={t('globalSearch.newTabResult', { title: hit.title })}
+                    title={t('globalSearch.newTab')}
+                    onClick={onNewTab}
+                >
+                    <ExternalLink aria-hidden />
+                </Button>
             )}
         </div>
     );
+}
+
+function resultType(t: ReturnType<typeof useTranslations<'common'>>, kind: string) {
+    switch (kind) {
+        case 'tasks':
+            return {
+                label: t('globalSearch.types.tasks'),
+                color: 'bg-sky-500/10 text-sky-900 dark:text-sky-200',
+            };
+        case 'notes':
+            return {
+                label: t('globalSearch.types.notes'),
+                color: 'bg-violet-500/10 text-violet-900 dark:text-violet-200',
+            };
+        case 'kpis':
+            return {
+                label: t('globalSearch.types.kpis'),
+                color: 'bg-emerald-500/10 text-emerald-900 dark:text-emerald-200',
+            };
+        case 'people':
+            return {
+                label: t('globalSearch.types.people'),
+                color: 'bg-rose-500/10 text-rose-900 dark:text-rose-200',
+            };
+        case 'committees':
+            return {
+                label: t('globalSearch.types.committees'),
+                color: 'bg-amber-500/10 text-amber-900 dark:text-amber-200',
+            };
+        case 'decisions':
+            return {
+                label: t('globalSearch.types.decisions'),
+                color: 'bg-indigo-500/10 text-indigo-900 dark:text-indigo-200',
+            };
+        default:
+            return { label: kind, color: 'bg-surface-raised text-text' };
+    }
 }
 
 function moduleLabel(t: ReturnType<typeof useTranslations<'common'>>, module: string) {
@@ -702,46 +664,88 @@ function moduleLabel(t: ReturnType<typeof useTranslations<'common'>>, module: st
     }
 }
 
-export function HitSubtitle({ text }: { text: string }) {
+function HitSubtitle({ text, matches }: MatchProps) {
     const date = usePlainDate();
-
-    return <bdi>{/^\d{4}-\d{2}-\d{2}$/u.test(text) ? date(text) : text}</bdi>;
+    return <bdi>{/^\d{4}-\d{2}-\d{2}$/u.test(text) ? date(text) : <Matched text={text} matches={matches} />}</bdi>;
 }
 
-// Marks every word that holds one of the typed terms. Whole words, so Arabic letter joining is
-// never broken mid-word.
-export function Matched({ text, query }: { text: string; query: string }) {
-    const typed = query.toLocaleLowerCase().split(/\s+/u).filter(Boolean);
+// Alias and vector hits have no word alignment. These groups only annotate visible
+// equivalents across scripts. They never add results or influence ordering.
+const equivalents = [
+    ['employee employees staff', 'موظف موظفين موظفون موظفة موظفات'],
+    ['training', 'تدريب'],
+    ['survey surveys', 'استبيان استبيانات'],
+    ['satisfaction', 'رضا'],
+    ['budget budgets', 'ميزانية ميزانيات'],
+    ['contract contracts', 'عقد عقود'],
+    ['renew renewal renewals', 'تجديد'],
+    ['committee committees', 'لجنة لجان'],
+    ['performance', 'اداء'],
+    ['indicator indicators kpi kpis', 'مؤشر مؤشرات'],
+    ['task tasks', 'مهمة مهام'],
+    ['note notes', 'ملاحظة ملاحظات'],
+    ['decision decisions', 'قرار قرارات'],
+    ['project projects', 'مشروع مشاريع'],
+    ['development', 'تطوير'],
+    ['maintenance', 'صيانة'],
+    ['facility facilities', 'مرفق مرافق'],
+] as const;
+
+const translations = new Map<string, string[]>();
+for (const [en, ar] of equivalents) {
+    const english = en.split(' ');
+    const arabic = ar.split(' ');
+    for (const word of english) translations.set(word, arabic);
+    for (const word of arabic) translations.set(word, english);
+}
+
+function normalizeWord(text: string) {
+    return text
+        .normalize('NFKC')
+        .toLowerCase()
+        .replace(/\u0640|[\u064b-\u065f]|[\u066a-\u0670]/gu, '')
+        .replace(/[أإآٱ]/gu, 'ا')
+        .replace(/ى/gu, 'ي')
+        .replace(/[٠-٩۰-۹]/gu, (digit) => String(digit.charCodeAt(0) & 15));
+}
+
+function withoutArticle(word: string) {
+    return word.replace(/^(?:[وف]?[بك]?ال|[وف]?لل)(?=\p{Script=Arabic}{3})/u, '');
+}
+
+function searchMatches(query: string, highlights: string[] = []) {
+    const normalized = normalizeWord(query);
+    const typed = normalized.split(/\s+/u).filter(Boolean);
     const longer = typed.filter((term) => term.length > 1);
-    const terms = longer.length > 0 ? longer : typed;
-    const lower = text.toLocaleLowerCase();
-    const ranges: [number, number][] = [];
-
-    for (const term of terms) {
-        for (let at = lower.indexOf(term); at >= 0; at = lower.indexOf(term, at + term.length)) {
-            const start = text.slice(0, at).search(/\S*$/u);
-            const end = at + term.length + text.slice(at + term.length).search(/\s|$/u);
-            ranges.push([start, end]);
-        }
+    const literal = longer.length ? longer : typed;
+    const translated = new Set<string>();
+    for (const word of normalized.match(/[\p{L}\p{N}]+/gu) ?? []) {
+        for (const term of translations.get(withoutArticle(word)) ?? []) translated.add(term);
     }
+    const visible = new Set(highlights);
+    return (text: string) => {
+        const word = normalizeWord(text);
+        return (
+            literal.some((term) => word.includes(term)) ||
+            !!word.match(/[\p{L}\p{N}]+/gu)?.some((part) => visible.has(part) || translated.has(withoutArticle(part)))
+        );
+    };
+}
 
-    const parts: ReactNode[] = [];
-    let cursor = 0;
-    for (const [start, end] of ranges.sort((a, b) => a[0] - b[0])) {
-        // Two terms inside one word mark it once.
-        if (start < cursor) continue;
-        parts.push(
-            text.slice(cursor, start),
+type MatchProps = { text: string; matches: (word: string) => boolean };
+
+// Compare normalized forms, but render the original whole words to preserve Arabic joining.
+function Matched({ text, matches }: MatchProps) {
+    return text.split(/(\s+)/u).map((word, index) =>
+        index % 2 === 0 && word && matches(word) ? (
             <mark
-                key={start}
+                key={index}
                 className="rounded-[0.3em] bg-accent/20 box-decoration-clone px-[0.2em] font-semibold text-accent"
             >
-                {text.slice(start, end)}
-            </mark>,
-        );
-        cursor = end;
-    }
-    parts.push(text.slice(cursor));
-
-    return <>{parts}</>;
+                {word}
+            </mark>
+        ) : (
+            word
+        ),
+    );
 }
