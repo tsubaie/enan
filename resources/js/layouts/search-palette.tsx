@@ -1,7 +1,13 @@
 import { router } from '@inertiajs/react';
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import { MIN_SEARCH_LENGTH, SearchPalette, type SearchHit, type SearchScope } from '@/components/SearchPalette';
+import {
+    MIN_SEARCH_LENGTH,
+    searchLength,
+    SearchPalette,
+    type SearchHit,
+    type SearchScope,
+} from '@/components/SearchPalette';
 import { useBreakpoint } from '@/entity/adapter/useBreakpoint';
 
 type SearchApi = {
@@ -59,8 +65,24 @@ function isValidHit(value: unknown): value is SearchHit {
         (candidate.subtitle === null || typeof candidate.subtitle === 'string') &&
         typeof candidate.href === 'string' &&
         candidate.href.startsWith('/') &&
+        !candidate.href.startsWith('//') &&
+        !candidate.href.includes('\\') &&
+        (candidate.excerpt === undefined || typeof candidate.excerpt === 'string') &&
+        (candidate.related === undefined || typeof candidate.related === 'boolean') &&
         (candidate.rank === 0 || candidate.rank === 1)
     );
+}
+
+function parseResponse(data: ResponseState): ResponseState {
+    if (
+        !Array.isArray(data.hits) ||
+        !data.hits.every(isValidHit) ||
+        !Array.isArray(data.unavailable) ||
+        !data.unavailable.every((module) => typeof module === 'string')
+    ) {
+        throw new Error();
+    }
+    return data;
 }
 
 function readRecent(userKey: string | null): SearchHit[] {
@@ -185,41 +207,62 @@ export function SearchPaletteProvider({
     // Both passes cancel cleanly via AbortController on any new keystroke or close.
     useEffect(() => {
         if (!open || !enabled) {
-            return;
-        }
-
-        const trimmed = query.trim();
-        if (trimmed.length < MIN_SEARCH_LENGTH) {
             setResponse(EMPTY);
             setPending(false);
             return;
         }
 
-        const shouldEnhance = semanticEnabled && trimmed.length >= MIN_SEMANTIC_LENGTH;
+        const trimmed = query.trim();
+        const length = searchLength(trimmed);
+        if (length < MIN_SEARCH_LENGTH) {
+            setResponse(EMPTY);
+            setPending(false);
+            return;
+        }
+
+        const identifier = /\d/u.test(trimmed) && !/\s/u.test(trimmed);
+        const shouldEnhance = semanticEnabled && length >= MIN_SEMANTIC_LENGTH && !identifier;
         const lexicalController = new AbortController();
         const semanticController = new AbortController();
+        const timeout = setTimeout(() => {
+            lexicalController.abort();
+            semanticController.abort();
+            setPending(false);
+        }, 10000);
         let lexicalDone = false;
         let semanticDone = !shouldEnhance;
         let semanticArrived = false;
-        const updatePending = () => setPending(!(lexicalDone && semanticDone));
+        const updatePending = () => {
+            if (lexicalDone && semanticDone) clearTimeout(timeout);
+            setPending(!(lexicalDone && semanticDone));
+        };
 
         setResponse(EMPTY);
         setPending(true);
+
+        const checkResponse = (res: Response) => {
+            if ([401, 403, 404].includes(res.status)) {
+                lexicalController.abort();
+                semanticController.abort();
+                clearTimeout(timeout);
+                setResponse(EMPTY);
+                setPending(false);
+            }
+            return res.ok ? (res.json() as Promise<ResponseState>) : Promise.reject(new Error());
+        };
 
         const lexicalTimer = setTimeout(() => {
             fetch(`/search?q=${encodeURIComponent(trimmed)}&mode=keyword`, {
                 headers: { Accept: 'application/json' },
                 signal: lexicalController.signal,
             })
-                .then((res) => (res.ok ? (res.json() as Promise<ResponseState>) : Promise.reject(new Error())))
+                .then(checkResponse)
+                .then(parseResponse)
                 .then((data) => {
                     // Never overwrite a hybrid semantic response that already arrived.
                     if (lexicalController.signal.aborted) return;
                     if (!semanticArrived) {
-                        setResponse({
-                            hits: Array.isArray(data.hits) ? data.hits : [],
-                            unavailable: Array.isArray(data.unavailable) ? data.unavailable : [],
-                        });
+                        setResponse(data);
                     }
                     lexicalDone = true;
                     updatePending();
@@ -243,14 +286,12 @@ export function SearchPaletteProvider({
                       headers: { Accept: 'application/json' },
                       signal: semanticController.signal,
                   })
-                      .then((res) => (res.ok ? (res.json() as Promise<ResponseState>) : Promise.reject(new Error())))
+                      .then(checkResponse)
+                      .then(parseResponse)
                       .then((data) => {
                           if (semanticController.signal.aborted) return;
                           semanticArrived = true;
-                          setResponse({
-                              hits: Array.isArray(data.hits) ? data.hits : [],
-                              unavailable: Array.isArray(data.unavailable) ? data.unavailable : [],
-                          });
+                          setResponse(data);
                           semanticDone = true;
                           updatePending();
                       })
@@ -267,6 +308,7 @@ export function SearchPaletteProvider({
             : null;
 
         return () => {
+            clearTimeout(timeout);
             clearTimeout(lexicalTimer);
             if (semanticTimer !== null) {
                 clearTimeout(semanticTimer);
@@ -274,7 +316,7 @@ export function SearchPaletteProvider({
             lexicalController.abort();
             semanticController.abort();
         };
-    }, [open, enabled, semanticEnabled, query]);
+    }, [open, enabled, semanticEnabled, query, userKey]);
 
     const openHit = useCallback(
         (hit: SearchHit) => {

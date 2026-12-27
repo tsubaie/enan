@@ -1,3 +1,4 @@
+import { router } from '@inertiajs/react';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
@@ -127,6 +128,52 @@ describe('SearchPaletteProvider', () => {
             expect(history).toContain('Semantic meaning hit');
             expect(history).not.toContain('Private excerpt');
             localStorage.removeItem('enan.search.recent.search-test');
+        } finally {
+            vi.unstubAllGlobals();
+            vi.useRealTimers();
+        }
+    });
+
+    it('SEARCH-B24 U01 U02 U03 U06 keeps selection and ignores stale and malformed responses', async () => {
+        vi.useFakeTimers();
+        const replies: ((value: unknown) => void)[] = [];
+        const fetchMock = vi.fn(() => new Promise((resolve) => replies.push(resolve)));
+        vi.stubGlobal('fetch', fetchMock);
+        const respond = (index: number, hits: unknown) =>
+            act(async () => {
+                replies[index]?.({ ok: true, json: async () => ({ hits, unavailable: [] }) });
+            });
+        const hit = { id: 'one', module: 'tasks', title: 'Review', subtitle: null, href: '/tasks?panel=one', rank: 1 };
+        try {
+            renderWithMessages(
+                <SearchPaletteProvider enabled semanticEnabled>
+                    <Launcher />
+                </SearchPaletteProvider>,
+            );
+            fireEvent.click(screen.getByText('Open search'));
+            const input = screen.getByRole('searchbox');
+            fireEvent.change(input, { target: { value: 'bu' } });
+            await act(async () => vi.advanceTimersByTimeAsync(100));
+            fireEvent.change(input, { target: { value: 'budget' } });
+            await act(async () => vi.advanceTimersByTimeAsync(199));
+            expect(fetchMock).not.toHaveBeenCalled();
+            await act(async () => vi.advanceTimersByTimeAsync(1));
+            await respond(0, [hit]);
+            await act(async () => vi.advanceTimersByTimeAsync(300));
+            await respond(1, [{ ...hit, id: 'two', title: 'New first' }, hit]);
+            expect(screen.getByText('Review').closest('[role=option]')?.getAttribute('aria-selected')).toBe('true');
+            fireEvent.change(input, { target: { value: 'center' } });
+            await act(async () => vi.advanceTimersByTimeAsync(500));
+            await respond(3, [hit]);
+            await respond(2, [{ ...hit, title: 'Late' }]);
+            expect(screen.queryByText('Late')).toBeNull();
+            fireEvent.change(input, { target: { value: 'contract' } });
+            await act(async () => vi.advanceTimersByTimeAsync(500));
+            await respond(4, [hit]);
+            await respond(5, [{ id: 'invalid' }]);
+            fireEvent.keyDown(input, { key: 'Enter' });
+            expect(router.visit).toHaveBeenCalledTimes(1);
+            expect(router.visit).toHaveBeenCalledWith(hit.href);
         } finally {
             vi.unstubAllGlobals();
             vi.useRealTimers();

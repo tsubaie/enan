@@ -71,13 +71,13 @@ describe('SearchPalette', () => {
         expect(screen.getByText('Type at least two characters to search.')).toBeTruthy();
     });
 
-    it('SEARCH-B03, B04: groups hits by module, formats date subtitles, and names unavailable modules', () => {
+    it('SEARCH-B03, B04: preserves ranked order, formats date subtitles, and names unavailable modules', () => {
         renderWithMessages(
             <SearchPalette
                 open={true}
                 query="budget"
                 pending={false}
-                hits={[taskHit, noteHit]}
+                hits={[taskHit, noteHit, { ...taskHit, id: 'third', title: 'Third result' }]}
                 unavailable={['kpis']}
                 scope={null}
                 onOpenChange={() => {}}
@@ -88,9 +88,14 @@ describe('SearchPalette', () => {
         );
 
         expect(screen.getByRole('status').textContent).toContain('KPIs');
-        expect(screen.getByRole('heading', { name: 'Tasks' })).toBeTruthy();
+        expect(screen.getAllByRole('heading', { name: 'Tasks' })).toHaveLength(2);
+        expect(screen.getAllByRole('option').map((row) => row.textContent)).toEqual([
+            'Budget reviewFinance Committee',
+            'Q4 budget notesDec 6, 2026',
+            'Third resultFinance Committee',
+        ]);
         expect(screen.getByRole('heading', { name: 'Notes' })).toBeTruthy();
-        expect(screen.getByText('Finance Committee')).toBeTruthy();
+        expect(screen.getAllByText('Finance Committee')).toHaveLength(2);
         expect(screen.getByText('Dec 6, 2026')).toBeTruthy();
     });
 
@@ -103,7 +108,7 @@ describe('SearchPalette', () => {
                 open={true}
                 query="budget"
                 pending={false}
-                hits={[taskHit, noteHit]}
+                hits={[taskHit, noteHit, { ...taskHit, id: 'third', title: 'Third result' }]}
                 unavailable={[]}
                 scope={{ label: 'Tasks', search: () => {} }}
                 onOpenChange={() => {}}
