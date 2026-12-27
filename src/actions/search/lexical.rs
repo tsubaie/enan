@@ -1,0 +1,101 @@
+use laravel::db::{self, Condition, Order};
+
+use super::{Hit, normalize};
+
+// Expression indexes and pg_trgm operators require PostgreSQL-specific expressions...
+pub(super) fn matches(phrase: &str, fuzzy: bool) -> Condition {
+    if fuzzy {
+        return db::any(phrase.as_bytes().windows(3).filter_map(|gram| {
+            std::str::from_utf8(gram)
+                .ok()
+                .map(|word| db::col("search_text").contains(word))
+        }));
+    }
+    let literal = db::col("search_text").contains(phrase);
+    if !phrase.chars().all(|c| c.is_alphanumeric() || c.is_whitespace()) {
+        return literal;
+    }
+    literal | db::raw!("enan_document_v1(search_text) @@ plainto_tsquery('simple', enan_terms_v1({phrase}))")
+}
+
+pub(super) fn order(phrase: &str, fuzzy: bool) -> Order {
+    if fuzzy {
+        return db::raw!("word_similarity({phrase}, search_text)").desc();
+    }
+    db::raw!(
+        "CASE WHEN split_part(search_text, chr(10), 1) = {phrase} THEN 3
+        WHEN starts_with(search_text, {phrase}) THEN 2
+        ELSE ts_rank(enan_document_v1(search_text), plainto_tsquery('simple', enan_terms_v1({phrase}))) END"
+    )
+    .desc()
+}
+
+pub(super) fn typo_candidate(phrase: &str) -> bool {
+    (5..=32).contains(&phrase.len()) && phrase.bytes().all(|byte| byte.is_ascii_alphabetic())
+}
+
+fn one_edit(a: &str, b: &str) -> bool {
+    if a.len().abs_diff(b.len()) > 1 || !b.is_ascii() {
+        return false;
+    }
+    let common = a.bytes().zip(b.bytes()).take_while(|(x, y)| x == y).count();
+    let (a, b) = (&a.as_bytes()[common..], &b.as_bytes()[common..]);
+    match a.len().cmp(&b.len()) {
+        std::cmp::Ordering::Greater => &a[1..] == b,
+        std::cmp::Ordering::Less => a == &b[1..],
+        std::cmp::Ordering::Equal => {
+            a.is_empty() || a[1..] == b[1..] || (a.len() >= 2 && a[0] == b[1] && a[1] == b[0] && a[2..] == b[2..])
+        }
+    }
+}
+
+pub(super) fn words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+}
+
+pub(super) fn all_terms(text: &str, phrase: &str) -> bool {
+    phrase
+        .split_whitespace()
+        .all(|term| words(text).any(|word| word == term))
+}
+
+pub(super) fn grade(hit: &mut Hit, phrase: &str, original: &str, text: &str, metadata: &str, fuzzy: bool) {
+    let title = normalize(&hit.title);
+    let raw = original.trim().to_lowercase();
+    let code = hit.module == "committees"
+        && text.split_once('\n').is_some_and(|(first, _)| first == phrase)
+        && title.starts_with(phrase)
+        && title != phrase;
+    hit.relevance = if fuzzy {
+        if words(&title).any(|word| one_edit(phrase, word)) {
+            2
+        } else if words(text).any(|word| one_edit(phrase, word)) {
+            1
+        } else {
+            0
+        }
+    } else if code {
+        12
+    } else if hit.title.to_lowercase() == raw {
+        11
+    } else if title == phrase {
+        10
+    } else if title.starts_with(phrase) {
+        9
+    } else if title.contains(phrase) {
+        8
+    } else if all_terms(&title, phrase) {
+        7
+    } else if metadata.contains(phrase) || all_terms(metadata, phrase) {
+        6
+    } else if text.contains(phrase) {
+        5
+    } else if all_terms(text, phrase) {
+        4
+    } else if hit.excerpt.is_some() {
+        3
+    } else {
+        2
+    };
+}

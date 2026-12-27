@@ -1,4 +1,5 @@
 mod evaluation;
+mod lexical;
 
 use app::actions::ai_settings::{self, ConnectInput, SemanticSearchAction};
 use app::actions::search::{Hit, fuse_module_hits, merge_hits};
@@ -131,9 +132,7 @@ async fn search_b02_short_query_returns_empty(app: Application) -> laravel::Resu
 }
 
 #[laravel::test]
-async fn search_b03_prefix_matches_come_first_and_modules_interleave_round_robin(
-    app: Application,
-) -> laravel::Result<()> {
+async fn search_b03_prefix_matches_come_first_globally(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
     let substring = Task::factory().titled("Review roadmap").create().await?;
     let prefix = Task::factory().titled("Roadmap for 2027").create().await?;
@@ -152,7 +151,7 @@ async fn search_b03_prefix_matches_come_first_and_modules_interleave_round_robin
     assert_eq!(hits[1]["id"], json!(substring.id));
     assert_eq!(hits[1]["rank"], json!(1));
 
-    // Direct unit check on `merge_hits`: round-robin interleaving, rank ordering, and total cap.
+    // Direct unit check on `merge_hits`: global rank ordering, and total cap.
     let hit = |module: &'static str, title: &str, rank: u8| Hit {
         module,
         id: laravel::str::uuid7(),
@@ -162,6 +161,7 @@ async fn search_b03_prefix_matches_come_first_and_modules_interleave_round_robin
         related: false,
         href: format!("/{module}"),
         rank,
+        relevance: 0,
     };
     let merged = merge_hits(
         vec![
@@ -174,7 +174,7 @@ async fn search_b03_prefix_matches_come_first_and_modules_interleave_round_robin
     let order: Vec<(&str, &str)> = merged.iter().map(|h| (h.module, h.title.as_str())).collect();
     assert_eq!(
         order,
-        vec![("tasks", "pre"), ("notes", "n1"), ("tasks", "sub"), ("notes", "n2")]
+        vec![("tasks", "pre"), ("notes", "n1"), ("tasks", "sub"), ("tasks", "t3")]
     );
 
     Ok(())
@@ -605,6 +605,7 @@ async fn search_b14_hybrid_semantic_search_finds_meaning_matches_pins_prefix_hit
         related: false,
         href: "/tasks".to_owned(),
         rank,
+        relevance: 0,
     };
     let id_prefix = laravel::str::uuid7();
     let id_both = laravel::str::uuid7();
@@ -794,9 +795,7 @@ async fn search_b14_semantic_search_enforces_visibility_trash_access_budget_and_
 }
 
 #[laravel::test]
-async fn search_b16_one_module_cannot_crowd_out_an_eligible_note_with_higher_scoring_tasks(
-    app: Application,
-) -> laravel::Result<()> {
+async fn search_b16_global_similarity_and_title_deduplication(app: Application) -> laravel::Result<()> {
     let admin = User::factory().admin().create().await?;
     let profile = enable_semantic_search(&admin).await?;
     let hash = "c".repeat(64);
@@ -858,10 +857,10 @@ async fn search_b16_one_module_cannot_crowd_out_an_eligible_note_with_higher_sco
             .json();
         let hits = result["hits"].as_array().unwrap();
         assert_eq!(hits.len(), 5);
-        assert_eq!(hits[1]["id"], json!(note.id));
+        assert!(!hits.iter().any(|hit| hit["id"] == json!(note.id)));
         assert_eq!(hits.iter().filter(|hit| hit["title"] == "Prepare slides").count(), 1);
         assert!(hits.iter().any(|hit| hit["title"] == "Follow up"));
-        assert!(!hits.iter().any(|hit| hit["title"] == "Fifth distinct task"));
+        assert!(hits.iter().any(|hit| hit["title"] == "Fifth distinct task"));
     }
     Ok(())
 }
@@ -1021,7 +1020,7 @@ async fn search_b17_arabic_expansion_respects_visibility_and_can_return_no_resul
     let _vectors = ai::fake_embeddings().reply([basis_vec(0)]).reply([basis_vec(0)]);
     let fake = ai::fake()
         .reply::<ai::AnonymousAgent>(r#"["training"]"#)
-        .reply::<ai::AnonymousAgent>("[0,0]")
+        .reply::<ai::AnonymousAgent>("[0]")
         .reply::<ai::AnonymousAgent>("[]")
         .reply::<ai::AnonymousAgent>("[]")
         .prevent_stray_prompts();
@@ -1048,9 +1047,7 @@ async fn search_b17_arabic_expansion_respects_visibility_and_can_return_no_resul
 }
 
 #[laravel::test]
-async fn search_b21_an_eligible_cross_language_hit_survives_a_crowded_shortlist(
-    app: Application,
-) -> laravel::Result<()> {
+async fn search_b21_a_weak_cross_language_hit_cannot_displace_stronger_hits(app: Application) -> laravel::Result<()> {
     let admin = User::factory().admin().create().await?;
     let profile = enable_semantic_search(&admin).await?;
     for (title, score) in [
@@ -1088,7 +1085,8 @@ async fn search_b21_an_eligible_cross_language_hit_survives_a_crowded_shortlist(
     let hits = body["hits"].as_array().unwrap();
     assert_eq!(hits.len(), 5);
     assert_eq!(hits[0]["title"], "خطة سنوية");
-    assert!(hits.iter().take(3).any(|hit| hit["title"] == "Staff training"));
+    assert!(!hits.iter().any(|hit| hit["title"] == "Staff training"));
+    assert!(hits.iter().any(|hit| hit["title"] == "التطوير"));
     assert!(!hits.iter().any(|hit| hit["title"] == "Other suggestion"));
     text.assert_nothing_prompted();
     Ok(())

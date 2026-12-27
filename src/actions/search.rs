@@ -1,3 +1,4 @@
+mod lexical;
 mod refine;
 
 use std::collections::{HashMap, HashSet};
@@ -77,6 +78,8 @@ pub struct Hit {
     pub href: String,
     /// `0` when the normalized title/name starts with the query, `1` for a match anywhere else.
     pub rank: u8,
+    #[serde(skip)]
+    pub relevance: u8,
 }
 
 #[derive(Debug, Default, PartialEq, Eq, Serialize)]
@@ -134,6 +137,7 @@ struct SemanticHit {
 /// Per-module candidate pools returned before global relative-distance filtering and RRF fusion.
 #[derive(Debug, Default)]
 struct ModuleCandidates {
+    kind: &'static str,
     lexical: Vec<Hit>,
     semantic: Vec<SemanticHit>,
 }
@@ -172,73 +176,40 @@ pub fn duplicate_min_similarity_for(provider: AiProviderKind, model: &str) -> f6
     }
 }
 
-// Mixed-script phrases and identifiers have no single source language.
-fn arabic_script(text: &str) -> Option<bool> {
-    let arabic = text.chars().any(|c| ('ء'..='ي').contains(&c) && c.is_alphabetic());
-    let latin = text.chars().any(|c| c.is_ascii_alphabetic());
-    (arabic != latin).then_some(arabic)
-}
-
-/// SEARCH-B15, B21: reserve one cross-script candidate before a single language fills the shortlist.
-fn select_semantic_hits(groups: &mut [(usize, ModuleCandidates)], max_distance: f64, phrase: &str) -> Option<Uuid> {
+fn select_semantic_hits(groups: &mut [(usize, ModuleCandidates)], max_distance: f64) {
     let best = groups
         .iter()
-        .flat_map(|(_, candidates)| &candidates.semantic)
+        .flat_map(|(_, group)| &group.semantic)
         .map(|item| item.distance)
         .fold(max_distance, f64::min);
     let cutoff = (best + SEMANTIC_RELATIVE_BAND).min(max_distance - SEMANTIC_ONLY_MARGIN);
-    let other_script = arabic_script(phrase).map(|arabic| !arabic);
     let mut suggestions = Vec::new();
-    for (module, candidates) in groups.iter() {
-        for item in &candidates.semantic {
-            if item.distance <= best + SEMANTIC_RELATIVE_BAND
-                && !candidates.lexical.iter().any(|hit| hit.id == item.hit.id)
-            {
-                suggestions.push((*module, item));
+    for (_, group) in groups.iter_mut() {
+        group.semantic.retain_mut(|item| {
+            item.hit.related = !group.lexical.iter().any(|hit| hit.id == item.hit.id);
+            if item.hit.related && item.distance <= cutoff {
+                suggestions.push((item.distance, item.hit.clone()));
             }
-        }
-    }
-
-    // SEARCH-B16: a dense cluster in one module can otherwise consume the entire shortlist.
-    suggestions.sort_by(|(_, a), (_, b)| a.distance.total_cmp(&b.distance));
-    let bilingual = other_script.and_then(|script| {
-        suggestions
-            .iter()
-            .find(|(_, item)| best <= cutoff && arabic_script(&item.hit.title) == Some(script))
-            .map(|(_, item)| item.hit.id)
-    });
-    let mut seen = HashSet::new();
-    let mut represented = HashSet::new();
-    let mut ids = Vec::new();
-    let mut remaining = Vec::new();
-    for (module, item) in suggestions {
-        if item.distance > cutoff && Some(item.hit.id) != bilingual {
-            continue;
-        }
-        if !seen.insert((module, item.hit.title.as_str(), item.distance.to_bits())) {
-            continue;
-        }
-        let key = (module, item.hit.id);
-        if represented.insert(module) {
-            ids.push(key);
-        } else {
-            remaining.push(key);
-        }
-    }
-    ids.extend(remaining);
-    if let Some(index) = ids.iter().position(|(_, id)| Some(*id) == bilingual) {
-        ids[..=index].rotate_right(1);
-    }
-    ids.truncate(SEMANTIC_ONLY_LIMIT);
-
-    for (module, candidates) in groups {
-        candidates.semantic.retain(|item| {
-            ids.contains(&(*module, item.hit.id))
-                || (item.distance <= best + SEMANTIC_RELATIVE_BAND
-                    && candidates.lexical.iter().any(|hit| hit.id == item.hit.id))
+            !item.hit.related && item.distance <= best + SEMANTIC_RELATIVE_BAND
         });
     }
-    bilingual
+    suggestions.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.id.cmp(&b.1.id)));
+    let mut seen = HashSet::new();
+    let mut counts = HashMap::new();
+    for (distance, hit) in suggestions {
+        if !seen.insert((hit.module, hit.title.clone(), distance.to_bits())) {
+            continue;
+        }
+        let Some((_, group)) = groups.iter_mut().find(|(_, group)| group.kind == hit.module) else {
+            continue;
+        };
+        let count = counts.entry(hit.module).or_insert(group.lexical.len());
+        if *count >= PER_MODULE_LIMIT as usize {
+            continue;
+        }
+        *count += 1;
+        group.semantic.push(SemanticHit { hit, distance });
+    }
 }
 
 /// SEARCH-B01..B06, SEARCH-B14: workspace-wide hybrid search across all five modules.
@@ -254,26 +225,33 @@ pub async fn search_with_mode(
     mode: SearchMode,
 ) -> laravel::Result<SearchResult> {
     let normalized = normalize(query);
-    let phrase = normalized.trim();
+    let cleaned = normalized.split_whitespace().collect::<Vec<_>>().join(" ");
+    let phrase = cleaned.as_str();
 
     if phrase.chars().count() < MIN_QUERY_LENGTH || limit == 0 {
         return Ok(SearchResult::default());
     }
 
-    let viewer = user.viewer_scope().await?;
-    let query_embedding = if mode != SearchMode::Keyword && phrase.chars().count() >= MIN_SEMANTIC_QUERY_LENGTH {
-        // Normalize case and Arabic diacritics before caching so equivalent queries share the 24h cache.
-        match embed_search_query(user, phrase).await {
-            Ok(embedded) => embedded,
-            Err(_) => {
-                // SEARCH-B14: never fail GET /search or mark modules unavailable on semantic setup error.
-                tracing::warn!("Semantic query embedding failed; falling back to lexical search");
-                None
-            }
-        }
-    } else {
-        None
+    let Some(current) = User::find(user.id).await?.filter(|current| current.is_active) else {
+        return Ok(SearchResult::default());
     };
+    let user = &current;
+    let viewer = current.live_viewer_scope().await?;
+    let identifier = phrase.chars().any(|c| c.is_ascii_digit()) && !phrase.contains(char::is_whitespace);
+    let query_embedding =
+        if !identifier && mode != SearchMode::Keyword && phrase.chars().count() >= MIN_SEMANTIC_QUERY_LENGTH {
+            // Normalize case and Arabic diacritics before caching so equivalent queries share the 24h cache.
+            match embed_search_query(user, phrase).await {
+                Ok(embedded) => embedded,
+                Err(_) => {
+                    // SEARCH-B14: never fail GET /search or mark modules unavailable on semantic setup error.
+                    tracing::warn!("Semantic query embedding failed; falling back to lexical search");
+                    None
+                }
+            }
+        } else {
+            None
+        };
 
     if mode == SearchMode::Semantic && query_embedding.is_none() {
         return Ok(SearchResult::default());
@@ -293,18 +271,60 @@ pub async fn search_with_mode(
         max_distance: 2.0,
         ..query.clone()
     });
-    let (mut ready, unavailable) =
-        collect_candidates(user, viewer, phrase, run_lexical, broad.as_ref().or(semantic)).await;
+    let (mut ready, unavailable) = collect_candidates(
+        user,
+        viewer,
+        phrase,
+        query,
+        run_lexical,
+        broad.as_ref().or(semantic),
+        false,
+    )
+    .await;
+    if run_lexical && lexical::typo_candidate(phrase) && ready.iter().all(|(_, group)| group.lexical.is_empty()) {
+        let (fallback, _) = collect_candidates(user, viewer, phrase, query, true, None, true).await;
+        for (index, candidates) in &mut ready {
+            if let Some((_, group)) = fallback.iter().find(|(i, _)| i == index) {
+                candidates.lexical = group.lexical.clone();
+            }
+        }
+    }
     if let Some(plan) = refinement {
         let mut expanded = Vec::new();
         for term in &plan.terms {
-            let (translated, _) = collect_candidates(user, viewer, term, true, None).await;
+            let (translated, _) = collect_candidates(user, viewer, term, term, true, None, false).await;
             expanded.extend(merge_hits(
                 translated.into_iter().map(|(_, group)| group.lexical).collect(),
                 9,
             ));
         }
-        if let Ok(Some(related)) = plan.rank(user, phrase, &ready, expanded).await {
+        if let Ok(Some(mut related)) = plan.rank(user, phrase, &ready, expanded).await {
+            let Some(current) = User::find(user.id).await?.filter(|u| u.is_active) else {
+                return Ok(SearchResult::default());
+            };
+            let scope = current.live_viewer_scope().await?;
+            let (fresh, unavailable) =
+                collect_candidates(&current, scope, phrase, query, true, broad.as_ref(), false).await;
+            let mut valid = Vec::new();
+            for term in &plan.terms {
+                let (translated, _) = collect_candidates(&current, scope, term, term, true, None, false).await;
+                valid.extend(translated.into_iter().flat_map(|(_, group)| group.lexical));
+            }
+            valid.extend(
+                fresh
+                    .iter()
+                    .flat_map(|(_, group)| group.semantic.iter().map(|item| item.hit.clone())),
+            );
+            related.retain(|hit| {
+                valid.iter().any(|candidate| {
+                    candidate.id == hit.id
+                        && candidate.module == hit.module
+                        && candidate.title == hit.title
+                        && candidate.excerpt == hit.excerpt
+                        && candidate.subtitle == hit.subtitle
+                })
+            });
+            let ready = fresh;
             let mut hits = merge_hits(
                 ready
                     .into_iter()
@@ -313,7 +333,9 @@ pub async fn search_with_mode(
                 limit.min(DEFAULT_LIMIT),
             );
             for hit in related {
-                if hits.len() >= limit.min(DEFAULT_LIMIT) {
+                if hits.len() >= limit.min(DEFAULT_LIMIT)
+                    || hits.iter().filter(|h| h.related).count() >= SEMANTIC_ONLY_LIMIT
+                {
                     break;
                 }
                 if hits.iter().filter(|existing| existing.module == hit.module).count() < PER_MODULE_LIMIT as usize {
@@ -324,76 +346,20 @@ pub async fn search_with_mode(
         }
     }
 
-    let bilingual = if let Some(query) = semantic {
-        for (_, group) in &mut ready {
-            group.semantic.retain(|item| item.distance <= query.max_distance);
-            for item in &mut group.semantic {
-                item.hit.related = !group.lexical.iter().any(|hit| hit.id == item.hit.id);
-            }
-        }
-        select_semantic_hits(&mut ready, query.max_distance, phrase)
-    } else {
-        None
-    };
-
-    struct RankedModuleGroup {
-        order_idx: usize,
-        has_prefix: bool,
-        has_lexical: bool,
-        best_distance: f64,
-        hits: Vec<Hit>,
+    if let Some(query) = semantic {
+        select_semantic_hits(&mut ready, query.max_distance);
     }
-
-    let mut ranked_groups: Vec<RankedModuleGroup> = ready
-        .into_iter()
-        .filter_map(|(order_idx, candidates)| {
-            let has_prefix = candidates.lexical.iter().any(|h| h.rank == 0);
-            let has_lexical = !candidates.lexical.is_empty();
-            let best_distance = candidates
-                .semantic
-                .iter()
-                .map(|s| s.distance)
-                .min_by(f64::total_cmp)
-                .unwrap_or(f64::INFINITY);
-
-            let semantic_hits: Vec<Hit> = candidates.semantic.into_iter().map(|s| s.hit).collect();
-            let fused = fuse_module_hits(candidates.lexical, semantic_hits, PER_MODULE_LIMIT as usize);
-            if fused.is_empty() {
-                return None;
-            }
-
-            Some(RankedModuleGroup {
-                order_idx,
-                has_prefix,
-                has_lexical,
-                best_distance,
-                hits: fused,
-            })
-        })
-        .collect();
-
-    // Order modules by match strength when semantic hits are present so the module containing the
-    // strongest meaning match (e.g. KPIs for "customer satisfaction") surfaces first in `⌘K`,
-    // while pure lexical searches preserve their deterministic module order (SEARCH-B03).
-    if semantic.is_some() {
-        ranked_groups.sort_by(|a, b| {
-            b.has_prefix
-                .cmp(&a.has_prefix)
-                .then_with(|| b.has_lexical.cmp(&a.has_lexical))
-                .then_with(|| a.best_distance.total_cmp(&b.best_distance))
-                .then_with(|| a.order_idx.cmp(&b.order_idx))
-        });
+    let mut lexical = Vec::new();
+    let mut vectors = Vec::new();
+    for (_, group) in ready {
+        lexical.extend(group.lexical);
+        vectors.extend(group.semantic);
     }
-
-    let groups: Vec<Vec<Hit>> = ranked_groups.into_iter().map(|group| group.hits).collect();
-
-    let mut hits = merge_hits(groups, limit.min(DEFAULT_LIMIT));
-    if let Some(id) = bilingual
-        && let Some(index) = hits.iter().position(|hit| hit.related && hit.id == id)
-        && let Some((third, _)) = hits[..index].iter().enumerate().filter(|(_, hit)| hit.related).nth(2)
-    {
-        hits.swap(third, index);
-    }
+    lexical.sort_by_key(|hit| std::cmp::Reverse(hit.relevance));
+    vectors.sort_by(|a, b| a.distance.total_cmp(&b.distance).then_with(|| a.hit.id.cmp(&b.hit.id)));
+    let semantic = vectors.into_iter().map(|item| item.hit).collect();
+    let fused = fuse_module_hits(lexical, semantic, usize::MAX);
+    let hits = merge_hits(vec![fused], limit.min(DEFAULT_LIMIT));
     Ok(SearchResult { hits, unavailable })
 }
 
@@ -401,15 +367,17 @@ async fn collect_candidates(
     user: &User,
     viewer: Option<ViewerScope>,
     phrase: &str,
+    original: &str,
     run_lexical: bool,
     semantic: Option<&QueryEmbedding>,
+    fuzzy: bool,
 ) -> (Vec<(usize, ModuleCandidates)>, Vec<&'static str>) {
     let (tasks, notes, people, committees, kpis) = task::join!(
-        search_tasks(user, viewer, phrase, run_lexical, semantic),
-        search_notes(user, viewer, phrase, run_lexical, semantic),
-        search_people(user, phrase, run_lexical, semantic),
-        search_committees(user, viewer, phrase, run_lexical, semantic),
-        search_kpis(user, viewer, phrase, run_lexical, semantic),
+        search_tasks(user, viewer, phrase, original, run_lexical, semantic, fuzzy),
+        search_notes(user, viewer, phrase, original, run_lexical, semantic, fuzzy),
+        search_people(user, phrase, original, run_lexical, semantic, fuzzy),
+        search_committees(user, viewer, phrase, original, run_lexical, semantic, fuzzy),
+        search_kpis(user, viewer, phrase, original, run_lexical, semantic, fuzzy),
     );
 
     let results: [(&'static str, laravel::Result<ModuleCandidates>); 5] = [
@@ -425,7 +393,10 @@ async fn collect_candidates(
 
     for (order_idx, (module, result)) in results.into_iter().enumerate() {
         match result {
-            Ok(candidates) => ready.push((order_idx, candidates)),
+            Ok(mut candidates) => {
+                candidates.kind = module;
+                ready.push((order_idx, candidates));
+            }
             Err(_) => {
                 tracing::warn!(module, "global search provider failed");
                 unavailable.push(module);
@@ -633,7 +604,8 @@ pub async fn find_related_tasks(
     limit: u64,
 ) -> laravel::Result<Vec<RelatedTask>> {
     let normalized = normalize(query);
-    let phrase = normalized.trim();
+    let cleaned = normalized.split_whitespace().collect::<Vec<_>>().join(" ");
+    let phrase = cleaned.as_str();
     if phrase.chars().count() < MIN_SEMANTIC_QUERY_LENGTH || limit == 0 {
         return Ok(Vec::new());
     }
@@ -655,7 +627,8 @@ pub async fn find_related_tasks(
         .join(
             "task_embeddings",
             db::col("task_embeddings.task_id").eq(Task::id)
-                & db::col("task_embeddings.embedding_profile").eq(q.profile.as_str()),
+                & db::col("task_embeddings.embedding_profile").eq(q.profile.as_str())
+                & db::col("task_embeddings.source_revision").eq(Task::revision),
         )
         .select((db::col("tasks.id").alias("id"), distance.clone().alias("distance")))
         .filter(Task::live())
@@ -713,7 +686,8 @@ pub async fn find_related_notes(
     limit: u64,
 ) -> laravel::Result<Vec<RelatedNote>> {
     let normalized = normalize(query);
-    let phrase = normalized.trim();
+    let cleaned = normalized.split_whitespace().collect::<Vec<_>>().join(" ");
+    let phrase = cleaned.as_str();
     if phrase.chars().count() < MIN_SEMANTIC_QUERY_LENGTH || limit == 0 {
         return Ok(Vec::new());
     }
@@ -821,7 +795,8 @@ pub async fn find_related_decisions(
     limit: u64,
 ) -> laravel::Result<Vec<RelatedDecision>> {
     let normalized = normalize(query);
-    let phrase = normalized.trim();
+    let cleaned = normalized.split_whitespace().collect::<Vec<_>>().join(" ");
+    let phrase = cleaned.as_str();
     if phrase.chars().count() < MIN_SEMANTIC_QUERY_LENGTH || limit == 0 {
         return Ok(Vec::new());
     }
@@ -843,7 +818,8 @@ pub async fn find_related_decisions(
         .join(
             "committee_decision_embeddings",
             db::col("committee_decision_embeddings.committee_decision_id").eq(CommitteeDecision::id)
-                & db::col("committee_decision_embeddings.embedding_profile").eq(q.profile.as_str()),
+                & db::col("committee_decision_embeddings.embedding_profile").eq(q.profile.as_str())
+                & db::col("committee_decision_embeddings.source_revision").eq(CommitteeDecision::revision),
         )
         .join(
             "committees",
@@ -958,9 +934,10 @@ pub fn fuse_module_hits(lexical: Vec<Hit>, semantic: Vec<Hit>, cap: usize) -> Ve
 
     let mut entries: Vec<Entry> = by_id.into_values().collect();
     entries.sort_by(|a, b| {
-        a.hit
-            .rank
-            .cmp(&b.hit.rank)
+        b.hit
+            .relevance
+            .cmp(&a.hit.relevance)
+            .then_with(|| a.hit.rank.cmp(&b.hit.rank))
             .then_with(|| b.score.total_cmp(&a.score))
             .then_with(|| a.lexical_pos.cmp(&b.lexical_pos))
             .then_with(|| a.semantic_pos.cmp(&b.semantic_pos))
@@ -969,38 +946,27 @@ pub fn fuse_module_hits(lexical: Vec<Hit>, semantic: Vec<Hit>, cap: usize) -> Ve
     entries.into_iter().take(cap).map(|entry| entry.hit).collect()
 }
 
-/// SEARCH-B03: sorts each module's hits by prefix-first rank, then interleaves round-robin across
-/// modules so every matching module is represented without inventing a cross-module score.
+/// SEARCH-B03: apply display caps only after global ranking.
 pub fn merge_hits(groups: Vec<Vec<Hit>>, limit: usize) -> Vec<Hit> {
-    let queues: Vec<Vec<Hit>> = groups
-        .into_iter()
-        .filter(|group| !group.is_empty())
-        .map(|mut group| {
-            group.sort_by_key(|hit| hit.rank);
-            group
-        })
-        .collect();
-
-    let mut merged = Vec::with_capacity(limit.min(queues.iter().map(Vec::len).sum()));
-
-    for round in 0.. {
-        let before = merged.len();
-
-        for queue in &queues {
-            if let Some(hit) = queue.get(round) {
-                merged.push(hit.clone());
-                if merged.len() == limit {
-                    return merged;
-                }
-            }
+    let mut hits: Vec<_> = groups.into_iter().flatten().collect();
+    hits.sort_by_key(|hit| (std::cmp::Reverse(hit.relevance), hit.rank));
+    let mut counts = HashMap::new();
+    let mut seen = HashSet::new();
+    let mut related = 0;
+    hits.retain(|hit| {
+        let count = counts.entry(hit.module).or_insert(0);
+        if *count >= PER_MODULE_LIMIT
+            || !seen.insert((hit.module, hit.id))
+            || (hit.related && related >= SEMANTIC_ONLY_LIMIT)
+        {
+            return false;
         }
-
-        if merged.len() == before {
-            break;
-        }
-    }
-
-    merged
+        *count += 1;
+        related += usize::from(hit.related);
+        true
+    });
+    hits.truncate(limit);
+    hits
 }
 
 fn passage(content: Option<&str>, phrase: &str, include_context: bool) -> Option<String> {
@@ -1010,8 +976,20 @@ fn passage(content: Option<&str>, phrase: &str, include_context: bool) -> Option
         return None;
     }
     let normalized = normalize(text);
-    let position = normalized.find(phrase).map(|byte| normalized[..byte].chars().count());
-    if position.is_none() && !include_context {
+    let position = normalized
+        .find(phrase)
+        .or_else(|| {
+            text.split_inclusive('\n')
+                .scan(0, |offset, line| {
+                    let start = *offset;
+                    *offset += line.len();
+                    Some((start, normalize(line)))
+                })
+                .find(|(_, line)| lexical::all_terms(line, phrase))
+                .map(|(start, _)| start)
+        })
+        .map(|byte| text.get(..byte).unwrap_or_default().chars().count());
+    if position.is_none() && !include_context && !phrase.chars().any(|c| ('ء'..='ي').contains(&c)) {
         return None;
     }
     let start = position.unwrap_or_default().saturating_sub(35);
@@ -1041,6 +1019,7 @@ fn task_to_hit(task: Task, phrase: &str, semantic_context: bool) -> Hit {
         related: false,
         excerpt: passage(task.description.as_deref(), phrase, semantic_context),
         module: "tasks",
+        relevance: 0,
         rank: u8::from(!task.search_text.starts_with(phrase)),
         href: format!("/tasks?panel={panel}"),
         id: task.id,
@@ -1053,34 +1032,47 @@ async fn search_tasks(
     user: &User,
     viewer: Option<ViewerScope>,
     phrase: &str,
+    original: &str,
     run_lexical: bool,
     semantic: Option<&QueryEmbedding>,
+    fuzzy: bool,
 ) -> laravel::Result<ModuleCandidates> {
     if !user.can(TaskPolicy::view_any, ()).await? {
         return Ok(ModuleCandidates::default());
     }
 
-    let lexical_limit = if semantic.is_some() {
-        CANDIDATE_POOL_LIMIT
-    } else {
-        PER_MODULE_LIMIT
-    };
+    let lexical_limit = CANDIDATE_POOL_LIMIT;
 
     let lexical_fut = async {
         if !run_lexical {
             return Ok(Vec::new());
         }
         let rows = Task::query()
-            .filter(Task::live() & Task::search_text.contains(phrase))
+            .filter(Task::live() & lexical::matches(phrase, fuzzy))
             .filter(Task::directly_visible_to(viewer))
-            .with_where(Task::committee, Committee::live())
-            .order_by((!Task::search_text.starts_with(phrase)).into_expr())
+            .with_where(
+                Task::committee,
+                db::all([Some(Committee::live()), Committee::visible_to(viewer)]),
+            )
+            .order_by(lexical::order(phrase, fuzzy))
+            .order_by((!Task::open()).into_expr())
             .order_by(Task::updated_at.desc())
             .order_by(Task::id.desc())
             .limit(lexical_limit)
             .get()
             .await?;
-        Ok::<Vec<Hit>, laravel::Error>(rows.into_iter().map(|task| task_to_hit(task, phrase, false)).collect())
+        Ok::<Vec<Hit>, laravel::Error>(
+            rows.into_iter()
+                .filter_map(|mut task| {
+                    let metadata = String::new();
+                    let text = std::mem::take(&mut task.search_text);
+                    let mut hit = task_to_hit(task, phrase, false);
+                    hit.rank = u8::from(!text.starts_with(phrase));
+                    lexical::grade(&mut hit, phrase, original, &text, &metadata, fuzzy);
+                    (hit.relevance > 0).then_some(hit)
+                })
+                .collect(),
+        )
     };
 
     let semantic_fut = async {
@@ -1092,7 +1084,8 @@ async fn search_tasks(
             .join(
                 "task_embeddings",
                 db::col("task_embeddings.task_id").eq(Task::id)
-                    & db::col("task_embeddings.embedding_profile").eq(q.profile.as_str()),
+                    & db::col("task_embeddings.embedding_profile").eq(q.profile.as_str())
+                    & db::col("task_embeddings.source_revision").eq(Task::revision),
             )
             .select((db::col("tasks.id").alias("id"), distance.clone().alias("distance")))
             .filter(Task::live())
@@ -1112,7 +1105,10 @@ async fn search_tasks(
         let mut by_id: HashMap<Uuid, Task> = Task::query()
             .filter(Task::id.is_in(&ids) & Task::live())
             .filter(Task::directly_visible_to(viewer))
-            .with_where(Task::committee, Committee::live())
+            .with_where(
+                Task::committee,
+                db::all([Some(Committee::live()), Committee::visible_to(viewer)]),
+            )
             .get()
             .await?
             .into_iter()
@@ -1132,8 +1128,13 @@ async fn search_tasks(
         )
     };
 
-    let (lexical, semantic) = task::try_join!(lexical_fut, semantic_fut)?;
-    Ok(ModuleCandidates { lexical, semantic })
+    let (mut lexical, semantic) = task::try_join!(lexical_fut, semantic_fut)?;
+    lexical.sort_by_key(|hit| std::cmp::Reverse(hit.relevance));
+    Ok(ModuleCandidates {
+        lexical,
+        semantic,
+        ..Default::default()
+    })
 }
 
 fn note_to_hit(note: Note, phrase: &str, semantic_context: bool) -> Hit {
@@ -1141,6 +1142,7 @@ fn note_to_hit(note: Note, phrase: &str, semantic_context: bool) -> Hit {
         related: false,
         excerpt: passage(note.content.as_deref(), phrase, semantic_context),
         module: "notes",
+        relevance: 0,
         rank: u8::from(!note.search_text.starts_with(phrase)),
         href: format!("/notes?panel={}", note.id),
         id: note.id,
@@ -1153,18 +1155,16 @@ async fn search_notes(
     user: &User,
     viewer: Option<ViewerScope>,
     phrase: &str,
+    original: &str,
     run_lexical: bool,
     semantic: Option<&QueryEmbedding>,
+    fuzzy: bool,
 ) -> laravel::Result<ModuleCandidates> {
     if !user.can(NotePolicy::view_any, ()).await? {
         return Ok(ModuleCandidates::default());
     }
 
-    let lexical_limit = if semantic.is_some() {
-        CANDIDATE_POOL_LIMIT
-    } else {
-        PER_MODULE_LIMIT
-    };
+    let lexical_limit = CANDIDATE_POOL_LIMIT;
 
     let lexical_fut = async {
         if !run_lexical {
@@ -1173,17 +1173,28 @@ async fn search_notes(
         let rows = Note::query()
             .filter(
                 Note::live()
-                    & (Note::search_text.contains(phrase)
-                        | Note::participants.exists_where(Person::live() & Person::search_text.contains(phrase))),
+                    & (lexical::matches(phrase, fuzzy)
+                        | Note::participants.exists_where(Person::live() & lexical::matches(phrase, fuzzy))),
             )
             .filter(Note::visible_to(viewer))
-            .order_by((!Note::search_text.starts_with(phrase)).into_expr())
+            .order_by(lexical::order(phrase, fuzzy))
             .order_by(Note::note_date.desc())
             .order_by(Note::id.desc())
             .limit(lexical_limit)
             .get()
             .await?;
-        Ok::<Vec<Hit>, laravel::Error>(rows.into_iter().map(|note| note_to_hit(note, phrase, false)).collect())
+        Ok::<Vec<Hit>, laravel::Error>(
+            rows.into_iter()
+                .filter_map(|mut note| {
+                    let metadata = normalize(&note.tags.join(" "));
+                    let text = std::mem::take(&mut note.search_text);
+                    let mut hit = note_to_hit(note, phrase, false);
+                    hit.rank = u8::from(!text.starts_with(phrase));
+                    lexical::grade(&mut hit, phrase, original, &text, &metadata, fuzzy);
+                    (hit.relevance > 0).then_some(hit)
+                })
+                .collect(),
+        )
     };
 
     let semantic_fut = async {
@@ -1203,6 +1214,9 @@ async fn search_notes(
             .select((db::col("notes.id").alias("id"), min_distance.clone().alias("distance")))
             .filter(Note::live())
             .filter(Note::visible_to(viewer))
+            .filter(db::raw!(
+                "NOT EXISTS (SELECT 1 FROM embedding_dirty_records WHERE entity_type = 'note' AND entity_id = notes.id)"
+            ))
             .filter(distance.le(q.max_distance))
             .group_by([Note::id])
             .order_by(min_distance)
@@ -1266,8 +1280,13 @@ async fn search_notes(
         )
     };
 
-    let (lexical, semantic) = task::try_join!(lexical_fut, semantic_fut)?;
-    Ok(ModuleCandidates { lexical, semantic })
+    let (mut lexical, semantic) = task::try_join!(lexical_fut, semantic_fut)?;
+    lexical.sort_by_key(|hit| std::cmp::Reverse(hit.relevance));
+    Ok(ModuleCandidates {
+        lexical,
+        semantic,
+        ..Default::default()
+    })
 }
 
 fn person_to_hit(person: Person, phrase: &str) -> Hit {
@@ -1282,6 +1301,7 @@ fn person_to_hit(person: Person, phrase: &str) -> Hit {
         related: false,
         excerpt: None,
         module: "people",
+        relevance: 0,
         rank: u8::from(!person.search_text.starts_with(phrase)),
         href: format!("/people?panel={}", person.id),
         id: person.id,
@@ -1293,32 +1313,41 @@ fn person_to_hit(person: Person, phrase: &str) -> Hit {
 async fn search_people(
     user: &User,
     phrase: &str,
+    original: &str,
     run_lexical: bool,
     semantic: Option<&QueryEmbedding>,
+    fuzzy: bool,
 ) -> laravel::Result<ModuleCandidates> {
     if !user.can(PersonPolicy::view_any, ()).await? {
         return Ok(ModuleCandidates::default());
     }
 
-    let lexical_limit = if semantic.is_some() {
-        CANDIDATE_POOL_LIMIT
-    } else {
-        PER_MODULE_LIMIT
-    };
+    let lexical_limit = CANDIDATE_POOL_LIMIT;
 
     let lexical_fut = async {
         if !run_lexical {
             return Ok(Vec::new());
         }
         let rows = Person::query()
-            .filter(Person::live() & Person::search_text.contains(phrase))
-            .order_by((!Person::search_text.starts_with(phrase)).into_expr())
+            .filter(Person::live() & lexical::matches(phrase, fuzzy))
+            .order_by(lexical::order(phrase, fuzzy))
             .order_by(Person::full_name.asc())
             .order_by(Person::id.asc())
             .limit(lexical_limit)
             .get()
             .await?;
-        Ok::<Vec<Hit>, laravel::Error>(rows.into_iter().map(|person| person_to_hit(person, phrase)).collect())
+        Ok::<Vec<Hit>, laravel::Error>(
+            rows.into_iter()
+                .filter_map(|mut person| {
+                    let metadata = person.search_text.clone();
+                    let text = std::mem::take(&mut person.search_text);
+                    let mut hit = person_to_hit(person, phrase);
+                    hit.rank = u8::from(!text.starts_with(phrase));
+                    lexical::grade(&mut hit, phrase, original, &text, &metadata, fuzzy);
+                    (hit.relevance > 0).then_some(hit)
+                })
+                .collect(),
+        )
     };
 
     let semantic_fut = async {
@@ -1330,7 +1359,8 @@ async fn search_people(
             .join(
                 "person_embeddings",
                 db::col("person_embeddings.person_id").eq(Person::id)
-                    & db::col("person_embeddings.embedding_profile").eq(q.profile.as_str()),
+                    & db::col("person_embeddings.embedding_profile").eq(q.profile.as_str())
+                    & db::col("person_embeddings.source_revision").eq(Person::revision),
             )
             .select((db::col("people.id").alias("id"), distance.clone().alias("distance")))
             .filter(Person::live())
@@ -1367,8 +1397,13 @@ async fn search_people(
         )
     };
 
-    let (lexical, semantic) = task::try_join!(lexical_fut, semantic_fut)?;
-    Ok(ModuleCandidates { lexical, semantic })
+    let (mut lexical, semantic) = task::try_join!(lexical_fut, semantic_fut)?;
+    lexical.sort_by_key(|hit| std::cmp::Reverse(hit.relevance));
+    Ok(ModuleCandidates {
+        lexical,
+        semantic,
+        ..Default::default()
+    })
 }
 
 fn committee_to_hit(committee: Committee, phrase: &str, semantic_context: bool) -> Hit {
@@ -1376,6 +1411,7 @@ fn committee_to_hit(committee: Committee, phrase: &str, semantic_context: bool) 
         related: false,
         excerpt: passage(committee.description.as_deref(), phrase, semantic_context),
         module: "committees",
+        relevance: 0,
         rank: u8::from(!committee.search_text.starts_with(phrase)),
         href: format!("/committees?panel={}", committee.id),
         id: committee.id,
@@ -1389,6 +1425,7 @@ fn decision_to_hit(decision: CommitteeDecision, phrase: &str, semantic_context: 
         related: false,
         excerpt: passage(decision.rationale.as_deref(), phrase, semantic_context),
         module: "committees",
+        relevance: 0,
         rank: u8::from(!decision.search_text.starts_with(phrase)),
         href: format!("/committees?view=all&panel={}", decision.committee_id),
         id: decision.id,
@@ -1401,27 +1438,25 @@ async fn search_committees(
     user: &User,
     viewer: Option<ViewerScope>,
     phrase: &str,
+    original: &str,
     run_lexical: bool,
     semantic: Option<&QueryEmbedding>,
+    fuzzy: bool,
 ) -> laravel::Result<ModuleCandidates> {
     if !user.can(CommitteePolicy::view_any, ()).await? {
         return Ok(ModuleCandidates::default());
     }
 
-    let lexical_limit = if semantic.is_some() {
-        CANDIDATE_POOL_LIMIT
-    } else {
-        PER_MODULE_LIMIT
-    };
+    let lexical_limit = CANDIDATE_POOL_LIMIT;
 
     let lex_committees_fut = async {
         if !run_lexical {
             return Ok(Vec::new());
         }
         Committee::query()
-            .filter(Committee::live() & Committee::search_text.contains(phrase))
+            .filter(Committee::live() & lexical::matches(phrase, fuzzy))
             .filter(Committee::visible_to(viewer))
-            .order_by((!Committee::search_text.starts_with(phrase)).into_expr())
+            .order_by(lexical::order(phrase, fuzzy))
             .order_by(Committee::sort_order.asc())
             .order_by(Committee::id.asc())
             .limit(lexical_limit)
@@ -1434,12 +1469,12 @@ async fn search_committees(
             return Ok(Vec::new());
         }
         CommitteeDecision::query()
-            .filter(CommitteeDecision::live() & CommitteeDecision::search_text.contains(phrase))
+            .filter(CommitteeDecision::live() & lexical::matches(phrase, fuzzy))
             .with_required_where(
                 CommitteeDecision::committee,
                 db::all([Some(Committee::live()), Committee::visible_to(viewer)]),
             )
-            .order_by((!CommitteeDecision::search_text.starts_with(phrase)).into_expr())
+            .order_by(lexical::order(phrase, fuzzy))
             .order_by(CommitteeDecision::decision_date.desc())
             .order_by(CommitteeDecision::id.desc())
             .limit(lexical_limit)
@@ -1456,7 +1491,8 @@ async fn search_committees(
             .join(
                 "committee_embeddings",
                 db::col("committee_embeddings.committee_id").eq(Committee::id)
-                    & db::col("committee_embeddings.embedding_profile").eq(q.profile.as_str()),
+                    & db::col("committee_embeddings.embedding_profile").eq(q.profile.as_str())
+                    & db::col("committee_embeddings.source_revision").eq(Committee::revision),
             )
             .select((db::col("committees.id").alias("id"), distance.clone().alias("distance")))
             .filter(Committee::live())
@@ -1504,7 +1540,8 @@ async fn search_committees(
             .join(
                 "committee_decision_embeddings",
                 db::col("committee_decision_embeddings.committee_decision_id").eq(CommitteeDecision::id)
-                    & db::col("committee_decision_embeddings.embedding_profile").eq(q.profile.as_str()),
+                    & db::col("committee_decision_embeddings.embedding_profile").eq(q.profile.as_str())
+                    & db::col("committee_decision_embeddings.source_revision").eq(CommitteeDecision::revision),
             )
             .join(
                 "committees",
@@ -1562,10 +1599,28 @@ async fn search_committees(
 
     let mut lexical: Vec<Hit> = lex_committees
         .into_iter()
-        .map(|c| committee_to_hit(c, phrase, false))
-        .chain(lex_decisions.into_iter().map(|d| decision_to_hit(d, phrase, false)))
+        .filter_map(|mut c| {
+            let metadata = normalize(c.ownership.as_deref().unwrap_or_default());
+            let text = std::mem::take(&mut c.search_text);
+            let mut hit = committee_to_hit(c, phrase, false);
+            hit.rank = u8::from(!text.starts_with(phrase));
+            lexical::grade(&mut hit, phrase, original, &text, &metadata, fuzzy);
+            (hit.relevance > 0).then_some(hit)
+        })
+        .chain(lex_decisions.into_iter().filter_map(|mut d| {
+            let metadata = String::new();
+            let text = std::mem::take(&mut d.search_text);
+            let exact_title = normalize(&d.title) == phrase;
+            let mut hit = decision_to_hit(d, phrase, false);
+            hit.rank = u8::from(!text.starts_with(phrase));
+            lexical::grade(&mut hit, phrase, original, &text, &metadata, fuzzy);
+            if exact_title {
+                hit.relevance = 10;
+            }
+            (hit.relevance > 0).then_some(hit)
+        }))
         .collect();
-    lexical.sort_by_key(|hit| hit.rank);
+    lexical.sort_by_key(|hit| std::cmp::Reverse(hit.relevance));
     lexical.truncate(lexical_limit as usize);
 
     // Sort combined committee and decision semantic hits by true cosine distance ascending so a
@@ -1575,7 +1630,11 @@ async fn search_committees(
     semantic.sort_by(|a, b| a.distance.total_cmp(&b.distance));
     semantic.truncate(CANDIDATE_POOL_LIMIT as usize);
 
-    Ok(ModuleCandidates { lexical, semantic })
+    Ok(ModuleCandidates {
+        lexical,
+        semantic,
+        ..Default::default()
+    })
 }
 
 fn kpi_to_hit(kpi: Kpi, phrase: &str, semantic_context: bool) -> Hit {
@@ -1583,6 +1642,7 @@ fn kpi_to_hit(kpi: Kpi, phrase: &str, semantic_context: bool) -> Hit {
         related: false,
         excerpt: passage(kpi.notes.as_deref(), phrase, semantic_context),
         module: "kpis",
+        relevance: 0,
         rank: u8::from(!kpi.search_text.starts_with(phrase)),
         href: format!("/kpis?panel={}", kpi.id),
         id: kpi.id,
@@ -1595,33 +1655,42 @@ async fn search_kpis(
     user: &User,
     viewer: Option<ViewerScope>,
     phrase: &str,
+    original: &str,
     run_lexical: bool,
     semantic: Option<&QueryEmbedding>,
+    fuzzy: bool,
 ) -> laravel::Result<ModuleCandidates> {
     if !user.can(KpiPolicy::view_any, ()).await? {
         return Ok(ModuleCandidates::default());
     }
 
-    let lexical_limit = if semantic.is_some() {
-        CANDIDATE_POOL_LIMIT
-    } else {
-        PER_MODULE_LIMIT
-    };
+    let lexical_limit = CANDIDATE_POOL_LIMIT;
 
     let lexical_fut = async {
         if !run_lexical {
             return Ok(Vec::new());
         }
         let rows = Kpi::query()
-            .filter(Kpi::live() & Kpi::search_text.contains(phrase))
+            .filter(Kpi::live() & lexical::matches(phrase, fuzzy))
             .filter(Kpi::visible_to(viewer))
-            .order_by((!Kpi::search_text.starts_with(phrase)).into_expr())
+            .order_by(lexical::order(phrase, fuzzy))
             .order_by(Kpi::sort_order.asc())
             .order_by(Kpi::id.asc())
             .limit(lexical_limit)
             .get()
             .await?;
-        Ok::<Vec<Hit>, laravel::Error>(rows.into_iter().map(|kpi| kpi_to_hit(kpi, phrase, false)).collect())
+        Ok::<Vec<Hit>, laravel::Error>(
+            rows.into_iter()
+                .filter_map(|mut kpi| {
+                    let metadata = normalize(kpi.category.as_deref().unwrap_or_default());
+                    let text = std::mem::take(&mut kpi.search_text);
+                    let mut hit = kpi_to_hit(kpi, phrase, false);
+                    hit.rank = u8::from(!text.starts_with(phrase));
+                    lexical::grade(&mut hit, phrase, original, &text, &metadata, fuzzy);
+                    (hit.relevance > 0).then_some(hit)
+                })
+                .collect(),
+        )
     };
 
     let semantic_fut = async {
@@ -1633,7 +1702,8 @@ async fn search_kpis(
             .join(
                 "kpi_embeddings",
                 db::col("kpi_embeddings.kpi_id").eq(Kpi::id)
-                    & db::col("kpi_embeddings.embedding_profile").eq(q.profile.as_str()),
+                    & db::col("kpi_embeddings.embedding_profile").eq(q.profile.as_str())
+                    & db::col("kpi_embeddings.source_revision").eq(Kpi::revision),
             )
             .select((db::col("kpis.id").alias("id"), distance.clone().alias("distance")))
             .filter(Kpi::live())
@@ -1672,6 +1742,11 @@ async fn search_kpis(
         )
     };
 
-    let (lexical, semantic) = task::try_join!(lexical_fut, semantic_fut)?;
-    Ok(ModuleCandidates { lexical, semantic })
+    let (mut lexical, semantic) = task::try_join!(lexical_fut, semantic_fut)?;
+    lexical.sort_by_key(|hit| std::cmp::Reverse(hit.relevance));
+    Ok(ModuleCandidates {
+        lexical,
+        semantic,
+        ..Default::default()
+    })
 }

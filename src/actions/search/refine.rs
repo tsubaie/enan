@@ -22,7 +22,10 @@ impl Refinement {
         let Some(current) = User::find(user.id).await? else {
             return Ok(None);
         };
-        if !current.is_active || current.viewer_scope().await? != self.viewer || !providers::allows(&current).await? {
+        if !current.is_active
+            || current.live_viewer_scope().await? != self.viewer
+            || !providers::allows(&current).await?
+        {
             return Ok(None);
         }
         let Ok(attempt) = providers::resolve_slot(AiSlot::TextPrimary, policy.local_only).await? else {
@@ -177,12 +180,10 @@ impl Refinement {
         for hit in expanded.into_iter().take(MAX_CANDIDATES / 2) {
             add(hit);
         }
-        for round in 0..CANDIDATE_POOL_LIMIT as usize {
-            for (_, group) in groups {
-                if let Some(item) = group.semantic.get(round) {
-                    add(item.hit.clone());
-                }
-            }
+        let mut vectors: Vec<_> = groups.iter().flat_map(|(_, group)| &group.semantic).collect();
+        vectors.sort_by(|a, b| a.distance.total_cmp(&b.distance));
+        for item in vectors {
+            add(item.hit.clone());
         }
         if candidates.is_empty() {
             return Ok(Some(Vec::new()));
@@ -212,9 +213,10 @@ impl Refinement {
             let Some(hit) = candidates.get(index) else {
                 return Ok(None);
             };
-            if chosen.insert(index) {
-                result.push(hit.clone());
+            if !chosen.insert(index) {
+                return Ok(None);
             }
+            result.push(hit.clone());
         }
         Ok(Some(result))
     }
