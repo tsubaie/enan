@@ -2,7 +2,7 @@
 
 ## Release decision
 
-Ship the keyword and palette changes for review. Keep the new model experiments offline.
+Keep the changes in draft pending qualification. Keep the new model experiments offline.
 Neither experiment met the held-out targets. The production embedding and separately approved
 chat paths retain their existing provider configuration. The current search defaults remain
 keyword-first with AI off.
@@ -19,15 +19,15 @@ key even when other records are relevant. It does not measure comprehensive prec
 
 ```sh
 cargo test --test suite search::
-cargo test --test suite search_b22_evaluation -- --ignored --nocapture > /tmp/search-fixture
+cargo test --test suite search_b22_evaluation -- --nocapture > /tmp/search-fixture
 cargo test --test suite search_b25_load -- --ignored --nocapture > /tmp/search-load
 ```
 
 | Mode | Lexical targets in top three | All checks | p50 ms | p95 ms | AI reservations | Simulated cost in microdollars |
 | --- | --- | --- | --- | --- | --- | --- |
-| Keyword | 31/46 → 46/46 | 43/75 → 58/75 | 5.1 → 8.9 | 6.7 → 17.3 | 0 → 0 | 0 → 0 |
-| Hybrid with fake vectors | 31/46 → 46/46 | 43/75 → 58/75 | 16.8 → 30.2 | 20.5 → 40.1 | 70 → 64 | 63 → 59 |
-| Chat with fake vectors and scripted empty selections | 31/46 → 46/46 | 43/75 → 58/75 | 22.4 → 37.3 | 24.2 → 48.5 | 141 → 129 | 568 → 520 |
+| Keyword | 31/46 → 46/46 | 43/75 → 58/75 | 5.1 → 6.8 | 6.7 → 11.3 | 0 → 0 | 0 → 0 |
+| Hybrid with fake vectors | 31/46 → 46/46 | 43/75 → 58/75 | 16.8 → 26.3 | 20.5 → 30.8 | 70 → 64 | 63 → 59 |
+| Chat with fake vectors and scripted empty selections | 31/46 → 46/46 | 43/75 → 58/75 | 22.4 → 34.9 | 24.2 → 40.2 | 141 → 129 | 568 → 520 |
 
 All four valid reference lookups returned the right first record. All ten empty-result controls
 passed. No restricted IDs appeared in the replay. The 17 remaining misses include cross-language
@@ -35,9 +35,14 @@ queries and mixed-script constraints. The scripted runs measure application over
 Actual provider spending was zero. They cannot establish hosted model quality, end-to-end hybrid
 latency or the absence of exposure under all races.
 
+The replay runs in ordinary CI. It fails on any missed lexical target, misplaced exact
+reference, nonempty negative control, forbidden task, private marker, unexpected keyword AI
+reservation or fewer than the 58 established successes in any mode. The remaining bilingual
+positives are reported individually. Simulated AI cannot satisfy real-model qualification.
+
 ## PostgreSQL load
 
-The [query plans and samples](search-plans.txt) cover a single searcher, three sets of 100 HTTP
+The initial [query plans and samples](search-plans.txt) cover a single searcher, three sets of 100 HTTP
 requests per size and scope, one task-heavy corpus and five queries. The test inserts synthetic
 rows in bulk for scale. The single-viewer results use a warm application and do not cover
 concurrency or cold caches. The single-viewer p95 met the 50 ms target at each size.
@@ -52,6 +57,34 @@ At 100k, the short code used the token index after the fix, reducing the plan fr
 201 ms to 0.100 ms. The planner chose a sequential scan for the typo probe. Case-sensitive comparisons on already folded Latin text reduced the 100k broad-view p95 from about 98 ms to 22 ms. The five per-query means are listed in request order in the load output. Reordered terms
 used both GIN indexes. Run with 10 and 25 independent authenticated clients and cold caches on
 a disposable workspace before making a deployment latency claim.
+
+### Concurrent HTTP measurements after the review
+
+Run `scripts/build/search-load.sh` for a disposable production-mode app, PostgreSQL 19
+and Redis. To reuse a local image set `SEARCH_LOAD_IMAGE` to its tag. The script loads
+1,000, 10,000 and 100,000 synthetic tasks in stages, runs VACUUM ANALYZE, and checks a
+restricted marker at each scope. It uses a member who can see all records or one percent
+of tasks and a fixed shuffle of five queries. Each cell reports the p95 range in ms for
+three repeats of 100 requests each. The first search per scope and size is timed separately.
+All 5,400 timed requests returned HTTP 200 with the expected presence or absence of results,
+and zero unavailable modules. [Per-run p50, p95 and p99](search-load.csv).
+
+| Tasks | Scope | First ms | 1 concurrent | 10 concurrent | 25 concurrent |
+| --- | --- | --- | --- | --- | --- |
+| 1,000 | all | 20.26 | 3.8–5.4 | 11.3–22.4 | 23.8–53.1 |
+| 1,000 | own | 13.08 | 1.4–3.4 | 8.0–14.0 | 21.5–38.9 |
+| 10,000 | all | 14.13 | 3.6–5.9 | 11.0–14.0 | 23.0–35.9 |
+| 10,000 | own | 12.41 | 1.5–4.2 | 7.5–12.2 | 18.7–30.5 |
+| 100,000 | all | 13.2 | 15.9–17.0 | 20.5–25.4 | 36.8–42.4 |
+| 100,000 | own | 14.84 | 3.8–5.4 | 9.8–15.6 | 22.9–37.3 |
+
+These are client measurements with one signed-in session and concurrent requests, including
+HTTP overhead. First requests follow sign-in and fixture preparation. They do not establish
+cold-cache latency or the behavior of independent sessions. The Rust load test also exercises
+concurrent requests but they share a single database transaction. In that test broad p95
+reached 284 and 673 ms at 10 and 25 in flight. In a separate initial Docker run before
+vacuuming the bulk insert, 100k broad p95 reached 79, 106 and 180 ms. The builds and
+machine loads differed, so the improvement cannot be attributed to vacuum alone.
 
 ## Offline model experiments
 
@@ -74,15 +107,15 @@ python3 tests/suite/search/models.py /tmp/search-fixture /tmp/search-weights > /
 python3 tests/suite/search/report.py /tmp/search-models
 ```
 
-The [model results](search-models.csv) record candidate keys, selected keys and timings.
-The experiment uses separate synthetic data and a 384-dimensional CPU model. It does not
+The initial [model results](search-models.csv) record candidate keys, selected keys and timings.
+The initial experiment used separate synthetic data and a 384-dimensional CPU model. It does not
 alter the application's 1,024-dimensional embedding slot. It evaluates local token overlap,
 passage-level cosine scores, translation aliases and raw cross-encoder logits. The script
 hashes source text and writes separate alias records. It checks the tuning set for a threshold
 that maximizes target recovery plus empty controls, then favors fewer extra hits. Thresholds
 are specific to these models. The test uses 20 held-out topics with two queries each and eight
-negative queries. The tuning set includes 19 positive inputs and five negatives. The fixture
-has fewer than 25 documents, so all three requested pool sizes admitted all targets.
+negative queries. The tuning set includes 19 positive inputs and five negatives. The original fixture
+had fewer than 25 documents, so all three requested pool sizes admitted all targets.
 A separate scripted B18 check puts a target at positions 26 and 51. At 26 the 25-record pool misses, while 50 and 100 recover it. At 51 only the 100-record pool recovers it. This checks admission and scoring logic in the harness. Production retrieval still uses its existing 15-per-module pool.
 
 | Local configuration | Arabic → English recall@5 | English → Arabic recall@5 | Empty controls | Held-out p95 ms |
@@ -97,6 +130,29 @@ and the cross-encoder logit cutoff was −1.19919. The reranker found the center
 missed performance. Neither recovered the designated budget task reliably. These measurements
 include local inference only. The 90% bidirectional recall target and 95% negative target must
 both pass before activation. No hosted API was called. Actual service cost was zero.
+
+### Expanded comparison
+
+The current scripts add 100 workplace distractors to each split and expand held-out negative
+controls from eight to twenty. Run the commands above once for each embedding folder. For the
+second run replace the small model and tokenizer with the matching files from
+[multilingual-e5-large](https://huggingface.co/intfloat/multilingual-e5-large/tree/main/onnx).
+Each split uses the same distractors. Held-out topics and evaluation queries stay separate
+from threshold selection. The large model uses 1,024 dimensions. Both runs use local CPU
+inference. No hosted request or paid service is involved.
+
+Use `python3 tests/suite/search/report.py /tmp/search-models --csv` to print RESULT rows,
+or pass `--qualify` to exit unsuccessfully when no configuration meets both directional recall
+targets, the negative control target and the local 400 ms p95 ceiling. Passing that check
+would still require end-to-end latency, governance and cost validation.
+
+[All 24 configurations](search-expanded.csv) missed at least one target. At 25 candidates,
+the large model admitted 39 of 40 targets. The tuned cutoff retained 15/20 Arabic queries
+and 13/20 English queries in the top five and rejected 15/20 negatives. The cross-encoder
+rejected all 20 negatives but retained only 11/20 and 15/20. At 50 and 100 candidates the
+large model admitted all 40 targets and still missed recall. The small model admitted 37/40
+at 25. These results separate candidate recall from final selection. Tuning on a small set
+was sensitive to competing records. Keep the additional models offline.
 
 For a future hosted evaluation, Cohere v2 uses a bearer token and a single POST to
 `/v2/rerank` with model, query and document strings. Validate returned indices and scores.
@@ -119,7 +175,7 @@ for remaining steps. Each entry identifies a test location. Full acceptance requ
 - **Semantic** uses `tests/suite/search.rs` and related governance tests. Repeat with live
   revocations, failures and cache variations for full security qualification.
 - **Palette** uses both SearchPalette component and layout tests.
-- **Browser** uses the four keyboard and touch checks in `e2e/shell.spec.ts`.
+- **Browser** uses the keyboard and touch checks in `e2e/shell.spec.ts` and reload in `e2e/records.spec.ts`.
 - **Index** uses `tests/suite/embeddings.rs`, renderer tests and the isolated image smoke script.
 - **Manual** means the full scenario remains open. Optional integration tests require an
   approved implementation. For B18, place the relevant note behind 25 and then 50 distinct
@@ -196,13 +252,13 @@ for remaining steps. Each entry identifies a test location. Full acceptance requ
 | U05 | Palette | Expand and collapse |
 | U06 | Palette | Malformed and delayed failure |
 | U07 | Palette | Scope action |
-| U08 | Palette | History and clear |
+| U08 | Palette, Browser | Resolve recent identities, clear and reload |
 | U09 | Browser | RTL and phone smoke |
 | S01 | Semantic | Guest, inactive and failed scope |
 | S02 | Replay | Restricted markers |
 | S03 | Lexical | Hidden crowding |
 | S04 | Semantic | Live parent |
-| S05 | Manual | Revoke during provider call |
+| S05 | Semantic | Revoke ownership and participation at reservation, edit records, delete parent, deactivate account or revoke text approval at settlement |
 | S06 | Semantic | Delete, restore and edit |
 | S07 | Manual | Proposal approval |
 | S08 | Semantic | AI denial and fallback |

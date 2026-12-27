@@ -35,7 +35,8 @@ or name.
 - **SEARCH-B03** Query the five modules concurrently. Order the combined candidates by exact
   reference, exact title or name, title prefix, title phrase, title terms, structured fields,
   body evidence and secondary matches. Apply the five-per-module and 20 overall caps after
-  ranking. The API rank field still identifies normalized prefixes.
+  ranking. Use the resource kind and UUID for identity, including distinct kinds for committees
+  and decisions within the committees module. The API rank field still identifies normalized prefixes.
 - **SEARCH-B04** If one module's query fails, its module name is reported in `unavailable` and the
   other modules' hits are still returned.
 - **SEARCH-B05** Each module enforces its own `view_any` policy and list visibility: soft-deleted
@@ -47,8 +48,11 @@ or name.
   URL. With no recent records it shows a focused search field, a short hint and muted labels for the five searchable modules. Phones use the shorter “Search everywhere” prompt. Desktop keeps the keyboard legend visible and the Esc keycap also closes the palette. `Esc` closes it, `↑`/`↓` move through results, and `Enter` opens the selected hit.
 - **SEARCH-B09** Typing debounces at 200 ms and cancels superseded in-flight requests so an older
   response never overwrites a newer one.
-- **SEARCH-B10** The last 5 records opened from the palette are saved per user in `localStorage`
-  and shown under **Recent** when the palette opens with an empty query (with a Clear action).
+- **SEARCH-B10** Keep the five most recent identities per user in `localStorage`. Store only the
+  resource kind and UUID. Discard legacy summaries. Opening the empty palette resolves these
+  through authenticated `GET /search/recent` with a JSON `records` query parameter. Preserve
+  order, remove duplicates and inaccessible rows, and return current summaries without excerpts.
+  Clear removes the local list. The endpoint accepts at most five identities and never invokes AI.
 - **SEARCH-B11** The header launcher is a compact rounded pill at the end of the header, beside the
   notification bell (left in Arabic, right in English): icon + label + `⌘K` hint on desktop, icon
   alone on mobile. It is never a second text input above the list's own search field.
@@ -72,7 +76,9 @@ or name.
   exhaustion, or provider failure without marking any module unavailable. The `⌘K` palette sends
   instant keyword search at 200 ms (`mode=keyword`), upgrades via `mode=hybrid` at 500 ms when
   semantic search is active, cancels stale requests, and preserves the keyboard-selected row by
-  stable identity so pressing `Enter` never jumps onto a late-arriving hit.
+  stable identity so pressing `Enter` never jumps onto a late-arriving hit. If a selected
+  record disappears, require a fresh selection. A vector query failure preserves successful
+  keyword results from that same module.
 
 - **SEARCH-B15** Without text reranking, hybrid and semantic searches keep at most five semantic-only suggestions across
   the workspace, selected before module fusion. Suggestions must clear
@@ -114,8 +120,9 @@ or name.
   and negative pairs with `cargo test --test suite search_b22_ar`.
 - **SEARCH-B23** Use a weighted simple PostgreSQL text vector on existing search text. When no
   direct result exists, use indexed trigram candidates for single Latin words of 5–32 letters,
-  accepting at most one insertion, deletion, substitution or adjacent transposition. Test
-  identifiers, escaped inputs, ordering and caps with `cargo test --test suite search_b23`.
+  accepting at most one insertion, deletion, substitution or adjacent transposition. Prioritize
+  original spellings and reordered titles before the 15-row candidate limit, including
+  competing sets of 25, 50 and 100 rows. Test identifiers, escaped inputs, ordering and caps with `cargo test --test suite search_b23`.
 - **SEARCH-B24** Maintain selection by identity and keep the direct result order through both
   palette passes. Check `resources/js/layouts/search-palette.test.tsx` and `e2e/shell.spec.ts`.
 - **SEARCH-B25** Run the isolated fixture replay and PostgreSQL load tests described in the

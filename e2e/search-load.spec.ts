@@ -26,7 +26,7 @@ if (['all', 'own'].includes(process.env.SEARCH_LOAD ?? '')) {
             return elapsed;
         }
         console.log('First search ms', await measure(0));
-        const sentinel = await request.get('/search', { params: { mode: 'keyword', q: 'project 401' } });
+        const sentinel = await request.get('/search', { params: { mode: 'keyword', q: 'isolated sentinel' } });
         expect((await sentinel.json()).hits.length > 0).toBe(process.env.SEARCH_LOAD === 'all');
         for (let repeat = 1; repeat <= 3; repeat++) {
             for (const workers of [1, 10, 25]) {

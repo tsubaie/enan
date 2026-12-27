@@ -22,7 +22,7 @@ INSERT INTO tasks(id,title,search_text,created_by,created_at,updated_at)
 SELECT gen_random_uuid(),title,title || chr(10),
     CASE WHEN n % 100 = 0 THEN (SELECT id FROM users WHERE email = 'e2e@example.com') END,
     now(),now()
-FROM (SELECT n, CASE WHEN n % 500 = 0 THEN 'annual budget review'
+FROM (SELECT n, CASE WHEN n = 401 THEN 'isolated sentinel' WHEN n % 500 = 0 THEN 'annual budget review'
     WHEN n % 7 = 0 THEN 'training schedule' ELSE 'project ' || n END AS title
     FROM generate_series($previous+1,$size) AS n) AS records;
 VACUUM ANALYZE tasks;
