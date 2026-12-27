@@ -268,6 +268,48 @@ async fn search_b22_evaluation(app: Application) -> laravel::Result<()> {
     let b = User::factory().scoped().create().await?;
     let _queue = queue::fake();
     let keys = fixture(&a, &b).await?;
+    let denied = User::factory().scoped().create().await?;
+    for (id, key) in &keys {
+        if !key.starts_with('X') {
+            continue;
+        }
+        let q = format!("private{key}");
+        for (viewer, visible) in [(&b, true), (&a, false), (&denied, false)] {
+            let url = format!("{}?q={q}&mode=keyword", route!(search::index)?);
+            let result = app.get(url).acting_as(viewer).await.assert_ok().json();
+            assert_eq!(
+                result["hits"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|hit| hit["id"] == json!(id)),
+                visible
+            );
+        }
+    }
+    for (id, key) in &keys {
+        if key.starts_with('X') {
+            continue;
+        }
+        let text = match key.as_bytes()[0] {
+            b'T' => Task::find_or_fail(*id).await?.search_text,
+            b'N' => Note::find_or_fail(*id).await?.search_text,
+            b'P' => {
+                let person = Person::find_or_fail(*id).await?;
+                app::support::embeddings::render_person(
+                    &person.full_name,
+                    person.display_name.as_deref(),
+                    person.role_title.as_deref(),
+                    person.organization.as_deref(),
+                )
+            }
+            b'C' => Committee::find_or_fail(*id).await?.search_text,
+            b'D' => CommitteeDecision::find_or_fail(*id).await?.search_text,
+            b'K' => Kpi::find_or_fail(*id).await?.search_text,
+            _ => unreachable!(),
+        };
+        println!("FIXTURE {}", json!([key, text]));
+    }
     replay(&app, &a, &keys, "keyword").await?;
     let profile = enable_semantic_search(&admin).await?;
     let _embedding = ai::fake_embeddings();
@@ -278,5 +320,74 @@ async fn search_b22_evaluation(app: Application) -> laravel::Result<()> {
     approve_refinement(&admin).await?;
     let _chat = ai::fake().reply::<ai::AnonymousAgent>("[]");
     replay(&app, &a, &keys, "chat-fake").await?;
+    Ok(())
+}
+
+#[laravel::test]
+#[ignore = "synthetic PostgreSQL query plans and latency samples"]
+async fn search_b25_load(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let scoped = User::factory().scoped().create().await?;
+    let mut previous = 0;
+    for size in [1000_i32, 10000, 100000] {
+        let owner = scoped.id;
+        let other = user.id;
+        let start = Instant::now();
+        db::query!("INSERT INTO tasks(id, title, search_text, created_by, created_at, updated_at)
+            SELECT gen_random_uuid(), title, title || chr(10), CASE WHEN n % 100 = 0 THEN {owner} ELSE {other} END, now(), now()
+            FROM (SELECT n, CASE WHEN n % 500 = 0 THEN 'annual budget review'
+                WHEN n % 7 = 0 THEN 'training schedule' ELSE 'project ' || n END AS title
+                FROM generate_series({previous}::int+1, {size}::int) AS n) AS records")
+            .statement().await?;
+        previous = size;
+        println!("INSERT {size} {}", start.elapsed().as_millis());
+        db::query!("ANALYZE tasks").statement().await?;
+        for search in ["annual review", "schedule", "Q3", "budegt"] {
+            let rows = if search == "budegt" {
+                db::query!("EXPLAIN (ANALYZE, BUFFERS) SELECT id FROM tasks WHERE deleted_at IS NULL AND
+                    (search_text LIKE '%bud%' OR search_text LIKE '%ude%' OR search_text LIKE '%deg%' OR search_text LIKE '%egt%')
+                    ORDER BY word_similarity({search}, search_text) DESC LIMIT 15").select().await?
+            } else if search == "Q3" {
+                db::query!(
+                    "EXPLAIN (ANALYZE, BUFFERS) SELECT id FROM tasks WHERE deleted_at IS NULL AND
+                    enan_document_v1(search_text) @@ plainto_tsquery('simple',enan_terms_v1({search})) LIMIT 15"
+                )
+                .select()
+                .await?
+            } else {
+                let pattern = format!("%{search}%");
+                db::query!("EXPLAIN (ANALYZE, BUFFERS) SELECT id FROM tasks WHERE deleted_at IS NULL AND
+                    (search_text LIKE {pattern} OR enan_document_v1(search_text) @@ plainto_tsquery('simple',enan_terms_v1({search})))
+                    ORDER BY CASE WHEN starts_with(search_text, {search}) THEN 2
+                    WHEN strpos(split_part(search_text, chr(10), 1), {search}) > 0 THEN 1
+                    WHEN strpos(search_text, {search}) > 0 THEN 0
+                    ELSE ts_rank(enan_document_v1(search_text),plainto_tsquery('simple',enan_terms_v1({search}))) END DESC LIMIT 15").select().await?
+            };
+            for row in rows {
+                let line: String = row.try_get("QUERY PLAN")?;
+                println!("PLAN {size} {search} {line}");
+            }
+        }
+        for viewer in [&user, &scoped] {
+            for _ in 0..3 {
+                let mut durations = Vec::new();
+                for i in 0..100 {
+                    let query = ["annual+review", "schedule", "Q3", "budegt", "project+404"][i % 5];
+                    let url = format!("{}?q={query}&mode=keyword", route!(search::index)?);
+                    let start = Instant::now();
+                    app.get(url).acting_as(viewer).await.assert_ok();
+                    durations.push(start.elapsed().as_micros());
+                }
+                durations.sort_unstable();
+                println!(
+                    "LOAD {size} all={} p50={} p95={} p99={}",
+                    viewer.sees_all(),
+                    durations[49],
+                    durations[94],
+                    durations[98]
+                );
+            }
+        }
+    }
     Ok(())
 }

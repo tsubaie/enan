@@ -1,0 +1,22 @@
+[
+    ["جرد المخزون السنوي", "warehouse inventory", "stocktaking"],
+    ["خطة صيانة المصاعد", "elevator maintenance", "lift servicing"],
+    ["حماية البيانات الشخصية", "personal data protection", "privacy safeguards"],
+    ["انقطاع التيار الكهربائي", "power outage", "electricity failure"],
+    ["تقييم المخاطر السيبرانية", "cybersecurity risk assessment", "digital threats"],
+    ["تسوية الفواتير المتأخرة", "overdue invoices", "late payments"],
+    ["تطوير البنية التحتية", "infrastructure upgrades", "infrastructure modernization"],
+    ["مراجعة عقود الإيجار", "lease agreements", "rental contracts"],
+    ["التحول الرقمي", "digital transformation", "digitization"],
+    ["اختبار التعافي من الكوارث", "disaster recovery", "emergency restoration"],
+    ["Emergency evacuation drill", "تمرين الإخلاء", "خطة إخلاء المبنى"],
+    ["Renewal of the insurance policy", "تجديد التأمين", "وثيقة التأمين"],
+    ["Annual employee satisfaction survey", "رضا الموظفين", "استبيان العاملين"],
+    ["Quarterly cash flow forecast", "التدفق النقدي", "توقعات السيولة"],
+    ["Customer complaint resolution", "شكاوى العملاء", "معالجة اعتراضات الزبائن"],
+    ["Inventory of office equipment", "معدات المكتب", "حصر الأجهزة المكتبية"],
+    ["Review the recruitment process", "التوظيف", "استقطاب الكفاءات"],
+    ["Public transport subsidies", "دعم النقل العام", "حافلات مدعومة"],
+    ["Warehouse fire inspection", "فحص الحريق", "سلامة المستودعات"],
+    ["International travel expenses", "تكاليف السفر", "نفقات الرحلات الخارجية"]
+]

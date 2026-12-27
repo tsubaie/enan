@@ -1,0 +1,115 @@
+INSERT 1000 20
+LOAD 1000 all=true p50=6320 p95=9911 p99=12357
+LOAD 1000 all=true p50=6068 p95=9068 p99=9265
+LOAD 1000 all=true p50=6139 p95=8839 p99=9639
+LOAD 1000 all=false p50=6176 p95=9088 p99=9664
+LOAD 1000 all=false p50=6099 p95=9092 p99=9682
+LOAD 1000 all=false p50=6253 p95=8902 p99=9200
+INSERT 10000 174
+LOAD 10000 all=true p50=10842 p95=20960 p99=21586
+LOAD 10000 all=true p50=10550 p95=20392 p99=20915
+LOAD 10000 all=true p50=10483 p95=20488 p99=21279
+LOAD 10000 all=false p50=6673 p95=9506 p99=9620
+LOAD 10000 all=false p50=6867 p95=9959 p99=10410
+LOAD 10000 all=false p50=6423 p95=9349 p99=10028
+INSERT 100000 1976
+PLAN 100000 annual review Limit  (cost=2243.97..2243.99 rows=9 width=20) (actual time=6.147..6.148 rows=15.00 loops=1)
+PLAN 100000 annual review   Buffers: shared hit=716
+PLAN 100000 annual review   ->  Sort  (cost=2243.97..2243.99 rows=9 width=20) (actual time=6.146..6.146 rows=15.00 loops=1)
+PLAN 100000 annual review         Sort Key: (CASE WHEN starts_with(search_text, 'annual review'::text) THEN '2'::real WHEN (strpos(split_part(search_text, '
+PLAN 100000 annual review '::text, 1), 'annual review'::text) > 0) THEN '1'::real WHEN (strpos(search_text, 'annual review'::text) > 0) THEN '0'::real ELSE ts_rank(((setweight(to_tsvector('simple'::regconfig, split_part(search_text, '
+PLAN 100000 annual review '::text, 1)), 'A'::"char") || setweight(to_tsvector('simple'::regconfig, search_text), 'B'::"char")) || setweight(to_tsvector('simple'::regconfig, regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(translate(search_text, 'ؤئ'::text, 'ءء'::text), '\m[وف]?([بك]?ال|لل)([ء-ي]{3,})\M'::text, '\2'::text, 'g'::text), '\m[وف]?([ء-ي]{3,})ت(ها|هم|نا|ه)\M'::text, '\1'::text, 'g'::text), '\m([ء-ي]{3,})(ات|ون|ين|ة|ه)\M'::text, '\1'::text, 'g'::text), '\m([ء-ي]{2}ا[ء-ي])ي\M'::text, '\1'::text, 'g'::text), '\m(م[ء-ي])ا([ء-ي])ي([ء-ي])\M'::text, '\1\2و\3'::text, 'g'::text), '\m([ء-ي]{2})ا([ء-ي]ي[ء-ي])\M'::text, '\1\2'::text, 'g'::text)), 'D'::"char")), '''annual'' & ''review'''::tsquery) END) DESC
+PLAN 100000 annual review         Sort Method: top-N heapsort  Memory: 26kB
+PLAN 100000 annual review         Buffers: shared hit=716
+PLAN 100000 annual review         ->  Bitmap Heap Scan on tasks  (cost=2195.45..2243.83 rows=9 width=20) (actual time=3.945..6.132 rows=200.00 loops=1)
+PLAN 100000 annual review               Recheck Cond: ((search_text ~~ '%annual review%'::text) OR (((setweight(to_tsvector('simple'::regconfig, split_part(search_text, '
+PLAN 100000 annual review '::text, 1)), 'A'::"char") || setweight(to_tsvector('simple'::regconfig, search_text), 'B'::"char")) || setweight(to_tsvector('simple'::regconfig, regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(translate(search_text, 'ؤئ'::text, 'ءء'::text), '\m[وف]?([بك]?ال|لل)([ء-ي]{3,})\M'::text, '\2'::text, 'g'::text), '\m[وف]?([ء-ي]{3,})ت(ها|هم|نا|ه)\M'::text, '\1'::text, 'g'::text), '\m([ء-ي]{3,})(ات|ون|ين|ة|ه)\M'::text, '\1'::text, 'g'::text), '\m([ء-ي]{2}ا[ء-ي])ي\M'::text, '\1'::text, 'g'::text), '\m(م[ء-ي])ا([ء-ي])ي([ء-ي])\M'::text, '\1\2و\3'::text, 'g'::text), '\m([ء-ي]{2})ا([ء-ي]ي[ء-ي])\M'::text, '\1\2'::text, 'g'::text)), 'D'::"char")) @@ '''annual'' & ''review'''::tsquery))
+PLAN 100000 annual review               Filter: (deleted_at IS NULL)
+PLAN 100000 annual review               Heap Blocks: exact=200
+PLAN 100000 annual review               Buffers: shared hit=716
+PLAN 100000 annual review               ->  BitmapOr  (cost=2195.45..2195.45 rows=9 width=0) (actual time=3.904..3.905 rows=0.00 loops=1)
+PLAN 100000 annual review                     Buffers: shared hit=516
+PLAN 100000 annual review                     ->  Bitmap Index Scan on tasks_search_index  (cost=0.00..2135.65 rows=9 width=0) (actual time=3.807..3.807 rows=200.00 loops=1)
+PLAN 100000 annual review                           Index Cond: (search_text ~~ '%annual review%'::text)
+PLAN 100000 annual review                           Index Searches: 1
+PLAN 100000 annual review                           Buffers: shared hit=502
+PLAN 100000 annual review                     ->  Bitmap Index Scan on tasks_terms_v1  (cost=0.00..59.80 rows=1 width=0) (actual time=0.096..0.096 rows=200.00 loops=1)
+PLAN 100000 annual review                           Index Cond: (((setweight(to_tsvector('simple'::regconfig, split_part(search_text, '
+PLAN 100000 annual review '::text, 1)), 'A'::"char") || setweight(to_tsvector('simple'::regconfig, search_text), 'B'::"char")) || setweight(to_tsvector('simple'::regconfig, regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(translate(search_text, 'ؤئ'::text, 'ءء'::text), '\m[وف]?([بك]?ال|لل)([ء-ي]{3,})\M'::text, '\2'::text, 'g'::text), '\m[وف]?([ء-ي]{3,})ت(ها|هم|نا|ه)\M'::text, '\1'::text, 'g'::text), '\m([ء-ي]{3,})(ات|ون|ين|ة|ه)\M'::text, '\1'::text, 'g'::text), '\m([ء-ي]{2}ا[ء-ي])ي\M'::text, '\1'::text, 'g'::text), '\m(م[ء-ي])ا([ء-ي])ي([ء-ي])\M'::text, '\1\2و\3'::text, 'g'::text), '\m([ء-ي]{2})ا([ء-ي]ي[ء-ي])\M'::text, '\1\2'::text, 'g'::text)), 'D'::"char")) @@ '''annual'' & ''review'''::tsquery)
+PLAN 100000 annual review                           Index Searches: 1
+PLAN 100000 annual review                           Buffers: shared hit=14
+PLAN 100000 annual review Planning:
+PLAN 100000 annual review   Buffers: shared hit=98
+PLAN 100000 annual review Planning Time: 0.371 ms
+PLAN 100000 annual review Execution Time: 6.165 ms
+PLAN 100000 schedule Limit  (cost=30758.23..30759.94 rows=15 width=20) (actual time=8.947..12.164 rows=15.00 loops=1)
+PLAN 100000 schedule   Buffers: shared hit=2199
+PLAN 100000 schedule   ->  Gather Merge  (cost=30758.23..33728.19 rows=26059 width=20) (actual time=8.946..12.163 rows=15.00 loops=1)
+PLAN 100000 schedule         Workers Planned: 1
+PLAN 100000 schedule         Workers Launched: 1
+PLAN 100000 schedule         Buffers: shared hit=2199
+PLAN 100000 schedule         ->  Sort  (cost=29758.22..29796.54 rows=15329 width=20) (actual time=7.106..7.108 rows=15.00 loops=2)
+PLAN 100000 schedule               Sort Key: (CASE WHEN starts_with(search_text, 'schedule'::text) THEN '2'::real WHEN (strpos(split_part(search_text, '
+PLAN 100000 schedule '::text, 1), 'schedule'::text) > 0) THEN '1'::real WHEN (strpos(search_text, 'schedule'::text) > 0) THEN '0'::real ELSE ts_rank(((setweight(to_tsvector('simple'::regconfig, split_part(search_text, '
+PLAN 100000 schedule '::text, 1)), 'A'::"char") || setweight(to_tsvector('simple'::regconfig, search_text), 'B'::"char")) || setweight(to_tsvector('simple'::regconfig, regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(translate(search_text, 'ؤئ'::text, 'ءء'::text), '\m[وف]?([بك]?ال|لل)([ء-ي]{3,})\M'::text, '\2'::text, 'g'::text), '\m[وف]?([ء-ي]{3,})ت(ها|هم|نا|ه)\M'::text, '\1'::text, 'g'::text), '\m([ء-ي]{3,})(ات|ون|ين|ة|ه)\M'::text, '\1'::text, 'g'::text), '\m([ء-ي]{2}ا[ء-ي])ي\M'::text, '\1'::text, 'g'::text), '\m(م[ء-ي])ا([ء-ي])ي([ء-ي])\M'::text, '\1\2و\3'::text, 'g'::text), '\m([ء-ي]{2})ا([ء-ي]ي[ء-ي])\M'::text, '\1\2'::text, 'g'::text)), 'D'::"char")), '''schedule'''::tsquery) END) DESC
+PLAN 100000 schedule               Sort Method: top-N heapsort  Memory: 26kB
+PLAN 100000 schedule               Buffers: shared hit=2199
+PLAN 100000 schedule               Worker 0:  Sort Method: top-N heapsort  Memory: 26kB
+PLAN 100000 schedule               ->  Parallel Bitmap Heap Scan on tasks  (cost=2333.32..29382.13 rows=15329 width=20) (actual time=3.164..6.782 rows=7128.50 loops=2)
+PLAN 100000 schedule                     Recheck Cond: ((search_text ~~ '%schedule%'::text) OR (((setweight(to_tsvector('simple'::regconfig, split_part(search_text, '
+PLAN 100000 schedule '::text, 1)), 'A'::"char") || setweight(to_tsvector('simple'::regconfig, search_text), 'B'::"char")) || setweight(to_tsvector('simple'::regconfig, regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(translate(search_text, 'ؤئ'::text, 'ءء'::text), '\m[وف]?([بك]?ال|لل)([ء-ي]{3,})\M'::text, '\2'::text, 'g'::text), '\m[وف]?([ء-ي]{3,})ت(ها|هم|نا|ه)\M'::text, '\1'::text, 'g'::text), '\m([ء-ي]{3,})(ات|ون|ين|ة|ه)\M'::text, '\1'::text, 'g'::text), '\m([ء-ي]{2}ا[ء-ي])ي\M'::text, '\1'::text, 'g'::text), '\m(م[ء-ي])ا([ء-ي])ي([ء-ي])\M'::text, '\1\2و\3'::text, 'g'::text), '\m([ء-ي]{2})ا([ء-ي]ي[ء-ي])\M'::text, '\1\2'::text, 'g'::text)), 'D'::"char")) @@ '''schedule'''::tsquery))
+PLAN 100000 schedule                     Filter: (deleted_at IS NULL)
+PLAN 100000 schedule                     Heap Blocks: exact=1098
+PLAN 100000 schedule                     Buffers: shared hit=2191
+PLAN 100000 schedule                     Worker 0:  Heap Blocks: exact=542
+PLAN 100000 schedule                     ->  BitmapOr  (cost=2333.32..2333.32 rows=28022 width=0) (actual time=4.540..4.540 rows=0.00 loops=1)
+PLAN 100000 schedule                           Buffers: shared hit=530
+PLAN 100000 schedule                           ->  Bitmap Index Scan on tasks_search_index  (cost=0.00..2182.79 rows=14015 width=0) (actual time=3.934..3.934 rows=14257.00 loops=1)
+PLAN 100000 schedule                                 Index Cond: (search_text ~~ '%schedule%'::text)
+PLAN 100000 schedule                                 Index Searches: 1
+PLAN 100000 schedule                                 Buffers: shared hit=515
+PLAN 100000 schedule                           ->  Bitmap Index Scan on tasks_terms_v1  (cost=0.00..137.50 rows=14007 width=0) (actual time=0.606..0.606 rows=14257.00 loops=1)
+PLAN 100000 schedule                                 Index Cond: (((setweight(to_tsvector('simple'::regconfig, split_part(search_text, '
+PLAN 100000 schedule '::text, 1)), 'A'::"char") || setweight(to_tsvector('simple'::regconfig, search_text), 'B'::"char")) || setweight(to_tsvector('simple'::regconfig, regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(translate(search_text, 'ؤئ'::text, 'ءء'::text), '\m[وف]?([بك]?ال|لل)([ء-ي]{3,})\M'::text, '\2'::text, 'g'::text), '\m[وف]?([ء-ي]{3,})ت(ها|هم|نا|ه)\M'::text, '\1'::text, 'g'::text), '\m([ء-ي]{3,})(ات|ون|ين|ة|ه)\M'::text, '\1'::text, 'g'::text), '\m([ء-ي]{2}ا[ء-ي])ي\M'::text, '\1'::text, 'g'::text), '\m(م[ء-ي])ا([ء-ي])ي([ء-ي])\M'::text, '\1\2و\3'::text, 'g'::text), '\m([ء-ي]{2})ا([ء-ي]ي[ء-ي])\M'::text, '\1\2'::text, 'g'::text)), 'D'::"char")) @@ '''schedule'''::tsquery)
+PLAN 100000 schedule                                 Index Searches: 1
+PLAN 100000 schedule                                 Buffers: shared hit=15
+PLAN 100000 schedule Planning:
+PLAN 100000 schedule   Buffers: shared hit=5
+PLAN 100000 schedule Planning Time: 0.208 ms
+PLAN 100000 schedule Execution Time: 12.182 ms
+PLAN 100000 Q3 Limit  (cost=46.87..79.07 rows=7 width=16) (actual time=0.048..0.049 rows=0.00 loops=1)
+PLAN 100000 Q3   Buffers: shared hit=11
+PLAN 100000 Q3   ->  Bitmap Heap Scan on tasks  (cost=46.87..79.07 rows=7 width=16) (actual time=0.048..0.048 rows=0.00 loops=1)
+PLAN 100000 Q3         Recheck Cond: (((setweight(to_tsvector('simple'::regconfig, split_part(search_text, '
+PLAN 100000 Q3 '::text, 1)), 'A'::"char") || setweight(to_tsvector('simple'::regconfig, search_text), 'B'::"char")) || setweight(to_tsvector('simple'::regconfig, regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(translate(search_text, 'ؤئ'::text, 'ءء'::text), '\m[وف]?([بك]?ال|لل)([ء-ي]{3,})\M'::text, '\2'::text, 'g'::text), '\m[وف]?([ء-ي]{3,})ت(ها|هم|نا|ه)\M'::text, '\1'::text, 'g'::text), '\m([ء-ي]{3,})(ات|ون|ين|ة|ه)\M'::text, '\1'::text, 'g'::text), '\m([ء-ي]{2}ا[ء-ي])ي\M'::text, '\1'::text, 'g'::text), '\m(م[ء-ي])ا([ء-ي])ي([ء-ي])\M'::text, '\1\2و\3'::text, 'g'::text), '\m([ء-ي]{2})ا([ء-ي]ي[ء-ي])\M'::text, '\1\2'::text, 'g'::text)), 'D'::"char")) @@ '''q3'''::tsquery)
+PLAN 100000 Q3         Filter: (deleted_at IS NULL)
+PLAN 100000 Q3         Buffers: shared hit=11
+PLAN 100000 Q3         ->  Bitmap Index Scan on tasks_terms_v1  (cost=0.00..46.87 rows=7 width=0) (actual time=0.046..0.046 rows=0.00 loops=1)
+PLAN 100000 Q3               Index Cond: (((setweight(to_tsvector('simple'::regconfig, split_part(search_text, '
+PLAN 100000 Q3 '::text, 1)), 'A'::"char") || setweight(to_tsvector('simple'::regconfig, search_text), 'B'::"char")) || setweight(to_tsvector('simple'::regconfig, regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(translate(search_text, 'ؤئ'::text, 'ءء'::text), '\m[وف]?([بك]?ال|لل)([ء-ي]{3,})\M'::text, '\2'::text, 'g'::text), '\m[وف]?([ء-ي]{3,})ت(ها|هم|نا|ه)\M'::text, '\1'::text, 'g'::text), '\m([ء-ي]{3,})(ات|ون|ين|ة|ه)\M'::text, '\1'::text, 'g'::text), '\m([ء-ي]{2}ا[ء-ي])ي\M'::text, '\1'::text, 'g'::text), '\m(م[ء-ي])ا([ء-ي])ي([ء-ي])\M'::text, '\1\2و\3'::text, 'g'::text), '\m([ء-ي]{2})ا([ء-ي]ي[ء-ي])\M'::text, '\1\2'::text, 'g'::text)), 'D'::"char")) @@ '''q3'''::tsquery)
+PLAN 100000 Q3               Index Searches: 1
+PLAN 100000 Q3               Buffers: shared hit=11
+PLAN 100000 Q3 Planning:
+PLAN 100000 Q3   Buffers: shared hit=4
+PLAN 100000 Q3 Planning Time: 0.187 ms
+PLAN 100000 Q3 Execution Time: 0.055 ms
+PLAN 100000 budegt Limit  (cost=3646.43..3646.47 rows=15 width=20) (actual time=14.231..14.232 rows=15.00 loops=1)
+PLAN 100000 budegt   Buffers: shared hit=1640
+PLAN 100000 budegt   ->  Sort  (cost=3646.43..3647.03 rows=238 width=20) (actual time=14.230..14.231 rows=15.00 loops=1)
+PLAN 100000 budegt         Sort Key: (word_similarity('budegt'::text, search_text)) DESC
+PLAN 100000 budegt         Sort Method: top-N heapsort  Memory: 26kB
+PLAN 100000 budegt         Buffers: shared hit=1640
+PLAN 100000 budegt         ->  Seq Scan on tasks  (cost=0.00..3640.59 rows=238 width=20) (actual time=0.080..14.213 rows=200.00 loops=1)
+PLAN 100000 budegt               Filter: ((deleted_at IS NULL) AND ((search_text ~~ '%bud%'::text) OR (search_text ~~ '%ude%'::text) OR (search_text ~~ '%deg%'::text) OR (search_text ~~ '%egt%'::text)))
+PLAN 100000 budegt               Rows Removed by Filter: 99800
+PLAN 100000 budegt               Buffers: shared hit=1640
+PLAN 100000 budegt Planning:
+PLAN 100000 budegt   Buffers: shared hit=7
+PLAN 100000 budegt Planning Time: 0.082 ms
+PLAN 100000 budegt Execution Time: 14.239 ms
+LOAD 100000 all=true p50=14119 p95=97430 p99=98133
+LOAD 100000 all=true p50=14255 p95=98183 p99=98978
+LOAD 100000 all=true p50=13839 p95=98632 p99=100485
+LOAD 100000 all=false p50=11698 p95=15969 p99=16670
+LOAD 100000 all=false p50=11659 p95=15859 p99=16221
+LOAD 100000 all=false p50=11591 p95=15778 p99=16664
