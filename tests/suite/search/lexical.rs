@@ -139,3 +139,113 @@ async fn search_b23_l03_l04_l17_l20_l21_global_order(app: Application) -> larave
     assert_eq!(hits[2]["module"], "tasks");
     Ok(())
 }
+
+#[laravel::test]
+async fn search_b22_l10_l11_l12_ar17_held_out_forms(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    for (title, q) in [
+        ("مسؤول المشتريات", "مسئول المشتريات"),
+        ("شؤون الموظفين", "شئون الموظفين"),
+        ("تقرير المصروفات", "تقارير المصروفات"),
+        ("تقارير المصروفات", "تقرير المصروفات"),
+        ("الاجتماعات", "والاجتماعات"),
+        ("المحاسبات", "المحاسب"),
+        ("المدرسات", "مدرسة"),
+        ("المحاسبون", "محاسب"),
+    ] {
+        let viewer = User::factory().scoped().create().await?;
+        let target = notes_for(&viewer, title).await?;
+        let hits = keyword(&app, &viewer, q).await?;
+        assert_eq!(hits.first().map(|h| &h["id"]), Some(&json!(target.id)), "{q}");
+    }
+    for name in ["وليد سالم", "ليلى منصور", "بدر علي", "هالة حسن", "ليد سالم", "در علي"]
+    {
+        let person = Person::factory().named(name).create().await?;
+        let hits = keyword(&app, &user, name).await?;
+        assert_eq!(hits[0]["id"], json!(person.id));
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn search_b23_l01_l02_l18_l19_identifier_and_escaped_patterns(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    enable_semantic_search(&admin).await?;
+    let committee = Committee::factory().create().await?;
+    let _queue = queue::fake();
+    let vectors = ai::fake_embeddings();
+    for code in ["RES-2026-04", "RES-2026-040", "FIN-2026-02"] {
+        let decision = app::actions::committees::create_decision(
+            &admin,
+            &committee,
+            app::actions::committees::NewCommitteeDecision {
+                reference_code: Some(code.into()),
+                title: "Review".into(),
+                rationale: None,
+                decision_date: None,
+                status: app::models::DecisionStatus::PendingImplementation,
+                source_note_id: None,
+            },
+        )
+        .await?
+        .unwrap();
+        let body = app
+            .get(format!("{}?q=+{}+", route!(search::index)?, code.to_lowercase()))
+            .acting_as(&admin)
+            .await
+            .assert_ok()
+            .json();
+        assert_eq!(body["hits"][0]["id"], json!(decision.id));
+        assert_eq!(
+            body["hits"][0]["href"],
+            format!("/committees?view=all&panel={}", committee.id)
+        );
+    }
+    let task = Task::factory().titled("Plan_50% Q3").create().await?;
+    Task::factory().titled("PlanX500").create().await?;
+    for q in ["50%25", "Plan_", "Q3"] {
+        let hits = keyword(&app, &admin, q).await?;
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0]["id"], json!(task.id));
+    }
+    for q in ["%5C%5C", "RES-2026-049", "Q", "ََّ", ""] {
+        assert!(keyword(&app, &admin, q).await?.is_empty());
+    }
+    vectors.assert_nothing_generated();
+    Ok(())
+}
+
+#[laravel::test]
+async fn search_b23_l22_l23_l24_deterministic_limits(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    for index in 0..6 {
+        Task::factory().titled("Pearl planning").create().await?;
+        Person::factory().named("Pearl planning").create().await?;
+        Note::factory().titled("Pearl planning").create().await?;
+        let name = format!("Pearl planning {index}");
+        create!(Committee {
+            name: name.clone(),
+            search_text: app::support::committees::search_text(&name, None, None)
+        })
+        .await?;
+        create!(Kpi::factory().named("Pearl planning") {name:name.clone(), search_text:app::support::kpis::search_text(&name,None,None)}).await?;
+    }
+    let hits = keyword(&app, &user, "pearl").await?;
+    assert_eq!(hits.len(), 20);
+    for module in ["tasks", "people", "notes", "committees", "kpis"] {
+        assert!(hits.iter().filter(|h| h["module"] == module).count() <= 5);
+    }
+    for limit in [1, 3, 20] {
+        let body = app
+            .get(format!("{}?q=pearl&limit={limit}", route!(search::index)?))
+            .acting_as(&user)
+            .await
+            .assert_ok()
+            .json();
+        assert_eq!(body["hits"], json!(hits[..limit]));
+    }
+    for _ in 0..10 {
+        assert_eq!(keyword(&app, &user, "pearl").await?, hits);
+    }
+    Ok(())
+}

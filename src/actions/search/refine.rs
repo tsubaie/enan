@@ -65,6 +65,10 @@ impl Refinement {
         else {
             return Ok(None);
         };
+        if !self.target(user).await.is_ok_and(|current| current.is_some()) {
+            budget::settle(reservation.run_id, Settlement::Cancelled { attempts: 0 }).await?;
+            return Ok(None);
+        }
         let result = ai::prompt(prompt)
             .provider(attempt.target)
             .model(attempt.model.as_str())

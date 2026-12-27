@@ -15,7 +15,11 @@ pub(super) fn matches(phrase: &str, fuzzy: bool) -> Condition {
     if !phrase.chars().all(|c| c.is_alphanumeric() || c.is_whitespace()) {
         return literal;
     }
-    literal | db::raw!("enan_document_v1(search_text) @@ plainto_tsquery('simple', enan_terms_v1({phrase}))")
+    let tokens = db::raw!("enan_document_v1(search_text) @@ plainto_tsquery('simple', enan_terms_v1({phrase}))");
+    if phrase.chars().count() == 2 && phrase.chars().any(|c| c.is_ascii_digit()) {
+        return db::all([tokens]);
+    }
+    literal | tokens
 }
 
 pub(super) fn order(phrase: &str, fuzzy: bool) -> Order {
@@ -25,6 +29,8 @@ pub(super) fn order(phrase: &str, fuzzy: bool) -> Order {
     db::raw!(
         "CASE WHEN split_part(search_text, chr(10), 1) = {phrase} THEN 3
         WHEN starts_with(search_text, {phrase}) THEN 2
+        WHEN strpos(split_part(search_text, chr(10), 1), {phrase}) > 0 THEN 1
+        WHEN strpos(search_text, {phrase}) > 0 THEN 0
         ELSE ts_rank(enan_document_v1(search_text), plainto_tsquery('simple', enan_terms_v1({phrase}))) END"
     )
     .desc()

@@ -271,6 +271,9 @@ pub async fn search_with_mode(
         max_distance: 2.0,
         ..query.clone()
     });
+    if semantic.is_some() && !scope_is_current(user, viewer).await? {
+        return Ok(SearchResult::default());
+    }
     let (mut ready, unavailable) = collect_candidates(
         user,
         viewer,
@@ -357,10 +360,20 @@ pub async fn search_with_mode(
     }
     lexical.sort_by_key(|hit| std::cmp::Reverse(hit.relevance));
     vectors.sort_by(|a, b| a.distance.total_cmp(&b.distance).then_with(|| a.hit.id.cmp(&b.hit.id)));
-    let semantic = vectors.into_iter().map(|item| item.hit).collect();
-    let fused = fuse_module_hits(lexical, semantic, usize::MAX);
+    let vector_hits = vectors.into_iter().map(|item| item.hit).collect();
+    let fused = fuse_module_hits(lexical, vector_hits, usize::MAX);
     let hits = merge_hits(vec![fused], limit.min(DEFAULT_LIMIT));
+    if semantic.is_some() && !scope_is_current(user, viewer).await? {
+        return Ok(SearchResult::default());
+    }
     Ok(SearchResult { hits, unavailable })
+}
+
+async fn scope_is_current(user: &User, viewer: Option<ViewerScope>) -> laravel::Result<bool> {
+    let Some(current) = User::find(user.id).await? else {
+        return Ok(false);
+    };
+    Ok(current.is_active && current.live_viewer_scope().await? == viewer)
 }
 
 async fn collect_candidates(
@@ -497,6 +510,22 @@ async fn embed_search_query(user: &User, query_text: &str) -> laravel::Result<Op
         }
     };
 
+    let approved = async {
+        let current = User::find(user.id).await?.filter(|current| current.is_active);
+        let Some(current) = current else {
+            return Ok(false);
+        };
+        let live = resolve_semantic_slot(&current).await?;
+        Ok::<_, laravel::Error>(live.is_some_and(|target| {
+            target.provider == attempt.provider
+                && target.endpoint.canonical_url == attempt.endpoint.canonical_url
+                && target.model == attempt.model
+        }))
+    };
+    if !approved.await.unwrap_or_default() {
+        budget::settle(reservation.run_id, Settlement::Cancelled { attempts: 0 }).await?;
+        return Ok(None);
+    }
     let mut request = ai::embed(query_text)
         .provider(attempt.target)
         .model(attempt.model.as_str())
@@ -579,6 +608,18 @@ async fn embed_search_query(user: &User, query_text: &str) -> laravel::Result<Op
     )
     .await?;
 
+    let Some(current) = User::find(user.id).await?.filter(|current| current.is_active) else {
+        return Ok(None);
+    };
+    let Some(live) = resolve_semantic_slot(&current).await? else {
+        return Ok(None);
+    };
+    if live.provider != attempt.provider
+        || live.model != attempt.model
+        || live.endpoint.canonical_url != attempt.endpoint.canonical_url
+    {
+        return Ok(None);
+    }
     let profile = embedding_profile(attempt.provider, &attempt.model);
     let min_sim = min_similarity_for(attempt.provider, &attempt.model);
     let dup_min_sim = duplicate_min_similarity_for(attempt.provider, &attempt.model);
