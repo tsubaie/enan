@@ -347,6 +347,12 @@ async fn search_b25_load(app: Application) -> laravel::Result<()> {
                 db::query!("EXPLAIN (ANALYZE, BUFFERS) SELECT id FROM tasks WHERE deleted_at IS NULL AND
                     (search_text LIKE '%bud%' OR search_text LIKE '%ude%' OR search_text LIKE '%deg%' OR search_text LIKE '%egt%')
                     ORDER BY word_similarity({search}, search_text) DESC LIMIT 15").select().await?
+            } else if search == "schedule" {
+                let pattern = format!("%{search}%");
+                db::query!("EXPLAIN (ANALYZE, BUFFERS) SELECT id FROM tasks WHERE deleted_at IS NULL
+                    AND search_text LIKE {pattern} ORDER BY CASE WHEN split_part(search_text, chr(10), 1) = {search} THEN 3
+                    WHEN starts_with(search_text, {search}) THEN 2
+                    WHEN strpos(split_part(search_text, chr(10), 1), {search}) > 0 THEN 1 ELSE 0 END DESC LIMIT 15").select().await?
             } else if search == "Q3" {
                 db::query!(
                     "EXPLAIN (ANALYZE, BUFFERS) SELECT id FROM tasks WHERE deleted_at IS NULL AND
@@ -371,13 +377,20 @@ async fn search_b25_load(app: Application) -> laravel::Result<()> {
         for viewer in [&user, &scoped] {
             for _ in 0..3 {
                 let mut durations = Vec::new();
+                let mut query_times = [0_u128; 5];
                 for i in 0..100 {
                     let query = ["annual+review", "schedule", "Q3", "budegt", "project+404"][i % 5];
                     let url = format!("{}?q={query}&mode=keyword", route!(search::index)?);
                     let start = Instant::now();
                     app.get(url).acting_as(viewer).await.assert_ok();
                     durations.push(start.elapsed().as_micros());
+                    query_times[i % 5] += durations[i];
                 }
+                println!(
+                    "MEANS {size} all={} {:?}",
+                    viewer.sees_all(),
+                    query_times.map(|sum| sum / 20)
+                );
                 durations.sort_unstable();
                 println!(
                     "LOAD {size} all={} p50={} p95={} p99={}",

@@ -25,9 +25,9 @@ cargo test --test suite search_b25_load -- --ignored --nocapture > /tmp/search-l
 
 | Mode | Lexical targets in top three | All checks | p50 ms | p95 ms | AI reservations | Simulated cost in microdollars |
 | --- | --- | --- | --- | --- | --- | --- |
-| Keyword | 31/46 → 46/46 | 43/75 → 58/75 | 5.1 → 7.0 | 6.7 → 11.8 | 0 → 0 | 0 → 0 |
-| Hybrid with fake vectors | 31/46 → 46/46 | 43/75 → 58/75 | 16.8 → 26.2 | 20.5 → 31.7 | 70 → 64 | 63 → 59 |
-| Chat with fake vectors and scripted empty selections | 31/46 → 46/46 | 43/75 → 58/75 | 22.4 → 36.9 | 24.2 → 45.7 | 141 → 129 | 568 → 520 |
+| Keyword | 31/46 → 46/46 | 43/75 → 58/75 | 5.1 → 8.9 | 6.7 → 17.3 | 0 → 0 | 0 → 0 |
+| Hybrid with fake vectors | 31/46 → 46/46 | 43/75 → 58/75 | 16.8 → 30.2 | 20.5 → 40.1 | 70 → 64 | 63 → 59 |
+| Chat with fake vectors and scripted empty selections | 31/46 → 46/46 | 43/75 → 58/75 | 22.4 → 37.3 | 24.2 → 48.5 | 141 → 129 | 568 → 520 |
 
 All four valid reference lookups returned the right first record. All ten empty-result controls
 passed. No restricted IDs appeared in the replay. The 17 remaining misses include cross-language
@@ -40,16 +40,16 @@ latency or the absence of exposure under all races.
 The [query plans and samples](search-plans.txt) cover a single searcher, three sets of 100 HTTP
 requests per size and scope, one task-heavy corpus and five queries. The test inserts synthetic
 rows in bulk for scale. The single-viewer results use a warm application and do not cover
-concurrency or cold caches. The 100k unrestricted p95 still misses the 50 ms target.
+concurrency or cold caches. The single-viewer p95 met the 50 ms target at each size.
 
 | Tasks | Broad p95 range, ms | Scoped p95 range, ms |
 | --- | --- | --- |
-| 1,000 | 8.8–10.0 | 8.9–9.2 |
-| 10,000 | 20.4–21.0 | 9.3–10.0 |
-| 100,000 | 97.4–98.7 | 15.8–16.0 |
+| 1,000 | 10.7–11.2 | 8.5–9.0 |
+| 10,000 | 13.0–15.3 | 8.0–9.4 |
+| 100,000 | 21.5–22.2 | 11.9–12.4 |
 
 At 100k, the short code used the token index after the fix, reducing the plan from about
-201 ms to 0.055 ms. The planner chose a sequential scan for the typo probe. Reordered terms
+201 ms to 0.100 ms. The planner chose a sequential scan for the typo probe. Case-sensitive comparisons on already folded Latin text reduced the 100k broad-view p95 from about 98 ms to 22 ms. The five per-query means are listed in request order in the load output. Reordered terms
 used both GIN indexes. Run with 10 and 25 independent authenticated clients and cold caches on
 a disposable workspace before making a deployment latency claim.
 

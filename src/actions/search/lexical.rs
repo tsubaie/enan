@@ -8,10 +8,14 @@ pub(super) fn matches(phrase: &str, fuzzy: bool) -> Condition {
         return db::any(phrase.as_bytes().windows(3).filter_map(|gram| {
             std::str::from_utf8(gram)
                 .ok()
-                .map(|word| db::col("search_text").contains(word))
+                .map(|word| db::col("search_text").like_case_sensitive(format!("%{word}%")))
         }));
     }
     let literal = db::col("search_text").contains(phrase);
+    // A single Latin word already has every exact token match in its substring set...
+    if phrase.bytes().all(|byte| byte.is_ascii_alphabetic()) {
+        return db::col("search_text").like_case_sensitive(format!("%{phrase}%"));
+    }
     if !phrase.chars().all(|c| c.is_alphanumeric() || c.is_whitespace()) {
         return literal;
     }

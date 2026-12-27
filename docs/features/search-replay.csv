@@ -1,226 +1,226 @@
 case,query,target,mode,baseline,final,baseline_us,final_us,baseline_calls,final_calls,baseline_micros,final_micros
-L01,RES-2026-04,D1,keyword,D2 D1,D1 D2,9590,10222,0,0,0,0
-L01,res-2026-04,D1,keyword,D2 D1,D1 D2,6728,9346,0,0,0,0
-L01, RES-2026-04 ,D1,keyword,D2 D1,D1 D2,6719,9480,0,0,0,0
-L02,RES-2026-040,D2,keyword,D2,D2,6718,9204,0,0,0,0
-L02,RES-2026-049,-,keyword,,,6169,7412,0,0,0,0
-L03,Budget allocation,K1,keyword,T2 K1,K1 T2,6015,6585,0,0,0,0
-L03,BUDGET ALLOCATION,K1,keyword,T2 K1,K1 T2,5140,6676,0,0,0,0
-L04,budget Q3,T2,keyword,,T2,4881,8573,0,0,0,0
-L04,Q3 budget,T2,keyword,,T2,4863,7346,0,0,0,0
-L04,2026   allocation Q3,T2,keyword,,T2,5223,7002,0,0,0,0
-L05,annual budget,T1,keyword,T1,T1,5096,6969,0,0,0,0
-L05,budget annual,T1,keyword,,T1,4908,6937,0,0,0,0
-L05,annual Finance,T1,keyword,,T1,4947,7347,0,0,0,0
-L06,training schedule,T3,keyword,T3,T3,5122,7422,0,0,0,0
-L06,schedule staff,T3,keyword,,T3,4812,8196,0,0,0,0
-L06,STAFF,T3,keyword,T3,T3,5170,6616,0,0,0,0
-L07,استراتيجية المركز,N1,keyword,N1,N1,5104,7788,0,0,0,0
-L07,المركز استراتيجية,N1,keyword,,N1,4899,7979,0,0,0,0
-L07,استراتيجية  مراجعتها,N1,keyword,,N1,5137,7082,0,0,0,0
-L08,أَدَاء,N1,keyword,N1,N1,5009,6748,0,0,0,0
-L08,اداء,N1,keyword,N1,N1,5333,6679,0,0,0,0
-L08,أداء,N1,keyword,N1,N1,5334,6760,0,0,0,0
-L08,أدـاء,N1,keyword,N1,N1,5147,7258,0,0,0,0
-L09,اللجنة المالية,C1,keyword,C1,C1,5505,7584,0,0,0,0
-L09,اللجنه الماليه,C1,keyword,,C1,5088,7456,0,0,0,0
-L09,لجنة مالية,C1,keyword,,C1,4907,7263,0,0,0,0
-L13,ريم الجربي,P1,keyword,T6 N4 P1,P1 T6 N4,5410,6886,0,0,0,0
-L13,الجربي ريم,P1,keyword,,P1 N4,4997,6981,0,0,0,0
-L13,شركة المدار,P1,keyword,N4 P1,P1 N4,5043,8297,0,0,0,0
-L13,مديرة المشتريات,P1,keyword,N4 P1,P1 N4,5897,7452,0,0,0,0
-L13,reem@example.test,P1,keyword,N4 P1,P1 N4,5152,9110,0,0,0,0
-L14,Atlas Advisory,P2,keyword,P2,P2,5211,6376,0,0,0,0
-L14,Treasurer,P2,keyword,P2,P2,5270,6168,0,0,0,0
-L14,lina@example.test,P2,keyword,P2,P2,5067,5698,0,0,0,0
-L14,Haddad Lina,P2,keyword,,P2,5142,6252,0,0,0,0
-L15,executive,N4,keyword,N4,N4,5068,6429,0,0,0,0
-L15,ريم الجربي,P1,keyword,T6 N4 P1,P1 T6 N4,5084,6476,0,0,0,0
-L16,دراسة المصروفات,C1,keyword,C1,C1,5441,8761,0,0,0,0
-L16,Supplier exception,D1,keyword,D1,D1,5771,8252,0,0,0,0
-L16,تشغيل,K2,keyword,N3 K2,K2 N3,5065,6378,0,0,0,0
-L16,معدل الإنجاز,K2,keyword,K2,K2,5172,7444,0,0,0,0
-L17,budegt,T2,keyword,,T2 K1 T1,4883,11761,0,0,0,0
-L17,allocaton,K1,keyword,,T2 K1,4839,11841,0,0,0,0
-L17,Haddd,P2,keyword,,P2,5056,11169,0,0,0,0
-L17,الجربى,P1,keyword,T6 N4 P1,T6 P1 N4,5092,7658,0,0,0,0
-L18,Q3,T2,keyword,T2,T2,5649,9794,0,0,0,0
-L18,Q,-,keyword,,,2885,2556,0,0,0,0
-L18,,-,keyword,,,2462,2456,0,0,0,0
-L18,  ,-,keyword,,,2453,2409,0,0,0,0
-L18,ََّ,-,keyword,,,2453,2405,0,0,0,0
-L23,prepare for BoD,T4,keyword,T5 T4,T5 T4,5213,7211,0,0,0,0
-B01,performance,N1,keyword,,,4792,12405,0,0,0,0
-B02,center,N1,keyword,,,4801,11166,0,0,0,0
-B02,centre,N1,keyword,,,4971,10801,0,0,0,0
-B02,center strategy,N1,keyword,,,4888,6501,0,0,0,0
-B03,ميزانية,T1,keyword,N3,N3,5129,6408,0,0,0,0
-B03,الميزانية,T1,keyword,,N3,5289,6386,0,0,0,0
-B06,contract renewal,N2,keyword,,T10,4985,6690,0,0,0,0
-B06,renew contracts,N2,keyword,,,4844,6428,0,0,0,0
-B07,تجديد عقد المورد,T10,keyword,,,5031,6680,0,0,0,0
-B08,التدريب,T3,keyword,,,5164,6583,0,0,0,0
-B08,جدول تدريب الموظفين,T3,keyword,,,5056,6710,0,0,0,0
-B09,financial committee,C1,keyword,,,4937,6211,0,0,0,0
-B09,completion rate,K2,keyword,,,4931,6024,0,0,0,0
-B09,procurement approval,D1,keyword,D1,D1,5984,7327,0,0,0,0
-B10,ميزانية Q3,T2,keyword,,,5120,6164,0,0,0,0
-B10,Q3 الميزانية,T2,keyword,,,4954,6430,0,0,0,0
-B10,budget التشغيل,N3,keyword,,,5029,6052,0,0,0,0
-B11,cobalt lighthouse,N5,keyword,N5,N5,5400,7964,0,0,0,0
-B11,تفتيش المنارة الزرقاء,N5,keyword,,,4878,6785,0,0,0,0
-B13,oceanography,-,keyword,,,5417,12067,0,0,0,0
-B13,علم المحيطات,-,keyword,,,5260,7283,0,0,0,0
-B13,volcanic eruption,-,keyword,,,5276,6649,0,0,0,0
-B13,كسوف الشمس,-,keyword,,,5531,6319,0,0,0,0
-B13,ZXQVV991,-,keyword,,,5240,7089,0,0,0,0
-L01,RES-2026-04,D1,hybrid-fake,D2 D1,D1 D2,23044,10766,1,0,1,0
-L01,res-2026-04,D1,hybrid-fake,D2 D1,D1 D2,19663,8286,1,0,0,0
-L01, RES-2026-04 ,D1,hybrid-fake,D2 D1,D1 D2,20460,8150,1,0,0,0
-L02,RES-2026-040,D2,hybrid-fake,D2,D2,20182,8365,1,0,1,0
-L02,RES-2026-049,-,hybrid-fake,,,19638,7923,1,0,1,0
-L03,Budget allocation,K1,hybrid-fake,K1 T2,K1 T2,19622,30709,1,1,1,1
-L03,BUDGET ALLOCATION,K1,hybrid-fake,K1 T2,K1 T2,17546,26620,1,1,0,0
-L04,budget Q3,T2,hybrid-fake,,T2,16942,26414,1,1,1,1
-L04,Q3 budget,T2,hybrid-fake,,T2,16459,27147,1,1,1,1
-L04,2026   allocation Q3,T2,hybrid-fake,,T2,16820,26314,1,1,1,1
-L05,annual budget,T1,hybrid-fake,T1,T1,17170,26335,1,1,1,1
-L05,budget annual,T1,hybrid-fake,,T1,17499,25500,1,1,1,1
-L05,annual Finance,T1,hybrid-fake,,T1,17917,25317,1,1,1,1
-L06,training schedule,T3,hybrid-fake,T3,T3,16810,25036,1,1,1,1
-L06,schedule staff,T3,hybrid-fake,,T3,16804,27439,1,1,1,1
-L06,STAFF,T3,hybrid-fake,T3,T3,17604,27469,1,1,1,1
-L07,استراتيجية المركز,N1,hybrid-fake,N1,N1,17651,25988,1,1,1,1
-L07,المركز استراتيجية,N1,hybrid-fake,,N1,17289,29487,1,1,1,1
-L07,استراتيجية  مراجعتها,N1,hybrid-fake,,N1,17554,26726,1,1,1,1
-L08,أَدَاء,N1,hybrid-fake,N1,N1,17673,24318,1,1,1,1
-L08,اداء,N1,hybrid-fake,N1,N1,17493,23633,1,1,0,0
-L08,أداء,N1,hybrid-fake,N1,N1,17245,24358,1,1,0,0
-L08,أدـاء,N1,hybrid-fake,N1,N1,17196,26089,1,1,0,0
-L09,اللجنة المالية,C1,hybrid-fake,C1,C1,17608,30652,1,1,1,1
-L09,اللجنه الماليه,C1,hybrid-fake,,C1,17622,26672,1,1,1,1
-L09,لجنة مالية,C1,hybrid-fake,,C1,17660,28280,1,1,1,1
-L13,ريم الجربي,P1,hybrid-fake,P1 T6 N4,P1 T6 N4,17784,26949,1,1,1,1
-L13,الجربي ريم,P1,hybrid-fake,,P1 N4,17057,28577,1,1,1,1
-L13,شركة المدار,P1,hybrid-fake,N4 P1,P1 N4,17319,25957,1,1,1,1
-L13,مديرة المشتريات,P1,hybrid-fake,N4 P1,P1 N4,24678,26633,1,1,1,1
-L13,reem@example.test,P1,hybrid-fake,N4 P1,P1 N4,25066,27843,1,1,1,1
-L14,Atlas Advisory,P2,hybrid-fake,P2,P2,17345,24355,1,1,1,1
-L14,Treasurer,P2,hybrid-fake,P2,P2,16558,26571,1,1,1,1
-L14,lina@example.test,P2,hybrid-fake,P2,P2,15945,30616,1,1,1,1
-L14,Haddad Lina,P2,hybrid-fake,,P2,16053,26433,1,1,1,1
-L15,executive,N4,hybrid-fake,N4,N4,17187,23732,1,1,1,1
-L15,ريم الجربي,P1,hybrid-fake,P1 T6 N4,P1 T6 N4,16802,23774,1,1,0,0
-L16,دراسة المصروفات,C1,hybrid-fake,C1,C1,16194,26194,1,1,1,1
-L16,Supplier exception,D1,hybrid-fake,D1,D1,15217,26072,1,1,1,1
-L16,تشغيل,K2,hybrid-fake,N3 K2,K2 N3,15166,25402,1,1,1,1
-L16,معدل الإنجاز,K2,hybrid-fake,K2,K2,14965,27046,1,1,1,1
-L17,budegt,T2,hybrid-fake,,T2 K1 T1,14678,30458,1,1,1,1
-L17,allocaton,K1,hybrid-fake,,T2 K1,15314,31695,1,1,1,1
-L17,Haddd,P2,hybrid-fake,,P2,15532,32027,1,1,1,1
-L17,الجربى,P1,hybrid-fake,T6 N4 P1,T6 P1 N4,16107,28596,1,1,1,1
-L18,Q3,T2,hybrid-fake,T2,T2,5483,11212,0,0,0,0
-L18,Q,-,hybrid-fake,,,2616,3124,0,0,0,0
-L18,,-,hybrid-fake,,,2579,2737,0,0,0,0
-L18,  ,-,hybrid-fake,,,2548,2839,0,0,0,0
-L18,ََّ,-,hybrid-fake,,,2582,2738,0,0,0,0
-L23,prepare for BoD,T4,hybrid-fake,T5 T4,T5 T4,15896,28115,1,1,1,1
-B01,performance,N1,hybrid-fake,,,16284,36648,1,1,1,1
-B02,center,N1,hybrid-fake,,,16428,28602,1,1,1,1
-B02,centre,N1,hybrid-fake,,,16559,29601,1,1,1,1
-B02,center strategy,N1,hybrid-fake,,,16223,23269,1,1,1,1
-B03,ميزانية,T1,hybrid-fake,N3,N3,16965,24754,1,1,1,1
-B03,الميزانية,T1,hybrid-fake,,N3,16520,25895,1,1,1,1
-B06,contract renewal,N2,hybrid-fake,,T10,16881,24828,1,1,1,1
-B06,renew contracts,N2,hybrid-fake,,,16362,25397,1,1,1,1
-B07,تجديد عقد المورد,T10,hybrid-fake,,,16367,26223,1,1,1,1
-B08,التدريب,T3,hybrid-fake,,,16620,25183,1,1,1,1
-B08,جدول تدريب الموظفين,T3,hybrid-fake,,,16608,24844,1,1,1,1
-B09,financial committee,C1,hybrid-fake,,,17200,34399,1,1,1,1
-B09,completion rate,K2,hybrid-fake,,,16810,29506,1,1,1,1
-B09,procurement approval,D1,hybrid-fake,D1,D1,17445,25106,1,1,1,1
-B10,ميزانية Q3,T2,hybrid-fake,,,16029,23508,1,1,1,1
-B10,Q3 الميزانية,T2,hybrid-fake,,,16044,24245,1,1,1,1
-B10,budget التشغيل,N3,hybrid-fake,,,16153,25983,1,1,1,1
-B11,cobalt lighthouse,N5,hybrid-fake,N5,N5,16862,27839,1,1,1,1
-B11,تفتيش المنارة الزرقاء,N5,hybrid-fake,,,16432,27535,1,1,1,1
-B13,oceanography,-,hybrid-fake,,,15944,31277,1,1,1,1
-B13,علم المحيطات,-,hybrid-fake,,,15986,30593,1,1,1,1
-B13,volcanic eruption,-,hybrid-fake,,,15676,24513,1,1,1,1
-B13,كسوف الشمس,-,hybrid-fake,,,16132,26668,1,1,1,1
-B13,ZXQVV991,-,hybrid-fake,,,16198,7545,1,0,1,0
-L01,RES-2026-04,D1,chat-fake,D2 D1,D1 D2,33488,8151,3,0,16,0
-L01,res-2026-04,D1,chat-fake,D2 D1,D1 D2,21446,7258,2,0,8,0
-L01, RES-2026-04 ,D1,chat-fake,D2 D1,D1 D2,22338,7607,2,0,8,0
-L02,RES-2026-040,D2,chat-fake,D2,D2,23346,6959,2,0,8,0
-L02,RES-2026-049,-,chat-fake,,,23020,6262,2,0,8,0
-L03,Budget allocation,K1,chat-fake,K1 T2,K1 T2,22727,46497,2,3,8,16
-L03,BUDGET ALLOCATION,K1,chat-fake,K1 T2,K1 T2,23448,33198,2,2,8,8
-L04,budget Q3,T2,chat-fake,,T2,22984,35173,2,2,8,8
-L04,Q3 budget,T2,chat-fake,,T2,21199,37121,2,2,8,8
-L04,2026   allocation Q3,T2,chat-fake,,T2,21652,33923,2,2,8,8
-L05,annual budget,T1,chat-fake,T1,T1,22967,33596,2,2,8,8
-L05,budget annual,T1,chat-fake,,T1,22955,34986,2,2,8,8
-L05,annual Finance,T1,chat-fake,,T1,22956,36159,2,2,8,8
-L06,training schedule,T3,chat-fake,T3,T3,22935,35599,2,2,8,8
-L06,schedule staff,T3,chat-fake,,T3,23018,37837,2,2,8,8
-L06,STAFF,T3,chat-fake,T3,T3,22887,36613,2,2,8,8
-L07,استراتيجية المركز,N1,chat-fake,N1,N1,23297,37451,2,2,8,8
-L07,المركز استراتيجية,N1,chat-fake,,N1,23848,39612,2,2,8,8
-L07,استراتيجية  مراجعتها,N1,chat-fake,,N1,23505,38805,2,2,8,8
-L08,أَدَاء,N1,chat-fake,N1,N1,21800,38985,2,2,8,8
-L08,اداء,N1,chat-fake,N1,N1,21773,49725,2,2,8,8
-L08,أداء,N1,chat-fake,N1,N1,21235,33362,2,2,8,8
-L08,أدـاء,N1,chat-fake,N1,N1,21078,31564,2,2,8,8
-L09,اللجنة المالية,C1,chat-fake,C1,C1,21264,33168,2,2,8,8
-L09,اللجنه الماليه,C1,chat-fake,,C1,21369,33628,2,2,8,8
-L09,لجنة مالية,C1,chat-fake,,C1,21731,38609,2,2,8,8
-L13,ريم الجربي,P1,chat-fake,P1 T6 N4,P1 T6 N4,21732,33921,2,2,8,8
-L13,الجربي ريم,P1,chat-fake,,P1 N4,21625,36851,2,2,8,8
-L13,شركة المدار,P1,chat-fake,N4 P1,P1 N4,22388,32895,2,2,8,8
-L13,مديرة المشتريات,P1,chat-fake,N4 P1,P1 N4,21815,34682,2,2,8,8
-L13,reem@example.test,P1,chat-fake,N4 P1,P1 N4,22412,34737,2,2,8,8
-L14,Atlas Advisory,P2,chat-fake,P2,P2,21871,32620,2,2,8,8
-L14,Treasurer,P2,chat-fake,P2,P2,21557,33279,2,2,8,8
-L14,lina@example.test,P2,chat-fake,P2,P2,22300,31312,2,2,8,8
-L14,Haddad Lina,P2,chat-fake,,P2,22280,33910,2,2,8,8
-L15,executive,N4,chat-fake,N4,N4,22037,34381,2,2,8,8
-L15,ريم الجربي,P1,chat-fake,P1 T6 N4,P1 T6 N4,22323,35942,2,2,8,8
-L16,دراسة المصروفات,C1,chat-fake,C1,C1,22523,39022,2,2,8,8
-L16,Supplier exception,D1,chat-fake,D1,D1,22840,37239,2,2,8,8
-L16,تشغيل,K2,chat-fake,N3 K2,K2 N3,21653,33525,2,2,8,8
-L16,معدل الإنجاز,K2,chat-fake,K2,K2,21797,39599,2,2,8,8
-L17,budegt,T2,chat-fake,,T2 K1 T1,21757,40847,2,2,8,8
-L17,allocaton,K1,chat-fake,,T2 K1,21528,44948,2,2,8,8
-L17,Haddd,P2,chat-fake,,P2,22027,44801,2,2,8,8
-L17,الجربى,P1,chat-fake,T6 N4 P1,T6 P1 N4,22980,38462,2,2,8,8
-L18,Q3,T2,chat-fake,T2,T2,5698,10739,0,0,0,0
-L18,Q,-,chat-fake,,,2643,3622,0,0,0,0
-L18,,-,chat-fake,,,2618,2916,0,0,0,0
-L18,  ,-,chat-fake,,,2556,2784,0,0,0,0
-L18,ََّ,-,chat-fake,,,2528,2688,0,0,0,0
-L23,prepare for BoD,T4,chat-fake,T5 T4,T5 T4,22728,33405,2,2,8,8
-B01,performance,N1,chat-fake,,,22194,42437,2,2,8,8
-B02,center,N1,chat-fake,,,21758,45044,2,2,8,8
-B02,centre,N1,chat-fake,,,22868,38919,2,2,8,8
-B02,center strategy,N1,chat-fake,,,22320,43367,2,2,8,8
-B03,ميزانية,T1,chat-fake,N3,N3,22289,45855,2,2,8,8
-B03,الميزانية,T1,chat-fake,,N3,21803,43559,2,2,8,8
-B06,contract renewal,N2,chat-fake,,T10,22885,43702,2,2,8,8
-B06,renew contracts,N2,chat-fake,,,23825,40165,2,2,8,8
-B07,تجديد عقد المورد,T10,chat-fake,,,22440,41387,2,2,8,8
-B08,التدريب,T3,chat-fake,,,22560,45708,2,2,8,8
-B08,جدول تدريب الموظفين,T3,chat-fake,,,23694,41543,2,2,8,8
-B09,financial committee,C1,chat-fake,,,24424,45040,2,2,8,8
-B09,completion rate,K2,chat-fake,,,22426,41926,2,2,8,8
-B09,procurement approval,D1,chat-fake,D1,D1,24554,41356,2,2,8,8
-B10,ميزانية Q3,T2,chat-fake,,,22923,41161,2,2,8,8
-B10,Q3 الميزانية,T2,chat-fake,,,22812,43069,2,2,8,8
-B10,budget التشغيل,N3,chat-fake,,,22586,43462,2,2,8,8
-B11,cobalt lighthouse,N5,chat-fake,N5,N5,23982,45302,2,2,8,8
-B11,تفتيش المنارة الزرقاء,N5,chat-fake,,,22609,37318,2,2,8,8
-B13,oceanography,-,chat-fake,,,22161,44233,2,2,8,8
-B13,علم المحيطات,-,chat-fake,,,23455,35866,2,2,8,8
-B13,volcanic eruption,-,chat-fake,,,22913,35976,2,2,8,8
-B13,كسوف الشمس,-,chat-fake,,,24178,37732,2,2,8,8
-B13,ZXQVV991,-,chat-fake,,,23139,7533,2,0,8,0
+L01,RES-2026-04,D1,keyword,D2 D1,D1 D2,9590,16527,0,0,0,0
+L01,res-2026-04,D1,keyword,D2 D1,D1 D2,6728,15259,0,0,0,0
+L01, RES-2026-04 ,D1,keyword,D2 D1,D1 D2,6719,15005,0,0,0,0
+L02,RES-2026-040,D2,keyword,D2,D2,6718,14994,0,0,0,0
+L02,RES-2026-049,-,keyword,,,6169,9971,0,0,0,0
+L03,Budget allocation,K1,keyword,T2 K1,K1 T2,6015,8911,0,0,0,0
+L03,BUDGET ALLOCATION,K1,keyword,T2 K1,K1 T2,5140,8781,0,0,0,0
+L04,budget Q3,T2,keyword,,T2,4881,8359,0,0,0,0
+L04,Q3 budget,T2,keyword,,T2,4863,8781,0,0,0,0
+L04,2026   allocation Q3,T2,keyword,,T2,5223,8833,0,0,0,0
+L05,annual budget,T1,keyword,T1,T1,5096,8575,0,0,0,0
+L05,budget annual,T1,keyword,,T1,4908,8174,0,0,0,0
+L05,annual Finance,T1,keyword,,T1,4947,8640,0,0,0,0
+L06,training schedule,T3,keyword,T3,T3,5122,8230,0,0,0,0
+L06,schedule staff,T3,keyword,,T3,4812,8645,0,0,0,0
+L06,STAFF,T3,keyword,T3,T3,5170,10743,0,0,0,0
+L07,استراتيجية المركز,N1,keyword,N1,N1,5104,8882,0,0,0,0
+L07,المركز استراتيجية,N1,keyword,,N1,4899,8960,0,0,0,0
+L07,استراتيجية  مراجعتها,N1,keyword,,N1,5137,9442,0,0,0,0
+L08,أَدَاء,N1,keyword,N1,N1,5009,8952,0,0,0,0
+L08,اداء,N1,keyword,N1,N1,5333,8193,0,0,0,0
+L08,أداء,N1,keyword,N1,N1,5334,8217,0,0,0,0
+L08,أدـاء,N1,keyword,N1,N1,5147,8679,0,0,0,0
+L09,اللجنة المالية,C1,keyword,C1,C1,5505,8779,0,0,0,0
+L09,اللجنه الماليه,C1,keyword,,C1,5088,8855,0,0,0,0
+L09,لجنة مالية,C1,keyword,,C1,4907,8488,0,0,0,0
+L13,ريم الجربي,P1,keyword,T6 N4 P1,P1 T6 N4,5410,8448,0,0,0,0
+L13,الجربي ريم,P1,keyword,,P1 N4,4997,8559,0,0,0,0
+L13,شركة المدار,P1,keyword,N4 P1,P1 N4,5043,8772,0,0,0,0
+L13,مديرة المشتريات,P1,keyword,N4 P1,P1 N4,5897,8531,0,0,0,0
+L13,reem@example.test,P1,keyword,N4 P1,P1 N4,5152,9847,0,0,0,0
+L14,Atlas Advisory,P2,keyword,P2,P2,5211,9867,0,0,0,0
+L14,Treasurer,P2,keyword,P2,P2,5270,9502,0,0,0,0
+L14,lina@example.test,P2,keyword,P2,P2,5067,8049,0,0,0,0
+L14,Haddad Lina,P2,keyword,,P2,5142,8572,0,0,0,0
+L15,executive,N4,keyword,N4,N4,5068,9077,0,0,0,0
+L15,ريم الجربي,P1,keyword,T6 N4 P1,P1 T6 N4,5084,9093,0,0,0,0
+L16,دراسة المصروفات,C1,keyword,C1,C1,5441,8835,0,0,0,0
+L16,Supplier exception,D1,keyword,D1,D1,5771,14047,0,0,0,0
+L16,تشغيل,K2,keyword,N3 K2,K2 N3,5065,8637,0,0,0,0
+L16,معدل الإنجاز,K2,keyword,K2,K2,5172,8423,0,0,0,0
+L17,budegt,T2,keyword,,T2 K1 T1,4883,15222,0,0,0,0
+L17,allocaton,K1,keyword,,T2 K1,4839,21772,0,0,0,0
+L17,Haddd,P2,keyword,,P2,5056,15129,0,0,0,0
+L17,الجربى,P1,keyword,T6 N4 P1,T6 P1 N4,5092,8910,0,0,0,0
+L18,Q3,T2,keyword,T2,T2,5649,11390,0,0,0,0
+L18,Q,-,keyword,,,2885,2433,0,0,0,0
+L18,,-,keyword,,,2462,2433,0,0,0,0
+L18,  ,-,keyword,,,2453,2354,0,0,0,0
+L18,ََّ,-,keyword,,,2453,2471,0,0,0,0
+L23,prepare for BoD,T4,keyword,T5 T4,T5 T4,5213,9209,0,0,0,0
+B01,performance,N1,keyword,,,4792,15393,0,0,0,0
+B02,center,N1,keyword,,,4801,20026,0,0,0,0
+B02,centre,N1,keyword,,,4971,19534,0,0,0,0
+B02,center strategy,N1,keyword,,,4888,8977,0,0,0,0
+B03,ميزانية,T1,keyword,N3,N3,5129,8992,0,0,0,0
+B03,الميزانية,T1,keyword,,N3,5289,8748,0,0,0,0
+B06,contract renewal,N2,keyword,,T10,4985,8418,0,0,0,0
+B06,renew contracts,N2,keyword,,,4844,8135,0,0,0,0
+B07,تجديد عقد المورد,T10,keyword,,,5031,8280,0,0,0,0
+B08,التدريب,T3,keyword,,,5164,8318,0,0,0,0
+B08,جدول تدريب الموظفين,T3,keyword,,,5056,9352,0,0,0,0
+B09,financial committee,C1,keyword,,,4937,8571,0,0,0,0
+B09,completion rate,K2,keyword,,,4931,8405,0,0,0,0
+B09,procurement approval,D1,keyword,D1,D1,5984,14737,0,0,0,0
+B10,ميزانية Q3,T2,keyword,,,5120,9221,0,0,0,0
+B10,Q3 الميزانية,T2,keyword,,,4954,9174,0,0,0,0
+B10,budget التشغيل,N3,keyword,,,5029,8951,0,0,0,0
+B11,cobalt lighthouse,N5,keyword,N5,N5,5400,10089,0,0,0,0
+B11,تفتيش المنارة الزرقاء,N5,keyword,,,4878,9846,0,0,0,0
+B13,oceanography,-,keyword,,,5417,17303,0,0,0,0
+B13,علم المحيطات,-,keyword,,,5260,9359,0,0,0,0
+B13,volcanic eruption,-,keyword,,,5276,8864,0,0,0,0
+B13,كسوف الشمس,-,keyword,,,5531,9109,0,0,0,0
+B13,ZXQVV991,-,keyword,,,5240,8875,0,0,0,0
+L01,RES-2026-04,D1,hybrid-fake,D2 D1,D1 D2,23044,16933,1,0,1,0
+L01,res-2026-04,D1,hybrid-fake,D2 D1,D1 D2,19663,15190,1,0,0,0
+L01, RES-2026-04 ,D1,hybrid-fake,D2 D1,D1 D2,20460,15369,1,0,0,0
+L02,RES-2026-040,D2,hybrid-fake,D2,D2,20182,15613,1,0,1,0
+L02,RES-2026-049,-,hybrid-fake,,,19638,9037,1,0,1,0
+L03,Budget allocation,K1,hybrid-fake,K1 T2,K1 T2,19622,32186,1,1,1,1
+L03,BUDGET ALLOCATION,K1,hybrid-fake,K1 T2,K1 T2,17546,30211,1,1,0,0
+L04,budget Q3,T2,hybrid-fake,,T2,16942,30665,1,1,1,1
+L04,Q3 budget,T2,hybrid-fake,,T2,16459,30495,1,1,1,1
+L04,2026   allocation Q3,T2,hybrid-fake,,T2,16820,30971,1,1,1,1
+L05,annual budget,T1,hybrid-fake,T1,T1,17170,31083,1,1,1,1
+L05,budget annual,T1,hybrid-fake,,T1,17499,29334,1,1,1,1
+L05,annual Finance,T1,hybrid-fake,,T1,17917,29188,1,1,1,1
+L06,training schedule,T3,hybrid-fake,T3,T3,16810,29253,1,1,1,1
+L06,schedule staff,T3,hybrid-fake,,T3,16804,29527,1,1,1,1
+L06,STAFF,T3,hybrid-fake,T3,T3,17604,34677,1,1,1,1
+L07,استراتيجية المركز,N1,hybrid-fake,N1,N1,17651,32512,1,1,1,1
+L07,المركز استراتيجية,N1,hybrid-fake,,N1,17289,31396,1,1,1,1
+L07,استراتيجية  مراجعتها,N1,hybrid-fake,,N1,17554,30612,1,1,1,1
+L08,أَدَاء,N1,hybrid-fake,N1,N1,17673,29540,1,1,1,1
+L08,اداء,N1,hybrid-fake,N1,N1,17493,28856,1,1,0,0
+L08,أداء,N1,hybrid-fake,N1,N1,17245,29431,1,1,0,0
+L08,أدـاء,N1,hybrid-fake,N1,N1,17196,29050,1,1,0,0
+L09,اللجنة المالية,C1,hybrid-fake,C1,C1,17608,30654,1,1,1,1
+L09,اللجنه الماليه,C1,hybrid-fake,,C1,17622,31654,1,1,1,1
+L09,لجنة مالية,C1,hybrid-fake,,C1,17660,30193,1,1,1,1
+L13,ريم الجربي,P1,hybrid-fake,P1 T6 N4,P1 T6 N4,17784,30964,1,1,1,1
+L13,الجربي ريم,P1,hybrid-fake,,P1 N4,17057,29791,1,1,1,1
+L13,شركة المدار,P1,hybrid-fake,N4 P1,P1 N4,17319,30007,1,1,1,1
+L13,مديرة المشتريات,P1,hybrid-fake,N4 P1,P1 N4,24678,30171,1,1,1,1
+L13,reem@example.test,P1,hybrid-fake,N4 P1,P1 N4,25066,30904,1,1,1,1
+L14,Atlas Advisory,P2,hybrid-fake,P2,P2,17345,29198,1,1,1,1
+L14,Treasurer,P2,hybrid-fake,P2,P2,16558,30038,1,1,1,1
+L14,lina@example.test,P2,hybrid-fake,P2,P2,15945,28849,1,1,1,1
+L14,Haddad Lina,P2,hybrid-fake,,P2,16053,31176,1,1,1,1
+L15,executive,N4,hybrid-fake,N4,N4,17187,31504,1,1,1,1
+L15,ريم الجربي,P1,hybrid-fake,P1 T6 N4,P1 T6 N4,16802,31461,1,1,0,0
+L16,دراسة المصروفات,C1,hybrid-fake,C1,C1,16194,31788,1,1,1,1
+L16,Supplier exception,D1,hybrid-fake,D1,D1,15217,35272,1,1,1,1
+L16,تشغيل,K2,hybrid-fake,N3 K2,K2 N3,15166,29901,1,1,1,1
+L16,معدل الإنجاز,K2,hybrid-fake,K2,K2,14965,28023,1,1,1,1
+L17,budegt,T2,hybrid-fake,,T2 K1 T1,14678,34771,1,1,1,1
+L17,allocaton,K1,hybrid-fake,,T2 K1,15314,40428,1,1,1,1
+L17,Haddd,P2,hybrid-fake,,P2,15532,35914,1,1,1,1
+L17,الجربى,P1,hybrid-fake,T6 N4 P1,T6 P1 N4,16107,29255,1,1,1,1
+L18,Q3,T2,hybrid-fake,T2,T2,5483,11848,0,0,0,0
+L18,Q,-,hybrid-fake,,,2616,2934,0,0,0,0
+L18,,-,hybrid-fake,,,2579,2508,0,0,0,0
+L18,  ,-,hybrid-fake,,,2548,2464,0,0,0,0
+L18,ََّ,-,hybrid-fake,,,2582,2467,0,0,0,0
+L23,prepare for BoD,T4,hybrid-fake,T5 T4,T5 T4,15896,29089,1,1,1,1
+B01,performance,N1,hybrid-fake,,,16284,34867,1,1,1,1
+B02,center,N1,hybrid-fake,,,16428,39487,1,1,1,1
+B02,centre,N1,hybrid-fake,,,16559,42831,1,1,1,1
+B02,center strategy,N1,hybrid-fake,,,16223,30565,1,1,1,1
+B03,ميزانية,T1,hybrid-fake,N3,N3,16965,29833,1,1,1,1
+B03,الميزانية,T1,hybrid-fake,,N3,16520,30554,1,1,1,1
+B06,contract renewal,N2,hybrid-fake,,T10,16881,29637,1,1,1,1
+B06,renew contracts,N2,hybrid-fake,,,16362,30689,1,1,1,1
+B07,تجديد عقد المورد,T10,hybrid-fake,,,16367,31364,1,1,1,1
+B08,التدريب,T3,hybrid-fake,,,16620,30939,1,1,1,1
+B08,جدول تدريب الموظفين,T3,hybrid-fake,,,16608,31305,1,1,1,1
+B09,financial committee,C1,hybrid-fake,,,17200,40126,1,1,1,1
+B09,completion rate,K2,hybrid-fake,,,16810,45204,1,1,1,1
+B09,procurement approval,D1,hybrid-fake,D1,D1,17445,39374,1,1,1,1
+B10,ميزانية Q3,T2,hybrid-fake,,,16029,30098,1,1,1,1
+B10,Q3 الميزانية,T2,hybrid-fake,,,16044,29814,1,1,1,1
+B10,budget التشغيل,N3,hybrid-fake,,,16153,30657,1,1,1,1
+B11,cobalt lighthouse,N5,hybrid-fake,N5,N5,16862,29768,1,1,1,1
+B11,تفتيش المنارة الزرقاء,N5,hybrid-fake,,,16432,28403,1,1,1,1
+B13,oceanography,-,hybrid-fake,,,15944,35790,1,1,1,1
+B13,علم المحيطات,-,hybrid-fake,,,15986,30235,1,1,1,1
+B13,volcanic eruption,-,hybrid-fake,,,15676,30113,1,1,1,1
+B13,كسوف الشمس,-,hybrid-fake,,,16132,28918,1,1,1,1
+B13,ZXQVV991,-,hybrid-fake,,,16198,9187,1,0,1,0
+L01,RES-2026-04,D1,chat-fake,D2 D1,D1 D2,33488,17279,3,0,16,0
+L01,res-2026-04,D1,chat-fake,D2 D1,D1 D2,21446,14257,2,0,8,0
+L01, RES-2026-04 ,D1,chat-fake,D2 D1,D1 D2,22338,14321,2,0,8,0
+L02,RES-2026-040,D2,chat-fake,D2,D2,23346,13681,2,0,8,0
+L02,RES-2026-049,-,chat-fake,,,23020,8585,2,0,8,0
+L03,Budget allocation,K1,chat-fake,K1 T2,K1 T2,22727,60627,2,3,8,16
+L03,BUDGET ALLOCATION,K1,chat-fake,K1 T2,K1 T2,23448,37064,2,2,8,8
+L04,budget Q3,T2,chat-fake,,T2,22984,36363,2,2,8,8
+L04,Q3 budget,T2,chat-fake,,T2,21199,35757,2,2,8,8
+L04,2026   allocation Q3,T2,chat-fake,,T2,21652,35970,2,2,8,8
+L05,annual budget,T1,chat-fake,T1,T1,22967,35621,2,2,8,8
+L05,budget annual,T1,chat-fake,,T1,22955,35867,2,2,8,8
+L05,annual Finance,T1,chat-fake,,T1,22956,35904,2,2,8,8
+L06,training schedule,T3,chat-fake,T3,T3,22935,36348,2,2,8,8
+L06,schedule staff,T3,chat-fake,,T3,23018,35725,2,2,8,8
+L06,STAFF,T3,chat-fake,T3,T3,22887,34415,2,2,8,8
+L07,استراتيجية المركز,N1,chat-fake,N1,N1,23297,35353,2,2,8,8
+L07,المركز استراتيجية,N1,chat-fake,,N1,23848,35734,2,2,8,8
+L07,استراتيجية  مراجعتها,N1,chat-fake,,N1,23505,36115,2,2,8,8
+L08,أَدَاء,N1,chat-fake,N1,N1,21800,35958,2,2,8,8
+L08,اداء,N1,chat-fake,N1,N1,21773,36644,2,2,8,8
+L08,أداء,N1,chat-fake,N1,N1,21235,37616,2,2,8,8
+L08,أدـاء,N1,chat-fake,N1,N1,21078,37544,2,2,8,8
+L09,اللجنة المالية,C1,chat-fake,C1,C1,21264,37566,2,2,8,8
+L09,اللجنه الماليه,C1,chat-fake,,C1,21369,36415,2,2,8,8
+L09,لجنة مالية,C1,chat-fake,,C1,21731,36444,2,2,8,8
+L13,ريم الجربي,P1,chat-fake,P1 T6 N4,P1 T6 N4,21732,35426,2,2,8,8
+L13,الجربي ريم,P1,chat-fake,,P1 N4,21625,36009,2,2,8,8
+L13,شركة المدار,P1,chat-fake,N4 P1,P1 N4,22388,36713,2,2,8,8
+L13,مديرة المشتريات,P1,chat-fake,N4 P1,P1 N4,21815,35830,2,2,8,8
+L13,reem@example.test,P1,chat-fake,N4 P1,P1 N4,22412,37008,2,2,8,8
+L14,Atlas Advisory,P2,chat-fake,P2,P2,21871,35989,2,2,8,8
+L14,Treasurer,P2,chat-fake,P2,P2,21557,34129,2,2,8,8
+L14,lina@example.test,P2,chat-fake,P2,P2,22300,34607,2,2,8,8
+L14,Haddad Lina,P2,chat-fake,,P2,22280,38043,2,2,8,8
+L15,executive,N4,chat-fake,N4,N4,22037,37323,2,2,8,8
+L15,ريم الجربي,P1,chat-fake,P1 T6 N4,P1 T6 N4,22323,37714,2,2,8,8
+L16,دراسة المصروفات,C1,chat-fake,C1,C1,22523,38106,2,2,8,8
+L16,Supplier exception,D1,chat-fake,D1,D1,22840,43136,2,2,8,8
+L16,تشغيل,K2,chat-fake,N3 K2,K2 N3,21653,37710,2,2,8,8
+L16,معدل الإنجاز,K2,chat-fake,K2,K2,21797,37576,2,2,8,8
+L17,budegt,T2,chat-fake,,T2 K1 T1,21757,41616,2,2,8,8
+L17,allocaton,K1,chat-fake,,T2 K1,21528,48500,2,2,8,8
+L17,Haddd,P2,chat-fake,,P2,22027,42647,2,2,8,8
+L17,الجربى,P1,chat-fake,T6 N4 P1,T6 P1 N4,22980,40584,2,2,8,8
+L18,Q3,T2,chat-fake,T2,T2,5698,12389,0,0,0,0
+L18,Q,-,chat-fake,,,2643,3082,0,0,0,0
+L18,,-,chat-fake,,,2618,2678,0,0,0,0
+L18,  ,-,chat-fake,,,2556,2525,0,0,0,0
+L18,ََّ,-,chat-fake,,,2528,2527,0,0,0,0
+L23,prepare for BoD,T4,chat-fake,T5 T4,T5 T4,22728,39575,2,2,8,8
+B01,performance,N1,chat-fake,,,22194,43608,2,2,8,8
+B02,center,N1,chat-fake,,,21758,48719,2,2,8,8
+B02,centre,N1,chat-fake,,,22868,48593,2,2,8,8
+B02,center strategy,N1,chat-fake,,,22320,37989,2,2,8,8
+B03,ميزانية,T1,chat-fake,N3,N3,22289,40034,2,2,8,8
+B03,الميزانية,T1,chat-fake,,N3,21803,39062,2,2,8,8
+B06,contract renewal,N2,chat-fake,,T10,22885,40201,2,2,8,8
+B06,renew contracts,N2,chat-fake,,,23825,40308,2,2,8,8
+B07,تجديد عقد المورد,T10,chat-fake,,,22440,37309,2,2,8,8
+B08,التدريب,T3,chat-fake,,,22560,39586,2,2,8,8
+B08,جدول تدريب الموظفين,T3,chat-fake,,,23694,40152,2,2,8,8
+B09,financial committee,C1,chat-fake,,,24424,39898,2,2,8,8
+B09,completion rate,K2,chat-fake,,,22426,40151,2,2,8,8
+B09,procurement approval,D1,chat-fake,D1,D1,24554,45162,2,2,8,8
+B10,ميزانية Q3,T2,chat-fake,,,22923,40702,2,2,8,8
+B10,Q3 الميزانية,T2,chat-fake,,,22812,40330,2,2,8,8
+B10,budget التشغيل,N3,chat-fake,,,22586,39884,2,2,8,8
+B11,cobalt lighthouse,N5,chat-fake,N5,N5,23982,40730,2,2,8,8
+B11,تفتيش المنارة الزرقاء,N5,chat-fake,,,22609,40027,2,2,8,8
+B13,oceanography,-,chat-fake,,,22161,47398,2,2,8,8
+B13,علم المحيطات,-,chat-fake,,,23455,40236,2,2,8,8
+B13,volcanic eruption,-,chat-fake,,,22913,37016,2,2,8,8
+B13,كسوف الشمس,-,chat-fake,,,24178,38029,2,2,8,8
+B13,ZXQVV991,-,chat-fake,,,23139,8860,2,0,8,0
