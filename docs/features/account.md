@@ -39,18 +39,25 @@ No table of its own. The account is the member's row in `users`; a preference is
 | PUT `/account/preferences` | `account_preferences::update` |
 | DELETE `/account/sessions` | `account_other_sessions::destroy` |
 | DELETE `/account/sessions/{session}` | `account_sessions::destroy` |
+| GET, POST `/confirm-password` | `password_confirmations::create`, `store` |
+| GET, POST, DELETE `/account/two-factor` | `account_two_factor::show`, `store`, `destroy` (behind `RequirePassword::within(15.minutes())`, enrollment gated by `AUTH_TWO_FACTOR_ENROLLMENT`) |
+| POST `/account/two-factor/confirm` | `account_two_factor_confirmations::store` |
+| POST `/account/two-factor/recovery-codes` | `account_two_factor_recovery_codes::store` |
+| POST `/account/two-factor/recovery-codes/reveal` | `account_two_factor_recovery_code_reveals::store` |
+| GET, POST `/two-factor-challenge` | `two_factor_challenges::create`, `store` (guest-only; enforced for every enrolled account across password, email code, and Google sign-in) |
 
 ## Differences from the original
 
 - ACCT-B06: each part saves with its own button or on choosing, as on the original's page; nothing here uses the save queue.
-- "Sign out everywhere else" asks for the password: the framework ends other sessions by it.
+- "Sign out everywhere else" asks for the password and calls the framework's `logout_other_devices` (preserving the per-user attempt budget and failure audit without emitting `PasswordUpdated`).
+- Enabling an authenticator requires 15-minute password confirmation and keeps connected MCP apps active (with a link to `/account/connections`). Disabling an enabled authenticator requires both 15-minute password confirmation and a current authenticator or recovery code (canceling an unconfirmed setup requires no code).
 - The time zone preference is stored and validated but has no row on the page, as on the original's page.
 - The numerals preference is stored; numbers are not yet drawn by it.
 - The link to Administration at the foot of the page shows only to an administrator.
 
 ## Tests
 
-`tests/suite/account.rs`: ACCT-B01, B02, B03, B04, B05, B08, with ACCT-I01 and ACCT-I02 in the B01 and B03 tests.
+`tests/suite/account.rs`: ACCT-B01, B02 (including database-session rotation count accuracy), B03 (two-browser invalidation on database and cookie sessions, single-device revocation, wrong-password throttling, and `logout_current_device`), B04, B05, B08, with ACCT-I01 and ACCT-I02 in the B01 and B03 tests.
 
 ## Out of scope
 

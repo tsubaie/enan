@@ -3,10 +3,10 @@ use laravel::hash::Password;
 use laravel::inertia::{self, Inertia, props};
 use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit};
-use laravel::validation::{ValidRequest, invalid};
+use laravel::validation::{InvalidInput, ValidRequest, invalid};
 
 use crate::actions::{setup, sign_in_methods};
-use crate::http::handlers::{home, workspace_setup};
+use crate::http::handlers::{home, two_factor_challenges, workspace_setup};
 use crate::models::User;
 use crate::support::locale::sign_in_messages;
 
@@ -18,6 +18,10 @@ pub struct Login {
     email: String,
     #[validate(required)]
     password: Password,
+}
+
+fn rate_limited() -> laravel::Error {
+    laravel::Error::new(429, InvalidInput::new().with("email", "rate_limited"))
 }
 
 #[laravel::auth::page(login)]
@@ -41,32 +45,42 @@ pub async fn create(request: Request) -> laravel::Result<Response> {
 }
 
 pub async fn store(auth: Auth<User>, login: ValidRequest<Login>) -> laravel::Result<Redirect> {
-    let limit = Limit::per_minute(5);
     let email_limit = Limit::per(20, 15.minutes());
-    let key = format!("login:{}|{}", login.email, login.request().ip_network());
     let email_key = format!("login-email:{}", login.email);
 
-    // Counted before checking, so guesses sent all at once stay within the limit...
-    if rate_limit::attempt(&key, limit).await?.is_err() || rate_limit::attempt(&email_key, email_limit).await?.is_err()
-    {
-        invalid!(email => "rate_limited");
+    // Reject immediately when the cross-network budget is already exhausted, without running bcrypt.
+    if rate_limit::check(&email_key, email_limit).await?.is_err() {
+        return Err(rate_limited());
     }
 
-    // ADMIN-B64: a way in that is switched off answers like a wrong password. ADMIN-B03: so does
-    // a deactivated member.
-    let user = match auth.validate(&login.email, &login.password).await? {
-        Some(user) if user.is_active && sign_in_methods::is_enabled("password").await? => user,
-        _ => {
-            sign_in_methods::record_failure(&login.email, "password").await?;
-            invalid!(email => "credentials_wrong");
+    // ADMIN-B64: a disabled password method answers like a wrong password without validating credentials.
+    if !sign_in_methods::is_enabled("password").await? {
+        if rate_limit::attempt(&email_key, email_limit).await?.is_err() {
+            return Err(rate_limited());
         }
+        sign_in_methods::record_failure(&login.email, "password").await?;
+        invalid!(email => "credentials_wrong");
+    }
+
+    let validated = match auth.validate(&login.email, &login.password).await {
+        Ok(user) => user,
+        // Attempts already blocked by the 5/min per-network limit do not burn the 15-minute cross-network budget.
+        Err(error) if error.status() == 429 && error.is::<InvalidInput>() => return Err(rate_limited()),
+        Err(error) => return Err(error),
     };
 
-    sign_in_methods::record(&user, "password").await?;
+    if rate_limit::attempt(&email_key, email_limit).await?.is_err() {
+        return Err(rate_limited());
+    }
 
-    rate_limit::clear(&key).await?;
+    // ADMIN-B03: a deactivated member answers like a wrong password and keeps the cross-network counter.
+    let Some(user) = validated.filter(|user| user.is_active) else {
+        sign_in_methods::record_failure(&login.email, "password").await?;
+        invalid!(email => "credentials_wrong");
+    };
+
     rate_limit::clear(&email_key).await?;
-    auth.login(&user).await?;
+    two_factor_challenges::complete_or_challenge(&auth, login.request(), &user, "password").await?;
 
     Ok(Redirect::intended(home::show, ()))
 }

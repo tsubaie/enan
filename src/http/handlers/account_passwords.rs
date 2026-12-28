@@ -4,7 +4,7 @@ use laravel::inertia;
 use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit};
 use laravel::time::ToSpan;
-use laravel::validation::{ValidRequest, invalid};
+use laravel::validation::{InvalidInput, ValidRequest, invalid};
 
 use crate::actions;
 use crate::models::User;
@@ -18,22 +18,44 @@ pub struct ChangePassword {
     pub password: Password,
 }
 
+fn current_password_key(user: &User) -> String {
+    format!("current-password:{}", user.id)
+}
+
 /// ACCT-B02: five wrong current passwords in fifteen minutes close the check, so a stolen session
-/// cannot guess its way to a new password.
-pub(super) async fn check_current(user: &User, current: &Password) -> laravel::Result<()> {
+/// cannot guess its way to a new password or sign out other devices.
+pub(super) async fn take_current_attempt(user: &User, field: &'static str) -> laravel::Result<()> {
     let limit = Limit::per(5, 15.minutes());
-    let key = format!("current-password:{}", user.id);
+    let key = current_password_key(user);
 
     // Counted before the check, so guesses sent all at once stay within the limit.
     if rate_limit::attempt(&key, limit).await?.is_err() {
-        invalid!(current => "rate_limited");
+        return Err(laravel::Error::new(
+            429,
+            InvalidInput::new().with(field, "rate_limited"),
+        ));
     }
+
+    Ok(())
+}
+
+pub(super) async fn clear_current_attempts(user: &User) -> laravel::Result<()> {
+    rate_limit::clear(&current_password_key(user)).await
+}
+
+pub(super) async fn record_wrong_current(user: &User) -> laravel::Result<()> {
+    actions::sign_in_methods::record_failure(&user.email, "password").await
+}
+
+pub(super) async fn check_current(user: &User, current: &Password) -> laravel::Result<()> {
+    take_current_attempt(user, "current").await?;
+
     if !hash::check(current, &user.password).await {
-        actions::sign_in_methods::record_failure(&user.email, "password").await?;
+        record_wrong_current(user).await?;
         invalid!(current => "current_wrong");
     }
 
-    rate_limit::clear(&key).await?;
+    clear_current_attempts(user).await?;
 
     Ok(())
 }
@@ -46,10 +68,13 @@ pub async fn update(
 ) -> laravel::Result<Redirect> {
     check_current(&user, &input.current).await?;
 
+    // Capture the current ID before rotation so the outgoing current row is not counted as another browser.
+    let current = input.request().session()?.id();
+
     auth.update_password(&input.password).await?;
     actions::account::password_changed(&user).await?;
 
-    let ended = actions::account::end_other_sessions(&user, &input.request().session()?.id()).await?;
+    let ended = actions::account::end_other_sessions(&user, &current).await?;
 
     inertia::flash("sessions_ended", ended)?;
 

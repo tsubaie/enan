@@ -1,10 +1,9 @@
 use laravel::auth::Auth;
 use laravel::hash::Password;
 use laravel::prelude::*;
-use laravel::validation::ValidRequest;
+use laravel::validation::{InvalidInput, invalid};
 
-use super::account_passwords::check_current;
-use crate::actions;
+use super::account_passwords::{clear_current_attempts, record_wrong_current, take_current_attempt};
 use crate::models::User;
 
 #[laravel::input]
@@ -14,18 +13,25 @@ pub struct SignOutElsewhere {
     current: Password,
 }
 
-/// ACCT-B03: "Sign out everywhere else". The framework ends other sessions by re-hashing the
-/// password, which is why it asks for the password.
+/// ACCT-B03: "Sign out everywhere else" delegates directly to the framework's `logout_other_devices`,
+/// checking the password once and invalidating other sessions without emitting `PasswordUpdated`.
 pub async fn destroy(
     auth: Auth<User>,
     user: Authenticated<User>,
-    input: ValidRequest<SignOutElsewhere>,
+    Valid(input): Valid<SignOutElsewhere>,
 ) -> laravel::Result<Redirect> {
-    check_current(&user, &input.current).await?;
+    take_current_attempt(&user, "current").await?;
 
-    auth.update_password(&input.current).await?;
+    match auth.logout_other_devices(&input.current).await {
+        Ok(()) => {}
+        Err(error) if error.is::<InvalidInput>() => {
+            record_wrong_current(&user).await?;
+            invalid!(current => "current_wrong");
+        }
+        Err(error) => return Err(error),
+    }
 
-    actions::account::end_other_sessions(&user, &input.request().session()?.id()).await?;
+    clear_current_attempts(&user).await?;
 
     Ok(Redirect::back())
 }

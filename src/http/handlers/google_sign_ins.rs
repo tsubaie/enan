@@ -4,7 +4,7 @@ use laravel::inertia;
 use laravel::prelude::*;
 
 use crate::actions::sign_in_methods;
-use crate::http::handlers::{home, sessions};
+use crate::http::handlers::{home, sessions, two_factor_challenges};
 use crate::models::User;
 
 /// ADMIN-B65: leaves for Google's sign-in page, while Google is one of the workspace's ways in.
@@ -17,7 +17,7 @@ pub async fn create() -> laravel::Result<Redirect> {
 }
 
 /// ADMIN-B65: Google signs in an existing, active member only; it never makes an account.
-pub async fn show(auth: Auth<User>) -> laravel::Result<Redirect> {
+pub async fn show(auth: Auth<User>, request: Request) -> laravel::Result<Redirect> {
     let Some(credentials) = sign_in_methods::active_google_credentials().await? else {
         laravel::abort!(404);
     };
@@ -37,8 +37,7 @@ pub async fn show(auth: Auth<User>) -> laravel::Result<Redirect> {
         return Ok(redirect!(sessions::create));
     };
 
-    sign_in_methods::record(&user, "google").await?;
-    auth.login(&user).await?;
+    two_factor_challenges::complete_or_challenge(&auth, &request, &user, "google").await?;
 
     Ok(Redirect::intended(home::show, ()))
 }

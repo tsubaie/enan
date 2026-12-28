@@ -3,11 +3,23 @@ use app::http::handlers::{
     account, account_emails, account_other_sessions, account_passwords, account_preferences, account_sessions, home,
     sessions,
 };
-use app::models::{LoginSession, Person, Role, Setting, User};
+use app::models::{AuditEntry, LoginSession, Person, Role, Setting, User};
+use laravel::auth::events::{OtherDevicesLoggedOut, PasswordUpdated};
+use laravel::event;
 use laravel::model::update;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use serde_json::json;
+
+fn app_on_database_sessions() -> Application {
+    app::testing::configure()
+        .with_env("SESSION_DRIVER", "database")
+        .create()
+}
+
+fn app_on_cookie_sessions() -> Application {
+    app::testing::configure().with_env("SESSION_DRIVER", "cookie").create()
+}
 
 #[laravel::test]
 async fn acct_b08_the_account_is_for_a_signed_in_member(app: Application) -> laravel::Result<()> {
@@ -212,7 +224,7 @@ async fn acct_b02_five_wrong_current_passwords_close_the_check(app: Application)
     Ok(())
 }
 
-#[laravel::test]
+#[laravel::test(app = app_on_database_sessions)]
 async fn acct_b03_only_ones_own_other_sessions_can_be_ended(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
     let other = User::factory().create().await?;
@@ -223,48 +235,330 @@ async fn acct_b03_only_ones_own_other_sessions_can_be_ended(app: Application) ->
         .await?;
     LoginSession::factory().named("theirs").of(&other).create().await?;
 
-    app.get(route!(account::show)?)
-        .acting_as(&user)
-        .await
-        .assert_inertia()
-        .has_count("sessions", 1)
-        .equals("sessions.0.id", "mine-elsewhere")
-        .equals("sessions.0.current", false);
+    // Sign in for real so the database session driver owns the active browser session.
+    let browser = app
+        .post(route!(sessions::store)?)
+        .from(&route!(sessions::create)?)
+        .form([("email", user.email.as_str()), ("password", "password")])
+        .await;
+    browser.assert_redirect_to(route!(home::show)?);
 
-    // ACCT-I01: another member's session is not found, whatever id is sent.
+    let page = app.get(route!(account::show)?).with_cookies_from(&browser).await;
+    page.assert_inertia().has_count("sessions", 2);
+    let current_id = page.assert_inertia().page().props["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["current"] == true)
+        .and_then(|row| row["id"].as_str())
+        .expect("current session id")
+        .to_owned();
+
+    // ACCT-I01: another member's session and one's own current session are refused with 404.
     app.delete(route!(account_sessions::destroy, "theirs")?)
         .from("/")
-        .acting_as(&user)
+        .with_cookies_from(&browser)
+        .await
+        .assert_not_found();
+    app.delete(route!(account_sessions::destroy, &current_id)?)
+        .from("/")
+        .with_cookies_from(&browser)
         .await
         .assert_not_found();
     app.delete(route!(account_sessions::destroy, "mine-elsewhere")?)
         .from("/")
-        .acting_as(&user)
+        .with_cookies_from(&browser)
         .await
         .assert_redirect_back_without_errors();
 
     LoginSession::factory().named("mine-again").of(&user).create().await?;
     app.delete(route!(account_other_sessions::destroy)?)
         .from("/")
-        .acting_as(&user)
+        .with_cookies_from(&browser)
         .form([("current", "wrong")])
         .await
         .assert_redirect_back_with_errors(&["current"]);
-    app.delete(route!(account_other_sessions::destroy)?)
+    let ended = app
+        .delete(route!(account_other_sessions::destroy)?)
         .from("/")
-        .acting_as(&user)
+        .with_cookies_from(&browser)
         .form([("current", "password")])
-        .await
-        .assert_redirect_back_without_errors();
+        .await;
+    ended.assert_redirect_back_without_errors();
 
-    let left: Vec<String> = laravel::db::query!("SELECT id FROM sessions")
+    let remaining_ids: Vec<String> = laravel::db::query!("SELECT id FROM sessions")
         .select()
         .await?
         .iter()
         .map(|row| row.try_get("id"))
         .collect::<Result<_, _>>()?;
 
-    assert_eq!(left, ["theirs"]);
+    assert_eq!(remaining_ids.len(), 2);
+    assert!(remaining_ids.contains(&"theirs".to_owned()));
+    assert!(!remaining_ids.contains(&"mine-again".to_owned()));
+    assert!(!remaining_ids.contains(&current_id));
+
+    Ok(())
+}
+
+#[laravel::test(app = app_on_database_sessions)]
+async fn acct_b03_sign_out_everywhere_else_invalidates_other_browser_without_password_updated_event(
+    app: Application,
+) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let other = User::factory().create().await?;
+    let connected = crate::mcp_sign_in::connect(&user).await?;
+
+    let browser_a = app
+        .post(route!(sessions::store)?)
+        .from(&route!(sessions::create)?)
+        .form([("email", user.email.as_str()), ("password", "password")])
+        .await;
+    browser_a.assert_redirect_to(route!(home::show)?);
+
+    let browser_b = app
+        .post(route!(sessions::store)?)
+        .from(&route!(sessions::create)?)
+        .form([("email", user.email.as_str()), ("password", "password")])
+        .await;
+    browser_b.assert_redirect_to(route!(home::show)?);
+
+    let other_browser = app
+        .post(route!(sessions::store)?)
+        .from(&route!(sessions::create)?)
+        .form([("email", other.email.as_str()), ("password", "password")])
+        .await;
+    other_browser.assert_redirect_to(route!(home::show)?);
+
+    let events = event::fake();
+
+    let response = app
+        .delete(route!(account_other_sessions::destroy)?)
+        .from(&route!(account::show)?)
+        .with_cookies_from(&browser_a)
+        .form([("current", "password")])
+        .await;
+    response.assert_redirect_back_without_errors();
+
+    events.assert_dispatched::<OtherDevicesLoggedOut<User>>();
+    events.assert_not_dispatched::<PasswordUpdated<User>>();
+
+    // Initiating browser keeps working and lists only its own rotated session.
+    app.get(route!(account::show)?)
+        .with_cookies_from(&response)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .has_count("sessions", 1)
+        .equals("sessions.0.current", true);
+
+    // Other browser for the same user is invalidated immediately.
+    app.get(route!(account::show)?)
+        .with_cookies_from(&browser_b)
+        .await
+        .assert_redirect_to(route!(sessions::create)?)
+        .assert_guest();
+
+    // Another user's session is untouched.
+    app.get(route!(account::show)?)
+        .with_cookies_from(&other_browser)
+        .await
+        .assert_ok();
+
+    // MCP-B11: ending other browser sessions leaves connected apps alone.
+    assert!(
+        app::actions::oauth::authenticate(&connected.access_token)
+            .await?
+            .is_some()
+    );
+
+    // Zero other sessions still succeeds cleanly.
+    let again = app
+        .delete(route!(account_other_sessions::destroy)?)
+        .from(&route!(account::show)?)
+        .with_cookies_from(&response)
+        .form([("current", "password")])
+        .await;
+    again.assert_redirect_back_without_errors();
+    app.get(route!(account::show)?)
+        .with_cookies_from(&again)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .has_count("sessions", 1);
+
+    Ok(())
+}
+
+#[laravel::test(app = app_on_database_sessions)]
+async fn acct_b03_wrong_current_password_on_sign_out_elsewhere_audits_and_throttles(
+    app: Application,
+) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+
+    let browser_a = app
+        .post(route!(sessions::store)?)
+        .from(&route!(sessions::create)?)
+        .form([("email", user.email.as_str()), ("password", "password")])
+        .await;
+    let browser_b = app
+        .post(route!(sessions::store)?)
+        .from(&route!(sessions::create)?)
+        .form([("email", user.email.as_str()), ("password", "password")])
+        .await;
+
+    for _ in 0..5 {
+        app.delete(route!(account_other_sessions::destroy)?)
+            .from(&route!(account::show)?)
+            .with_cookies_from(&browser_a)
+            .form([("current", "wrong")])
+            .await
+            .assert_redirect_back_with_errors(&["current"]);
+    }
+
+    assert_eq!(
+        AuditEntry::query()
+            .filter(AuditEntry::action.eq("session.sign_in_failed"))
+            .count()
+            .await?,
+        5
+    );
+
+    // 6th attempt is blocked even with the right password and leaves the other browser signed in.
+    app.delete(route!(account_other_sessions::destroy)?)
+        .from(&route!(account::show)?)
+        .with_cookies_from(&browser_a)
+        .form([("current", "password")])
+        .await
+        .assert_redirect_back_with_errors(&["current"]);
+    app.get(route!(account::show)?)
+        .with_cookies_from(&browser_b)
+        .await
+        .assert_ok();
+
+    Ok(())
+}
+
+#[laravel::test(app = app_on_database_sessions)]
+async fn acct_b02_changing_password_on_database_sessions_counts_only_other_browsers(
+    app: Application,
+) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let connected = crate::mcp_sign_in::connect(&user).await?;
+
+    let browser_a = app
+        .post(route!(sessions::store)?)
+        .from(&route!(sessions::create)?)
+        .form([("email", user.email.as_str()), ("password", "password")])
+        .await;
+    let browser_b = app
+        .post(route!(sessions::store)?)
+        .from(&route!(sessions::create)?)
+        .form([("email", user.email.as_str()), ("password", "password")])
+        .await;
+
+    let events = event::fake();
+
+    let changed = app
+        .put(route!(account_passwords::update)?)
+        .from(&route!(account::show)?)
+        .with_cookies_from(&browser_a)
+        .form([("current", "password"), ("password", "a brand new password")])
+        .await;
+    changed.assert_redirect_back_without_errors();
+
+    events.assert_dispatched::<PasswordUpdated<User>>();
+    events.assert_dispatched::<OtherDevicesLoggedOut<User>>();
+
+    // Exactly 1 other browser ended (the rotated current session ID was NOT counted).
+    app.get(route!(account::show)?)
+        .with_cookies_from(&changed)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .flash("sessions_ended", 1)
+        .has_count("sessions", 1)
+        .equals("sessions.0.current", true);
+
+    app.get(route!(account::show)?)
+        .with_cookies_from(&browser_b)
+        .await
+        .assert_redirect_to(route!(sessions::create)?)
+        .assert_guest();
+
+    // MCP-B11: self-service password change leaves connected apps alone.
+    assert!(
+        app::actions::oauth::authenticate(&connected.access_token)
+            .await?
+            .is_some()
+    );
+
+    Ok(())
+}
+
+#[laravel::test(app = app_on_cookie_sessions)]
+async fn acct_b03_sign_out_everywhere_else_invalidates_other_browser_on_cookie_sessions(
+    app: Application,
+) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+
+    let browser_a = app
+        .post(route!(sessions::store)?)
+        .from(&route!(sessions::create)?)
+        .form([("email", user.email.as_str()), ("password", "password")])
+        .await;
+    let browser_b = app
+        .post(route!(sessions::store)?)
+        .from(&route!(sessions::create)?)
+        .form([("email", user.email.as_str()), ("password", "password")])
+        .await;
+
+    let response = app
+        .delete(route!(account_other_sessions::destroy)?)
+        .from(&route!(account::show)?)
+        .with_cookies_from(&browser_a)
+        .form([("current", "password")])
+        .await;
+    response.assert_redirect_back_without_errors();
+
+    app.get(route!(account::show)?)
+        .with_cookies_from(&response)
+        .await
+        .assert_ok();
+    app.get(route!(account::show)?)
+        .with_cookies_from(&browser_b)
+        .await
+        .assert_redirect_to(route!(sessions::create)?)
+        .assert_guest();
+
+    Ok(())
+}
+
+#[laravel::test(app = app_on_database_sessions)]
+async fn acct_b03_ordinary_sign_out_keeps_other_devices_signed_in(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+
+    let browser_a = app
+        .post(route!(sessions::store)?)
+        .from(&route!(sessions::create)?)
+        .form([("email", user.email.as_str()), ("password", "password")])
+        .await;
+    let browser_b = app
+        .post(route!(sessions::store)?)
+        .from(&route!(sessions::create)?)
+        .form([("email", user.email.as_str()), ("password", "password")])
+        .await;
+
+    let logged_out = app
+        .delete(route!(sessions::destroy)?)
+        .with_cookies_from(&browser_a)
+        .await;
+    logged_out.assert_redirect_to(route!(sessions::create)?).assert_guest();
+
+    app.get(route!(account::show)?)
+        .with_cookies_from(&browser_b)
+        .await
+        .assert_ok();
 
     Ok(())
 }

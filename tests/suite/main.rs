@@ -58,6 +58,7 @@ mod task_subtasks;
 mod task_views;
 mod tasks;
 mod trash_purge;
+mod two_factor;
 mod updater;
 mod voice_capture;
 mod voice_inbox;
