@@ -37,6 +37,6 @@ The one screen the principal opens first: the day, what needs them, the week ahe
 ## Tests
 
 - `tests/suite/home.rs`: HOME-B01 (the two bands and the ageing split), HOME-B10 (waiting tasks ordered by due date and priority, owner/unassigned metadata), HOME-B19 (completed work due today), HOME-B14 (the week's days), HOME-B17 (decision visibility, status and order), HOME-B20 (the counters' past days).
-- `resources/js/pages/Home.test.tsx` covers HOME-B01, HOME-B07, HOME-B14, HOME-B17, HOME-B18 and HOME-B19; `resources/js/components/Sparkline.test.tsx` covers HOME-B20.
-- `resources/js/layouts/AppShell.test.tsx` covers HOME-B16.
+- `resources/js/pages/Home.test.tsx` covers HOME-B01, HOME-B02, HOME-B07, HOME-B10, HOME-B14, HOME-B15, HOME-B17, HOME-B18, HOME-B19, HOME-B21 and HOME-B22; `resources/js/components/Sparkline.test.tsx` covers HOME-B20.
+- `resources/js/layouts/AppShell.test.tsx` covers HOME-B15 (the menu) and HOME-B16; `e2e/shell.spec.ts` covers HOME-B16 on a phone.
 - `e2e/pages.spec.ts` covers HOME-B17 from logging a decision to opening it from Home.

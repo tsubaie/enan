@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use app::http::handlers::tasks;
-use app::models::{Task, User};
+use app::models::{Kpi, Task, User};
 use laravel::db;
 use laravel::testing::prelude::*;
 
@@ -28,6 +28,8 @@ async fn the_list_page_asks_the_same_few_questions_however_long_it_is(app: Appli
 
     let user = User::factory().create().await?;
     Task::factory().create().await?;
+    // With no KPI the sidebar's count of them (KPIS-B34) stops early, and its cost would go unseen.
+    Kpi::factory().create().await?;
 
     // Warm the per-application settings cache so both measurements compare steady-state requests.
     queries_for_the_list(&app, &user, 1).await?;
@@ -48,7 +50,8 @@ async fn the_list_page_asks_the_same_few_questions_however_long_it_is(app: Appli
     // One of these reads the workspace's settings (time zone, name, wallpaper, theme) for the request: ADMIN-B07.
     // One reads the directory a comment mentions people from (EP-B54), whatever the number of rows.
     // One counts the reader's unread notifications for the bell (NOTIF-B04).
-    assert!(long <= 12, "the list page ran {long} queries");
+    // Three more read the KPIs' readings and targets for the sidebar's count once there is a KPI (KPIS-B34).
+    assert!(long <= 15, "the list page ran {long} queries");
 
     Ok(())
 }

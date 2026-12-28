@@ -149,6 +149,18 @@ it('HOME-B15: collapsing navigation keeps all six destinations available', () =>
     expect(sidebar.getByRole('button', { name: 'Collapse navigation' }).getAttribute('aria-expanded')).toBe('true');
 });
 
+it('TASKS-B17, KPIS-B34: the menu counts overdue tasks and the KPIs that need attention', () => {
+    render(
+        <AppShell>
+            <p>Home</p>
+        </AppShell>,
+    );
+    const menu = within(screen.getByRole('complementary'));
+
+    expect(menu.getByRole('link', { name: /^Tasks/ }).textContent).toContain('2');
+    expect(menu.getByRole('link', { name: /^KPIs/ }).textContent).toContain('3');
+});
+
 it('ADMIN-B80: the page takes the saved colours and glow without a reload', () => {
     render(
         <AppShell>

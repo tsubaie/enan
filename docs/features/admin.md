@@ -107,7 +107,7 @@ Status: **done**, **partly** (what is missing), **left out** (why).
 
 ### Shell
 
-- ADMIN-B19 **done.** On desktop, the avatar in the header opens the account menu (Account, Administration for an administrator, Sign out) beside the language toggle. On mobile (`< lg`), those live inside the floating bottom bar's **More** sheet alongside overflow destinations. The bar is glass: pages and lists run on under it to the foot of the screen, blurred, and keep room for their last row above it. It is solid in the Classic look and for a reader who asks for less transparency.
+- ADMIN-B19 **done.** On desktop, the avatar at the foot of the side menu opens the account menu (Account, Administration for an administrator, Sign out, and the language). On mobile (`< lg`), those live inside the floating bottom bar's **More** sheet alongside overflow destinations. The bar is glass: pages and lists run on under it to the foot of the screen, blurred, and keep room for their last row above it. It is solid in the Classic look and for a reader who asks for less transparency.
 - ADMIN-B39 **done.** A missing or stale backup offers the same Create backup button as Backups. It queues the job and takes the administrator to Backups after the server accepts the request. The overview places alerts for failed jobs in seven days and missing or stale backups above links to members, jobs, backups and email. Workspace activity totals stay off this page.
 - ADMIN-B40 **done.** Administration uses the full available content width with 20 px navigation icons and 44 px navigation rows. The pages are grouped as Workspace (with Notifications, NOTIF-B31), Work and strategy, and Maintenance, in a rail from `lg` and in a compact section picker opening a bottom sheet below `lg`.
 - ADMIN-B43 **done.** Jobs and audit entries are said in words, grouped by day, with a run of reorders as one line.
@@ -188,7 +188,8 @@ Each page is the original's, in `resources/js/pages/admin`: `Overview`, `Setting
 - `tests/suite/sessions.rs` and `resources/js/pages/auth/Login.test.tsx`: framework 5/min per-email+network throttling, JSON 429 vs 422 vs route throttle, cross-network 20/15m budget, inactive/disabled generic responses, IPv6 `/64` grouping, concurrent requests, ADMIN-B72 audit counts, and English/Arabic error mapping.
 - `tests/suite/trash_purge.rs`: ADMIN-B48, B72.
 - `tests/suite/updater.rs`: ADMIN-B56, B57, B58, B59, B79, against a stand-in for Docker. The real swap is not covered by a test: it was run by hand on a compose project (see the pull request).
-- `resources/js/layouts/admin-sections.test.ts`, `resources/js/pages/admin/*.test.ts(x)`: ADMIN-B08, B09, B15, B39, B40, B43, B64, B65, B72, B73.
+- `resources/js/layouts/admin-sections.test.ts`, `resources/js/pages/admin/*.test.ts(x)`: ADMIN-B08, B09, B15, B39, B40, B43, B64, B65, B72, B73, B80.
+- `resources/js/layouts/AppShell.test.tsx`: ADMIN-B80 (a saved colour shows without a reload), AI-B21. `e2e/shell.spec.ts`: ADMIN-B19 on a phone.
 
 ## Out of scope
 

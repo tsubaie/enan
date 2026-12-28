@@ -92,9 +92,9 @@ The objectives routes are refused with 403 for a member who is not an administra
 
 ## Differences from the original
 
-- **Charts are drawn as plain SVG** (`components/Meter.tsx`, `components/TrendChart.tsx`). The original draws the gauge and the trend with a chart library, which is not a dependency here. A bar has no tooltip; its figure is printed on it. In Modern, a filled arc gives off a faint light in its status colour, scaled by the workspace's glow. The arc and the gauge draw themselves once; the trend's bars do not rise (KPIS-B29 is not ported).
+- **Charts are drawn as plain SVG** (`components/Meter.tsx`, `components/TrendChart.tsx`). The original draws the gauge and the trend with a chart library, which is not a dependency here. A bar's figure is printed on it, and its callout is drawn by the page, not the browser. In Modern, a filled arc gives off a faint light in its status colour, scaled by the workspace's glow. The arc and the gauge draw themselves once; the trend's bars do not rise (KPIS-B29 is not ported).
 - **No strip of featured views** above the list: this application's list has none (EP-B35). Every view is in the rail with its count.
-- **No menu count** of off-target KPIs: it would add several queries to every page, which the list pages' query budget (`tests/suite/task_queries.rs`) does not allow while a status is not stored.
+- **The menu count is worked out, not stored** (KPIS-B34). A status depends on the day, so once there is a KPI the count reads the KPIs, their readings and their targets on every page. The list pages' query budget (`tests/suite/task_queries.rs`) went from 12 to 15 for it.
 - **Notes are plain text**, as a person's are; the original's are Markdown.
 - **The reminder hint** still says the owner has no workspace login for every owner, though an owner linked to a member is now reminded (KPIS-B30); the record is not yet told who has a login.
 - **A reorder names the KPIs only**, not their revisions, as a task's subtask order does. Two readers moving the same pair leave them where the last one put them.
@@ -115,10 +115,11 @@ The objectives routes are refused with 403 for a member who is not an administra
 
 ## Tests
 
-- `tests/suite/kpi_scorecard.rs`: the bands in both directions; zero and differing signs; no reading, a late one and no target; the effective target and period arithmetic; achievement; change against the previous period; a shifted reading; the record's three periods.
+- `tests/suite/kpi_scorecard.rs`: the bands in both directions; zero and differing signs; no reading, a late one and no target; the effective target and period arithmetic; achievement; change against the previous period; a shifted reading; the record's three periods; the trend's history from the first reading, at most 120 periods.
 - `tests/suite/kpis.rs`: guest is redirected; every status and count from stored rows; the views and the severity order; the objective order, the facets and search; the comparison period; the record's readings, targets and periods; create with its refusals; a save writes only what it carries and a stale revision is refused; delete and restore hide and reveal the readings and targets; reorder.
 - `tests/suite/comments.rs`: a KPI takes comments through the shared routes until it is in the trash (KPIS-B33).
 - `tests/suite/kpi_readings.rs`: guest is redirected; a reading is recorded, a taken date refused and then overwritten; a note corrected in place, a reading reached only through its own KPI, removal; a year's targets set, changed and taken back, and a period outside the cadence refused.
+- `resources/js/components/TrendChart.test.tsx`, `resources/js/pages/kpis/*.test.ts(x)`: the trend, its callout, slider and table, and the difference in each unit (KPIS-B05); the tile and the "Lower is better" mark (KPIS-B07); targets that save on leaving a field, with failed, refused and late answers (KPIS-B08); the readings form (KPIS-B09, KPIS-I01).
 - `tests/suite/objectives.rs`: guest is redirected; a member who is not an administrator is refused on every route; list with KPI counts, create, rename and its refusals; delete keeps the KPIs; order.
 - JS: period arithmetic and the trend's span; the tile in both states; which neighbour a tile changes places with; the create form's fields; the targets form, its year stepper and its read-only table; the trend's table and marks; the arc and the gauge; tiles in the shared list.
 

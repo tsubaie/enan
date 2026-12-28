@@ -281,6 +281,18 @@ describe('KpiReadings', () => {
         expect(screen.getAllByRole('row')).toHaveLength(4);
     });
 
+    it('KPIS-B09: a date the server refuses is marked on the date itself', () => {
+        renderWithMessages(<KpiReadings kpi={{ ...kpi, readings: [] }} today="2026-08-10" editable={true} />);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Add a reading' }));
+        fireEvent.change(screen.getByLabelText('Reading'), { target: { value: '12' } });
+        server.errors = { reading_date: 'too_early' };
+        fireEvent.click(screen.getByRole('button', { name: 'Add reading' }));
+
+        expect(screen.getByRole('alert').textContent).toBe('Check the entered values.');
+        expect(screen.queryByRole('button', { name: 'Overwrite it' })).toBeNull();
+    });
+
     it('KPIS-I01: a date that has a reading is overwritten only when the reader asks for it', () => {
         renderWithMessages(<KpiReadings kpi={{ ...kpi, readings: [] }} today="2026-08-10" editable={true} />);
 
@@ -356,17 +368,18 @@ describe('KpiDetail', () => {
             max_pinned_comments: 1,
         } as unknown as KpiRecord;
 
-        const { container } = renderWithMessages(
+        const page = (direction: 'higher' | 'lower') => (
             <ToastHost label="Notifications" closeLabel="Close">
                 <KpiDetail
-                    kpi={detail}
+                    kpi={{ ...detail, direction }}
                     today="2026-12-20"
                     people={[]}
                     objectives={[]}
                     api={{ save: () => {}, remove: () => {}, restore: () => {}, state: 'idle' } as never}
                 />
-            </ToastHost>,
+            </ToastHost>
         );
+        const { container } = renderWithMessages(page('higher'));
 
         fireEvent.click(screen.getByRole('radio', { name: 'Q1 2027' }));
 
@@ -383,6 +396,14 @@ describe('KpiDetail', () => {
         expect(targetsFold?.open).toBe(true);
         expect(screen.getByText('2027')).toBeTruthy();
         expect(document.activeElement).toBe(screen.getByLabelText('Q1'));
+
+        // KPIS-B07: only a measure meant to go down says so: under the gauge, over the trend and in its key.
+        cleanup();
+        const higher = renderWithMessages(page('higher')).container;
+        const shown = (root: HTMLElement) => [...root.querySelectorAll('.lucide-trending-down')].length;
+        expect(shown(higher)).toBe(0);
+        cleanup();
+        expect(shown(renderWithMessages(page('lower')).container)).toBe(3);
     });
 
     it('KPIS-B03: hides the set-target action for viewers who cannot set targets', () => {

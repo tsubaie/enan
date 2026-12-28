@@ -23,6 +23,25 @@ test('the phone bar reaches the pages under More @phone', async ({ page }) => {
     await expect(page.getByRole('heading', { name: 'People', level: 1 })).toBeVisible();
 });
 
+test('ADMIN-B19 HOME-B16 a phone list runs under the bar and ends above it, and adds from the list @phone', async ({
+    page,
+}) => {
+    await page.goto('/');
+    await expect(page.getByRole('banner').getByRole('button', { name: 'Search…', exact: true })).toBeVisible();
+    await expect(page.getByRole('banner').getByRole('link', { name: 'Add task' })).toBeHidden();
+
+    await page.goto('/tasks');
+    await expect(page.getByRole('button', { name: 'Add task' })).toBeVisible();
+    const bar = await page.getByRole('navigation').last().boundingBox();
+    const list = page.locator('[data-entity-list]');
+    const box = await list.boundingBox();
+    const room = await list.evaluate((element) => parseFloat(getComputedStyle(element).paddingBottom));
+    const foot = box!.y + box!.height;
+
+    expect(foot).toBeGreaterThan(bar!.y + bar!.height);
+    expect(foot - room).toBeLessThanOrEqual(bar!.y);
+});
+
 for (const locale of ['en', 'ar', 'en @phone', 'ar @phone']) {
     test(`SEARCH-B24 U01 U04 U09 search palette keyboard and touch in ${locale}`, async ({ page, isMobile }) => {
         await page.goto('/tasks');
