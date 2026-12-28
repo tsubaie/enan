@@ -1,4 +1,5 @@
-use laravel::auth::{Access, Authenticatable, RememberToken, policy};
+use laravel::auth::{Access, Authenticatable, RememberToken, TwoFactorCredentials, policy};
+use laravel::crypt::Encrypted;
 use laravel::db::Condition;
 use laravel::hash::PasswordHash;
 use laravel::mail::Address;
@@ -49,6 +50,8 @@ pub struct User {
     pub password: PasswordHash,
     #[serde(skip)]
     pub remember_token: Option<RememberToken>,
+    #[serde(skip)]
+    pub two_factor: Option<Encrypted<TwoFactorCredentials>>,
     #[default]
     pub role: Role,
     #[default]

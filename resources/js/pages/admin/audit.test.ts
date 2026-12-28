@@ -22,6 +22,12 @@ test("ADMIN-B43: an action is said in the catalog's words", () => {
         entityKey: 'google_settings',
     });
     expect(wordsOf('job.retried')).toMatchObject({ actionKey: 'retry', entityKey: 'jobs' });
+    expect(wordsOf('user.two_factor_enabled')).toMatchObject({ actionKey: 'two_factor_enable', entityKey: 'user' });
+    expect(wordsOf('user.two_factor_disabled')).toMatchObject({ actionKey: 'two_factor_disable', entityKey: 'user' });
+    expect(wordsOf('user.two_factor_recovery_codes_regenerated')).toMatchObject({
+        actionKey: 'two_factor_regenerate',
+        entityKey: 'user',
+    });
     expect(wordsOf('task.promoted')).toMatchObject({ actionKey: null, verb: 'promoted' });
 });
 

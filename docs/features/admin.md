@@ -183,7 +183,8 @@ Each page is the original's, in `resources/js/pages/admin`: `Overview`, `Setting
 - `tests/suite/admin_sign_in.rs`: ADMIN-B64, B65, B72.
 - `tests/suite/admin_mail.rs`: ADMIN-B60, B61.
 - `tests/suite/admin_backups.rs`: ADMIN-B12, B14, B44, B78. `scripts/build/smoke-image.sh` restores for real, also from a backup older than a table. The snapshot statement (`VACUUM INTO`) cannot run inside a test's transaction, so it is proved on a database file of the test's own; `create` as a whole (the snapshot of the application's own database, then the prune) is not covered.
-- `tests/suite/admin_jobs.rs`: ADMIN-B15, B16, B39.
+- `tests/suite/admin_jobs.rs`: ADMIN-B15 (including native `queue::retry` requeue, queue-outage distinction, and worker fail-retry-succeed coverage), B16, B39.
+- `tests/suite/sessions.rs` and `resources/js/pages/auth/Login.test.tsx`: framework 5/min per-email+network throttling, JSON 429 vs 422 vs route throttle, cross-network 20/15m budget, inactive/disabled generic responses, IPv6 `/64` grouping, concurrent requests, ADMIN-B72 audit counts, and English/Arabic error mapping.
 - `tests/suite/trash_purge.rs`: ADMIN-B48, B72.
 - `tests/suite/updater.rs`: ADMIN-B56, B57, B58, B59, B79, against a stand-in for Docker. The real swap is not covered by a test: it was run by hand on a compose project (see the pull request).
 - `resources/js/layouts/admin-sections.test.ts`, `resources/js/pages/admin/*.test.ts(x)`: ADMIN-B08, B09, B15, B39, B40, B43, B64, B65, B72, B73.

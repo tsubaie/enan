@@ -1,8 +1,14 @@
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use app::config::mail::WORKSPACE_MAILER;
 use app::http::handlers::{admin_overview, audit_entries, job_retries, jobs, sessions};
-use app::jobs::PurgeTrash;
+use app::jobs::{PurgeTrash, SendLoginCode};
 use app::models::{AuditEntry, FailedJob, User};
+use app::support::locale::Locale;
+use laravel::mail::{Email, SentMessage, Transport};
 use laravel::model::create;
-use laravel::process;
 use laravel::testing::prelude::*;
 use serde_json::json;
 
@@ -79,28 +85,215 @@ async fn admin_b15_the_page_counts_the_queue_and_lists_what_failed(app: Applicat
     Ok(())
 }
 
-#[laravel::test]
+#[laravel::test(app = app_on_the_database_queue)]
 async fn admin_b15_retry_hands_a_failed_job_to_the_queues_own_retry(app: Application) -> laravel::Result<()> {
     let admin = User::factory().admin().create().await?;
-    let processes = process::fake();
+    let missing_id = laravel::str::uuid7().to_string();
 
-    failed("job-9").await?;
+    // Dispatch a real job on a named queue so the stored payload matches the framework's exact format.
+    let job_id = PurgeTrash
+        .dispatch()
+        .on_queue("notifications")
+        .await?
+        .expect("job dispatched")
+        .to_string();
+    let payload: String = laravel::db::query!("SELECT payload FROM jobs LIMIT 1")
+        .scalar()
+        .await?
+        .expect("queued payload");
+    laravel::db::query!("DELETE FROM jobs").delete().await?;
 
-    app.post(route!(job_retries::store, "unknown")?)
-        .from("/")
-        .acting_as(&admin)
-        .await
-        .assert_not_found();
-    processes.assert_nothing_ran();
+    create!(FailedJob {
+        job_id: job_id.as_str(),
+        connection: "database",
+        queue: "notifications",
+        payload: payload.as_str(),
+        error: "transient failure",
+        failed_at: laravel::now(),
+    })
+    .await?;
 
-    app.post(route!(job_retries::store, "job-9")?)
+    // Malformed IDs and unknown valid UUIDs return 404 without auditing.
+    for unknown in ["unknown", "job-9", missing_id.as_str()] {
+        app.post(route!(job_retries::store, unknown)?)
+            .from("/")
+            .acting_as(&admin)
+            .await
+            .assert_not_found();
+    }
+    assert_eq!(
+        AuditEntry::query()
+            .filter(AuditEntry::action.eq("job.retried"))
+            .count()
+            .await?,
+        0
+    );
+
+    // Retrying a valid failed job requeues it on its original queue with the same payload and audits once.
+    app.post(route!(job_retries::store, job_id.as_str())?)
         .from("/")
         .acting_as(&admin)
         .await
         .assert_redirect_back_without_errors();
-    processes.assert_ran_where(|run| run.command().ends_with("queue:retry job-9"));
+
+    assert_eq!(FailedJob::query().count().await?, 0);
+    let queued = laravel::db::query!("SELECT queue, payload FROM jobs").select().await?;
+    assert_eq!(queued.len(), 1);
+    assert_eq!(queued[0].try_get::<String>("queue")?, "notifications");
+    let requeued_payload: serde_json::Value = serde_json::from_str(&queued[0].try_get::<String>("payload")?)?;
+    assert_eq!(requeued_payload["id"], job_id);
+    assert_eq!(requeued_payload["job"], "app::jobs::purge_trash::PurgeTrash");
+    assert_eq!(
+        AuditEntry::query()
+            .filter(AuditEntry::action.eq("job.retried"))
+            .count()
+            .await?,
+        1
+    );
+
+    // A second retry request for the same failure returns 404 and does not re-audit.
+    app.post(route!(job_retries::store, job_id.as_str())?)
+        .from("/")
+        .acting_as(&admin)
+        .await
+        .assert_not_found();
+    assert_eq!(
+        AuditEntry::query()
+            .filter(AuditEntry::action.eq("job.retried"))
+            .count()
+            .await?,
+        1
+    );
 
     Ok(())
+}
+
+#[laravel::test(app = app_on_the_database_queue)]
+async fn admin_b15_retry_distinguishes_queue_outage_from_missing_job(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let job_id = PurgeTrash.dispatch().await?.expect("job dispatched").to_string();
+    let payload: String = laravel::db::query!("SELECT payload FROM jobs LIMIT 1")
+        .scalar()
+        .await?
+        .expect("queued payload");
+    laravel::db::query!("DELETE FROM jobs").delete().await?;
+
+    create!(FailedJob {
+        job_id: job_id.as_str(),
+        connection: "unavailable",
+        queue: "default",
+        payload: payload.as_str(),
+        error: "queue down",
+        failed_at: laravel::now(),
+    })
+    .await?;
+
+    app.post(route!(job_retries::store, job_id.as_str())?)
+        .from("/")
+        .acting_as(&admin)
+        .await
+        .assert_status(500);
+
+    // Failed job stays intact and no audit entry is written.
+    assert_eq!(FailedJob::query().count().await?, 1);
+    assert_eq!(
+        AuditEntry::query()
+            .filter(AuditEntry::action.eq("job.retried"))
+            .count()
+            .await?,
+        0
+    );
+
+    Ok(())
+}
+
+struct FailOnceTransport {
+    attempts: Arc<AtomicUsize>,
+    delivered: Arc<Mutex<Vec<String>>>,
+}
+
+impl Transport for FailOnceTransport {
+    async fn send(&self, email: &Email) -> laravel::Result<SentMessage> {
+        if self.attempts.fetch_add(1, Ordering::SeqCst) == 0 {
+            return Err(std::io::Error::other("simulated transient SMTP outage").into());
+        }
+
+        self.delivered
+            .lock()
+            .unwrap()
+            .push(email.text().unwrap_or_default().to_owned());
+        Ok(SentMessage::new(email.id()))
+    }
+}
+
+#[laravel::test]
+async fn admin_b15_worker_fails_once_retries_via_admin_route_and_succeeds() -> laravel::Result<()> {
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let delivered = Arc::new(Mutex::new(Vec::<String>::new()));
+    let transport_attempts = Arc::clone(&attempts);
+    let transport_delivered = Arc::clone(&delivered);
+
+    let app = app::testing::configure()
+        .with_envs([
+            ("QUEUE_CONNECTION", "database"),
+            ("MAIL_MAILER", WORKSPACE_MAILER),
+            ("MAIL_TRIES", "1"),
+        ])
+        .with_services(move |app| {
+            let attempts = Arc::clone(&transport_attempts);
+            let delivered = Arc::clone(&transport_delivered);
+            app.mail().extend(WORKSPACE_MAILER, move |_, _| {
+                let attempts = Arc::clone(&attempts);
+                let delivered = Arc::clone(&delivered);
+                async move { Ok(FailOnceTransport { attempts, delivered }) }
+            });
+        })
+        .create();
+
+    app.scope(async || -> laravel::Result<()> {
+        let admin = User::factory().admin().create().await?;
+        let member = User::factory().create().await?;
+
+        SendLoginCode {
+            email: member.email.clone(),
+            locale: Locale::En,
+        }
+        .dispatch()
+        .await?;
+
+        // Worker runs SendLoginCode (which queues LoginCode) and attempts delivery, failing once into failed_jobs.
+        app.command("queue:work --stop-when-empty").await.assert_successful();
+
+        let failed_jobs = FailedJob::query().get().await?;
+        assert_eq!(failed_jobs.len(), 1);
+        let failed_id = failed_jobs[0].job_id.clone();
+
+        // Admin retries the failed delivery through the HTTP route.
+        app.post(route!(job_retries::store, failed_id.as_str())?)
+            .from("/")
+            .acting_as(&admin)
+            .await
+            .assert_redirect_back_without_errors();
+
+        // Cannot be retried again from the old failed record.
+        app.post(route!(job_retries::store, failed_id.as_str())?)
+            .from("/")
+            .acting_as(&admin)
+            .await
+            .assert_not_found();
+
+        // Next worker pass delivers the retried mailable cleanly without regenerating a new code.
+        app.command("queue:work --stop-when-empty").await.assert_successful();
+
+        assert_eq!(FailedJob::query().count().await?, 0);
+        assert_eq!(attempts.load(Ordering::SeqCst), 2);
+        let bodies = delivered.lock().unwrap();
+        assert_eq!(bodies.len(), 1);
+        assert!(bodies[0].contains("sign-in code") || bodies[0].chars().any(|c| c.is_ascii_digit()));
+
+        Ok(())
+    })
+    .await
 }
 
 #[laravel::test]

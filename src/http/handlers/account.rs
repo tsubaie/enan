@@ -2,6 +2,7 @@ use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::validation::invalid;
 
+use super::account_two_factor;
 use crate::actions;
 use crate::models::User;
 use crate::support::locale::Locale;
@@ -18,6 +19,7 @@ pub struct UpdateAccount {
 /// ACCT-B08: the member's own page. No route of the account takes a user id (ACCT-I01).
 pub async fn show(user: Authenticated<User>, request: Request) -> laravel::Result<Page> {
     let current = request.session()?.id();
+    let can_enroll_two_factor = account_two_factor::can_enroll().await?;
 
     Ok(inertia::render(
         "account/Index",
@@ -27,6 +29,10 @@ pub async fn show(user: Authenticated<User>, request: Request) -> laravel::Resul
                 "name": user.name,
                 "email": user.email,
                 "role": user.role,
+            }),
+            two_factor => serde_json::json!({
+                "enabled": user.has_two_factor(),
+                "can_enroll": can_enroll_two_factor,
             }),
             connector => actions::oauth::enabled().await?,
             person => actions::account::person(&user).await?,

@@ -356,6 +356,9 @@ pub const CHANGES: &[(&str, &[&str])] = &[
             "retried",
             "tested",
             "reconciled",
+            "enabled",
+            "disabled",
+            "regenerated",
         ],
     ),
 ];

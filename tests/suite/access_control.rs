@@ -1,16 +1,16 @@
 use app::http::handlers::{
     account, comment_likes, comment_pins, comments, committee_orders, committee_restorations, committee_tasks,
-    committees, home, kpi_orders, kpi_readings, kpi_restorations, kpi_targets, kpis, note_archives, note_bulk_archives,
-    note_bulk_tags, note_checklist_items, note_deletions, note_exports, note_restorations, note_tasks, notes, people,
-    person_deletions, person_restorations, person_users, search, task_closures, task_completions, task_deletions,
-    task_groups, task_promotions, task_reopenings, task_restorations, task_snoozes, task_subtask_orders, tasks,
-    updates, user_people, users,
+    committees, exports, home, jobs, kpi_orders, kpi_readings, kpi_restorations, kpi_targets, kpis, mcp, note_archives,
+    note_bulk_archives, note_bulk_tags, note_checklist_items, note_deletions, note_exports, note_restorations,
+    note_tasks, notes, people, person_deletions, person_restorations, person_users, recent_searches, search, sessions,
+    settings as admin_settings, task_closures, task_completions, task_deletions, task_groups, task_promotions,
+    task_reopenings, task_restorations, task_snoozes, task_subtask_orders, tasks, updates, user_people, users,
 };
 use app::models::{
-    AccessScope, Comment, Committee, CommitteeDecision, DecisionStatus, Frequency, Kpi, Note, Person, Task,
+    AccessScope, Comment, Committee, CommitteeDecision, DecisionStatus, Frequency, Kpi, Note, Person, Role, Task,
     TaskPriority, TaskStatus, User,
 };
-use laravel::model::create;
+use laravel::model::{create, update};
 use laravel::testing::prelude::*;
 
 const OP: &str = "0195c1f0-0000-7000-8000-000000000011";
@@ -1643,6 +1643,221 @@ async fn access_i01_members_still_reach_their_own_trashed_and_completed_records(
         .await
         .assert_redirect();
     assert_ne!(Task::find_or_fail(assigned.id).await?.status, TaskStatus::Completed);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn access_i08_unlinked_own_member_never_matches_unassigned_records(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let unlinked = User::factory().scoped().create().await?;
+
+    // Unassigned records (`owner_id IS NULL`) created by another user must never match a `None` linked person.
+    let unassigned_task = create!(Task::factory() {
+        title: "Unassigned executive task",
+        created_by: admin.id,
+    })
+    .await?;
+    let unassigned_kpi = create!(Kpi::factory() {
+        name: "Unassigned executive KPI",
+        created_by: admin.id,
+    })
+    .await?;
+
+    app.get(route!(tasks::index)?)
+        .acting_as(&unlinked)
+        .await
+        .assert_inertia()
+        .equals("counts.all", 0);
+    app.get(route!(kpis::index)?)
+        .acting_as(&unlinked)
+        .await
+        .assert_inertia()
+        .equals("counts.all", 0);
+    app.patch(route!(tasks::update, &unassigned_task)?)
+        .acting_as(&unlinked)
+        .json(json!({"revision": 1, "title": "Hijacked"}))
+        .await
+        .assert_not_found();
+    app.patch(route!(kpis::update, &unassigned_kpi)?)
+        .acting_as(&unlinked)
+        .json(json!({"revision": 1, "name": "Hijacked"}))
+        .await
+        .assert_not_found();
+
+    let found = app
+        .get(format!("{}?q=Unassigned", route!(search::index)?))
+        .acting_as(&unlinked)
+        .await;
+    found.assert_ok();
+    assert_eq!(found.json()["hits"].as_array().unwrap().len(), 0);
+
+    Ok(())
+}
+
+fn app_with_mcp_enabled() -> Application {
+    app::testing::configure().with_env("MCP_ENABLED", "true").create()
+}
+
+#[laravel::test(app = app_with_mcp_enabled)]
+async fn access_b01_b12_deactivated_member_is_denied_on_next_request_across_web_and_mcp(
+    app: Application,
+) -> laravel::Result<()> {
+    let mut member = User::factory().create().await?;
+    let connected = crate::mcp_sign_in::connect(&member).await?;
+
+    // Active browser session via real login.
+    let browser = app
+        .post(route!(sessions::store)?)
+        .from(&route!(sessions::create)?)
+        .form([("email", member.email.as_str()), ("password", "password")])
+        .await;
+    browser.assert_redirect_to(route!(home::show)?);
+
+    // Flip `is_active = false` directly (live DB status change).
+    update!(member { is_active: false }).await?;
+
+    // Web session is terminated and redirected to login on the very next request.
+    app.get(route!(home::show)?)
+        .with_cookies_from(&browser)
+        .await
+        .assert_redirect_to(route!(sessions::create)?)
+        .assert_guest();
+
+    // MCP bearer token is rejected with 401 on the very next request.
+    app.post(route!(mcp::store)?)
+        .header("authorization", format!("Bearer {}", connected.access_token))
+        .header("accept", "application/json, text/event-stream")
+        .json(json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-03-26",
+                "capabilities": {},
+                "clientInfo": { "name": "test", "version": "1.0" }
+            }
+        }))
+        .await
+        .assert_status(401);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn access_b12_i07_role_and_scope_demotion_take_effect_on_next_request_of_active_session(
+    app: Application,
+) -> laravel::Result<()> {
+    let owner = User::factory().admin().create().await?;
+    let owner_person = create!(Person::factory() {
+        full_name: "KPI Owner",
+        user_id: owner.id,
+        is_assignable: true,
+    })
+    .await?;
+    let mut acting = User::factory().admin().create().await?;
+
+    let other_task = create!(Task::factory() {
+        title: "Board task",
+        created_by: owner.id,
+    })
+    .await?;
+    let other_note = create!(Note::factory() {
+        title: "Board confidential minutes",
+        created_by: owner.id,
+    })
+    .await?;
+    let other_kpi = create!(Kpi::factory() {
+        name: "Executive KPI",
+        created_by: owner.id,
+        owner_id: owner_person.id,
+        frequency: Frequency::Monthly,
+    })
+    .await?;
+
+    let browser = app
+        .post(route!(sessions::store)?)
+        .from(&route!(sessions::create)?)
+        .form([("email", acting.email.as_str()), ("password", "password")])
+        .await;
+    browser.assert_redirect_to(route!(home::show)?);
+
+    // While admin: full admin access and `can_administer: true`.
+    app.get(route!(users::index)?)
+        .with_cookies_from(&browser)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("user.can_administer", true);
+
+    // Demote to `Member` with `AccessScope::All`: admin routes & creator-only KPI targets immediately return 403.
+    update!(acting {
+        role: Role::Member,
+        access_scope: AccessScope::All,
+    })
+    .await?;
+
+    for admin_route in [
+        route!(users::index)?,
+        route!(admin_settings::index)?,
+        route!(jobs::index)?,
+        route!(exports::show)?,
+    ] {
+        app.get(admin_route)
+            .with_cookies_from(&browser)
+            .await
+            .assert_forbidden();
+    }
+
+    app.get(format!("{}?panel={}", route!(kpis::index)?, other_kpi.id))
+        .with_cookies_from(&browser)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("user.can_administer", false)
+        .equals("detail.can_set_targets", false);
+    app.put(route!(kpi_targets::update, &other_kpi)?)
+        .with_cookies_from(&browser)
+        .json(json!({ "items": [{ "year": 2026, "period": 1, "target": 100.0 }] }))
+        .await
+        .assert_forbidden();
+
+    // Demote further to `AccessScope::Own`: very next request hides other users' records (404).
+    update!(acting {
+        access_scope: AccessScope::Own,
+    })
+    .await?;
+
+    app.get(route!(tasks::index)?)
+        .with_cookies_from(&browser)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("counts.all", 0);
+    app.patch(route!(tasks::update, &other_task)?)
+        .with_cookies_from(&browser)
+        .json(json!({"revision": 1, "title": "Forged"}))
+        .await
+        .assert_not_found();
+    app.get(route!(note_exports::show, &other_note, "pdf")?)
+        .with_cookies_from(&browser)
+        .await
+        .assert_not_found();
+    app.get(route!(note_exports::show, &other_note, "docx")?)
+        .with_cookies_from(&browser)
+        .await
+        .assert_not_found();
+
+    // Recent searches also re-evaluate live visibility.
+    let recent = app
+        .get(route!(recent_searches::index)?)
+        .with_cookies_from(&browser)
+        .await;
+    recent.assert_ok();
+    assert!(
+        !recent.text().contains("Board confidential minutes") && !recent.text().contains("Board task"),
+        "recent searches must not leak records after scope demotion"
+    );
 
     Ok(())
 }

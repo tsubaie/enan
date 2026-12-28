@@ -48,6 +48,10 @@ pub struct Operations {
     /// Docker names a container's host after its id.
     #[env("HOSTNAME")]
     pub hostname: Option<String>,
+    /// Gates new two-factor authenticator enrollment while recovery and rollout decisions are pending.
+    /// Turning this off never disables challenge enforcement for accounts already enrolled.
+    #[env("AUTH_TWO_FACTOR_ENROLLMENT", default = false)]
+    pub two_factor_enrollment: bool,
 }
 
 // The sections hold secrets, so their debug output names them without their values...

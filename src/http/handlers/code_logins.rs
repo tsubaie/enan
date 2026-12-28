@@ -1,9 +1,9 @@
 use laravel::auth::Auth;
 use laravel::prelude::*;
-use laravel::validation::invalid;
+use laravel::validation::{ValidRequest, invalid};
 
 use crate::actions::{login_codes, sign_in_methods};
-use crate::http::handlers::home;
+use crate::http::handlers::{home, two_factor_challenges};
 use crate::models::User;
 
 #[laravel::input]
@@ -16,7 +16,7 @@ pub struct SignInWithCode {
     code: String,
 }
 
-pub async fn store(auth: Auth<User>, Valid(form): Valid<SignInWithCode>) -> laravel::Result<Redirect> {
+pub async fn store(auth: Auth<User>, form: ValidRequest<SignInWithCode>) -> laravel::Result<Redirect> {
     if !sign_in_methods::is_enabled("code").await? {
         laravel::abort!(404);
     }
@@ -29,9 +29,7 @@ pub async fn store(auth: Auth<User>, Valid(form): Valid<SignInWithCode>) -> lara
         invalid!(code => "code_wrong");
     };
 
-    sign_in_methods::record(&user, "code").await?;
-
-    auth.login(&user).await?;
+    two_factor_challenges::complete_or_challenge(&auth, form.request(), &user, "code").await?;
 
     Ok(Redirect::intended(home::show, ()))
 }

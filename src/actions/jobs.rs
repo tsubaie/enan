@@ -1,4 +1,4 @@
-use laravel::process;
+use laravel::queue::{self, JobId};
 use laravel::time::{Timestamp, ToSpan};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -148,23 +148,22 @@ pub async fn failed_count() -> laravel::Result<u64> {
         .await
 }
 
-/// ADMIN-B15: puts a failed job back on its queue with the same payload, through the framework's
-/// own `queue:retry`. `false` when no such job failed.
+/// ADMIN-B15: puts a failed job back on its queue with the same payload via `queue::retry`.
+/// Returns `false` when the ID is malformed or no matching failed job exists.
 pub async fn retry(actor: &User, job_id: &str) -> laravel::Result<bool> {
-    if !FailedJob::query().filter(FailedJob::job_id.eq(job_id)).exists().await? {
+    let Ok(id) = job_id.parse::<JobId>() else {
+        return Ok(false);
+    };
+
+    if !queue::retry(id).await? {
         return Ok(false);
     }
 
-    let program = std::env::current_exe()?.to_string_lossy().into_owned();
-
-    process::run([program.as_str(), "queue:retry", job_id])
-        .await?
-        .ensure_successful()?;
     audit::record_change(
         Some(actor),
         "job.retried",
         AuditEntry::WORKSPACE,
-        json!({ "id": job_id }),
+        json!({ "id": id.to_string() }),
     )
     .await?;
 

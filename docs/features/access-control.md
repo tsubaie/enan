@@ -74,6 +74,9 @@ One column added to `users` (`database/migrations/2026_12_07_000004_add_access_s
   - `access_b02_b03_subtask_flags_follow_the_creator_rule`
   - `access_i06_bulk_writes_reach_others_records_only_for_the_full_workspace`
   - `access_i01_members_still_reach_their_own_trashed_and_completed_records`
+  - `access_i08_unlinked_own_member_never_matches_unassigned_records`
+  - `access_b01_b12_deactivated_member_is_denied_on_next_request_across_web_and_mcp`
+  - `access_b12_i07_role_and_scope_demotion_take_effect_on_next_request_of_active_session`
 - Frontend (`resources/js/pages/`):
   - `resources/js/pages/tasks/TaskRow.test.tsx`: `ACCESS-I07` read-only assigned task & redacted `subtask_only` parent rendering
   - `resources/js/pages/tasks/Subtasks.test.tsx`: `ACCESS-I07` per-subtask `can_edit`/`can_delete` action gating

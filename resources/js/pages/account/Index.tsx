@@ -25,10 +25,12 @@ type Session = {
     current: boolean;
 };
 type Preference = { key: string; value: string | null };
+type TwoFactorState = { enabled: boolean; can_enroll: boolean };
 type Props = {
     /** MCP-B01: whether the office lets Claude connect. */
     connector: boolean;
     account: Account;
+    two_factor?: TwoFactorState;
     person: { id: string; name: string } | null;
     preferences: Preference[];
     sessions: Session[];
@@ -42,7 +44,7 @@ const inlineInput =
 
 // ACCT-B08, ported from Enan's AccountPage: what belongs to the signed-in person. The role and
 // whether the account is active are not here: an account cannot change them (ACCT-I02).
-export default function Index({ connector, account, person, preferences, sessions }: Props) {
+export default function Index({ connector, account, two_factor, person, preferences, sessions }: Props) {
     const t = useTranslations('account');
     const c = useTranslations('common');
     const m = useTranslations('mcp');
@@ -84,6 +86,23 @@ export default function Index({ connector, account, person, preferences, session
                         <div className={sheet}>
                             <EmailRow key={account.email} account={account} />
                             <PasswordRow connector={connector} />
+                            {(two_factor?.enabled || two_factor?.can_enroll) && (
+                                <div className={rowClass}>
+                                    <span className={labelClass}>{t('twoFactor')}</span>
+                                    <div className="flex flex-wrap items-center justify-between gap-2 px-2">
+                                        <span className="text-sm text-text-muted">
+                                            {two_factor.enabled ? t('twoFactorEnabled') : t('twoFactorDisabled')}
+                                        </span>
+                                        <Link
+                                            href="/account/two-factor"
+                                            className="inline-flex h-8 items-center gap-1 rounded-full border border-border px-3.5 text-xs font-medium text-text hover:bg-text/[0.04]"
+                                        >
+                                            {t('twoFactorManage')}
+                                            <ArrowUpRight className="size-3.5" aria-hidden={true} />
+                                        </Link>
+                                    </div>
+                                </div>
+                            )}
                         </div>
                     </Section>
 

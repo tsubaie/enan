@@ -48,6 +48,11 @@ export default function Login({ methods, recovery }: Props) {
                     {t('googleUnknown')}
                 </p>
             )}
+            {status === 'two-factor-expired' && (
+                <p role="status" className="mb-4 text-sm text-text-muted">
+                    {t('twoFactorExpired')}
+                </p>
+            )}
             {password && (
                 <Form
                     action="/login"

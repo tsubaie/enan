@@ -1,14 +1,16 @@
-use laravel::auth::{Authenticate, RedirectIfAuthenticated};
+use laravel::auth::{Authenticate, RedirectIfAuthenticated, RequirePassword};
 use laravel::http::middleware::{LimitBody, Throttle};
 use laravel::prelude::*;
 
 use crate::http::handlers::{
     account, account_connections, account_emails, account_other_sessions, account_passwords, account_preferences,
-    account_sessions, admin_overview, ai_connections, ai_proposal_commits, ai_proposals, ai_run_reconciliations,
-    ai_semantic_search, ai_settings, ai_status, ai_tests, audit_entries, backup_downloads, backups, connector_settings,
-    exports, fonts, google_settings, google_sign_ins, health, job_retries, jobs, mail_settings, mail_tests,
-    note_settings, oauth_consents, recovery, settings, sign_in_methods, task_settings, update_checks, update_statuses,
-    updates, user_password_resets, user_people, users, voice_capture_audio, voice_capture_plans, voice_capture_retries,
+    account_sessions, account_two_factor, account_two_factor_confirmations, account_two_factor_recovery_code_reveals,
+    account_two_factor_recovery_codes, admin_overview, ai_connections, ai_proposal_commits, ai_proposals,
+    ai_run_reconciliations, ai_semantic_search, ai_settings, ai_status, ai_tests, audit_entries, backup_downloads,
+    backups, connector_settings, exports, fonts, google_settings, google_sign_ins, health, job_retries, jobs,
+    mail_settings, mail_tests, note_settings, oauth_consents, password_confirmations, recovery, settings,
+    sign_in_methods, task_settings, two_factor_challenges, update_checks, update_statuses, updates,
+    user_password_resets, user_people, users, voice_capture_audio, voice_capture_plans, voice_capture_retries,
     voice_captures, voice_inbox, voice_upload_chunks, voice_upload_commits, voice_upload_limits, voice_uploads,
     workspace_setup,
 };
@@ -56,6 +58,10 @@ pub fn routes(route: &mut Router) {
             .middleware(Throttle::per_minute(10).bucket("recovery"));
         route.get("/auth/google/redirect", google_sign_ins::create);
         route.get("/auth/google/callback", google_sign_ins::show);
+        route.get("/two-factor-challenge", two_factor_challenges::create);
+        route
+            .post("/two-factor-challenge", two_factor_challenges::store)
+            .middleware(Throttle::per_minute(10).bucket("two-factor-challenge"));
     });
 
     route.middleware((Authenticate, ensure_active)).group(|route| {
@@ -157,6 +163,28 @@ pub fn routes(route: &mut Router) {
         route.put("/account/preferences", account_preferences::update);
         route.delete("/account/sessions", account_other_sessions::destroy);
         route.delete("/account/sessions/{session}", account_sessions::destroy);
+
+        // Recent password confirmation (15-minute window) sits behind active-account auth and outside
+        // the `RequirePassword` group it unlocks.
+        route.get("/confirm-password", password_confirmations::create);
+        route
+            .post("/confirm-password", password_confirmations::store)
+            .middleware(Throttle::per_minute(10).bucket("confirm-password"));
+
+        route.middleware(RequirePassword::within(15.minutes())).group(|route| {
+            route.get("/account/two-factor", account_two_factor::show);
+            route.post("/account/two-factor", account_two_factor::store);
+            route.post("/account/two-factor/confirm", account_two_factor_confirmations::store);
+            route.post(
+                "/account/two-factor/recovery-codes",
+                account_two_factor_recovery_codes::store,
+            );
+            route.post(
+                "/account/two-factor/recovery-codes/reveal",
+                account_two_factor_recovery_code_reveals::store,
+            );
+            route.delete("/account/two-factor", account_two_factor::destroy);
+        });
 
         route.middleware(ensure_mcp_enabled).group(|route| {
             route.get("/account/connections", account_connections::index);
