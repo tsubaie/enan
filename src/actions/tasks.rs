@@ -22,10 +22,12 @@ use crate::support::tasks::{
 mod completion;
 mod home;
 mod subtasks;
+mod trends;
 
 pub use completion::{complete, reopen, undo as undo_completion};
 pub use home::{TaskHome, home};
 pub use subtasks::{Grouping, Progress, Subtask, group, promote, reorder};
+pub use trends::{PastDay, TaskTrends, past_days, trends};
 
 const PAGE: u64 = 20;
 
@@ -1051,10 +1053,10 @@ pub async fn reopen_closed(user: &User, task: &Task, revision: i64) -> laravel::
     .await
 }
 
-pub async fn open_count(viewer: Option<ViewerScope>) -> laravel::Result<u64> {
+pub async fn overdue_count(viewer: Option<ViewerScope>) -> laravel::Result<u64> {
     Task::query()
-        .filter(in_view(TaskView::All, today()?, past_cutoff()?))
-        .filter(Task::visible_to(viewer))
+        .filter(in_view(TaskView::Overdue, today()?, past_cutoff()?))
+        .filter(Task::directly_visible_to(viewer))
         .count()
         .await
 }

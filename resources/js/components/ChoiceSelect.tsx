@@ -5,7 +5,7 @@ import { useTranslations } from 'use-intl';
 import { cn } from '@/lib/cn';
 
 import { Popover, PopoverContent, PopoverTrigger } from './Popover';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './Select';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, selectTrigger } from './Select';
 
 /**
  * One choice from a fixed list. `label` is what the reader sees (it may carry an icon or a dot);
@@ -131,9 +131,7 @@ function SearchableChoiceSelect<V extends string>({
                     disabled={disabled}
                     aria-label={label}
                     data-size={size}
-                    className={cn(
-                        'flex min-h-9 w-full min-w-0 items-center justify-between gap-2 rounded-lg border border-input bg-transparent px-2.5 py-1 text-sm whitespace-nowrap transition-colors outline-none select-none hover:bg-muted/50 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 data-[size=sm]:min-h-7 data-[size=sm]:rounded-md data-[size=sm]:px-2 data-[size=sm]:text-xs dark:bg-input/30 dark:hover:bg-input/50',
-                    )}
+                    className={selectTrigger}
                 >
                     <span className="flex min-w-0 flex-1 items-center gap-2 truncate">
                         {selected ? selected.label : value}
@@ -156,7 +154,7 @@ function SearchableChoiceSelect<V extends string>({
                             autoFocus
                             placeholder={common('search')}
                             aria-label={common('search')}
-                            className="h-8 w-full rounded-lg border border-border/60 bg-bg/60 ps-8 pe-2.5 text-xs text-text placeholder:text-text-faint outline-none focus:border-ring focus:ring-2 focus:ring-ring/40"
+                            className="h-8 w-full rounded-control border border-border/60 bg-bg/60 ps-8 pe-2.5 text-xs text-text placeholder:text-text-faint outline-none focus:border-ring focus:ring-2 focus:ring-ring/40"
                             onChange={(event) => {
                                 setQuery(event.target.value);
                                 setActiveIndex(0);

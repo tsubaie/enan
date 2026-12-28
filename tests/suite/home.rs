@@ -1,5 +1,7 @@
 use app::http::handlers::{home, sessions};
-use app::models::{Person, Task, TaskStatus, User};
+use app::models::{Kpi, KpiReading, KpiTarget, Person, Task, TaskStatus, User};
+use laravel::model::create;
+use laravel::numeric::Decimal;
 use laravel::testing::prelude::*;
 use laravel::time::ToSpan;
 
@@ -11,7 +13,7 @@ async fn the_home_page_renders_in_english_by_default(app: Application) -> larave
         .acting_as(&user)
         .await
         .assert_ok()
-        .assert_see(r#"<html lang="en" dir="ltr" class="dark" data-wallpaper="jade" data-wallpaper-tone="dark">"#)
+        .assert_see(r#"<html lang="en" dir="ltr" class="dark" data-wallpaper="jade" data-wallpaper-tone="dark" data-palette="graphite" data-accent="blue" style="--glow: 1.0">"#)
         .assert_inertia()
         .component("Home")
         .has("today")
@@ -30,7 +32,7 @@ async fn the_home_page_follows_an_arabic_browser(app: Application) -> laravel::R
         .acting_as(&user)
         .header("accept-language", "ar-SA,ar;q=0.9,en;q=0.8")
         .await
-        .assert_see(r#"<html lang="ar" dir="rtl" class="dark" data-wallpaper="jade" data-wallpaper-tone="dark">"#)
+        .assert_see(r#"<html lang="ar" dir="rtl" class="dark" data-wallpaper="jade" data-wallpaper-tone="dark" data-palette="graphite" data-accent="blue" style="--glow: 1.0">"#)
         .assert_inertia()
         .equals("locale", "ar")
         .equals("dir", "rtl")
@@ -142,7 +144,9 @@ async fn home_b01_overdue_and_due_today_are_two_bands(app: Application) -> larav
         .equals("home.overdue.count", 2)
         .equals("home.overdue.stale", 1)
         .equals("home.today.count", 1)
-        .equals("home.today.items.0.title", "Due now");
+        .equals("home.today.items.0.title", "Due now")
+        // HOME-B19: the completed task due today counts towards the day's progress.
+        .equals("home.done_today", 1);
 
     Ok(())
 }
@@ -200,15 +204,17 @@ async fn home_b10_waiting_lists_tasks_by_urgency_with_owner(app: Application) ->
         .await?;
     waiting().titled("Trashed owner").owned_by(&gone).create().await?;
     waiting().titled("Unassigned follow-up").create().await?;
-    // A sixth undated waiting task verifies the five-row cap while keeping total count accurate.
-    waiting().titled("Sixth waiting").create().await?;
+    // One more than the panel's twenty rows: the list stops there and the count does not.
+    for _ in 6..=21 {
+        waiting().titled("Another waiting").create().await?;
+    }
 
     app.get(route!(home::show)?)
         .acting_as(&user)
         .await
         .assert_inertia()
-        .equals("home.waiting.count", 6)
-        .has_count("home.waiting.items", 5)
+        .equals("home.waiting.count", 21)
+        .has_count("home.waiting.items", 20)
         .equals("home.waiting.items.0.title", "Urgent overdue")
         .equals("home.waiting.items.0.owner.id", talal.id.to_string())
         .equals("home.waiting.items.0.band", "overdue")
@@ -284,6 +290,73 @@ async fn home_b17_only_visible_pending_decisions_are_briefed_oldest_first(app: A
         .await
         .assert_inertia()
         .equals("home.decisions.count", 0);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn home_b20_each_counter_shows_its_past_days_as_they_were(app: Application) -> laravel::Result<()> {
+    let user = User::factory().admin().create().await?;
+
+    app.travel_to("2026-12-10T09:00:00Z".parse::<laravel::time::Timestamp>()?);
+    let due = app::support::tasks::today()?;
+    Task::factory().titled("Late").due(due).create().await?;
+    let moved = Task::factory()
+        .titled("Moved")
+        .status(TaskStatus::WaitingOn)
+        .due(due)
+        .create()
+        .await?;
+
+    app.travel_to("2026-12-13T09:00:00Z".parse::<laravel::time::Timestamp>()?);
+    app.patch(route!(app::http::handlers::tasks::update, &moved)?)
+        .acting_as(&user)
+        .json(json!({ "revision": moved.revision, "due_date": "2026-12-20" }))
+        .await
+        .assert_redirect();
+
+    // From the 10th, when the first task was entered, to today, the 13th; the moved task still counts as
+    // late on the 11th and 12th.
+    app.get(route!(home::show)?)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("home.trends.overdue", json!([0, 2, 2, 1]))
+        .equals("home.trends.today", json!([2, 0, 0, 0]))
+        .equals("home.trends.waiting", json!([1, 1, 1, 1]));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn home_b20_the_kpi_counter_shows_its_past_days_as_they_were(app: Application) -> laravel::Result<()> {
+    let user = User::factory().admin().create().await?;
+
+    app.travel_to("2026-12-10T09:00:00Z".parse::<laravel::time::Timestamp>()?);
+    let kpi = Kpi::factory().create().await?;
+    create!(KpiTarget {
+        kpi_id: kpi.id,
+        year: 2026,
+        period: 4,
+        target_value: "100".parse::<Decimal>()?,
+    })
+    .await?;
+
+    // Dated the 10th but entered on the 12th, so the KPI had no reading on the 10th and 11th.
+    app.travel_to("2026-12-12T09:00:00Z".parse::<laravel::time::Timestamp>()?);
+    create!(KpiReading {
+        kpi_id: kpi.id,
+        reading_date: laravel::time::civil::date(2026, 12, 10),
+        value: "100".parse::<Decimal>()?,
+    })
+    .await?;
+
+    app.travel_to("2026-12-13T09:00:00Z".parse::<laravel::time::Timestamp>()?);
+    app.get(route!(home::show)?)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("home.trends.kpis", json!([1, 1, 0, 0]));
 
     Ok(())
 }

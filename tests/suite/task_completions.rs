@@ -1,6 +1,7 @@
 use app::http::handlers::{home, sessions, task_completions, task_reopenings, tasks};
 use app::models::{Task, TaskCompletionItem, TaskStatus, User};
 use laravel::testing::prelude::*;
+use laravel::time::ToSpan;
 
 const OP: &str = "0195c1f0-0000-7000-8000-000000000003";
 
@@ -228,19 +229,22 @@ async fn tasks_b02b_reopen_lands_on_next_action(app: Application) -> laravel::Re
 }
 
 #[laravel::test]
-async fn tasks_b17_every_page_carries_the_number_of_open_top_level_tasks(app: Application) -> laravel::Result<()> {
+async fn tasks_b17_every_page_carries_the_number_of_overdue_top_level_tasks(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
-    let parent = Task::factory().create().await?;
+    let late = laravel::time::today().saturating_sub(2.days());
+    let parent = Task::factory().due(late).create().await?;
 
-    Task::factory().subtask_of(&parent).create().await?;
-    Task::factory().completed().create().await?;
-    Task::factory().trashed().create().await?;
+    Task::factory().subtask_of(&parent).due(late).create().await?;
+    Task::factory().completed().due(late).create().await?;
+    Task::factory().trashed().due(late).create().await?;
+    Task::factory().due(late.saturating_add(9.days())).create().await?;
+    Task::factory().create().await?;
 
     app.get(route!(home::show)?)
         .acting_as(&user)
         .await
         .assert_inertia()
-        .equals("nav.tasks", 1);
+        .equals("nav.overdue", 1);
 
     Ok(())
 }

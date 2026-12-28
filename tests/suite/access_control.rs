@@ -125,6 +125,7 @@ async fn access_i08_member_without_linked_person_sees_only_created_items_without
 
     create!(Task::factory() {
         title: "Admin task",
+        due_date: laravel::time::today().saturating_sub(laravel::time::ToSpan::days(2)),
         created_by: admin.id,
         owner_id: other_person.id,
         committee_id: admin_committee.id,
@@ -132,6 +133,7 @@ async fn access_i08_member_without_linked_person_sees_only_created_items_without
     .await?;
     create!(Task::factory() {
         title: "Unlinked member task",
+        due_date: laravel::time::today().saturating_sub(laravel::time::ToSpan::days(2)),
         created_by: unlinked.id,
     })
     .await?;
@@ -163,7 +165,7 @@ async fn access_i08_member_without_linked_person_sees_only_created_items_without
         .acting_as(&unlinked)
         .await
         .assert_inertia()
-        .equals("nav.tasks", 1);
+        .equals("nav.overdue", 1);
     app.get(route!(tasks::index)?)
         .acting_as(&unlinked)
         .await
@@ -946,6 +948,7 @@ async fn access_i03_b07_b08_b09_b10_committees_people_comments_search_and_home_e
 
     let secret_task = create!(Task::factory() {
         title: "TopSecretTaskAlpha",
+        due_date: laravel::time::today().saturating_sub(laravel::time::ToSpan::days(2)),
         created_by: admin.id,
         owner_id: colleague.id,
         committee_id: hidden_committee.id,
@@ -1039,12 +1042,13 @@ async fn access_i03_b07_b08_b09_b10_committees_people_comments_search_and_home_e
     committee_search.assert_ok();
     assert_eq!(committee_search.json()["hits"].as_array().unwrap().len(), 0);
 
-    // Home dashboard & sidebar nav.tasks count zero hidden tasks.
+    // Home dashboard & sidebar counts hold zero hidden tasks.
     app.get(route!(home::show)?)
         .acting_as(&member)
         .await
         .assert_inertia()
-        .equals("nav.tasks", 0)
+        .equals("nav.overdue", 0)
+        .equals("nav.kpis", 0)
         .equals("home.overdue.count", 0)
         .equals("home.today.count", 0);
 

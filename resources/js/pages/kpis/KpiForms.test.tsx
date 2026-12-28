@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
@@ -14,8 +14,15 @@ import type { KpiRecord } from './types';
 
 vi.mock('@inertiajs/react', () => import('@/testing/inertia'));
 
+const act = vi.hoisted(() => vi.fn<(method: string, url: string, data?: object) => Promise<void>>());
+vi.mock('@/entity/adapter/useAction', async () => ({
+    SaveError: (await import('@/entity/core/save-queue')).SaveError,
+    useAction: () => act,
+}));
+
 beforeEach(() => {
     posted.mockReset();
+    act.mockReset().mockResolvedValue(undefined);
     server.errors = {};
 });
 afterEach(cleanup);
@@ -67,33 +74,150 @@ describe('CreateKpi', () => {
 });
 
 describe('KpiTargets', () => {
-    it('KPIS-B08: a year is saved in one write, and a cleared period takes its target back', () => {
+    const sent = (period: number, target_value: number | null) => [
+        'put',
+        '/kpis/a/targets',
+        { items: [{ year: 2026, period, target_value }] },
+    ];
+
+    it('KPIS-B08: a target saves when its field is left, and a cleared one is taken back', async () => {
         renderWithMessages(<KpiTargets kpi={kpi} today="2026-08-10" editable={true} />);
 
         expect((screen.getByLabelText('Q1') as HTMLInputElement).value).toBe('40');
+        fireEvent.blur(screen.getByLabelText('Q1'));
 
         fireEvent.change(screen.getByLabelText('Q2'), { target: { value: '' } });
+        fireEvent.blur(screen.getByLabelText('Q2'));
         fireEvent.change(screen.getByLabelText('Q3'), { target: { value: '62.5' } });
-        fireEvent.click(screen.getByRole('button', { name: 'Set year' }));
+        screen.getByLabelText('Q3').focus();
+        fireEvent.keyDown(screen.getByLabelText('Q3'), { key: 'Enter' });
 
-        expect(posted).toHaveBeenCalledExactlyOnceWith('/kpis/a/targets', {
-            items: [
-                { year: 2026, period: 1, target_value: 40 },
-                { year: 2026, period: 2, target_value: null },
-                { year: 2026, period: 3, target_value: 62.5 },
-                { year: 2026, period: 4, target_value: null },
-            ],
-        });
+        expect(await screen.findByText('Saved')).toBeTruthy();
+        expect(act.mock.calls).toEqual([sent(2, null), sent(3, 62.5)]);
     });
 
-    it('KPIS-B08: a refused target says to check the values', () => {
-        server.errors = { 'items.0.value': 'invalid' };
+    it('KPIS-B08: what is not a number is marked, not sent, and holds the year', () => {
         renderWithMessages(<KpiTargets kpi={kpi} today="2026-08-10" editable={true} />);
+        const field = screen.getByLabelText('Q1') as HTMLInputElement;
 
-        fireEvent.change(screen.getByLabelText('Q1'), { target: { value: 'abc' } });
-        fireEvent.click(screen.getByRole('button', { name: 'Set year' }));
+        fireEvent.change(field, { target: { value: 'abc' } });
+        fireEvent.blur(field);
 
         expect(screen.getByText('Check the entered values.')).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: 'Previous year' }));
+        expect(screen.getByText('2026')).toBeTruthy();
+
+        fireEvent.keyDown(field, { key: 'Escape' });
+        expect(field.value).toBe('40');
+        expect(act).not.toHaveBeenCalled();
+    });
+
+    it('KPIS-B08: a save that fails keeps what was typed and says so', async () => {
+        act.mockRejectedValue(new Error('offline'));
+        renderWithMessages(<KpiTargets kpi={kpi} today="2026-08-10" editable={true} />);
+        const field = screen.getByLabelText('Q1') as HTMLInputElement;
+
+        fireEvent.change(field, { target: { value: '45' } });
+        fireEvent.blur(field);
+
+        expect(await screen.findByRole('alert')).toBeTruthy();
+        expect(field.value).toBe('45');
+    });
+
+    it('KPIS-B08: a failed save stays marked while another field saves, and goes again with it', async () => {
+        act.mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('offline'));
+        renderWithMessages(<KpiTargets kpi={kpi} today="2026-08-10" editable={true} />);
+        const type = (label: string, value: string) => {
+            fireEvent.change(screen.getByLabelText(label), { target: { value } });
+            fireEvent.blur(screen.getByLabelText(label));
+        };
+
+        type('Q1', '45');
+        expect(await screen.findByText('Not saved')).toBeTruthy();
+
+        // The second save fails for Q2 and succeeds for Q1.
+        type('Q2', '55');
+        await waitFor(() => expect(act).toHaveBeenCalledTimes(3));
+        expect(await screen.findByText('Not saved')).toBeTruthy();
+        expect(screen.getByLabelText('Q2').getAttribute('aria-invalid')).toBe('true');
+        expect(screen.getByLabelText('Q1').getAttribute('aria-invalid')).not.toBe('true');
+        expect(screen.queryByText('Saved')).toBeNull();
+
+        type('Q3', '65');
+        expect(await screen.findByText('Saved')).toBeTruthy();
+        expect(screen.queryByText('Not saved')).toBeNull();
+        expect(act.mock.calls).toEqual([sent(1, 45), sent(2, 55), sent(1, 45), sent(3, 65), sent(2, 55)]);
+    });
+
+    it.each(['after', 'before'])(
+        'KPIS-B08: a target mistyped %s its save fails is not sent again, so it is never removed',
+        async (when) => {
+            let fail: (error: Error) => void = () => {};
+            act.mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
+            renderWithMessages(<KpiTargets kpi={kpi} today="2026-08-10" editable={true} />);
+            const type = (label: string, value: string) => {
+                fireEvent.change(screen.getByLabelText(label), { target: { value } });
+                fireEvent.blur(screen.getByLabelText(label));
+            };
+            const failed = async () => {
+                fail(new Error('offline'));
+                await waitFor(() => expect(screen.queryByText('Saving…')).toBeNull());
+            };
+
+            type('Q1', '45');
+            await waitFor(() => expect(act).toHaveBeenCalledTimes(1));
+            if (when === 'after') {
+                await failed();
+                type('Q1', 'abc');
+            } else {
+                type('Q1', 'abc');
+                await failed();
+            }
+            type('Q2', '55');
+            await waitFor(() => expect((screen.getByLabelText('Q2') as HTMLInputElement).value).not.toBe('55'));
+            // Anything lined up behind the second save has gone by now.
+            await waitFor(() => expect(screen.queryByText('Saving…')).toBeNull());
+
+            expect(act.mock.calls).toEqual([sent(1, 45), sent(2, 55)]);
+            expect(screen.getByText('Check the entered values.')).toBeTruthy();
+        },
+    );
+
+    it('KPIS-B08: a correction that saves clears the mark of the save that failed before it', async () => {
+        let fail: (error: Error) => void = () => {};
+        act.mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
+        renderWithMessages(<KpiTargets kpi={kpi} today="2026-08-10" editable={true} />);
+        const field = screen.getByLabelText('Q1');
+
+        fireEvent.change(field, { target: { value: '45' } });
+        fireEvent.blur(field);
+        await waitFor(() => expect(act).toHaveBeenCalledTimes(1));
+        fireEvent.change(field, { target: { value: '46' } });
+        fireEvent.blur(field);
+        fail(new Error('offline'));
+
+        expect(await screen.findByText('Saved')).toBeTruthy();
+        expect(screen.queryByText('Not saved')).toBeNull();
+        expect(act.mock.calls).toEqual([sent(1, 45), sent(1, 46)]);
+    });
+
+    it('KPIS-B08: a late failure leaves a target that has since saved unmarked', async () => {
+        let fail: (error: Error) => void = () => {};
+        act.mockResolvedValueOnce(undefined).mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
+        renderWithMessages(<KpiTargets kpi={kpi} today="2026-08-10" editable={true} />);
+        const field = screen.getByLabelText('Q1');
+
+        // Left twice before the first answer, so the same figure is sent twice.
+        fireEvent.change(field, { target: { value: '45' } });
+        fireEvent.blur(field);
+        fireEvent.blur(field);
+        await waitFor(() => expect(act).toHaveBeenCalledTimes(2));
+        await waitFor(() => expect((field as HTMLInputElement).value).toBe('40'));
+        fail(new Error('offline'));
+
+        await waitFor(() => expect(screen.queryByText('Saving…')).toBeNull());
+        expect(screen.queryByText('Not saved')).toBeNull();
+        expect(field.getAttribute('aria-invalid')).toBeNull();
     });
 
     it('KPIS-B08: the arrows step a year, and the fields show that year', () => {
@@ -111,7 +235,7 @@ describe('KpiTargets', () => {
 
         expect(screen.getByRole('table', { name: 'Quarterly targets for Revenue' })).toBeTruthy();
         expect(screen.getByText('50%')).toBeTruthy();
-        expect(screen.queryByRole('button', { name: 'Set year' })).toBeNull();
+        expect(screen.queryByRole('textbox')).toBeNull();
     });
 
     it('KPIS-B08: switching frequency from quarterly to monthly resizes draft so months 5-12 are editable', () => {
@@ -155,6 +279,18 @@ describe('KpiReadings', () => {
         fireEvent.click(screen.getByRole('button', { name: /Readings/ }));
 
         expect(screen.getAllByRole('row')).toHaveLength(4);
+    });
+
+    it('KPIS-B09: a date the server refuses is marked on the date itself', () => {
+        renderWithMessages(<KpiReadings kpi={{ ...kpi, readings: [] }} today="2026-08-10" editable={true} />);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Add a reading' }));
+        fireEvent.change(screen.getByLabelText('Reading'), { target: { value: '12' } });
+        server.errors = { reading_date: 'too_early' };
+        fireEvent.click(screen.getByRole('button', { name: 'Add reading' }));
+
+        expect(screen.getByRole('alert').textContent).toBe('Check the entered values.');
+        expect(screen.queryByRole('button', { name: 'Overwrite it' })).toBeNull();
     });
 
     it('KPIS-I01: a date that has a reading is overwritten only when the reader asks for it', () => {
@@ -232,26 +368,27 @@ describe('KpiDetail', () => {
             max_pinned_comments: 1,
         } as unknown as KpiRecord;
 
-        const { container } = renderWithMessages(
+        const page = (direction: 'higher' | 'lower') => (
             <ToastHost label="Notifications" closeLabel="Close">
                 <KpiDetail
-                    kpi={detail}
+                    kpi={{ ...detail, direction }}
                     today="2026-12-20"
                     people={[]}
                     objectives={[]}
                     api={{ save: () => {}, remove: () => {}, restore: () => {}, state: 'idle' } as never}
                 />
-            </ToastHost>,
+            </ToastHost>
         );
+        const { container } = renderWithMessages(page('higher'));
 
         fireEvent.click(screen.getByRole('radio', { name: 'Q1 2027' }));
 
-        expect(container.querySelector('[data-dashed-track="true"]')).toBeTruthy();
+        expect(container.querySelector('[data-track]')).toBeTruthy();
         expect(screen.getByText('N/A')).toBeTruthy();
         expect(screen.getByText('Set a target for Q1 2027 to measure progress.')).toBeTruthy();
-        // Trend window slides forward to show the last 4 quarters including Q1 2027.
+        // The trend reaches Q1 2027 and keeps every quarter before it.
         expect(screen.getByRole('rowheader', { name: 'Q1 2027' }).getAttribute('aria-current')).toBe('true');
-        expect(screen.queryByRole('rowheader', { name: 'Q1 2026' })).toBeNull();
+        expect(screen.getByRole('rowheader', { name: 'Q1 2026' })).toBeTruthy();
 
         fireEvent.click(screen.getByRole('button', { name: 'Set target' }));
 
@@ -259,6 +396,14 @@ describe('KpiDetail', () => {
         expect(targetsFold?.open).toBe(true);
         expect(screen.getByText('2027')).toBeTruthy();
         expect(document.activeElement).toBe(screen.getByLabelText('Q1'));
+
+        // KPIS-B07: only a measure meant to go down says so: under the gauge, over the trend and in its key.
+        cleanup();
+        const higher = renderWithMessages(page('higher')).container;
+        const shown = (root: HTMLElement) => [...root.querySelectorAll('.lucide-trending-down')].length;
+        expect(shown(higher)).toBe(0);
+        cleanup();
+        expect(shown(renderWithMessages(page('lower')).container)).toBe(3);
     });
 
     it('KPIS-B03: hides the set-target action for viewers who cannot set targets', () => {

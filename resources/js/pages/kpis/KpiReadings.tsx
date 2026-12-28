@@ -224,7 +224,10 @@ function ReadingForm({ kpi, today, close }: { kpi: KpiRecord; today: string; clo
 
                     return (
                         <>
-                            <Field label={t('date')}>
+                            <Field
+                                label={t('date')}
+                                error={failed.reading_date && !clash ? errors('validation_failed') : undefined}
+                            >
                                 {(control) => (
                                     <DatePicker
                                         {...control}
@@ -278,7 +281,7 @@ function ReadingForm({ kpi, today, close }: { kpi: KpiRecord; today: string; clo
                                         </Button>
                                     </p>
                                 )}
-                                {!clash && Object.keys(failed).some((field) => field !== 'value') && (
+                                {Object.keys(failed).some((field) => field !== 'value' && field !== 'reading_date') && (
                                     <ErrorPanel>{common('error')}</ErrorPanel>
                                 )}
                             </div>
@@ -306,7 +309,9 @@ export function AmountInput({
                 dir="ltr"
                 inputMode="decimal"
                 autoComplete="off"
-                className={cn('text-start tabular-nums', symbol && 'pe-9')}
+                className="text-start tabular-nums"
+                // A unit is a sign or a word, and the figure keeps clear of either.
+                style={symbol ? { paddingInlineEnd: `calc(${symbol.length}ch + 1.25rem)` } : undefined}
             />
             {symbol && (
                 <span

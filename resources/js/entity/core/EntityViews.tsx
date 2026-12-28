@@ -48,7 +48,7 @@ export function EntityViews({ views, counts, current, choose }: Props) {
                             variant="ghost"
                             aria-pressed={active}
                             className={cn(
-                                'h-9 w-full justify-start gap-2.5 rounded-xl px-3 text-meta font-normal motion-safe:duration-150 text-text-muted hover:bg-[var(--nav-hover)] hover:text-text rtl:text-sm',
+                                'h-9 w-full justify-start gap-2.5 px-3 text-meta font-normal motion-safe:duration-150 text-text-muted hover:bg-[var(--nav-hover)] hover:text-text rtl:text-sm',
                                 active && 'bg-text/[0.06] text-accent hover:bg-text/[0.08] hover:text-accent',
                             )}
                             onClick={() => choose(view.id)}

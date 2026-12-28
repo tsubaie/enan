@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, createEvent, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
 
 import { Gauge, MeterArc } from './Meter';
@@ -6,12 +6,24 @@ import { TrendChart } from './TrendChart';
 
 afterEach(cleanup);
 
-const labels = { period: 'Period', value: 'Reading', target: 'Target', caption: 'Readings and targets for Revenue' };
+const formatGap = (ratio: number) => `${Math.round(ratio * 100)}%`;
+const labels = {
+    period: 'Period',
+    value: 'Reading',
+    target: 'Target',
+    noTarget: 'No target',
+    gap: 'Against target',
+    gapShare: 'Share',
+    lowerIsBetter: 'Lower is better',
+    caption: 'Readings and targets for Revenue',
+};
 
 describe('TrendChart', () => {
     it('KPIS-B05: every figure drawn is also in a table, with the target column only when one is set', () => {
         const { container } = render(
             <TrendChart
+                formatGap={formatGap}
+                formatDifference={String}
                 series={[
                     { key: '1', label: 'Q1 2026', value: 40, target: 50 },
                     { key: '2', label: 'Q2 2026', value: null, target: 60 },
@@ -25,19 +37,23 @@ describe('TrendChart', () => {
         expect(screen.getByRole('table', { name: labels.caption })).toBeTruthy();
         expect(screen.getAllByRole('row')).toHaveLength(4);
         expect(screen.getByRole('cell', { name: '70%' })).toBeTruthy();
+        // The difference the callout shows is read out too.
+        expect(screen.getByRole('row', { name: 'Q1 2026 40% 50% -10 -20%' })).toBeTruthy();
         const figure = (text: string) =>
             [...container.querySelectorAll('svg[viewBox] text')].find((node) => node.textContent === text);
 
-        // Two bars, and a tick for each of the two targets with its figure at the tick's left end.
+        // Two bars, and each of the two targets written under its period.
         expect(container.querySelectorAll('svg[viewBox] path[data-bar]')).toHaveLength(2);
-        expect(container.querySelectorAll('line[data-target]')).toHaveLength(2);
-        expect(figure('50%')?.getAttribute('text-anchor')).toBe('end');
-        expect(figure('60%')?.getAttribute('text-anchor')).toBe('end');
+        expect(container.querySelectorAll('text[data-target]')).toHaveLength(2);
+        expect(figure('Target 50%')).toBeTruthy();
+        expect(figure('Target 60%')).toBeTruthy();
     });
 
     it('KPIS-B05: a negative reading is a bar as long as its size', () => {
         const { container } = render(
             <TrendChart
+                formatGap={formatGap}
+                formatDifference={String}
                 series={[{ key: '1', label: 'Q1 2026', value: -40, target: null }]}
                 labels={labels}
                 format={String}
@@ -47,13 +63,16 @@ describe('TrendChart', () => {
         expect(container.querySelector('svg[viewBox] path[data-bar]')?.getAttribute('d')).toBeTruthy();
     });
 
-    it('KPIS-B05: a reading is written inside its bar at the foot, or on top of a bar too short for it', () => {
+    it('KPIS-B05: a reading stands on its bar, in a bubble for the period being read', () => {
         const { container } = render(
             <TrendChart
+                formatGap={formatGap}
+                formatDifference={String}
                 series={[
                     { key: '1', label: 'Q1 2026', value: 40, target: null },
                     { key: '2', label: 'Q2 2026', value: 1, target: null },
                 ]}
+                currentKey="1"
                 labels={labels}
                 format={(value) => `${value}%`}
             />,
@@ -61,16 +80,18 @@ describe('TrendChart', () => {
         const figure = (text: string) =>
             [...container.querySelectorAll('svg[viewBox] text')].find((node) => node.textContent === text);
 
-        // The floor is at 162: the first sits just above it, the second above its own short bar.
-        expect(figure('40%')?.getAttribute('y')).toBe('153');
-        expect(figure('40%')?.getAttribute('class')).toContain('fill-current');
-        expect(Number(figure('1%')?.getAttribute('y'))).toBeLessThan(153);
-        expect(figure('1%')?.getAttribute('class')).toContain('font-semibold');
+        // The baseline is at 160, and the taller bar carries its figure higher.
+        expect(Number(figure('1%')?.getAttribute('y'))).toBeLessThan(160);
+        expect(Number(figure('40%')?.getAttribute('y'))).toBeLessThan(Number(figure('1%')?.getAttribute('y')));
+        expect(figure('40%')?.getAttribute('class')).toContain('fill-bg');
+        expect(figure('1%')?.getAttribute('class')).toContain('fill-text');
     });
 
-    it('KPIS-B05: bars keep their solid performance colors on hover, and a long target stands over its tick', () => {
+    it('KPIS-B05: bars keep their solid performance colors on hover, and a target is written under its period', () => {
         const { container } = render(
             <TrendChart
+                formatGap={formatGap}
+                formatDifference={String}
                 series={[
                     { key: '1', label: 'Q1 2026', value: 4_000_000, target: 5_000_000, tone: 'negative' },
                     { key: '2', label: 'Q2 2026', value: 5_500_000, target: 6_000_000, tone: 'caution' },
@@ -80,21 +101,22 @@ describe('TrendChart', () => {
             />,
         );
         const bars = [...container.querySelectorAll('svg[viewBox] path[data-bar]')];
-        fireEvent.mouseEnter(bars[0]!);
-        expect(screen.getByText('4000000 SAR a quarter', { selector: 'strong' })).toBeTruthy();
-        const targets = [...container.querySelectorAll('svg[viewBox] text')].filter(
-            (node) => node.textContent === '5000000 SAR a quarter' || node.textContent === '6000000 SAR a quarter',
+        fireEvent.pointerEnter(bars[0]!);
+        expect(screen.getByText('4000000 SAR a quarter', { selector: 'dd' })).toBeTruthy();
+        const targets = [...container.querySelectorAll('svg[viewBox] text')].filter((node) =>
+            /^Target [56]000000 SAR a quarter$/.test(node.textContent ?? ''),
         );
 
         expect(bars.map((bar) => bar.getAttribute('class'))).toEqual(['fill-chart-bad', 'fill-chart-warn']);
-        expect(bars.map((bar) => bar.parentElement?.getAttribute('class'))).toEqual(['text-white', 'text-black']);
         expect(container.querySelector('g.opacity-40')).toBeNull();
         expect(targets.map((node) => node.getAttribute('text-anchor'))).toEqual(['middle', 'middle']);
     });
 
-    it('KPIS-B05: each period keeps its own discrete target tick, while compact labels fit inside bars', () => {
+    it('KPIS-B05: each period keeps its own target, with compact labels', () => {
         const { container } = render(
             <TrendChart
+                formatGap={formatGap}
+                formatDifference={String}
                 series={[
                     { key: '1', label: 'Q1 2026', value: 4_200_000, target: 5_000_000 },
                     { key: '2', label: 'Q2 2026', value: 5_350_000, target: 5_000_000 },
@@ -105,18 +127,20 @@ describe('TrendChart', () => {
             />,
         );
 
-        expect(container.querySelectorAll('line[data-target]')).toHaveLength(2);
+        expect(container.querySelectorAll('text[data-target]')).toHaveLength(2);
         expect(screen.getByRole('cell', { name: '5,350,000 SAR' })).toBeTruthy();
         const svgTexts = [...container.querySelectorAll('svg[viewBox] text')].map((node) => node.textContent);
 
         expect(svgTexts).toContain('4.2M');
         expect(svgTexts).toContain('5.35M');
-        expect(svgTexts.filter((text) => text === '5M')).toHaveLength(2);
+        expect(svgTexts.filter((text) => text === 'Target 5M')).toHaveLength(2);
     });
 
     it('KPIS-B05: places earliest period on the right and latest on the left in RTL', () => {
         const { container } = render(
             <TrendChart
+                formatGap={formatGap}
+                formatDifference={String}
                 series={[
                     { key: '1', label: 'Q1 2026', value: 40, target: 50 },
                     { key: '2', label: 'Q4 2026', value: 70, target: 80 },
@@ -137,17 +161,16 @@ describe('TrendChart', () => {
         expect(xOf('Q1 2026')).toBeGreaterThan(xOf('Q4 2026'));
     });
 
-    it('KPIS-B05: focuses the current period by dimming past bars and targets, highlighting its label, and allowing click selection', () => {
-        const selected: string[] = [];
+    it('KPIS-B05: focuses the current period by dimming past bars and targets, and highlighting its label', () => {
         const { container } = render(
             <TrendChart
+                formatGap={formatGap}
+                formatDifference={String}
                 series={[
                     { key: '2026-3', label: 'Q3 2026', value: 17.2, target: 18, tone: 'caution' },
                     { key: '2026-4', label: 'Q4 2026', value: 16.8, target: 18, tone: 'caution' },
                 ]}
                 currentKey="2026-4"
-                selectableKeys={['2026-3', '2026-4']}
-                onSelect={(key) => selected.push(key)}
                 labels={labels}
                 format={(value) => `${value}%`}
             />,
@@ -165,14 +188,59 @@ describe('TrendChart', () => {
         expect(screen.getByRole('rowheader', { name: 'Q4 2026' }).getAttribute('aria-current')).toBe('true');
         expect(screen.getByRole('rowheader', { name: 'Q3 2026' }).getAttribute('aria-current')).toBeNull();
 
-        // Clicking a selectable past period triggers onSelect.
-        fireEvent.click(bars[0]!);
-        expect(selected).toEqual(['2026-3']);
+        // Pointing shows a period's figures; a press keeps them until the next press elsewhere.
+        const callout = () => container.querySelector('[data-callout]')?.textContent;
+        const column = bars[0]!.closest('.trend-col')!;
+        fireEvent.pointerEnter(column);
+        expect(callout()).toBe('Q3 2026Reading17.2%Target18%Against target-0.8Share-4%');
+        fireEvent.pointerLeave(container.querySelector('.trend-chart')!);
+        expect(callout()).toBeUndefined();
+        fireEvent.click(column);
+        expect(callout()).toContain('Q3 2026');
+        fireEvent.pointerDown(document.body);
+        expect(callout()).toBeUndefined();
+
+        // A tap is a press alone, so a second one closes what the first opened.
+        const tap = () => {
+            const enter = createEvent.pointerEnter(column);
+            Object.defineProperty(enter, 'pointerType', { value: 'touch' });
+            fireEvent(column, enter);
+            fireEvent.click(column);
+        };
+        tap();
+        expect(callout()).toContain('Q3 2026');
+        tap();
+        expect(callout()).toBeUndefined();
+    });
+
+    it('KPIS-B05: past what the panel fits the drawing widens and a slider moves through it', () => {
+        const chart = (count: number) => (
+            <TrendChart
+                formatGap={formatGap}
+                formatDifference={String}
+                series={Array.from({ length: count }, (_, index) => ({
+                    key: String(index),
+                    label: `P${index}`,
+                    value: 10 + index,
+                    target: null,
+                }))}
+                labels={labels}
+                format={String}
+            />
+        );
+        const { container, rerender } = render(chart(4));
+        expect(screen.queryByRole('slider')).toBeNull();
+
+        rerender(chart(12));
+        expect(container.querySelectorAll('svg[viewBox] path[data-bar]')).toHaveLength(12);
+        expect(screen.getByRole('slider', { name: labels.caption })).toBeTruthy();
     });
 
     it('leaves the target out when no period has one', () => {
         render(
             <TrendChart
+                formatGap={formatGap}
+                formatDifference={String}
                 series={[{ key: '1', label: 'Q1 2026', value: 40, target: null }]}
                 labels={labels}
                 format={String}
@@ -180,6 +248,75 @@ describe('TrendChart', () => {
         );
 
         expect(screen.queryByRole('columnheader', { name: 'Target' })).toBeNull();
+    });
+
+    it('KPIS-B05: over the target is ahead of it, or behind it when lower is better', () => {
+        const chart = (lowerIsBetter: boolean) => (
+            <TrendChart
+                formatGap={formatGap}
+                formatDifference={String}
+                lowerIsBetter={lowerIsBetter}
+                series={[{ key: '1', label: 'Q1 2026', value: 1150, target: 900 }]}
+                labels={labels}
+                format={String}
+            />
+        );
+        const { container, rerender } = render(chart(false));
+        fireEvent.click(container.querySelector('.trend-col')!);
+        expect(container.querySelector('[data-callout]')?.textContent).toContain('Against target250Share28%');
+        expect(screen.queryByText('Lower is better')).toBeNull();
+
+        rerender(chart(true));
+        expect(container.querySelector('[data-callout]')?.textContent).toContain('Against target-250Share-28%');
+        // Said above the chart and again in its key.
+        expect(screen.getAllByText('Lower is better')).toHaveLength(2);
+    });
+
+    it('KPIS-B05: the targets are one line with a dot a period, broken where there is none', () => {
+        const { container } = render(
+            <TrendChart
+                formatGap={formatGap}
+                formatDifference={String}
+                series={[50, 60, null, 80, 200].map((target, index) => ({
+                    key: String(index),
+                    label: `P${index}`,
+                    value: 40,
+                    target,
+                }))}
+                labels={labels}
+                format={String}
+            />,
+        );
+        const dots = [...container.querySelectorAll('[data-target-dot]')].map((dot) => Number(dot.getAttribute('cy')));
+
+        expect(dots).toHaveLength(4);
+        // A higher target stands higher, and the highest still fits the drawing.
+        expect(dots).toEqual(dots.toSorted((a, b) => b - a));
+        expect(Math.min(...dots)).toBeGreaterThan(0);
+        expect(container.querySelectorAll('[data-target-line] path.stroke-chart-target')).toHaveLength(2);
+    });
+
+    it('KPIS-B05: a reading with no target takes no color, and says why', () => {
+        const { container } = render(
+            <TrendChart
+                formatGap={formatGap}
+                formatDifference={String}
+                series={[
+                    { key: '1', label: 'Q1 2026', value: 40, target: 50, tone: 'negative' },
+                    { key: '2', label: 'Q2 2026', value: 40, target: null, tone: 'neutral' },
+                    { key: '3', label: 'Q3 2026', value: null, target: null },
+                ]}
+                labels={labels}
+                format={String}
+            />,
+        );
+
+        expect(container.querySelectorAll('[data-unmeasured]')).toHaveLength(1);
+        expect(container.querySelectorAll('[data-target-dot]')).toHaveLength(1);
+        const notes = [...container.querySelectorAll('svg[viewBox] text')].filter(
+            (node) => node.textContent === 'No target',
+        );
+        expect(notes).toHaveLength(1);
     });
 });
 

@@ -4,31 +4,39 @@ use laravel::prelude::*;
 use laravel::task;
 
 use crate::actions;
+use crate::ai::budget::{self, Standing};
 use crate::models::{User, UserPolicy};
 use crate::support::locale::Locale;
 use crate::support::settings::{
-    AI_ENABLED, AI_SEMANTIC_SEARCH_ENABLED, ARABIC_NUMERALS, NAME, THEME, USER_NUMERALS, WALLPAPER,
+    ACCENT, AI_ENABLED, AI_SEMANTIC_SEARCH_ENABLED, ARABIC_NUMERALS, GLOW, NAME, PALETTE, THEME, USER_NUMERALS,
+    WALLPAPER,
 };
 
 pub struct HandleInertiaRequests;
 
 #[derive(serde::Serialize)]
 struct Nav {
-    tasks: u64,
+    /// TASKS-B17: the overdue top-level tasks.
+    overdue: u64,
+    /// KPIS-B34: the KPIs that need attention.
+    kpis: usize,
     /// NOTIF-B04: the bell's number.
     notifications: u64,
     /// VOICE-B09: pending or awaiting-review private voice captures (0 when AI is off).
     voice: u64,
+    /// AI-B21: this month's AI spending, for administrators while AI is on.
+    ai_budget: Option<Standing>,
 }
 
-async fn nav(user: Option<User>, ai_enabled: bool) -> laravel::Result<Option<Nav>> {
+async fn nav(user: Option<User>, ai_enabled: bool, can_administer: bool) -> laravel::Result<Option<Nav>> {
     let Some(user) = user else {
         return Ok(None);
     };
 
     let viewer = user.viewer_scope().await?;
-    let (tasks, notifications, voice) = task::try_join!(
-        actions::tasks::open_count(viewer),
+    let (overdue, kpis, notifications, voice, ai_budget) = task::try_join!(
+        actions::tasks::overdue_count(viewer),
+        actions::kpis::attention_count(viewer),
         actions::notifications::unread_count(user.id, viewer),
         async {
             if ai_enabled {
@@ -37,12 +45,21 @@ async fn nav(user: Option<User>, ai_enabled: bool) -> laravel::Result<Option<Nav
                 Ok(0)
             }
         },
+        async {
+            if ai_enabled && can_administer {
+                budget::standing().await.map(Some)
+            } else {
+                Ok(None)
+            }
+        },
     )?;
 
     Ok(Some(Nav {
-        tasks,
+        overdue,
+        kpis,
         notifications,
         voice,
+        ai_budget,
     }))
 }
 
@@ -82,6 +99,10 @@ impl inertia::Middleware for HandleInertiaRequests {
             theme => setting(THEME, "dark"),
             // ADMIN-B42: every page carries the workspace's wallpaper on <html>.
             wallpaper => setting(WALLPAPER, "jade"),
+            // ADMIN-B80: the dark theme's colours, its highlight and, in percent, how strong its glow is.
+            palette => setting(PALETTE, "graphite"),
+            accent => setting(ACCENT, "blue"),
+            glow => context::get_hidden::<u64>(GLOW).unwrap_or(100),
             // AI-B01: off by default; member-facing AI UI stays hidden while false.
             ai_enabled => ai_enabled,
             // AI-B15, SEARCH-B14: progressive semantic palette runs only when both AI and semantic search are on.
@@ -90,8 +111,8 @@ impl inertia::Middleware for HandleInertiaRequests {
             locale => locale.code(),
             dir => locale.dir(),
             messages => locale.messages(&["common", "home", "errors"]),
-            // TASKS-B17: counted when the page renders, after the handler's own writes...
-            nav => inertia::lazy(async move || nav(nav_user, ai_enabled).await),
+            // TASKS-B17, KPIS-B34: counted when the page renders, after the handler's own writes...
+            nav => inertia::lazy(async move || nav(nav_user, ai_enabled, can_administer).await),
             // NOTIF-B07: the bell's lines, read only when the bell is opened.
             notices => inertia::optional(async move || match user {
                 Some(user) => actions::notifications::preview(&user).await.map(Some),

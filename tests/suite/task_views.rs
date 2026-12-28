@@ -331,11 +331,16 @@ async fn tasks_b05_facets_narrow_the_rows_and_the_counts_together(app: Applicati
         .equals("tasks.data.0.title", "Urgent on the day")
         .equals("counts.all", 1);
 
+    // TASKS-B17: the sidebar's number ignores the list's own facets.
+    Task::factory()
+        .due(laravel::time::today().saturating_sub(2.days()))
+        .create()
+        .await?;
     app.get(list("view=all&priority=urgent")?)
         .acting_as(&user)
         .await
         .assert_inertia()
-        .equals("nav.tasks", 4);
+        .equals("nav.overdue", 1);
 
     Ok(())
 }

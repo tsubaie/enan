@@ -6,6 +6,9 @@ use serde::{Deserialize, Serialize};
 use crate::models::{Direction, Frequency};
 use crate::support::search::normalize;
 
+/// KPIS-B05: ten years of months; the chart's `TREND_PERIODS` is the same.
+const HISTORY_PERIODS: i32 = 120;
+
 /// KPIS-B01: "off target" and "no data" are different answers, so they are different statuses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -437,7 +440,7 @@ impl Facts {
             .collect()
     }
 
-    /// KPIS-B05: every period from the earliest reading through the trend's end (at most eight),
+    /// KPIS-B05: every period from the earliest reading through the trend's end, at most the latest `HISTORY_PERIODS`,
     /// carrying forward the last logged reading into periods without one, each against its own target.
     pub fn history(&self, at: &MeasuredAt) -> Vec<PeriodView> {
         let reading_periods: Vec<Period> = self
@@ -476,7 +479,7 @@ impl Facts {
         let last_idx = last_mark
             .max(now.index(self.frequency))
             .min(year_end.index(self.frequency));
-        let first_idx = first.index(self.frequency).max(last_idx - 7);
+        let first_idx = first.index(self.frequency).max(last_idx - HISTORY_PERIODS + 1);
         let now_idx = now.index(self.frequency);
 
         (first_idx..=last_idx)

@@ -51,3 +51,11 @@ export function useRelativeTime() {
 
     return (at: string) => format.relativeTime(new Date(at), now);
 }
+
+/** AI spending, kept in millionths of a US dollar. */
+export function formatMicros(micros: number): string {
+    const dollars = micros / 1_000_000;
+    if (dollars === 0) return '$0.00';
+    if (dollars < 0.01) return `$${dollars.toFixed(4)}`;
+    return `$${dollars.toFixed(2)}`;
+}

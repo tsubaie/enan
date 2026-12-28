@@ -560,6 +560,47 @@ pub async fn reconcile_uncertain(run_id: Uuid, confirmed_micros: u64, actor: Opt
     .await
 }
 
+/// AI-B21: where the month stands against its limit: what is spent, with what running calls hold.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct Standing {
+    pub used_micros: u64,
+    pub limit_micros: Option<u64>,
+    pub approaching_limit: bool,
+    pub limit_reached: bool,
+}
+
+impl Standing {
+    fn of(used_micros: u64, limit_micros: Option<u64>, warning_percent: u64) -> Self {
+        Self {
+            used_micros,
+            limit_micros,
+            approaching_limit: limit_micros.is_some_and(|cap| {
+                cap > 0
+                    && u128::from(used_micros).saturating_mul(100)
+                        >= u128::from(cap).saturating_mul(u128::from(warning_percent))
+            }),
+            limit_reached: limit_micros.is_some_and(|cap| used_micros >= cap),
+        }
+    }
+}
+
+/// One read by primary key, light enough for every page an administrator opens.
+pub async fn standing() -> laravel::Result<Standing> {
+    let month = current_month().await?;
+    let used = db::query!("SELECT reserved_micros, spent_micros FROM ai_budget_months WHERE month = {month}")
+        .select_one_as::<BudgetMonthRow>()
+        .await?
+        .map_or(0, |row| {
+            row.spent_micros.max(0).unsigned_abs() + row.reserved_micros.max(0).unsigned_abs()
+        });
+
+    Ok(Standing::of(
+        used,
+        configured_limit_micros().await?,
+        configured_warning_percent().await?,
+    ))
+}
+
 /// Current-month usage and budget overview for `/admin/ai`.
 pub async fn monthly_summary() -> laravel::Result<MonthlyUsageSummary> {
     let month = current_month().await?;
@@ -617,11 +658,7 @@ pub async fn monthly_summary() -> laravel::Result<MonthlyUsageSummary> {
 
     let committed = spent_micros.saturating_add(reserved_micros);
     let remaining_micros = limit_micros.map(|cap| cap.saturating_sub(committed));
-    let limit_reached = limit_micros.is_some_and(|cap| committed >= cap);
-    let approaching_limit = limit_micros.is_some_and(|cap| {
-        cap > 0
-            && u128::from(committed).saturating_mul(100) >= u128::from(cap).saturating_mul(u128::from(warning_percent))
-    });
+    let standing = Standing::of(committed, limit_micros, warning_percent);
 
     Ok(MonthlyUsageSummary {
         month,
@@ -631,8 +668,8 @@ pub async fn monthly_summary() -> laravel::Result<MonthlyUsageSummary> {
         reserved_micros,
         uncertain_micros: u64::try_from(uncertain_micros.max(0)).unwrap_or(0),
         remaining_micros,
-        approaching_limit,
-        limit_reached,
+        approaching_limit: standing.approaching_limit,
+        limit_reached: standing.limit_reached,
         uncertain_run_count: u64::try_from(uncertain_run_count.max(0)).unwrap_or(0),
         uncertain_runs,
         by_capability,

@@ -18,21 +18,21 @@
             }
             :root {
                 color-scheme: dark;
-                --bg: #101419;
-                --surface: #191f26;
-                --elevated: #222a33;
-                --text: #f1f3f5;
-                --muted-text: #adb7c4;
-                --faint-text: #98a5b4;
-                --accent: #e2b75c;
+                --bg: #191b1f;
+                --surface: #212329;
+                --elevated: #2a2d35;
+                --text: #f4f6fb;
+                --muted-text: #b4bbc8;
+                --faint-text: #9ba4b3;
+                --accent: #a8cbff;
                 --success: #65c59b;
-                --danger: #f28b82;
+                --danger: #ffaca4;
                 --warning: #e8b866;
                 --status-warn: #ffb020;
-                --border: rgb(185 202 218 / 14%);
-                --accent-soft: rgb(226 183 92 / 12%);
+                --border: rgb(224 234 255 / 11%);
+                --accent-soft: rgb(141 186 255 / 12%);
                 --success-soft: rgb(101 197 155 / 13%);
-                --danger-soft: rgb(242 139 130 / 12%);
+                --danger-soft: rgb(255 155 146 / 12%);
             }
             * {
                 box-sizing: border-box;
@@ -297,7 +297,7 @@
             .add {
                 background: color-mix(in srgb, var(--accent) 9%, var(--surface));
                 color: var(--accent);
-                box-shadow: inset 0 0 0 1px #e2b75c50;
+                box-shadow: inset 0 0 0 1px #a8cbff50;
             }
             .done {
                 background: #145741;
@@ -735,7 +735,7 @@
                 .task:hover {
                     translate: 0 -2px;
                     box-shadow: 0 8px 18px -8px #0008;
-                    border-color: #e2b75c99;
+                    border-color: #a8cbff99;
                 }
             }
             progress {
@@ -1408,7 +1408,7 @@
                             <b data-en="Micro feedback">تفاعل قصير</b><code>150 ms · --duration-micro</code>
                         </div>
                         <div class="rule">
-                            <b data-en="Action / card lift">ارتفاع الزر والبطاقة</b><code>180 ms · 1 / 2 px</code>
+                            <b data-en="Action / card light">إضاءة الزر والبطاقة</b><code>280 / 320 ms</code>
                         </div>
                         <div class="rule">
                             <b data-en="Panel entrance token">حركة الدخول</b><code>300 ms · --duration-enter</code>
@@ -2193,8 +2193,8 @@
                     'Avoid color-only comparisons. Isolate numbers and show units and targets.',
                 ),
                 t(
-                    'ابدأ بالبحث ثم التصفية والترتيب والتحديد. تجنّب الحركة على اللمس. ترتفع البطاقة بكسلين خلال ١٨٠ مللي ثانية.',
-                    'Use search, filter, sort and selection in order. Lift cards 2 px over 180 ms with a fine pointer. Avoid lift on touch.',
+                    'ابدأ بالبحث ثم التصفية والترتيب والتحديد. تضيء البطاقة من أسفلها بهدوء عند مرور المؤشر ولا تتحرك من مكانها.',
+                    'Use search, filter, sort and selection in order. Under the pointer a card is softly lit from below and stays in place.',
                 ),
                 t(
                     'تجنب اللوحات المتداخلة. افتح السجل على الحافة المقابلة للتنقل واستخدم لوحة سفلية للهاتف.',

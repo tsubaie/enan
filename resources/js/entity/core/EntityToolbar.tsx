@@ -1,4 +1,4 @@
-import { ListChecks, Plus, SlidersHorizontal, X } from 'lucide-react';
+import { ListChecks, Plus, SlidersHorizontal } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
 
@@ -20,7 +20,6 @@ type Props = {
     /** A record is open over the end of the list (EP-B34). */
     covered: boolean;
     change: (patch: ListPatch) => void;
-    clear: () => void;
     create: () => void;
     openFilters: () => void;
     /** The module has facets, so Filter is offered at every width and counts the ones in use. */
@@ -43,11 +42,26 @@ export function narrowed(state: ListState): boolean {
     return state.q !== '' || state.view !== 'all' || facetCount(state) > 0;
 }
 
-// Ported from Enan's EntityToolbar. From 1024 px the bar carries search, the sort and Clear, and
+/** EP-B58: as wide as the longest of its labels, whichever one it shows, so a choice moves nothing beside it. */
+function Steady({ labels, className, children }: { labels: string[]; className?: string; children: ReactNode }) {
+    return (
+        <span
+            data-labels={labels.join('\n')}
+            className={cn(
+                'inline-grid before:invisible before:h-0 before:overflow-hidden before:text-sm before:font-medium before:whitespace-pre before:content-[attr(data-labels)]',
+                className,
+            )}
+        >
+            {children}
+        </span>
+    );
+}
+
+// Ported from Enan's EntityToolbar. From 1024 px the bar carries search, Filter and the sort, and
 // Create sits at the head of the views rail. Below that it is one row: search, Filter, which opens
 // the views and the sort as a sheet, and a round Create (EP-B32).
 export function EntityToolbar(props: Props) {
-    const { state, searchLabel, sorts, covered, change, clear, create, openFilters, selection } = props;
+    const { state, searchLabel, sorts, covered, change, create, openFilters, selection } = props;
     const t = useTranslations('common');
     const shown = useCount();
     const count = facetCount(state);
@@ -55,42 +69,45 @@ export function EntityToolbar(props: Props) {
         <Button
             variant={count > 0 ? 'secondary' : 'outline'}
             // Below 1024 px Filter also holds the views and the sort, so it is always there.
-            className={cn('shrink-0 max-lg:px-2.5', !props.facets && 'lg:hidden')}
+            className={cn('relative shrink-0 max-lg:px-2.5', !props.facets && 'lg:hidden')}
             aria-label={count > 0 ? t('filtersActive', { count }) : t('filter')}
             onClick={openFilters}
         >
             <SlidersHorizontal aria-hidden={true} />
             <span className="max-lg:hidden">{t('filter')}</span>
-            {count > 0 && <span className="tabular-nums">{shown(count)}</span>}
+            {count > 0 && (
+                <span className="absolute -end-1 -top-1 grid h-[1.125rem] min-w-[1.125rem] place-items-center rounded-full bg-accent px-1 text-[0.6875rem] leading-none font-semibold text-on-accent tabular-nums">
+                    {shown(count)}
+                </span>
+            )}
         </Button>
     );
-    const clearButton = !covered && (
-        <Button
-            variant="ghost"
-            size="icon"
-            className={cn('shrink-0 max-lg:hidden', !narrowed(state) && 'invisible')}
-            aria-label={t('clear')}
-            title={t('clear')}
-            onClick={clear}
-        >
-            <X aria-hidden={true} />
-        </Button>
-    );
+    // The view stays: the rail beside the list says which one it is, and leaving it is a choice made there.
+    const reset = () =>
+        change({ q: '', facets: Object.fromEntries(Object.keys(state.facets).map((key) => [key, ''])) });
 
     return (
         // EP-B39: the bar wraps, so no control ever sits past the end of the screen.
         <div className="entity-toolbar sticky top-0 z-10 flex min-w-0 flex-wrap items-center gap-2 border-b bg-surface px-3 py-2 lg:py-4 lg:ps-0 lg:pe-6">
             {props.back && <BackPill {...props.back} />}
             <div className="flex min-w-40 flex-1">
-                <EntitySearch query={state.q} label={searchLabel} search={(q) => change({ q })} />
+                <EntitySearch
+                    query={state.q}
+                    label={searchLabel}
+                    search={(q) => change({ q })}
+                    clear={reset}
+                    narrowed={count > 0}
+                />
             </div>
             {filter}
             {!covered && sorts.length > 0 && (
-                <div className="max-w-44 min-w-0 max-lg:hidden">
+                <Steady
+                    labels={sorts.map((option) => option.label)}
+                    className="max-w-44 min-w-0 before:ps-3 before:pe-9 max-lg:hidden [&>[data-slot=select-trigger]]:w-full"
+                >
                     <EntitySort state={state} sorts={sorts} change={change} />
-                </div>
+                </Steady>
             )}
-            {clearButton}
             {selection && (
                 <Button
                     variant={selection.selecting ? 'secondary' : 'ghost'}
@@ -109,9 +126,12 @@ export function EntityToolbar(props: Props) {
                 >
                     <ListChecks aria-hidden={true} />
 
-                    <span className="max-lg:hidden @max-[42rem]:hidden">
-                        {t(selection.selecting ? 'doneSelecting' : 'selectShort')}
-                    </span>
+                    <Steady
+                        labels={[t('selectShort'), t('doneShort')]}
+                        className="text-center max-lg:hidden @max-[42rem]:hidden"
+                    >
+                        {t(selection.selecting ? 'doneShort' : 'selectShort')}
+                    </Steady>
                 </Button>
             )}
             <Button

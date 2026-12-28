@@ -147,9 +147,7 @@ export function EntityPanel({
                 </div>
             </div>
             {footer && (
-                <div className="relative z-20 shrink-0 border-t border-border/70 bg-surface/95 px-4 py-3 backdrop-blur-md lg:px-8">
-                    {footer}
-                </div>
+                <div className="relative z-20 shrink-0 border-t border-border/70 px-4 py-3 lg:px-8">{footer}</div>
             )}
         </>
     );

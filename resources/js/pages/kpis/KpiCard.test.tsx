@@ -44,6 +44,7 @@ describe('KpiCard', () => {
 
         expect(screen.getByText('Revenue')).toBeTruthy();
         expect(screen.getByText('Partially achieved')).toBeTruthy();
+        expect(screen.getByText('Lower is better')).toBeTruthy();
         expect(screen.getByText('90 SAR')).toBeTruthy();
         expect(screen.getByText('90%')).toBeTruthy();
         expect(screen.getByText('Target 100 SAR · Q3 2026')).toBeTruthy();

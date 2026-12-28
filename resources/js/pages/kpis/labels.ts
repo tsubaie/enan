@@ -96,6 +96,14 @@ export function useKpiLabels() {
         // A change is good or bad by the direction the KPI is meant to move, never by its sign.
         changeInk: (change: number, direction: Direction) =>
             change === 0 ? inks.neutral : change > 0 === (direction === 'higher') ? inks.positive : inks.negative,
+        /** A signed amount in the unit; between two percentages it is percentage points, not a percent of either. */
+        difference: (amount: number, unit: Unit) => {
+            const signed = format.number(amount, { maximumFractionDigits: 2, signDisplay: 'exceptZero' });
+
+            return unit === 'percent'
+                ? t('percentagePoints', { value: signed })
+                : t(valueForms[unit], { value: signed });
+        },
         /** A period the way its cadence is spoken: a month by name, a quarter by number, a year alone. */
         period: (period: Period, frequency: Frequency) =>
             frequency === 'annual'

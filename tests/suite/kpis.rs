@@ -150,6 +150,8 @@ async fn kpis_b01_each_kpi_carries_the_status_worked_out_today(app: Application)
         .await
         .assert_inertia()
         .has_count("kpis.data", 3)
+        // KPIS-B34: the sidebar carries the same count.
+        .equals("nav.kpis", 3)
         .equals("kpis.data.0.name", "C off")
         .equals("kpis.data.1.name", "D stale")
         .equals("kpis.data.2.name", "E empty");
@@ -705,6 +707,24 @@ async fn partial_reloads_return_only_requested_kpi_props(app: Application) -> la
         .await
         .has_count("kpis.data", 1)
         .missing("counts");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn kpis_b09_a_reading_from_before_1900_is_refused(app: Application) -> laravel::Result<()> {
+    let user = User::factory().admin().create().await?;
+    let kpi = Kpi::factory().create().await?;
+    in_august(&app)?;
+
+    for (day, kept) in [("0026-08-01", 0), ("1899-12-31", 0), ("1900-01-01", 1)] {
+        app.post(route!(app::http::handlers::kpi_readings::store, &kpi)?)
+            .acting_as(&user)
+            .json(json!({ "reading_date": day, "value": 5 }))
+            .await;
+
+        assert_eq!(KpiReading::query().count().await?, kept, "{day}");
+    }
 
     Ok(())
 }

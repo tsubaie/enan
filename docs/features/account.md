@@ -26,7 +26,7 @@ No table of its own. The account is the member's row in `users`; a preference is
 - ACCT-B04 **Preferences.** Theme, language and numerals, each with "Use the workspace default". Clearing one removes its row. The theme and the language reload the page.
 - ACCT-B05 **The linked person** is shown, not edited, with a link to the directory; without one the page says so and links to People (ACCT-A05).
 - ACCT-B07 An account cannot delete or deactivate itself: there is no such control here, and `/admin/users` refuses an administrator's own deactivation (`tests/suite/admin_users.rs`).
-- ACCT-B08 The page is at `/account`, reached from the avatar menu.
+- ACCT-B08 The page is at `/account`, reached from the avatar menu: at the sidebar's foot from 1024 px, and at the top bar's end below that.
 - Connected apps, at `/account/connections`, is in [mcp.md](mcp.md) (MCP-B12). A new password leaves them connected and says where to disconnect them (MCP-B11).
 
 ## Routes

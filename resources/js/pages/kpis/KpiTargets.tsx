@@ -1,65 +1,69 @@
-import { Form } from '@inertiajs/react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { Button } from '@/components/Button';
-import { ErrorPanel } from '@/components/ErrorPanel';
 import { Field } from '@/components/Field';
+import { SaveError, useAction } from '@/entity/adapter/useAction';
 
 import { AmountInput } from './KpiReadings';
 import { useKpiLabels } from './labels';
 import { periodOf, periodsPerYear } from './periods';
-import type { KpiRecord, Target } from './types';
+import type { KpiRecord } from './types';
 
 export type TargetFocus = { year: number; period: number; seq: number };
 
 type Props = { kpi: KpiRecord; today: string; editable: boolean; focusTarget?: TargetFocus | null };
 
-const valuesFor = (targets: Target[], year: number, periods: number[]) =>
-    periods.map((period) => {
-        const match = targets.find((target) => target.year === year && target.period === period);
+type SaveState = 'idle' | 'saving' | 'saved';
 
-        return match ? String(match.target_value) : '';
-    });
+const keyOf = (year: number, period: number) => `${year}-${period}`;
+/** Nothing typed takes the target back; what is not a number is NaN. */
+const amountOf = (typed: string) => {
+    const value = typed.trim() === '' ? null : Number(typed);
 
-/** What the form sends: every period of the year, an empty one as null, which takes its target back. */
-export function targetItems(data: Record<string, unknown>, periods: number[]) {
-    return {
-        items: periods.map((period) => {
-            const field = data[`target_${period}`];
-            const typed = typeof field === 'string' ? field.trim() : '';
-            // What is not a number is sent as typed, so the server refuses it instead of reading it as empty.
-            const value = Number.isFinite(Number(typed)) ? Number(typed) : typed;
+    return value !== null && !Number.isFinite(value) ? Number.NaN : value;
+};
+const without = <T,>(values: Record<string, T>, key: string) =>
+    Object.fromEntries(Object.entries(values).filter(([held]) => held !== key));
 
-            return { year: Number(data.year), period, target_value: typed === '' ? null : value };
-        }),
-    };
-}
-
-// Ported from Enan's KpiTargets (KPIS-B08): one year at a time, a field a period, saved together.
-// Clearing a field and saving removes that period's target.
+// Ported from Enan's KpiTargets (KPIS-B08): one year at a time, a field a period, each saved when it
+// is left, as the rest of the record is. Clearing a field takes that period's target back.
 export function KpiTargets({ kpi, today, editable, focusTarget }: Props) {
     const t = useTranslations('kpis');
     const common = useTranslations('common');
     const errors = useTranslations('errors');
     const labels = useKpiLabels();
+    const act = useAction('kpis');
     const container = useRef<HTMLDivElement>(null);
     const periods = Array.from({ length: periodsPerYear(kpi.frequency) }, (_, index) => index + 1);
     const [frequency, setFrequency] = useState(kpi.frequency);
     const [year, setYear] = useState(periodOf(today, kpi.frequency).year);
-    const [draft, setDraft] = useState(() => valuesFor(kpi.targets, year, periods));
+    /** What is typed and not yet saved; a period that is not here shows its saved target. */
+    const [drafts, setDrafts] = useState<Record<string, string>>({});
+    const [refused, setRefused] = useState<Record<string, boolean>>({});
+    /** Saves that failed. Each stays marked on its own field, so another field's "Saved" never speaks for it. */
+    const [unsaved, setUnsaved] = useState<Record<string, boolean>>({});
+    const [state, setState] = useState<SaveState>('idle');
     const [lastFocusSeq, setLastFocusSeq] = useState(0);
+    // One write at a time, so an older answer never lands over a newer one.
+    const line = useRef<Promise<void>>(Promise.resolve());
+    const waiting = useRef(0);
+    // An answer comes back later than it was asked for, and is judged by what the field holds by then.
+    const typed = useRef(drafts);
+    useEffect(() => {
+        typed.current = drafts;
+    }, [drafts]);
+
     if (frequency !== kpi.frequency) {
         setFrequency(kpi.frequency);
-        setDraft(valuesFor(kpi.targets, year, periods));
+        setDrafts({});
+        setRefused({});
+        setUnsaved({});
     }
     if (focusTarget && focusTarget.seq !== lastFocusSeq) {
         setLastFocusSeq(focusTarget.seq);
-        if (year !== focusTarget.year) {
-            setYear(focusTarget.year);
-            setDraft(valuesFor(kpi.targets, focusTarget.year, periods));
-        }
+        setYear(focusTarget.year);
     }
     useEffect(() => {
         if (!focusTarget || !editable) {
@@ -68,10 +72,110 @@ export function KpiTargets({ kpi, today, editable, focusTarget }: Props) {
         const field = container.current?.querySelector<HTMLInputElement>(`input[name="target_${focusTarget.period}"]`);
         field?.focus();
     }, [focusTarget, editable]);
-    const pick = (next: number) => {
-        setYear(next);
-        setDraft(valuesFor(kpi.targets, next, periods));
+    // EP-B10: "Saved" is said for two seconds.
+    useEffect(() => {
+        if (state !== 'saved') {
+            return;
+        }
+
+        const timer = setTimeout(() => setState('idle'), 2000);
+
+        return () => clearTimeout(timer);
+    }, [state]);
+
+    const savedValue = (period: number) => {
+        const match = kpi.targets.find((target) => target.year === year && target.period === period);
+
+        return match ? String(match.target_value) : '';
     };
+    const forget = (key: string) => {
+        setDrafts((before) => without(before, key));
+        setRefused((before) => without(before, key));
+        setUnsaved((before) => without(before, key));
+    };
+    const refuse = (key: string) => setRefused((before) => ({ ...before, [key]: true }));
+    const send = (key: string, draft: string, value: number | null) => {
+        const [at, period] = key.split('-').map(Number);
+
+        waiting.current += 1;
+        setState('saving');
+        setUnsaved((before) => without(before, key));
+        line.current = line.current
+            .then(() => act('put', `/kpis/${kpi.id}/targets`, { items: [{ year: at, period, target_value: value }] }))
+            .then(
+                () => {
+                    // What was typed since then is a newer edit, and stays.
+                    if (typed.current[key] === draft) {
+                        forget(key);
+                    }
+                },
+                (error: unknown) => {
+                    if (typed.current[key] !== draft) {
+                        return;
+                    }
+
+                    if (error instanceof SaveError && error.kind === 'invalid') {
+                        refuse(key);
+                    } else {
+                        setUnsaved((before) => ({ ...before, [key]: true }));
+                    }
+                },
+            )
+            .then(() => {
+                waiting.current -= 1;
+                setState(waiting.current > 0 ? 'saving' : 'saved');
+            });
+    };
+    const save = (period: number) => {
+        const key = keyOf(year, period);
+        const draft = drafts[key];
+
+        if (draft === undefined) {
+            return;
+        }
+
+        const value = amountOf(draft);
+
+        if (Number.isNaN(value)) {
+            refuse(key);
+
+            return;
+        }
+
+        const saved = savedValue(period);
+
+        // Nothing is waiting to change it, so what is saved is what is typed.
+        if (waiting.current === 0 && value === (saved === '' ? null : Number(saved))) {
+            forget(key);
+
+            return;
+        }
+
+        send(key, draft, value);
+
+        // The connection may be back, so what failed before goes again with it.
+        for (const other of Object.keys(unsaved)) {
+            const held = drafts[other];
+            const amount = held === undefined ? Number.NaN : amountOf(held);
+
+            // NaN would be sent as null, which removes the target.
+            if (other !== key && held !== undefined && !Number.isNaN(amount)) {
+                send(other, held, amount);
+            }
+        }
+    };
+    const pick = (next: number) => {
+        // EP-B11: a field that cannot be saved as it stands holds the reader on it.
+        const invalid = container.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
+
+        if (invalid) {
+            invalid.focus();
+        } else {
+            setYear(next);
+        }
+    };
+
+    const failed = Object.keys(unsaved).length > 0;
 
     if (!editable) {
         return <TargetsRead kpi={kpi} periods={periods} />;
@@ -79,96 +183,97 @@ export function KpiTargets({ kpi, today, editable, focusTarget }: Props) {
 
     return (
         <div ref={container}>
-            <Form
-                action={`/kpis/${kpi.id}/targets`}
-                method="put"
-                className="@container grid gap-4 rounded-2xl bg-text/[0.03] p-4 ring-1 ring-text/[0.08]"
-                options={{ preserveScroll: true, preserveState: true }}
-                transform={(data) => targetItems(data, periods)}
-            >
-                {({ errors: failed, processing, recentlySuccessful }) => (
-                    <>
-                        <input type="hidden" name="year" value={year} />
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div
-                                role="group"
-                                aria-label={t('year')}
-                                className="inline-flex items-center gap-0.5 rounded-full bg-text/[0.05] p-0.5 ring-1 ring-text/10"
-                            >
-                                <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    aria-label={t('previousYear')}
-                                    className="size-7 rounded-full px-0 text-text-muted hover:text-text"
-                                    onClick={() => pick(year - 1)}
-                                >
-                                    <ChevronLeft className="size-4 rtl:rotate-180" aria-hidden={true} />
-                                </Button>
-                                {/* The figure is what changes when an arrow is pressed, so it is what is announced. */}
-                                <span role="status" className="min-w-14 text-center text-xs font-semibold tabular-nums">
-                                    {labels.year(year)}
-                                </span>
-                                <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    aria-label={t('nextYear')}
-                                    className="size-7 rounded-full px-0 text-text-muted hover:text-text"
-                                    onClick={() => pick(year + 1)}
-                                >
-                                    <ChevronRight className="size-4 rtl:rotate-180" aria-hidden={true} />
-                                </Button>
-                            </div>
-                            <div className="flex items-center gap-2.5">
-                                {/* The targets stay where they are once saved, so the save itself is said. */}
-                                <span role="status" className="text-xs text-text-muted empty:hidden">
-                                    {recentlySuccessful && common('saved')}
-                                </span>
-                                <Button
-                                    type="submit"
-                                    variant="secondary"
-                                    size="sm"
-                                    disabled={processing}
-                                    className="h-8 rounded-full px-4 text-xs font-medium"
-                                >
-                                    {t('setYear')}
-                                </Button>
-                            </div>
-                        </div>
-                        <div
-                            className={
-                                periods.length === 1 ? 'grid max-w-48 gap-3' : 'grid grid-cols-2 gap-3 @sm:grid-cols-4'
-                            }
+            <div className="@container grid gap-4 rounded-2xl bg-text/[0.03] p-4 ring-1 ring-text/[0.08]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div
+                        role="group"
+                        aria-label={t('year')}
+                        className="inline-flex items-center gap-0.5 rounded-full bg-text/[0.05] p-0.5 ring-1 ring-text/10"
+                    >
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            aria-label={t('previousYear')}
+                            className="size-7 rounded-full px-0 text-text-muted hover:text-text"
+                            onClick={() => pick(year - 1)}
                         >
-                            {periods.map((period) => (
-                                <Field key={period} label={labels.periodShort(period, kpi.frequency)}>
-                                    {(control) => (
-                                        <AmountInput
-                                            {...control}
-                                            name={`target_${period}`}
-                                            unit={kpi.unit}
-                                            className="w-full"
-                                            value={draft[period - 1] ?? ''}
-                                            onChange={(event) =>
-                                                setDraft((values) =>
-                                                    values.map((value, index) =>
-                                                        index === period - 1 ? event.target.value : value,
-                                                    ),
-                                                )
+                            <ChevronLeft className="size-4 rtl:rotate-180" aria-hidden={true} />
+                        </Button>
+                        {/* The figure is what changes when an arrow is pressed, so it is what is announced. */}
+                        <span role="status" className="min-w-14 text-center text-xs font-semibold tabular-nums">
+                            {labels.year(year)}
+                        </span>
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            aria-label={t('nextYear')}
+                            className="size-7 rounded-full px-0 text-text-muted hover:text-text"
+                            onClick={() => pick(year + 1)}
+                        >
+                            <ChevronRight className="size-4 rtl:rotate-180" aria-hidden={true} />
+                        </Button>
+                    </div>
+                    {/* The targets stay where they are once saved, so the save itself is said. */}
+                    <span role="status" className="text-xs text-text-muted empty:hidden">
+                        {state === 'saving' && common('saving')}
+                        {state === 'saved' && !failed && Object.keys(refused).length === 0 && common('saved')}
+                    </span>
+                </div>
+                <div
+                    className={
+                        periods.length === 1
+                            ? 'grid max-w-48 gap-3'
+                            : 'grid grid-cols-2 items-start gap-3 @sm:grid-cols-4'
+                    }
+                >
+                    {periods.map((period) => {
+                        const key = keyOf(year, period);
+
+                        return (
+                            <Field
+                                key={key}
+                                label={labels.periodShort(period, kpi.frequency)}
+                                error={
+                                    refused[key]
+                                        ? errors('validation_failed')
+                                        : unsaved[key]
+                                          ? common('saveFailed')
+                                          : undefined
+                                }
+                            >
+                                {(control) => (
+                                    <AmountInput
+                                        {...control}
+                                        name={`target_${period}`}
+                                        unit={kpi.unit}
+                                        className="w-full"
+                                        value={drafts[key] ?? savedValue(period)}
+                                        onChange={(event) => {
+                                            const { value } = event.target;
+
+                                            setDrafts((before) => ({ ...before, [key]: value }));
+                                            setRefused((before) => without(before, key));
+                                        }}
+                                        onBlur={() => save(period)}
+                                        onKeyDown={(event) => {
+                                            if (event.key === 'Enter') {
+                                                event.currentTarget.blur();
+                                            } else if (event.key === 'Escape' && (refused[key] || unsaved[key])) {
+                                                // A figure that did not save is taken back; any other is saved as the field is left.
+                                                event.stopPropagation();
+                                                forget(key);
                                             }
-                                        />
-                                    )}
-                                </Field>
-                            ))}
-                        </div>
-                        <p className="text-[0.6875rem] text-text-muted/75">
-                            {t('targetsHint', { unit: labels.unit(kpi.unit).toLocaleLowerCase() })}
-                        </p>
-                        <div role="status" className="empty:hidden">
-                            {Object.keys(failed).length > 0 && <ErrorPanel>{errors('validation_failed')}</ErrorPanel>}
-                        </div>
-                    </>
-                )}
-            </Form>
+                                        }}
+                                    />
+                                )}
+                            </Field>
+                        );
+                    })}
+                </div>
+                <p className="text-[0.6875rem] text-text-muted/75">
+                    {t('targetsHint', { unit: labels.unit(kpi.unit).toLocaleLowerCase() })}
+                </p>
+            </div>
         </div>
     );
 }

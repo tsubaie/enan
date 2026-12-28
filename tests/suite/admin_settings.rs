@@ -102,6 +102,10 @@ async fn admin_b07_an_unknown_key_or_a_wrong_value_is_refused(app: Application) 
         ("workspace.timezone", json!("Mars/Olympus")),
         ("workspace.default_locale", json!("fr")),
         ("workspace.wallpaper", json!("indigo")),
+        ("workspace.palette", json!("neon")),
+        ("workspace.accent", json!("red")),
+        ("workspace.glow", json!(151)),
+        ("workspace.glow", json!(-1)),
         ("retention.trash_days", json!(3651)),
         ("retention.backup_count", json!(-1)),
         ("tasks.default_view", json!("trash")),
@@ -327,6 +331,32 @@ async fn admin_b42_every_page_carries_the_chosen_wallpaper(app: Application) -> 
         .assert_see(r#"data-wallpaper="copper""#)
         .assert_inertia()
         .equals("wallpaper", "copper");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b80_every_page_carries_the_chosen_colours_and_glow(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+
+    for (key, value) in [
+        ("workspace.palette", json!("classic")),
+        ("workspace.accent", json!("teal")),
+        ("workspace.glow", json!(40)),
+    ] {
+        save(&app, &admin, key, value)
+            .await?
+            .assert_redirect_back_without_errors();
+    }
+
+    // The sign-in page too, before anyone is known.
+    app.get(route!(app::http::handlers::sessions::create)?)
+        .await
+        .assert_see(r#"data-palette="classic" data-accent="teal" style="--glow: 0.4""#)
+        .assert_inertia()
+        .equals("palette", "classic")
+        .equals("accent", "teal")
+        .equals("glow", 40);
 
     Ok(())
 }

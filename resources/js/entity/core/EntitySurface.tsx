@@ -65,7 +65,7 @@ export function EntitySurface({ module, panel, desktop, close, rows, rail, toolb
                     <aside
                         ref={sheet}
                         key={panel}
-                        className="entity-detail flex min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto *:shrink-0 overscroll-contain bg-surface lg:fixed lg:inset-y-2 lg:end-2 lg:z-30 lg:w-[clamp(480px,46%,880px)] lg:rounded-[20px] lg:border lg:[box-shadow:var(--shadow-slideover)]"
+                        className="entity-detail flex min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto *:shrink-0 overscroll-contain bg-surface lg:fixed lg:inset-y-3 lg:end-3 lg:z-30 lg:w-[clamp(480px,46%,880px)] lg:rounded-[22px] lg:border lg:[box-shadow:var(--shadow-slideover)]"
                     >
                         {children}
                     </aside>

@@ -18,11 +18,13 @@ afterEach(cleanup);
 const today = '2026-12-14';
 const empty: HomeSummary = {
     today: { items: [], count: 0, stale: 0 },
+    done_today: 0,
     overdue: { items: [], count: 0, stale: 0 },
     waiting: { items: [], count: 0 },
     kpis: { items: [], count: 0 },
     decisions: { items: [], count: 0 },
     week: [{ date: today, count: 0 }],
+    trends: { today: [0, 0], overdue: [0, 0], waiting: [0, 0], kpis: [0, 0] },
 };
 
 function waitingTask(changes: Partial<Task> = {}): Task {
@@ -112,6 +114,47 @@ it('HOME-B01: counts a task only once after the daily cutoff', () => {
     expect(screen.getAllByText(task.title)).toHaveLength(1);
 });
 
+it('HOME-B14: an empty week names no busiest day', () => {
+    mount();
+    expect(screen.queryByText('Busiest day')).toBeNull();
+});
+
+it('HOME-B19 HOME-B22: progress counts completed work against everything due today, and says when nothing is', () => {
+    mount({ done_today: 3, today: { items: [], count: 1, stale: 0 } });
+    expect(screen.getByText('75%')).toBeTruthy();
+    expect(screen.getByText('3 of 4 tasks complete')).toBeTruthy();
+    cleanup();
+    mount();
+    expect(screen.queryByText('Daily progress')).toBeNull();
+    expect(screen.getByText('Nothing due today')).toBeTruthy();
+    expect(screen.getByText('Your day is open')).toBeTruthy();
+    cleanup();
+    mount({ overdue: { items: [], count: 2, stale: 0 } });
+    expect(screen.getByText('Nothing due today')).toBeTruthy();
+    expect(screen.queryByText('Your day is open')).toBeNull();
+});
+
+it('HOME-B21: finishing today closes the ring on a check and celebrates once a day', () => {
+    localStorage.removeItem('enan.home.celebrated');
+    try {
+        const celebrating = () => document.querySelector('.home-dial[data-celebrating]');
+        mount({ done_today: 1, today: { items: [], count: 1, stale: 0 } });
+        expect(celebrating()).toBeNull();
+        cleanup();
+        mount({ done_today: 2 });
+        expect(screen.getByText("Today's tasks are done")).toBeTruthy();
+        expect(screen.getByText('2 of 2 tasks complete')).toBeTruthy();
+        expect(screen.getByText('100%')).toBeTruthy();
+        expect(celebrating()).toBeTruthy();
+        cleanup();
+        mount({ done_today: 2 });
+        expect(document.querySelector('.home-dial-check')).toBeTruthy();
+        expect(celebrating()).toBeNull();
+    } finally {
+        localStorage.removeItem('enan.home.celebrated');
+    }
+});
+
 it('HOME-B14: a day in the workload chart links to just that date', () => {
     mount({
         week: [
@@ -119,10 +162,13 @@ it('HOME-B14: a day in the workload chart links to just that date', () => {
             { date: '2026-12-15', count: 3 },
         ],
     });
-    expect(screen.getByRole('link', { name: /3 due/ }).getAttribute('href')).toBe('/tasks?view=all&due=2026-12-15');
-    const zero = screen.getByRole('link', { name: /none/ });
-    expect(zero.querySelector('[aria-hidden]')?.childElementCount).toBe(0);
-    expect(screen.getByRole('link', { name: /3 due/ }).querySelector('[aria-hidden]')?.childElementCount).toBe(1);
+    const day = screen.getByRole('link', { name: 'Tuesday, December 15, 2026 · 3 due' });
+    expect(day.getAttribute('href')).toBe('/tasks?view=all&due=2026-12-15');
+    expect(day.hasAttribute('data-peak')).toBe(true);
+    expect(screen.getByRole('link', { name: /none/ }).hasAttribute('data-peak')).toBe(false);
+    expect(screen.getByRole('link', { name: /Busiest day/ }).getAttribute('href')).toBe(
+        '/tasks?view=all&due=2026-12-15',
+    );
     expect(screen.getByText('Nothing needs you today.')).toBeTruthy();
 });
 

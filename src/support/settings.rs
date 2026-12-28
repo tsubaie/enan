@@ -10,6 +10,9 @@ use crate::support::tasks::TaskView;
 pub const TIMEZONE: &str = "workspace.timezone";
 pub const NAME: &str = "workspace.name";
 pub const WALLPAPER: &str = "workspace.wallpaper";
+pub const PALETTE: &str = "workspace.palette";
+pub const GLOW: &str = "workspace.glow";
+pub const ACCENT: &str = "workspace.accent";
 pub const TASKS_VIEW: &str = "tasks.default_view";
 pub const ARABIC_NUMERALS: &str = "workspace.arabic_numerals";
 pub const THEME: &str = "user.theme";
@@ -28,6 +31,9 @@ pub const WORKSPACE_KEYS: &[&str] = &[
     "workspace.timezone",
     "workspace.arabic_numerals",
     "workspace.wallpaper",
+    "workspace.palette",
+    "workspace.glow",
+    "workspace.accent",
     "retention.trash_days",
     "retention.backup_count",
     "auth.sign_in_methods",
@@ -61,6 +67,12 @@ pub const WORKSPACE_KEYS: &[&str] = &[
 pub const USER_KEYS: &[&str] = &["user.locale", "user.theme", "user.numerals"];
 
 pub const WALLPAPERS: &[&str] = &["ribbon", "copper", "jade", "neon", "folds", "stone", "arc", "sky"];
+/// ADMIN-B80: the colours of the dark theme.
+pub const PALETTES: &[&str] = &["graphite", "classic"];
+/// ADMIN-B80: the highlight colours of Modern, as `tokens.css` defines them.
+pub const ACCENTS: &[&str] = &["blue", "teal", "green", "gold", "rose", "violet", "silver"];
+/// ADMIN-B80: percent of the designed strength; 0 is no glow.
+const MAX_GLOW: u64 = 150;
 pub const SIGN_IN_METHODS: &[&str] = &["password", "code", "google", "passkey"];
 /// NOTIF-B30: with nothing saved, these kinds are also emailed; every kind shows in the app.
 const EMAILED_BY_DEFAULT: [NotificationKind; 3] = [
@@ -79,6 +91,9 @@ pub fn default_of(key: &str) -> Option<Value> {
         "workspace.default_locale" | "user.locale" => json!("en"),
         "workspace.arabic_numerals" => json!(false),
         "workspace.wallpaper" => json!("jade"),
+        "workspace.palette" => json!("graphite"),
+        "workspace.glow" => json!(100_u64),
+        "workspace.accent" => json!("blue"),
         "retention.trash_days" => json!(30),
         "retention.backup_count" => json!(14),
         // MCP-B22: until an administrator saves one, the server's own variables say.
@@ -159,6 +174,9 @@ pub fn accept(key: &str, value: &Value) -> Option<Value> {
             value.as_u64().is_some_and(|days| (1..=3650).contains(&days))
         }
         "workspace.wallpaper" => one_of(value, WALLPAPERS),
+        "workspace.palette" => one_of(value, PALETTES),
+        "workspace.glow" => whole_within(value, MAX_GLOW),
+        "workspace.accent" => one_of(value, ACCENTS),
         // ADMIN-B48: 0 means never.
         "retention.trash_days" => whole_within(value, 3650),
         "retention.backup_count" => whole_within(value, 100),

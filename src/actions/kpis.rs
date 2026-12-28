@@ -14,7 +14,7 @@ use laravel::time::civil::Date;
 use laravel::validation::{Sometimes, invalid};
 use serde::Serialize;
 
-use crate::actions::tasks::Owner;
+use crate::actions::tasks::{Owner, PastDay};
 use crate::actions::{audit, comments, embeddings, settings};
 use crate::events::{KpiLeftOffTarget, KpiReadingRecorded, KpiWentOffTarget};
 use crate::models::{
@@ -44,6 +44,8 @@ const CANDIDATES: u64 = 500;
 
 // shortcut: the record shows and counts the newest 200 readings, 16 years of monthly ones; page when a KPI is read more often.
 const READINGS_SHOWN: u64 = 200;
+/// KPIS-B09: an earlier year is a slip of the keyboard; targets start here too.
+const FIRST_YEAR: i16 = 1900;
 
 /// A facet that names one record, or the records that name none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -272,6 +274,83 @@ pub async fn counts(query: &KpiQuery) -> laravel::Result<HashMap<KpiView, usize>
     let rows = measured(MeasuredKey::from(query)).await?;
 
     Ok(count_measured(&rows))
+}
+
+/// KPIS-B34: how many KPIs need attention, for the sidebar.
+pub async fn attention_count(viewer: Option<ViewerScope>) -> laravel::Result<usize> {
+    let rows = measured(MeasuredKey {
+        search: None,
+        objective: None,
+        category: None,
+        owner: None,
+        period: None,
+        viewer,
+    })
+    .await?;
+
+    Ok(rows
+        .iter()
+        .filter(|ranked| in_view(&ranked.row, KpiView::Attention))
+        .count())
+}
+
+/// HOME-B20: how many KPIs needed attention as each day ended, from the readings recorded by then.
+/// Targets and thresholds are today's.
+pub async fn attention_trend(days: &[PastDay], viewer: Option<ViewerScope>) -> laravel::Result<Vec<u64>> {
+    let at = measured_at(None).await?;
+    let kpis = Kpi::query()
+        .filter(Kpi::visible_to(viewer))
+        .filter(Kpi::live())
+        .limit(CANDIDATES)
+        .get()
+        .await?;
+
+    if kpis.is_empty() {
+        return Ok(vec![0; days.len()]);
+    }
+
+    let ids: Vec<Uuid> = kpis.iter().map(|kpi| kpi.id).collect();
+    let mut readings: HashMap<Uuid, Vec<KpiReading>> = HashMap::new();
+    for reading in status_readings(&kpis, &[], &at).await? {
+        readings.entry(reading.kpi_id).or_default().push(reading);
+    }
+    let mut targets: HashMap<Uuid, Vec<Target>> = HashMap::new();
+    for row in KpiTarget::query()
+        .filter(KpiTarget::kpi_id.is_in(&ids) & KpiTarget::year.ge(i32::from(at.today.year()) - 1))
+        .filter(KpiTarget::live())
+        .get()
+        .await?
+    {
+        targets.entry(row.kpi_id).or_default().push(target(&row));
+    }
+
+    let mut trend = vec![0; days.len()];
+
+    for kpi in &kpis {
+        let readings = readings.remove(&kpi.id).unwrap_or_default();
+        let mut facts = Facts {
+            direction: kpi.direction,
+            frequency: kpi.frequency,
+            readings: Vec::new(),
+            targets: targets.remove(&kpi.id).unwrap_or_default(),
+        };
+
+        for (count, day) in trend.iter_mut().zip(days).filter(|(_, day)| kpi.created_at < day.end) {
+            facts.readings = readings
+                .iter()
+                .filter(|reading| reading.created_at < day.end && reading.reading_date <= day.date)
+                .map(point)
+                .collect();
+            let then = MeasuredAt {
+                today: day.date,
+                ..at.clone()
+            };
+
+            *count += u64::from(needs_attention(facts.meta(&then).status));
+        }
+    }
+
+    Ok(trend)
 }
 
 fn paginate_measured(rows: &[Ranked], query: &KpiQuery, page: Option<u64>) -> Paginator<KpiRow> {
@@ -596,6 +675,10 @@ pub async fn open_record(user: &User, panel: Option<Uuid>) -> laravel::Result<Op
 /// Authorized KPI reading creation shared by the web handler and the MCP connector (MCP-B18).
 pub async fn record_reading(user: &User, kpi: &Kpi, input: NewReading) -> laravel::Result<()> {
     user.authorize(KpiPolicy::record_reading, kpi).await?;
+
+    if input.reading_date.year() < FIRST_YEAR {
+        invalid!(reading_date => "too_early");
+    }
 
     settle_reading(add_reading(user, kpi, input.reading_date, input.value, input.note, input.overwrite).await?)
 }

@@ -159,6 +159,16 @@ async fn mcp_b18_notes_readings_and_comments_are_written(app: Application) -> la
         refusal["message"].as_str().unwrap().contains("already a reading"),
         "{refusal}"
     );
+    let refusal = claude
+        .refusal(
+            "kpi_readings_add",
+            json!({"kpi_id": kpi.id, "reading_date": "0026-01-15", "value": 1}),
+        )
+        .await;
+    assert!(
+        refusal["message"].as_str().unwrap().contains("before 1900"),
+        "{refusal}"
+    );
     assert_eq!(KpiReading::query().count().await?, 1);
 
     for (kind, id) in [("task", task.id), ("person", person.id), ("kpi", kpi.id)] {

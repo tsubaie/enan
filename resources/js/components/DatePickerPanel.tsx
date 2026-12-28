@@ -51,7 +51,7 @@ function QuickPicks({ today, value, pick }: PanelProps) {
                     size="sm"
                     variant={value === option.day ? 'secondary' : 'outline'}
                     aria-pressed={value === option.day}
-                    className="h-10 rounded-xl px-2 text-sm aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-accent pointer-coarse:h-11"
+                    className="h-10 px-2 text-sm aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-accent pointer-coarse:h-11"
                     onClick={() => pick(option.day)}
                 >
                     {t(option.key)}
