@@ -128,6 +128,7 @@ fn explained(message: &str) -> &str {
         }
         "archived" => "This committee is archived and takes no new work.",
         "duplicate" => "There is already a reading on this date.",
+        "too_early" => "A reading cannot be dated before 1900.",
         "rule_violation" => "This value is not allowed here.",
         message => message,
     }

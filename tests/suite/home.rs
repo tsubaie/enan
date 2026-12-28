@@ -1,5 +1,7 @@
 use app::http::handlers::{home, sessions};
-use app::models::{Person, Task, TaskStatus, User};
+use app::models::{Kpi, KpiReading, KpiTarget, Person, Task, TaskStatus, User};
+use laravel::model::create;
+use laravel::numeric::Decimal;
 use laravel::testing::prelude::*;
 use laravel::time::ToSpan;
 
@@ -322,6 +324,39 @@ async fn home_b20_each_counter_shows_its_past_days_as_they_were(app: Application
         .equals("home.trends.overdue", json!([0, 2, 2, 1]))
         .equals("home.trends.today", json!([2, 0, 0, 0]))
         .equals("home.trends.waiting", json!([1, 1, 1, 1]));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn home_b20_the_kpi_counter_shows_its_past_days_as_they_were(app: Application) -> laravel::Result<()> {
+    let user = User::factory().admin().create().await?;
+
+    app.travel_to("2026-12-10T09:00:00Z".parse::<laravel::time::Timestamp>()?);
+    let kpi = Kpi::factory().create().await?;
+    create!(KpiTarget {
+        kpi_id: kpi.id,
+        year: 2026,
+        period: 4,
+        target_value: "100".parse::<Decimal>()?,
+    })
+    .await?;
+
+    // Dated the 10th but entered on the 12th, so the KPI had no reading on the 10th and 11th.
+    app.travel_to("2026-12-12T09:00:00Z".parse::<laravel::time::Timestamp>()?);
+    create!(KpiReading {
+        kpi_id: kpi.id,
+        reading_date: laravel::time::civil::date(2026, 12, 10),
+        value: "100".parse::<Decimal>()?,
+    })
+    .await?;
+
+    app.travel_to("2026-12-13T09:00:00Z".parse::<laravel::time::Timestamp>()?);
+    app.get(route!(home::show)?)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("home.trends.kpis", json!([1, 1, 0, 0]));
 
     Ok(())
 }

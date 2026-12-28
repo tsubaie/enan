@@ -35,6 +35,8 @@ for (const locale of ['en', 'ar', 'en @phone', 'ar @phone']) {
             .getByRole('banner')
             .getByRole('button', { name: locale.startsWith('ar') ? 'بحث…' : 'Search…', exact: true });
         const url = page.url();
+        // The shortcut is heard once the page is drawn, which is later than its load event.
+        await expect(launcher).toBeVisible();
         if (isMobile) await launcher.tap();
         else await page.keyboard.press('Control+k');
         const input = page.getByRole('dialog').getByRole('searchbox');

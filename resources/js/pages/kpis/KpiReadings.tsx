@@ -224,7 +224,10 @@ function ReadingForm({ kpi, today, close }: { kpi: KpiRecord; today: string; clo
 
                     return (
                         <>
-                            <Field label={t('date')}>
+                            <Field
+                                label={t('date')}
+                                error={failed.reading_date && !clash ? errors('validation_failed') : undefined}
+                            >
                                 {(control) => (
                                     <DatePicker
                                         {...control}
@@ -278,7 +281,7 @@ function ReadingForm({ kpi, today, close }: { kpi: KpiRecord; today: string; clo
                                         </Button>
                                     </p>
                                 )}
-                                {!clash && Object.keys(failed).some((field) => field !== 'value') && (
+                                {Object.keys(failed).some((field) => field !== 'value' && field !== 'reading_date') && (
                                     <ErrorPanel>{common('error')}</ErrorPanel>
                                 )}
                             </div>

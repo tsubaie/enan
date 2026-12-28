@@ -1504,15 +1504,24 @@ async fn ai_b21_only_an_administrator_is_sent_the_months_spending_while_ai_is_on
         max_cost_micros: Some(850_000),
     })
     .await?
-    .expect("no limit is set");
+    .expect("the call fits the limit");
 
     app.get(route!(home::show)?)
         .acting_as(&admin)
         .await
         .assert_inertia()
         .equals("nav.ai_budget.used_micros", 850_000)
-        .equals("nav.ai_budget.limit_micros", None::<u64>)
+        .equals("nav.ai_budget.limit_micros", 50_000_000)
         .equals("nav.ai_budget.approaching_limit", false);
+
+    set_setting(&app, &admin, "ai.monthly_budget_micros", json!(null)).await?;
+
+    app.get(route!(home::show)?)
+        .acting_as(&admin)
+        .await
+        .assert_inertia()
+        .equals("nav.ai_budget.limit_micros", None::<u64>)
+        .equals("nav.ai_budget.limit_reached", false);
 
     set_setting(&app, &admin, "ai.monthly_budget_micros", json!(1_000_000)).await?;
 

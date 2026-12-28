@@ -44,6 +44,8 @@ const CANDIDATES: u64 = 500;
 
 // shortcut: the record shows and counts the newest 200 readings, 16 years of monthly ones; page when a KPI is read more often.
 const READINGS_SHOWN: u64 = 200;
+/// KPIS-B09: an earlier year is a slip of the keyboard; targets start here too.
+const FIRST_YEAR: i16 = 1900;
 
 /// A facet that names one record, or the records that name none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -673,6 +675,10 @@ pub async fn open_record(user: &User, panel: Option<Uuid>) -> laravel::Result<Op
 /// Authorized KPI reading creation shared by the web handler and the MCP connector (MCP-B18).
 pub async fn record_reading(user: &User, kpi: &Kpi, input: NewReading) -> laravel::Result<()> {
     user.authorize(KpiPolicy::record_reading, kpi).await?;
+
+    if input.reading_date.year() < FIRST_YEAR {
+        invalid!(reading_date => "too_early");
+    }
 
     settle_reading(add_reading(user, kpi, input.reading_date, input.value, input.note, input.overwrite).await?)
 }

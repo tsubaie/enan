@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { Button } from '@/components/Button';
-import { ErrorPanel } from '@/components/ErrorPanel';
 import { Field } from '@/components/Field';
 import { SaveError, useAction } from '@/entity/adapter/useAction';
 
@@ -16,9 +15,15 @@ export type TargetFocus = { year: number; period: number; seq: number };
 
 type Props = { kpi: KpiRecord; today: string; editable: boolean; focusTarget?: TargetFocus | null };
 
-type SaveState = 'idle' | 'saving' | 'saved' | 'failed';
+type SaveState = 'idle' | 'saving' | 'saved';
 
 const keyOf = (year: number, period: number) => `${year}-${period}`;
+/** Nothing typed takes the target back; what is not a number is NaN. */
+const amountOf = (typed: string) => {
+    const value = typed.trim() === '' ? null : Number(typed);
+
+    return value !== null && !Number.isFinite(value) ? Number.NaN : value;
+};
 const without = <T,>(values: Record<string, T>, key: string) =>
     Object.fromEntries(Object.entries(values).filter(([held]) => held !== key));
 
@@ -37,16 +42,24 @@ export function KpiTargets({ kpi, today, editable, focusTarget }: Props) {
     /** What is typed and not yet saved; a period that is not here shows its saved target. */
     const [drafts, setDrafts] = useState<Record<string, string>>({});
     const [refused, setRefused] = useState<Record<string, boolean>>({});
+    /** Saves that failed. Each stays marked on its own field, so another field's "Saved" never speaks for it. */
+    const [unsaved, setUnsaved] = useState<Record<string, boolean>>({});
     const [state, setState] = useState<SaveState>('idle');
     const [lastFocusSeq, setLastFocusSeq] = useState(0);
     // One write at a time, so an older answer never lands over a newer one.
     const line = useRef<Promise<void>>(Promise.resolve());
     const waiting = useRef(0);
+    // An answer comes back later than it was asked for, and is judged by what the field holds by then.
+    const typed = useRef(drafts);
+    useEffect(() => {
+        typed.current = drafts;
+    }, [drafts]);
 
     if (frequency !== kpi.frequency) {
         setFrequency(kpi.frequency);
         setDrafts({});
         setRefused({});
+        setUnsaved({});
     }
     if (focusTarget && focusTarget.seq !== lastFocusSeq) {
         setLastFocusSeq(focusTarget.seq);
@@ -78,8 +91,41 @@ export function KpiTargets({ kpi, today, editable, focusTarget }: Props) {
     const forget = (key: string) => {
         setDrafts((before) => without(before, key));
         setRefused((before) => without(before, key));
+        setUnsaved((before) => without(before, key));
     };
     const refuse = (key: string) => setRefused((before) => ({ ...before, [key]: true }));
+    const send = (key: string, draft: string, value: number | null) => {
+        const [at, period] = key.split('-').map(Number);
+
+        waiting.current += 1;
+        setState('saving');
+        setUnsaved((before) => without(before, key));
+        line.current = line.current
+            .then(() => act('put', `/kpis/${kpi.id}/targets`, { items: [{ year: at, period, target_value: value }] }))
+            .then(
+                () => {
+                    // What was typed since then is a newer edit, and stays.
+                    if (typed.current[key] === draft) {
+                        forget(key);
+                    }
+                },
+                (error: unknown) => {
+                    if (typed.current[key] !== draft) {
+                        return;
+                    }
+
+                    if (error instanceof SaveError && error.kind === 'invalid') {
+                        refuse(key);
+                    } else {
+                        setUnsaved((before) => ({ ...before, [key]: true }));
+                    }
+                },
+            )
+            .then(() => {
+                waiting.current -= 1;
+                setState(waiting.current > 0 ? 'saving' : 'saved');
+            });
+    };
     const save = (period: number) => {
         const key = keyOf(year, period);
         const draft = drafts[key];
@@ -88,10 +134,9 @@ export function KpiTargets({ kpi, today, editable, focusTarget }: Props) {
             return;
         }
 
-        const typed = draft.trim();
-        const value = typed === '' ? null : Number(typed);
+        const value = amountOf(draft);
 
-        if (value !== null && !Number.isFinite(value)) {
+        if (Number.isNaN(value)) {
             refuse(key);
 
             return;
@@ -106,28 +151,18 @@ export function KpiTargets({ kpi, today, editable, focusTarget }: Props) {
             return;
         }
 
-        waiting.current += 1;
-        setState('saving');
-        line.current = line.current
-            .then(() => act('put', `/kpis/${kpi.id}/targets`, { items: [{ year, period, target_value: value }] }))
-            .then(
-                () => {
-                    waiting.current -= 1;
-                    // What was typed since then is a newer edit, and stays.
-                    setDrafts((before) => (before[key] === draft ? without(before, key) : before));
-                    setState((before) => (waiting.current > 0 || before === 'failed' ? before : 'saved'));
-                },
-                (error: unknown) => {
-                    waiting.current -= 1;
+        send(key, draft, value);
 
-                    if (error instanceof SaveError && error.kind === 'invalid') {
-                        refuse(key);
-                        setState('idle');
-                    } else {
-                        setState('failed');
-                    }
-                },
-            );
+        // The connection may be back, so what failed before goes again with it.
+        for (const other of Object.keys(unsaved)) {
+            const held = drafts[other];
+            const amount = held === undefined ? Number.NaN : amountOf(held);
+
+            // NaN would be sent as null, which removes the target.
+            if (other !== key && held !== undefined && !Number.isNaN(amount)) {
+                send(other, held, amount);
+            }
+        }
     };
     const pick = (next: number) => {
         // EP-B11: a field that cannot be saved as it stands holds the reader on it.
@@ -139,6 +174,8 @@ export function KpiTargets({ kpi, today, editable, focusTarget }: Props) {
             setYear(next);
         }
     };
+
+    const failed = Object.keys(unsaved).length > 0;
 
     if (!editable) {
         return <TargetsRead kpi={kpi} periods={periods} />;
@@ -179,7 +216,7 @@ export function KpiTargets({ kpi, today, editable, focusTarget }: Props) {
                     {/* The targets stay where they are once saved, so the save itself is said. */}
                     <span role="status" className="text-xs text-text-muted empty:hidden">
                         {state === 'saving' && common('saving')}
-                        {state === 'saved' && common('saved')}
+                        {state === 'saved' && !failed && Object.keys(refused).length === 0 && common('saved')}
                     </span>
                 </div>
                 <div
@@ -196,7 +233,13 @@ export function KpiTargets({ kpi, today, editable, focusTarget }: Props) {
                             <Field
                                 key={key}
                                 label={labels.periodShort(period, kpi.frequency)}
-                                error={refused[key] ? errors('validation_failed') : undefined}
+                                error={
+                                    refused[key]
+                                        ? errors('validation_failed')
+                                        : unsaved[key]
+                                          ? common('saveFailed')
+                                          : undefined
+                                }
                             >
                                 {(control) => (
                                     <AmountInput
@@ -215,8 +258,8 @@ export function KpiTargets({ kpi, today, editable, focusTarget }: Props) {
                                         onKeyDown={(event) => {
                                             if (event.key === 'Enter') {
                                                 event.currentTarget.blur();
-                                            } else if (event.key === 'Escape' && refused[key]) {
-                                                // A refused figure is taken back; any other is saved as the field is left.
+                                            } else if (event.key === 'Escape' && (refused[key] || unsaved[key])) {
+                                                // A figure that did not save is taken back; any other is saved as the field is left.
                                                 event.stopPropagation();
                                                 forget(key);
                                             }
@@ -230,9 +273,6 @@ export function KpiTargets({ kpi, today, editable, focusTarget }: Props) {
                 <p className="text-[0.6875rem] text-text-muted/75">
                     {t('targetsHint', { unit: labels.unit(kpi.unit).toLocaleLowerCase() })}
                 </p>
-                <div role="status" className="empty:hidden">
-                    {state === 'failed' && <ErrorPanel>{common('error')}</ErrorPanel>}
-                </div>
             </div>
         </div>
     );

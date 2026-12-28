@@ -1,7 +1,8 @@
-import { ArrowDown, ArrowUp, TrendingDown } from 'lucide-react';
+import { ArrowDown, ArrowUp } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 
 import { MeterArc } from '@/components/Meter';
+import { Polarity } from '@/components/TrendChart';
 import { cn } from '@/lib/cn';
 
 import { useKpiLabels } from './labels';
@@ -27,7 +28,7 @@ export function KpiCard({ kpi, today }: { kpi: Kpi; today: string }) {
                         {kpi.name}
                     </span>
                     {/* Most measures are meant to rise, so the one that is not says so. */}
-                    {kpi.direction === 'lower' && <LowerIsBetter className="font-light" />}
+                    {kpi.direction === 'lower' && <Polarity label={t('lowerShort')} className="font-light" />}
                 </span>
                 <span
                     className={cn(
@@ -88,18 +89,6 @@ export function KpiCard({ kpi, today }: { kpi: Kpi; today: string }) {
                     </span>
                 </span>
             </span>
-        </span>
-    );
-}
-
-/** The mark of a measure that is meant to go down. */
-export function LowerIsBetter({ className }: { className?: string }) {
-    const t = useTranslations('kpis');
-
-    return (
-        <span className={cn('inline-flex items-center gap-1.5 text-xs text-text-muted', className)}>
-            <TrendingDown className="size-3.5 shrink-0" aria-hidden={true} />
-            {t('lowerShort')}
         </span>
     );
 }

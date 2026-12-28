@@ -39,6 +39,13 @@ describe('periods', () => {
         expect(span.at(-1)).toEqual({ year: 2026, period: 8 });
     });
 
+    it('KPIS-B05: a trend draws at most the latest ten years of months', () => {
+        const span = trendSpan('2026-08-10', 'monthly', ['1950-01-15'], []);
+
+        expect(span).toHaveLength(120);
+        expect(span.at(-1)).toEqual({ year: 2026, period: 8 });
+    });
+
     it('KPIS-B05: focusing a period past year-end reaches it and keeps the ones before', () => {
         const span = trendSpan(
             '2026-12-20',

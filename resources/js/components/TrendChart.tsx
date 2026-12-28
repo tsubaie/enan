@@ -67,7 +67,7 @@ const USUAL_FIT = 5;
 const GRID_STEPS = [0.25, 0.5, 0.75];
 // About what one character of a figure takes at this size: enough to size the bubble around it.
 const CHARACTER = 6.8;
-// KPIS-B05: compare readings on one scale. Each period has its own target tick.
+// KPIS-B05: compare readings on one scale. The targets are one line over the bars.
 export function TrendChart({
     series,
     labels,
@@ -184,9 +184,10 @@ export function TrendChart({
     return (
         <figure className="m-0 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1">
             {lowerIsBetter && (
-                <span className="justify-self-start rounded-full bg-text/[0.06] px-2.5 py-1 text-xs text-text-muted">
-                    <Polarity label={labels.lowerIsBetter} />
-                </span>
+                <Polarity
+                    label={labels.lowerIsBetter}
+                    className="justify-self-start rounded-full bg-text/[0.06] px-2.5 py-1"
+                />
             )}
             {/* The drawing places its own periods for the reading direction, so its box always scrolls from the left. */}
             <div ref={frame} className="relative min-w-0">
@@ -206,7 +207,7 @@ export function TrendChart({
                         aria-hidden={true}
                         className="trend-chart mx-auto h-56 max-w-none select-none"
                         style={{ width: viewWidth * SCALE }}
-                        onMouseLeave={() => setPointed(null)}
+                        onPointerLeave={() => setPointed(null)}
                     >
                         {GRID_STEPS.map((ratio) => {
                             const y = floor - plotHeight * ratio;
@@ -241,9 +242,12 @@ export function TrendChart({
                                     className="trend-col trend-col-enter cursor-pointer"
                                     data-x={x}
                                     data-current={isCurrent || undefined}
-                                    onMouseEnter={(event) =>
-                                        setPointed(callFrom(point.key, event.currentTarget, calloutAt))
-                                    }
+                                    // A finger has no hover: a tap is the press below, which a second tap takes back.
+                                    onPointerEnter={(event) => {
+                                        if (event.pointerType !== 'touch') {
+                                            setPointed(callFrom(point.key, event.currentTarget, calloutAt));
+                                        }
+                                    }}
                                     onClick={(event) => {
                                         const next = callFrom(point.key, event.currentTarget, calloutAt);
 
@@ -435,22 +439,38 @@ export function TrendChart({
                         <tr>
                             <th scope="col">{labels.period}</th>
                             <th scope="col">{labels.value}</th>
-                            {hasTarget && <th scope="col">{labels.target}</th>}
+                            {hasTarget && (
+                                <>
+                                    <th scope="col">{labels.target}</th>
+                                    <th scope="col">{labels.gap}</th>
+                                    <th scope="col">{labels.gapShare}</th>
+                                </>
+                            )}
                         </tr>
                     </thead>
                     <tbody>
-                        {series.map((point) => (
-                            <tr key={point.key}>
-                                <th
-                                    scope="row"
-                                    aria-current={hasCurrent && point.key === currentKey ? 'true' : undefined}
-                                >
-                                    {point.label}
-                                </th>
-                                <td>{point.value === null ? '' : format(point.value)}</td>
-                                {hasTarget && <td>{point.target === null ? labels.noTarget : format(point.target)}</td>}
-                            </tr>
-                        ))}
+                        {series.map((point) => {
+                            const gap = aheadOf(point, lowerIsBetter);
+
+                            return (
+                                <tr key={point.key}>
+                                    <th
+                                        scope="row"
+                                        aria-current={hasCurrent && point.key === currentKey ? 'true' : undefined}
+                                    >
+                                        {point.label}
+                                    </th>
+                                    <td>{point.value === null ? '' : format(point.value)}</td>
+                                    {hasTarget && (
+                                        <>
+                                            <td>{point.target === null ? labels.noTarget : format(point.target)}</td>
+                                            <td>{gap && formatDifference(gap.amount)}</td>
+                                            <td>{gap?.share != null && formatGap(gap.share)}</td>
+                                        </>
+                                    )}
+                                </tr>
+                            );
+                        })}
                     </tbody>
                 </table>
             </div>
@@ -513,9 +533,9 @@ function aheadOf(
 }
 
 /** Says that a measure is meant to go down, where a taller bar would read as better. */
-function Polarity({ label }: { label: string }) {
+export function Polarity({ label, className }: { label: string; className?: string }) {
     return (
-        <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+        <span className={cn('inline-flex items-center gap-1.5 text-xs whitespace-nowrap text-text-muted', className)}>
             <TrendingDown className="size-3.5 shrink-0" aria-hidden={true} />
             {label}
         </span>

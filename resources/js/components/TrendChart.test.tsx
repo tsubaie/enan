@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, createEvent, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
 
 import { Gauge, MeterArc } from './Meter';
@@ -37,6 +37,8 @@ describe('TrendChart', () => {
         expect(screen.getByRole('table', { name: labels.caption })).toBeTruthy();
         expect(screen.getAllByRole('row')).toHaveLength(4);
         expect(screen.getByRole('cell', { name: '70%' })).toBeTruthy();
+        // The difference the callout shows is read out too.
+        expect(screen.getByRole('row', { name: 'Q1 2026 40% 50% -10 -20%' })).toBeTruthy();
         const figure = (text: string) =>
             [...container.querySelectorAll('svg[viewBox] text')].find((node) => node.textContent === text);
 
@@ -99,7 +101,7 @@ describe('TrendChart', () => {
             />,
         );
         const bars = [...container.querySelectorAll('svg[viewBox] path[data-bar]')];
-        fireEvent.mouseEnter(bars[0]!);
+        fireEvent.pointerEnter(bars[0]!);
         expect(screen.getByText('4000000 SAR a quarter', { selector: 'dd' })).toBeTruthy();
         const targets = [...container.querySelectorAll('svg[viewBox] text')].filter((node) =>
             /^Target [56]000000 SAR a quarter$/.test(node.textContent ?? ''),
@@ -189,13 +191,25 @@ describe('TrendChart', () => {
         // Pointing shows a period's figures; a press keeps them until the next press elsewhere.
         const callout = () => container.querySelector('[data-callout]')?.textContent;
         const column = bars[0]!.closest('.trend-col')!;
-        fireEvent.mouseEnter(column);
+        fireEvent.pointerEnter(column);
         expect(callout()).toBe('Q3 2026Reading17.2%Target18%Against target-0.8Share-4%');
-        fireEvent.mouseLeave(container.querySelector('.trend-chart')!);
+        fireEvent.pointerLeave(container.querySelector('.trend-chart')!);
         expect(callout()).toBeUndefined();
         fireEvent.click(column);
         expect(callout()).toContain('Q3 2026');
         fireEvent.pointerDown(document.body);
+        expect(callout()).toBeUndefined();
+
+        // A tap is a press alone, so a second one closes what the first opened.
+        const tap = () => {
+            const enter = createEvent.pointerEnter(column);
+            Object.defineProperty(enter, 'pointerType', { value: 'touch' });
+            fireEvent(column, enter);
+            fireEvent.click(column);
+        };
+        tap();
+        expect(callout()).toContain('Q3 2026');
+        tap();
         expect(callout()).toBeUndefined();
     });
 

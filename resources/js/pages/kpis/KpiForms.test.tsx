@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
@@ -122,6 +122,102 @@ describe('KpiTargets', () => {
 
         expect(await screen.findByRole('alert')).toBeTruthy();
         expect(field.value).toBe('45');
+    });
+
+    it('KPIS-B08: a failed save stays marked while another field saves, and goes again with it', async () => {
+        act.mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('offline'));
+        renderWithMessages(<KpiTargets kpi={kpi} today="2026-08-10" editable={true} />);
+        const type = (label: string, value: string) => {
+            fireEvent.change(screen.getByLabelText(label), { target: { value } });
+            fireEvent.blur(screen.getByLabelText(label));
+        };
+
+        type('Q1', '45');
+        expect(await screen.findByText('Not saved')).toBeTruthy();
+
+        // The second save fails for Q2 and succeeds for Q1.
+        type('Q2', '55');
+        await waitFor(() => expect(act).toHaveBeenCalledTimes(3));
+        expect(await screen.findByText('Not saved')).toBeTruthy();
+        expect(screen.getByLabelText('Q2').getAttribute('aria-invalid')).toBe('true');
+        expect(screen.getByLabelText('Q1').getAttribute('aria-invalid')).not.toBe('true');
+        expect(screen.queryByText('Saved')).toBeNull();
+
+        type('Q3', '65');
+        expect(await screen.findByText('Saved')).toBeTruthy();
+        expect(screen.queryByText('Not saved')).toBeNull();
+        expect(act.mock.calls).toEqual([sent(1, 45), sent(2, 55), sent(1, 45), sent(3, 65), sent(2, 55)]);
+    });
+
+    it.each(['after', 'before'])(
+        'KPIS-B08: a target mistyped %s its save fails is not sent again, so it is never removed',
+        async (when) => {
+            let fail: (error: Error) => void = () => {};
+            act.mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
+            renderWithMessages(<KpiTargets kpi={kpi} today="2026-08-10" editable={true} />);
+            const type = (label: string, value: string) => {
+                fireEvent.change(screen.getByLabelText(label), { target: { value } });
+                fireEvent.blur(screen.getByLabelText(label));
+            };
+            const failed = async () => {
+                fail(new Error('offline'));
+                await waitFor(() => expect(screen.queryByText('Saving…')).toBeNull());
+            };
+
+            type('Q1', '45');
+            await waitFor(() => expect(act).toHaveBeenCalledTimes(1));
+            if (when === 'after') {
+                await failed();
+                type('Q1', 'abc');
+            } else {
+                type('Q1', 'abc');
+                await failed();
+            }
+            type('Q2', '55');
+            await waitFor(() => expect((screen.getByLabelText('Q2') as HTMLInputElement).value).not.toBe('55'));
+            // Anything lined up behind the second save has gone by now.
+            await waitFor(() => expect(screen.queryByText('Saving…')).toBeNull());
+
+            expect(act.mock.calls).toEqual([sent(1, 45), sent(2, 55)]);
+            expect(screen.getByText('Check the entered values.')).toBeTruthy();
+        },
+    );
+
+    it('KPIS-B08: a correction that saves clears the mark of the save that failed before it', async () => {
+        let fail: (error: Error) => void = () => {};
+        act.mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
+        renderWithMessages(<KpiTargets kpi={kpi} today="2026-08-10" editable={true} />);
+        const field = screen.getByLabelText('Q1');
+
+        fireEvent.change(field, { target: { value: '45' } });
+        fireEvent.blur(field);
+        await waitFor(() => expect(act).toHaveBeenCalledTimes(1));
+        fireEvent.change(field, { target: { value: '46' } });
+        fireEvent.blur(field);
+        fail(new Error('offline'));
+
+        expect(await screen.findByText('Saved')).toBeTruthy();
+        expect(screen.queryByText('Not saved')).toBeNull();
+        expect(act.mock.calls).toEqual([sent(1, 45), sent(1, 46)]);
+    });
+
+    it('KPIS-B08: a late failure leaves a target that has since saved unmarked', async () => {
+        let fail: (error: Error) => void = () => {};
+        act.mockResolvedValueOnce(undefined).mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
+        renderWithMessages(<KpiTargets kpi={kpi} today="2026-08-10" editable={true} />);
+        const field = screen.getByLabelText('Q1');
+
+        // Left twice before the first answer, so the same figure is sent twice.
+        fireEvent.change(field, { target: { value: '45' } });
+        fireEvent.blur(field);
+        fireEvent.blur(field);
+        await waitFor(() => expect(act).toHaveBeenCalledTimes(2));
+        await waitFor(() => expect((field as HTMLInputElement).value).toBe('40'));
+        fail(new Error('offline'));
+
+        await waitFor(() => expect(screen.queryByText('Saving…')).toBeNull());
+        expect(screen.queryByText('Not saved')).toBeNull();
+        expect(field.getAttribute('aria-invalid')).toBeNull();
     });
 
     it('KPIS-B08: the arrows step a year, and the fields show that year', () => {

@@ -10,7 +10,7 @@ import { RecordTextField } from '@/components/RecordTextField';
 import { RecordTitleField, recordTitle } from '@/components/RecordTitleField';
 import { Segmented } from '@/components/Segmented';
 import { TextValue } from '@/components/TextValue';
-import { TrendChart } from '@/components/TrendChart';
+import { Polarity, TrendChart } from '@/components/TrendChart';
 import { useComments } from '@/entity/adapter/useComments';
 import { EntityComments } from '@/entity/core/EntityComments';
 import type { RecordApi } from '@/entity/core/types';
@@ -20,7 +20,6 @@ import { usePlainDate } from '@/lib/format';
 import { OwnerSelect } from '@/pages/tasks/TaskPickers';
 import type { Assignee } from '@/pages/tasks/types';
 
-import { LowerIsBetter } from './KpiCard';
 import { KpiReadings } from './KpiReadings';
 import { KpiTargets, type TargetFocus } from './KpiTargets';
 import { unitIcons, useKpiLabels } from './labels';
@@ -284,7 +283,9 @@ function PeriodReading({
                 <span className={cn('rounded-full px-2.5 py-0.5 text-xs font-medium', labels.chip(view.status))}>
                     {labels.status(view.status)}
                 </span>
-                {kpi.direction === 'lower' && <LowerIsBetter className="rounded-full bg-text/[0.06] px-2.5 py-0.5" />}
+                {kpi.direction === 'lower' && (
+                    <Polarity label={t('lowerShort')} className="rounded-full bg-text/[0.06] px-2.5 py-0.5" />
+                )}
             </span>
             {missingTarget && (
                 <p className="m-0 text-center text-xs text-text-muted">

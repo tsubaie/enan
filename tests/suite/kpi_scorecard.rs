@@ -308,6 +308,16 @@ fn kpis_b05_history_reaches_back_to_the_first_reading() {
 }
 
 #[test]
+fn kpis_b05_history_is_at_most_the_latest_120_periods() {
+    let kpi = facts(Direction::Higher, &[(date(1950, 2, 10), "60")], &[(2026, 4, "100")]);
+    let history = kpi.history(&at(date(2026, 12, 20)));
+
+    assert_eq!(history.len(), 120);
+    assert_eq!((history[119].year, history[119].period), (2026, 4));
+    assert_eq!(history[0].value, Some(60.0));
+}
+
+#[test]
 fn kpis_b11_the_status_rolls_over_with_the_day() {
     let kpi = facts(Direction::Higher, &[(date(2026, 8, 10), "100")], &[(2026, 3, "100")]);
 

@@ -710,3 +710,21 @@ async fn partial_reloads_return_only_requested_kpi_props(app: Application) -> la
 
     Ok(())
 }
+
+#[laravel::test]
+async fn kpis_b09_a_reading_from_before_1900_is_refused(app: Application) -> laravel::Result<()> {
+    let user = User::factory().admin().create().await?;
+    let kpi = Kpi::factory().create().await?;
+    in_august(&app)?;
+
+    for (day, kept) in [("0026-08-01", 0), ("1899-12-31", 0), ("1900-01-01", 1)] {
+        app.post(route!(app::http::handlers::kpi_readings::store, &kpi)?)
+            .acting_as(&user)
+            .json(json!({ "reading_date": day, "value": 5 }))
+            .await;
+
+        assert_eq!(KpiReading::query().count().await?, kept, "{day}");
+    }
+
+    Ok(())
+}
