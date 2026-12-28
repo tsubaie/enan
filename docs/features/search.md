@@ -63,7 +63,10 @@ or name.
   smoke-test stacks use `pgvector/pgvector:pg19`, and migrations enable the `vector` extension only
   when the PostgreSQL server makes it available (`pg_available_extensions`). Existing installations
   still running stock `postgres:19` upgrade via `ADMIN-B56`, boot cleanly, and continue serving
-  lexical `search_text` search until PostgreSQL is switched to `pgvector/pgvector:pg19`. Restoring a
+  lexical `search_text` search until PostgreSQL is switched to `pgvector/pgvector:pg19`. The updater
+  replaces only the app's image, never the database's, so on such a server `/admin/ai` names the image
+  to use and the command to run; once the server ships `pgvector`, approving semantic search enables
+  the extension and creates its tables. Restoring a
   backup (`ADMIN-B78`) preserves `vector` when present and re-enables it whenever the target server
   provides it.
 - **SEARCH-B14** Hybrid semantic search & progressive palette (#187 Stage 4): when AI, semantic

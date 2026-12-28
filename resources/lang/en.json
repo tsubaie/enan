@@ -940,7 +940,7 @@
         "aiSemanticEnabled": "Enable search by meaning",
         "aiSemanticStatusLabel": "Index status",
         "aiSemanticDescription": "Find notes, tasks, and decisions by topic or idea instead of exact words—including finding English records with Arabic searches and vice versa. Turning this on sends eligible live records to your search model to build a search index, and sends each search query there when you search.",
-        "aiSemanticPgvectorMissing": "Your database does not support search by meaning yet. Ask your server administrator to enable PostgreSQL vector search (pgvector). Normal keyword search keeps working.",
+        "aiSemanticPgvectorMissing": "This server's database image does not include search by meaning (pgvector). Normal keyword search keeps working. To add it, take a backup, change the postgres image in the server's compose file from postgres:19 to pgvector/pgvector:pg19, then run:",
         "aiSemanticNeedModel": "Choose a model under Search by meaning above before turning this on.",
         "aiSemanticDestination": "Where data is sent",
         "aiSemanticDestinationNote": "Indexed records and search queries—whether typed here or run through connected apps—are sent here. All search matching stays inside your own database.",

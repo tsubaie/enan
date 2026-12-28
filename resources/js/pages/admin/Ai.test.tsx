@@ -208,7 +208,7 @@ function makeOverview(overrides: Partial<AiOverview> = {}): AiOverview {
             aliases_indexed: 0,
             aliases_failed: 0,
             refinement_target: null,
-            pgvector_enabled: true,
+            pgvector_available: true,
             enabled: false,
             paused: false,
             needs_reapproval: false,
@@ -419,6 +419,17 @@ test('AI-B02: Add provider is hidden once every supported provider is connected'
     );
 
     expect(screen.queryByRole('button', { name: 'Add provider' })).toBeNull();
+});
+
+test('SEARCH-B13: a server without pgvector names the image and command that add it', () => {
+    const command = 'docker compose pull postgres && docker compose up -d postgres';
+    show(makeOverview({ semantic_search: { ...makeOverview().semantic_search, pgvector_available: false } }));
+    expect(screen.getByText(/pgvector\/pgvector:pg19/)).toBeTruthy();
+    expect(screen.getByText(command)).toBeTruthy();
+
+    cleanup();
+    show(makeOverview());
+    expect(screen.queryByText(command)).toBeNull();
 });
 
 test('AI-B15: semantic search shows consent summary, backfill cap, reapproval, pause, and clear controls', () => {
