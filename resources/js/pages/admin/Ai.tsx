@@ -136,6 +136,7 @@ export type SemanticSearchOverview = {
     refinement_enabled: boolean;
     aliases_enabled: boolean;
     aliases_indexed: number;
+    aliases_failed: number;
     pgvector_enabled: boolean;
     enabled: boolean;
     paused: boolean;
@@ -1308,16 +1309,17 @@ function SemanticSearch({ settings, ai, save, disabled }: Props & { save: Save; 
                                 {semantic.paused ? t('aiSemanticResume') : t('aiSemanticPause')}
                             </Button>
                         )}
-                        {missingEmbeddings && canApprove && (
-                            <Button
-                                type="button"
-                                size="sm"
-                                disabled={control.pending}
-                                onClick={() => sendAction('resume')}
-                            >
-                                {t('aiSemanticRebuild')}
-                            </Button>
-                        )}
+                        {(missingEmbeddings || (semantic.aliases_failed > 0 && !semantic.paused && !waitingForAi)) &&
+                            canApprove && (
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    disabled={control.pending}
+                                    onClick={() => sendAction('resume')}
+                                >
+                                    {t('aiSemanticRebuild')}
+                                </Button>
+                            )}
                         <div className="ms-auto flex items-center gap-2">
                             {confirmClear ? (
                                 <>

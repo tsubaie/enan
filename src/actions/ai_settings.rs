@@ -88,6 +88,8 @@ pub struct SemanticSearchOverview {
     pub refinement_enabled: bool,
     pub aliases_enabled: bool,
     pub aliases_indexed: u64,
+    /// Records given up on after three tries; resuming tries them again.
+    pub aliases_failed: u64,
     pub pgvector_enabled: bool,
     pub enabled: bool,
     pub paused: bool,
@@ -452,8 +454,17 @@ async fn semantic_search_overview(
     let refinement_enabled = refinement_target.is_some() && approval.as_str() == refinement_target.as_deref();
     let aliases_enabled =
         refinement_target.is_some() && settings::get(aliases::APPROVAL).await?.as_str() == refinement_target.as_deref();
+    let aliases_profile = aliases::profile(refinement_target.as_deref().unwrap_or_default());
+    let aliases_failed = if aliases_enabled {
+        db::table("search_aliases")
+            .filter(db::col("profile").eq(aliases_profile.as_str()) & db::col("failures").ge(3))
+            .count()
+            .await?
+    } else {
+        0
+    };
     let aliases_indexed = if aliases_enabled {
-        let profile = aliases::profile(refinement_target.as_deref().unwrap_or_default());
+        let profile = aliases_profile.as_str();
         db::query!(
             "SELECT count(*) FROM search_aliases a
              JOIN search_alias_sources s USING(entity_type,entity_id)
@@ -469,6 +480,7 @@ async fn semantic_search_overview(
     Ok(SemanticSearchOverview {
         aliases_enabled,
         aliases_indexed,
+        aliases_failed,
         refinement_target,
         refinement_enabled,
         pgvector_enabled: pg.enabled,
@@ -1167,6 +1179,11 @@ pub async fn update_semantic_search(
             .await?;
 
             if !paused && providers::live_policy().await?.enabled {
+                // Records given up on after three tries get another chance when an administrator resumes.
+                db::table("search_aliases")
+                    .filter(db::col("failures").ge(3))
+                    .delete()
+                    .await?;
                 aliases::schedule().await?;
                 let _ = crate::jobs::PlanEmbeddingBatch.dispatch().await?;
                 let _ = crate::jobs::BackfillEmbeddings.dispatch().await?;

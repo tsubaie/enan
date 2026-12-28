@@ -65,7 +65,7 @@ test('SEARCH-B10 U08 recent records resolve from identities after reload', async
     await page.keyboard.press('Control+k');
     const dialog = page.getByRole('dialog');
     await dialog.getByRole('searchbox').fill(title);
-    await dialog.getByRole('option').filter({ hasText: title }).click();
+    await dialog.getByRole('button', { name: 'Open ' + title, exact: true }).click();
     await page.waitForURL(/panel=/);
     const history = await page.evaluate(
         () => Object.entries(localStorage).find(([key]) => key.startsWith('enan.search.recent.'))?.[1],
@@ -76,5 +76,5 @@ test('SEARCH-B10 U08 recent records resolve from identities after reload', async
     const loaded = page.waitForResponse((response) => response.url().includes('/search/recent?'));
     await page.keyboard.press('Control+k');
     expect((await loaded).status()).toBe(200);
-    await expect(dialog.getByRole('option').filter({ hasText: title })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Open ' + title, exact: true })).toBeVisible();
 });

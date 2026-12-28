@@ -239,6 +239,18 @@
             "voiceReady": "Your voice capture is ready to review"
         },
         "globalSearch": {
+            "openResult": "Open {title}",
+            "newTab": "New tab",
+            "best": "Best matches",
+            "types": {
+                "tasks": "Task",
+                "notes": "Note",
+                "kpis": "KPI",
+                "people": "Person",
+                "committees": "Committee",
+                "decisions": "Decision"
+            },
+            "newTabResult": "New tab for {title}",
             "related": "Related results",
             "more": "Show more ({count})",
             "less": "Show fewer",

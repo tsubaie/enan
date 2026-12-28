@@ -130,8 +130,8 @@ export function SearchPaletteProvider({
     }, [showingHistory, userKey]);
 
     const openPalette = useCallback(
-        (initialQuery = '') => {
-            setQuery(initialQuery);
+        (initialQuery?: string) => {
+            if (initialQuery !== undefined) setQuery(initialQuery);
             show();
         },
         [show],
@@ -142,6 +142,10 @@ export function SearchPaletteProvider({
         setQuery('');
         setRecent([]);
     }, []);
+
+    useEffect(() => {
+        closePalette();
+    }, [userKey, closePalette]);
 
     const handleOpenChange = useCallback(
         (next: boolean) => {
@@ -185,21 +189,34 @@ export function SearchPaletteProvider({
     }, [enabled, open, show, closePalette]);
 
     const { response, pending } = useSearchResults(open, enabled, semanticEnabled, query, userKey);
+    const remember = useCallback(
+        (hit: SearchHit) => {
+            if (!userKey) return;
+            const record = identity(hit);
+            writeRecent(userKey, [
+                record,
+                ...readRecent(userKey).filter((item) => item.kind !== record.kind || item.id !== record.id),
+            ]);
+        },
+        [userKey],
+    );
     const openHit = useCallback(
         (hit: SearchHit) => {
-            if (userKey) {
-                const record = identity(hit);
-                writeRecent(userKey, [
-                    record,
-                    ...readRecent(userKey).filter((item) => item.kind !== record.kind || item.id !== record.id),
-                ]);
-            }
-            closePalette();
+            remember(hit);
+            // Keep the phrase in this shell only. Reopening fetches fresh, authorized results.
+            setOpen(false);
             router.visit(hit.href);
         },
-        [closePalette, userKey],
+        [remember],
     );
-
+    // SEARCH-B28: the palette stays open so several results can be opened side by side.
+    const openHitInNewTab = useCallback(
+        (hit: SearchHit) => {
+            remember(hit);
+            window.open(hit.href, '_blank', 'noopener');
+        },
+        [remember],
+    );
     const clearRecent = useCallback(() => {
         setRecent([]);
         writeRecent(userKey, []);
@@ -230,6 +247,7 @@ export function SearchPaletteProvider({
                     onOpenChange={handleOpenChange}
                     onQueryChange={setQuery}
                     onOpenHit={openHit}
+                    onOpenHitInNewTab={openHitInNewTab}
                     onClearRecent={clearRecent}
                     onScope={handOver}
                 />

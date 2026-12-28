@@ -29,7 +29,7 @@ or name.
 - **SEARCH-B01** Keep literal matching on normalized search text. NFKC, lowercase, Arabic
   diacritic and tatweel removal and alef and alif maqsura folding apply to both sides.
   Arabic-Indic and Persian digits fold onto 0–9. Escape user wildcards. Collapse whitespace in the query. Two-character alphanumeric codes
-  containing digits use token lookup. Preserve original spelling in results.
+  containing digits use a token-prefix lookup, so `q4` finds `Q4/2026`. Preserve original spelling in results.
 - **SEARCH-B02** A query shorter than 2 normalized characters returns empty (`hits: []`) without
   querying the database. The palette shows the minimum-length hint before the second character when recent results are absent.
 - **SEARCH-B03** Query the five modules concurrently. Order the combined candidates by exact
@@ -56,8 +56,8 @@ or name.
 - **SEARCH-B11** The header launcher is a compact rounded pill at the end of the header, beside the
   notification bell (left in Arabic, right in English): icon + label + `⌘K` hint on desktop, icon
   alone on mobile. It is never a second text input above the list's own search field.
-- **SEARCH-B12** When opened over an entity list, the first row offers *"Search in {Module} for
-  '{query}'"* — choosing it closes the palette and filters that list in place. From a list's
+- **SEARCH-B12** When opened over an entity list, a separate button above results offers *"Search in {Module} for
+  '{query}'"* — choosing it closes the palette and filters that list in place. Enter in the search field always targets the selected record. From a list's
   no-matches state, the reader can hand their phrase over into the global palette.
 - **SEARCH-B13** PostgreSQL `pgvector` readiness (#187 Stage 1): the Compose, CI, E2E and image
   smoke-test stacks use `pgvector/pgvector:pg19`, and migrations enable the `vector` extension only
@@ -106,7 +106,7 @@ or name.
 - **SEARCH-B19** Keep the keyword and hybrid passes at 200 and 500 ms. Display the first three
   related results after direct matches. Expand and collapse remaining results locally without
   another provider request. Arrow keys and Enter follow visible rows. Ignore obsolete replies
-  after a changed query or a closed palette. Preserve server order across repeated module sections.
+  after a changed query or a closed palette. Preserve server order across modules within each section.
   Keep direct results on malformed hybrid responses and clear them on explicit access denial.
 
 - **SEARCH-B20** Sample tasks index the actual title and description at creation. The repair
@@ -144,6 +144,36 @@ or name.
   Search remains usable with an empty or partially built index. See the
   `search_b27_ai_b20_*` tests for all six record types, consent revocation, malformed output,
   permission changes, stale revisions and deleted records.
+- **SEARCH-B28** Results are easy to tell apart at a glance. Every word that holds a typed term
+  of two or more characters is marked with a tinted background in titles and excerpts; the rest of
+  the title keeps full contrast. When
+  the loaded results span more than one module, filters (All plus one per module, each with
+  its loaded count) narrow them in place without another request; a new phrase clears the filter.
+  Related and recent rows name their type at the end of the row. Recent rows read as past: a
+  history icon and a muted title until the row is selected. Titles and excerpts in the other
+  script keep their own reading direction but align to the row's start edge. `⌘Enter` /
+  `Ctrl+Enter`, a modified click or a middle click opens a result in a new tab, records it as
+  recent and keeps the palette open.
+- **SEARCH-B29** New tab is the only secondary action on each result and recent record.
+  It keeps search open. Show it on the selected row, on hover or keyboard focus, and on every
+  row for touch. The desktop footer shows the new-tab shortcut.
+- **SEARCH-B30** Use a single list on desktop and mobile. Show Best matches before Related
+  results. Each row includes the title, record type, available subtitle and up to two lines of the
+  matching passage. A click or tap opens the record directly.
+- **SEARCH-B31** After opening a record in the same tab, reopening search in the same signed-in
+  shell repeats the phrase and restores its filter, expanded state and selection by identity.
+  Fetch fresh results. Do not persist the phrase or summaries in browser storage. Dismissing
+  the palette, changing users or reloading the page clears the search.
+- **SEARCH-B32** Direct, related and recent rows display a color-coded pill with a singular
+  localized record type opposite the text, aligned left in Arabic and right in English.
+  This pill replaces the repeated module icon. Recent records retain their history icon.
+  Decisions and committees have separate labels even though they share one module filter.
+
+- **SEARCH-B33** Highlight whole words in titles, excerpts and text subtitles while preserving
+  the original spelling and Arabic joining. When translated search reranks a hit, its optional
+  `highlights` array contains only normalized words visible in that record that match a translation.
+  Never return raw aliases or model replies. The palette marks only typed words and those
+  `highlights`; it guesses no translations. Similarity alone does not mark words. Highlighting does not change retrieval or order.
 
 ## Deployment
 

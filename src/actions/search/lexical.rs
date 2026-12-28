@@ -57,10 +57,14 @@ pub(super) fn matches(phrase: &str, fuzzy: bool) -> Condition {
     if !phrase.chars().all(|c| c.is_alphanumeric() || c.is_whitespace()) {
         return literal;
     }
-    let tokens = db::raw!("enan_document_v1(search_text) @@ plainto_tsquery('simple', enan_terms_v1({phrase}))");
+    // Two characters are too short for the trigram index, so a substring match reads every row. A word
+    // prefix stays on the text index and still finds `q4` in `Q4/2026`, which is one token.
     if phrase.chars().count() == 2 && phrase.chars().any(|c| c.is_ascii_digit()) {
-        return db::all([tokens]);
+        return db::all([db::raw!(
+            "enan_document_v1(search_text) @@ to_tsquery('simple', {phrase} || ':*')"
+        )]);
     }
+    let tokens = db::raw!("enan_document_v1(search_text) @@ plainto_tsquery('simple', enan_terms_v1({phrase}))");
     literal | tokens
 }
 
@@ -138,9 +142,11 @@ fn without_article(word: &str) -> &str {
     word
 }
 
+// A copy of the first three rules of `enan_terms_v1` (the migration that indexes search terms), which
+// decides what matches. Change them together.
 fn arabic_form(word: &str) -> &str {
     let word = without_article(word);
-    for suffix in ["ات", "ون", "ين", "ة", "ه"] {
+    for suffix in ["تها", "تهم", "تنا", "ته", "ات", "ون", "ين", "ة", "ه"] {
         if let Some(base) = word.strip_suffix(suffix)
             && base.chars().count() >= 3
         {
@@ -188,6 +194,29 @@ fn one_edit(a: &str, b: &str) -> bool {
 pub(super) fn words(text: &str) -> impl Iterator<Item = &str> {
     text.split(|c: char| !c.is_alphanumeric())
         .filter(|word| !word.is_empty())
+}
+
+// Only return words already visible on this hit. Neither aliases nor raw model output
+// belong in the response, even when they helped retrieve a record.
+pub(super) fn translated_words(hit: &Hit, translations: &[String]) -> Vec<String> {
+    let terms: Vec<_> = translations
+        .iter()
+        .flat_map(|phrase| words(phrase))
+        .filter(|term| term.chars().count() > 1 && term.chars().any(char::is_alphabetic))
+        .map(arabic_form)
+        .collect();
+    let mut found = Vec::new();
+    for field in [Some(&hit.title), hit.excerpt.as_ref(), hit.subtitle.as_ref()]
+        .into_iter()
+        .flatten()
+    {
+        for word in words(&normalize(field)) {
+            if terms.contains(&arabic_form(word)) && !found.iter().any(|item| item == word) {
+                found.push(word.to_owned());
+            }
+        }
+    }
+    found
 }
 
 pub(super) fn all_terms(text: &str, phrase: &str) -> bool {

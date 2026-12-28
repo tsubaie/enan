@@ -12,7 +12,10 @@ vi.mock('@inertiajs/react', () => ({
 
 vi.mock('@/entity/adapter/useBreakpoint', () => ({ useBreakpoint: () => true }));
 
-afterEach(cleanup);
+afterEach(() => {
+    cleanup();
+    visit.mockClear();
+});
 
 function ScopedPage({ label }: { label: string }) {
     useSearchScope(label, () => {});
@@ -116,13 +119,14 @@ describe('SearchPaletteProvider', () => {
             });
             expect(fetchMock).toHaveBeenCalledTimes(1);
             expect(fetchMock.mock.calls[0]?.[0]).toBe('/search?q=budget&mode=keyword');
-            expect(screen.getByText('Keyword hit')).toBeTruthy();
+            expect(screen.getByRole('button', { name: 'Open Keyword hit' })).toBeTruthy();
 
             await act(async () => {
                 await vi.advanceTimersByTimeAsync(310);
             });
             expect(fetchMock).toHaveBeenCalledTimes(2);
             expect(fetchMock.mock.calls[1]?.[0]).toBe('/search?q=budget&mode=hybrid');
+            expect(screen.getByText('Private excerpt')).toBeTruthy();
             fireEvent.click(screen.getByText('Semantic meaning hit'));
             const history = localStorage.getItem('enan.search.recent.search-test');
             expect(history).not.toContain('Semantic meaning hit');
@@ -162,7 +166,7 @@ describe('SearchPaletteProvider', () => {
             await respond(0, [hit]);
             await act(async () => vi.advanceTimersByTimeAsync(300));
             await respond(1, [{ ...hit, id: 'two', title: 'New first' }, hit]);
-            expect(screen.getByText('Review').closest('[role=option]')?.getAttribute('aria-selected')).toBe('true');
+            expect(screen.getByRole('button', { name: 'Open Review' })?.getAttribute('aria-current')).toBe('true');
             fireEvent.change(input, { target: { value: 'center' } });
             await act(async () => vi.advanceTimersByTimeAsync(500));
             await respond(3, [hit]);
@@ -208,6 +212,42 @@ it('SEARCH-B10 removes legacy metadata and shows only live recent records', asyn
         expect(screen.queryByText('Legacy title')).toBeNull();
     } finally {
         localStorage.removeItem(key);
+        vi.unstubAllGlobals();
+    }
+});
+
+it('SEARCH-B31 reopens the last phrase, filter and selection with fresh results until dismissed', async () => {
+    const hit = { module: 'notes', id: 'one', title: 'First', subtitle: null, rank: 0, href: '/notes?panel=one' };
+    const hits = [
+        hit,
+        { ...hit, id: 'two', title: 'Second', href: '/notes?panel=two' },
+        { ...hit, id: 'three', module: 'tasks', title: 'Third' },
+    ];
+    const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ hits, unavailable: [] }) }));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+        renderWithMessages(
+            <SearchPaletteProvider enabled>
+                <Launcher />
+            </SearchPaletteProvider>,
+        );
+        const launch = () => fireEvent.click(screen.getByRole('button', { name: 'Open search' }));
+        launch();
+        fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'budget' } });
+        fireEvent.click(await screen.findByRole('button', { name: /Notes/u }));
+        fireEvent.click(screen.getByRole('button', { name: 'Open Second' }));
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+        expect(visit).toHaveBeenCalledWith('/notes?panel=two');
+        launch();
+        expect(screen.getByRole('searchbox').getAttribute('value')).toBe('budget');
+        expect(await screen.findByRole('button', { name: 'Open Second', current: true })).toBeTruthy();
+        expect(screen.getByRole('button', { name: /Notes/u, pressed: true })).toBeTruthy();
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+        launch();
+        expect(screen.getByRole('searchbox').getAttribute('value')).toBe('');
+    } finally {
         vi.unstubAllGlobals();
     }
 });

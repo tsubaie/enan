@@ -16,6 +16,7 @@ pub(super) fn task_to_hit(task: Task, phrase: &str, semantic_context: bool) -> H
     Hit {
         kind: SearchKind::Tasks,
         revision: task.revision,
+        highlights: Vec::new(),
         related: false,
         excerpt: passage(task.description.as_deref(), phrase, semantic_context),
         module: "tasks",
@@ -110,7 +111,7 @@ pub(super) async fn search_tasks(
             return Ok(Vec::new());
         }
         let ids: Vec<Uuid> = ranked.iter().map(|r| r.id).collect();
-        let mut by_id: HashMap<Uuid, Task> = Task::query()
+        let records = Task::query()
             .filter(Task::id.is_in(&ids) & Task::live())
             .filter(live_parent())
             .filter(Task::directly_visible_to(viewer))
@@ -119,25 +120,14 @@ pub(super) async fn search_tasks(
                 db::all([Some(Committee::live()), Committee::visible_to(viewer)]),
             )
             .get()
-            .await?
-            .into_iter()
-            .map(|task| (task.id, task))
-            .collect();
+            .await?;
 
-        Ok::<Vec<SemanticHit>, laravel::Error>(
-            ranked
-                .into_iter()
-                .filter_map(|row| {
-                    by_id
-                        .remove(&row.id)
-                        .filter(|record| record.revision == row.revision)
-                        .map(|task| SemanticHit {
-                            hit: task_to_hit(task, phrase, true),
-                            distance: row.distance,
-                        })
-                })
-                .collect(),
-        )
+        Ok::<_, laravel::Error>(current_hits(
+            ranked,
+            records,
+            |r| (r.id, r.revision),
+            |task| task_to_hit(task, phrase, true),
+        ))
     };
 
     let (lexical, semantic) = task::join!(lexical_fut, semantic_fut);

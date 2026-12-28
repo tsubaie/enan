@@ -164,6 +164,7 @@ async fn search_b03_prefix_matches_come_first_globally(app: Application) -> lara
         title: title.to_owned(),
         subtitle: None,
         excerpt: None,
+        highlights: Vec::new(),
         related: false,
         href: format!("/{module}"),
         rank,
@@ -610,6 +611,7 @@ async fn search_b14_hybrid_semantic_search_finds_meaning_matches_pins_prefix_hit
         title: title.to_owned(),
         subtitle: None,
         excerpt: None,
+        highlights: Vec::new(),
         related: false,
         href: "/tasks".to_owned(),
         rank,
@@ -890,7 +892,7 @@ pub(crate) async fn approve_refinement(admin: &User) -> laravel::Result<String> 
 }
 
 #[laravel::test]
-async fn search_b17_b18_translation_finds_a_low_scoring_passage_and_rejects_unrelated_hits(
+async fn search_b17_b18_search_b33_translation_finds_a_low_scoring_passage_and_rejects_unrelated_hits(
     app: Application,
 ) -> laravel::Result<()> {
     let admin = User::factory().admin().create().await?;
@@ -926,6 +928,7 @@ async fn search_b17_b18_translation_finds_a_low_scoring_passage_and_rejects_unre
     assert_eq!(hits[0]["id"], json!(note.id));
     assert_eq!(hits[0]["related"], true);
     assert!(hits[0]["excerpt"].as_str().unwrap().contains("تجديد العقود"));
+    assert_eq!(hits[0]["highlights"], json!(["تجديد", "العقود"]));
     fake.assert_prompted::<ai::AnonymousAgent>(|p| {
         p.text().contains("تجديد العقود") && p.text().contains("Prepare slides")
     });
@@ -1409,6 +1412,31 @@ async fn search_b27_ai_b20_a_failed_provider_call_uses_no_try(_app: Application)
             .await?;
     }
     assert_eq!(runs().first_or_fail().await?.error_code.as_deref(), Some("network"));
+    Ok(())
+}
+
+#[laravel::test]
+async fn search_b27_ai_b20_resuming_retries_the_records_given_up_on(_app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    enable_semantic_search(&admin).await?;
+    let target = approve_refinement(&admin).await?;
+    let _queue = queue::fake();
+    ai_settings::approve_aliases(&admin, Some(&target)).await?.unwrap();
+    let profile = format!("v1:{target}");
+    for failures in [3, 1, 0] {
+        db::query!(
+            "INSERT INTO search_aliases(entity_type,entity_id,source_revision,profile,content_hash,terms,failures,updated_at)
+            VALUES ('note',gen_random_uuid(),1,{profile},'hash','',{failures},now())"
+        )
+        .statement()
+        .await?;
+    }
+    assert_eq!(ai_settings::overview().await?.semantic_search.aliases_failed, 1);
+    ai_settings::update_semantic_search(&admin, SemanticSearchAction::Resume)
+        .await?
+        .unwrap();
+    assert_eq!(db::table("search_aliases").count().await?, 2);
+    assert_eq!(ai_settings::overview().await?.semantic_search.aliases_failed, 0);
     Ok(())
 }
 

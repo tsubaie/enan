@@ -944,6 +944,12 @@ async fn ai_b17_semantic_tools_and_note_proposal_duplicate_warnings_enforce_visi
         updated_by: member.id,
     })
     .await?;
+    // SEARCH-B05: a live subtask of a trashed task is as hidden as its parent.
+    let orphaned_subtask = create!(Task::factory().titled("Quarterly budget subtask").subtask_of(&trashed_task) {
+        created_by: member.id,
+        updated_by: member.id,
+    })
+    .await?;
 
     let existing_decision = create!(CommitteeDecision {
         committee_id: committee.id,
@@ -974,6 +980,14 @@ async fn ai_b17_semantic_tools_and_note_proposal_duplicate_warnings_enforce_visi
                 embedding_profile: profile.as_str(),
                 content_hash: hash.as_str(),
                 source_revision: existing_task.revision,
+                embedded_at: now,
+            },
+            values! {
+                task_id: orphaned_subtask.id,
+                embedding: match_vec.clone(),
+                embedding_profile: profile.as_str(),
+                content_hash: hash.as_str(),
+                source_revision: orphaned_subtask.revision,
                 embedded_at: now,
             },
             values! {

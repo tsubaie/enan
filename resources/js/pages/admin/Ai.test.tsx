@@ -206,6 +206,7 @@ function makeOverview(overrides: Partial<AiOverview> = {}): AiOverview {
             refinement_enabled: false,
             aliases_enabled: false,
             aliases_indexed: 0,
+            aliases_failed: 0,
             refinement_target: null,
             pgvector_enabled: true,
             enabled: false,
@@ -648,6 +649,73 @@ test('AI-B20: bilingual indexing requires separate approval for the displayed mo
         '/admin/ai/semantic-search',
         expect.objectContaining({ method: 'put', data: { action: 'aliases', target: 'approved-target' } }),
     );
+});
+
+test('AI-B20: a keyword count that only lags offers no retry', () => {
+    const base = makeOverview();
+    const lagging = { ...base.semantic_search, enabled: true, indexed_records: 32, aliases_enabled: true };
+    show(makeOverview({ semantic_search: lagging }), makeSettings({ 'ai.enabled': true }));
+    expect(screen.queryByRole('button', { name: 'Index missing records' })).toBeNull();
+});
+
+test('AI-B20: keywords given up on offer a retry when every vector is indexed', () => {
+    const base = makeOverview();
+    show(
+        makeOverview({
+            destinations: {
+                ...base.destinations,
+                embedding: {
+                    ...base.destinations.embedding,
+                    configured: true,
+                    model: 'text-embedding-3-large',
+                    destination_label: 'api.openai.com',
+                },
+            },
+            semantic_search: {
+                ...base.semantic_search,
+                enabled: true,
+                indexed_records: 32,
+                refinement_target: 'approved-target',
+                aliases_enabled: true,
+                aliases_indexed: 30,
+                aliases_failed: 2,
+            },
+        }),
+        makeSettings({ 'ai.enabled': true }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Index missing records' }));
+    expect(visit).toHaveBeenCalledWith(
+        '/admin/ai/semantic-search',
+        expect.objectContaining({ method: 'put', data: { action: 'resume' } }),
+    );
+});
+
+test('AI-B20: keywords given up on offer no retry while AI is off', () => {
+    const base = makeOverview();
+    show(
+        makeOverview({
+            destinations: {
+                ...base.destinations,
+                embedding: {
+                    ...base.destinations.embedding,
+                    configured: true,
+                    model: 'text-embedding-3-large',
+                    destination_label: 'api.openai.com',
+                },
+            },
+            semantic_search: {
+                ...base.semantic_search,
+                enabled: true,
+                indexed_records: 32,
+                refinement_target: 'approved-target',
+                aliases_enabled: true,
+                aliases_indexed: 30,
+                aliases_failed: 2,
+            },
+        }),
+        makeSettings({ 'ai.enabled': false }),
+    );
+    expect(screen.queryByRole('button', { name: 'Index missing records' })).toBeNull();
 });
 
 test('AI-B15: an empty idle index offers backfill without claiming to be running', () => {

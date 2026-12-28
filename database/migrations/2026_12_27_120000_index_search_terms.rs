@@ -2,6 +2,7 @@ use laravel::db::{AssertSqlSafe, Connection};
 
 pub async fn migrate(conn: &Connection) -> laravel::Result<()> {
     // Version the expression so changing the linguistic rules cannot invalidate a live index...
+    // `arabic_form` in `src/actions/search/lexical.rs` copies the first three rules to rank the matches.
     conn.query(r"
         CREATE OR REPLACE FUNCTION public.enan_terms_v1(input text) RETURNS text
         LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$

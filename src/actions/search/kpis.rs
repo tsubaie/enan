@@ -4,6 +4,7 @@ pub(super) fn kpi_to_hit(kpi: Kpi, phrase: &str, semantic_context: bool) -> Hit 
     Hit {
         kind: SearchKind::Kpis,
         revision: kpi.revision,
+        highlights: Vec::new(),
         related: false,
         excerpt: passage(kpi.notes.as_deref(), phrase, semantic_context),
         module: "kpis",
@@ -91,29 +92,18 @@ pub(super) async fn search_kpis(
             return Ok(Vec::new());
         }
         let ids: Vec<Uuid> = ranked.iter().map(|r| r.id).collect();
-        let mut by_id: HashMap<Uuid, Kpi> = Kpi::query()
+        let records = Kpi::query()
             .filter(Kpi::id.is_in(&ids) & Kpi::live())
             .filter(Kpi::visible_to(viewer))
             .get()
-            .await?
-            .into_iter()
-            .map(|kpi| (kpi.id, kpi))
-            .collect();
+            .await?;
 
-        Ok::<Vec<SemanticHit>, laravel::Error>(
-            ranked
-                .into_iter()
-                .filter_map(|row| {
-                    by_id
-                        .remove(&row.id)
-                        .filter(|record| record.revision == row.revision)
-                        .map(|kpi| SemanticHit {
-                            hit: kpi_to_hit(kpi, phrase, true),
-                            distance: row.distance,
-                        })
-                })
-                .collect(),
-        )
+        Ok::<_, laravel::Error>(current_hits(
+            ranked,
+            records,
+            |r| (r.id, r.revision),
+            |kpi| kpi_to_hit(kpi, phrase, true),
+        ))
     };
 
     let (lexical, semantic) = task::join!(lexical_fut, semantic_fut);
