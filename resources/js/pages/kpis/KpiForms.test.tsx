@@ -14,8 +14,15 @@ import type { KpiRecord } from './types';
 
 vi.mock('@inertiajs/react', () => import('@/testing/inertia'));
 
+const act = vi.hoisted(() => vi.fn<(method: string, url: string, data?: object) => Promise<void>>());
+vi.mock('@/entity/adapter/useAction', async () => ({
+    SaveError: (await import('@/entity/core/save-queue')).SaveError,
+    useAction: () => act,
+}));
+
 beforeEach(() => {
     posted.mockReset();
+    act.mockReset().mockResolvedValue(undefined);
     server.errors = {};
 });
 afterEach(cleanup);
@@ -67,33 +74,54 @@ describe('CreateKpi', () => {
 });
 
 describe('KpiTargets', () => {
-    it('KPIS-B08: a year is saved in one write, and a cleared period takes its target back', () => {
+    const sent = (period: number, target_value: number | null) => [
+        'put',
+        '/kpis/a/targets',
+        { items: [{ year: 2026, period, target_value }] },
+    ];
+
+    it('KPIS-B08: a target saves when its field is left, and a cleared one is taken back', async () => {
         renderWithMessages(<KpiTargets kpi={kpi} today="2026-08-10" editable={true} />);
 
         expect((screen.getByLabelText('Q1') as HTMLInputElement).value).toBe('40');
+        fireEvent.blur(screen.getByLabelText('Q1'));
 
         fireEvent.change(screen.getByLabelText('Q2'), { target: { value: '' } });
+        fireEvent.blur(screen.getByLabelText('Q2'));
         fireEvent.change(screen.getByLabelText('Q3'), { target: { value: '62.5' } });
-        fireEvent.click(screen.getByRole('button', { name: 'Set year' }));
+        screen.getByLabelText('Q3').focus();
+        fireEvent.keyDown(screen.getByLabelText('Q3'), { key: 'Enter' });
 
-        expect(posted).toHaveBeenCalledExactlyOnceWith('/kpis/a/targets', {
-            items: [
-                { year: 2026, period: 1, target_value: 40 },
-                { year: 2026, period: 2, target_value: null },
-                { year: 2026, period: 3, target_value: 62.5 },
-                { year: 2026, period: 4, target_value: null },
-            ],
-        });
+        expect(await screen.findByText('Saved')).toBeTruthy();
+        expect(act.mock.calls).toEqual([sent(2, null), sent(3, 62.5)]);
     });
 
-    it('KPIS-B08: a refused target says to check the values', () => {
-        server.errors = { 'items.0.value': 'invalid' };
+    it('KPIS-B08: what is not a number is marked, not sent, and holds the year', () => {
         renderWithMessages(<KpiTargets kpi={kpi} today="2026-08-10" editable={true} />);
+        const field = screen.getByLabelText('Q1') as HTMLInputElement;
 
-        fireEvent.change(screen.getByLabelText('Q1'), { target: { value: 'abc' } });
-        fireEvent.click(screen.getByRole('button', { name: 'Set year' }));
+        fireEvent.change(field, { target: { value: 'abc' } });
+        fireEvent.blur(field);
 
         expect(screen.getByText('Check the entered values.')).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: 'Previous year' }));
+        expect(screen.getByText('2026')).toBeTruthy();
+
+        fireEvent.keyDown(field, { key: 'Escape' });
+        expect(field.value).toBe('40');
+        expect(act).not.toHaveBeenCalled();
+    });
+
+    it('KPIS-B08: a save that fails keeps what was typed and says so', async () => {
+        act.mockRejectedValue(new Error('offline'));
+        renderWithMessages(<KpiTargets kpi={kpi} today="2026-08-10" editable={true} />);
+        const field = screen.getByLabelText('Q1') as HTMLInputElement;
+
+        fireEvent.change(field, { target: { value: '45' } });
+        fireEvent.blur(field);
+
+        expect(await screen.findByRole('alert')).toBeTruthy();
+        expect(field.value).toBe('45');
     });
 
     it('KPIS-B08: the arrows step a year, and the fields show that year', () => {
@@ -111,7 +139,7 @@ describe('KpiTargets', () => {
 
         expect(screen.getByRole('table', { name: 'Quarterly targets for Revenue' })).toBeTruthy();
         expect(screen.getByText('50%')).toBeTruthy();
-        expect(screen.queryByRole('button', { name: 'Set year' })).toBeNull();
+        expect(screen.queryByRole('textbox')).toBeNull();
     });
 
     it('KPIS-B08: switching frequency from quarterly to monthly resizes draft so months 5-12 are editable', () => {
@@ -246,12 +274,12 @@ describe('KpiDetail', () => {
 
         fireEvent.click(screen.getByRole('radio', { name: 'Q1 2027' }));
 
-        expect(container.querySelector('[data-dashed-track="true"]')).toBeTruthy();
+        expect(container.querySelector('[data-track]')).toBeTruthy();
         expect(screen.getByText('N/A')).toBeTruthy();
         expect(screen.getByText('Set a target for Q1 2027 to measure progress.')).toBeTruthy();
-        // Trend window slides forward to show the last 4 quarters including Q1 2027.
+        // The trend reaches Q1 2027 and keeps every quarter before it.
         expect(screen.getByRole('rowheader', { name: 'Q1 2027' }).getAttribute('aria-current')).toBe('true');
-        expect(screen.queryByRole('rowheader', { name: 'Q1 2026' })).toBeNull();
+        expect(screen.getByRole('rowheader', { name: 'Q1 2026' })).toBeTruthy();
 
         fireEvent.click(screen.getByRole('button', { name: 'Set target' }));
 

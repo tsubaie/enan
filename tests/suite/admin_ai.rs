@@ -1475,3 +1475,60 @@ async fn ai_b15_provider_model_lists_classify_embedding_models_and_openrouter_pr
 
     Ok(())
 }
+
+#[laravel::test]
+async fn ai_b21_only_an_administrator_is_sent_the_months_spending_while_ai_is_on(
+    app: Application,
+) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let member = User::factory().create().await?;
+
+    app.get(route!(home::show)?)
+        .acting_as(&admin)
+        .await
+        .assert_inertia()
+        .equals("nav.ai_budget", None::<String>);
+
+    set_setting(&app, &admin, "ai.enabled", json!(true)).await?;
+    budget::reserve(ReservationRequest {
+        actor_id: None,
+        capability: "note_plan".into(),
+        source_type: None,
+        source_id: None,
+        source_revision: None,
+        generation: 1,
+        provider: "openai".into(),
+        model: "gpt-4o-mini".into(),
+        destination_kind: "cloud".into(),
+        destination_label: "OpenAI".into(),
+        max_cost_micros: Some(850_000),
+    })
+    .await?
+    .expect("no limit is set");
+
+    app.get(route!(home::show)?)
+        .acting_as(&admin)
+        .await
+        .assert_inertia()
+        .equals("nav.ai_budget.used_micros", 850_000)
+        .equals("nav.ai_budget.limit_micros", None::<u64>)
+        .equals("nav.ai_budget.approaching_limit", false);
+
+    set_setting(&app, &admin, "ai.monthly_budget_micros", json!(1_000_000)).await?;
+
+    app.get(route!(home::show)?)
+        .acting_as(&admin)
+        .await
+        .assert_inertia()
+        .equals("nav.ai_budget.limit_micros", 1_000_000)
+        .equals("nav.ai_budget.approaching_limit", true)
+        .equals("nav.ai_budget.limit_reached", false);
+
+    app.get(route!(home::show)?)
+        .acting_as(&member)
+        .await
+        .assert_inertia()
+        .equals("nav.ai_budget", None::<String>);
+
+    Ok(())
+}

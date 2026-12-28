@@ -281,7 +281,7 @@ export const VoiceWaveStage = memo(function VoiceWaveStage({
             {/* Bottom wave dock: centered primary Send button with subtle Delete label below */}
             <div className="relative z-10 min-h-[88px] w-full px-5 pb-4">
                 {isLive && confirmDiscard && (
-                    <div className="flex items-center justify-between gap-2 rounded-2xl bg-[#101419]/80 px-4 py-2.5 text-xs text-text backdrop-blur-md ring-1 ring-white/14">
+                    <div className="flex items-center justify-between gap-2 rounded-2xl bg-[#191b1f]/80 px-4 py-2.5 text-xs text-text backdrop-blur-md ring-1 ring-white/14">
                         <span className="text-start font-medium">{labels.discardPrompt}</span>
                         <div className="flex shrink-0 items-center gap-1.5">
                             <button
@@ -307,7 +307,7 @@ export const VoiceWaveStage = memo(function VoiceWaveStage({
                         <button
                             type="button"
                             onClick={onSend}
-                            className="press inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[#101419]/88 px-6 text-sm font-semibold text-[#f8f9fa] shadow-[0_10px_24px_-8px_rgba(0,0,0,0.6)] backdrop-blur-md ring-1 ring-white/18 transition-all hover:bg-[#101419] focus-visible:ring-3 focus-visible:ring-ring/60"
+                            className="press inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[#191b1f]/88 px-6 text-sm font-semibold text-[#f8f9fa] shadow-[0_10px_24px_-8px_rgba(0,0,0,0.6)] backdrop-blur-md ring-1 ring-white/18 transition-all hover:bg-[#191b1f] focus-visible:ring-3 focus-visible:ring-ring/60"
                         >
                             <Send
                                 className="size-4 text-[var(--voice-rec-crest)] rtl:-scale-x-100"
@@ -319,7 +319,7 @@ export const VoiceWaveStage = memo(function VoiceWaveStage({
                         <button
                             type="button"
                             onClick={onDelete}
-                            className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium text-[#f8f9fa]/85 transition-colors hover:bg-[#101419]/30 hover:text-white focus-visible:ring-3 focus-visible:ring-ring/60"
+                            className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium text-[#f8f9fa]/85 transition-colors hover:bg-[#191b1f]/30 hover:text-white focus-visible:ring-3 focus-visible:ring-ring/60"
                         >
                             <Trash2 className="size-3.5" aria-hidden={true} />
                             <span>{labels.delete}</span>

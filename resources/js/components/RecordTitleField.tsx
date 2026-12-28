@@ -11,7 +11,7 @@ export const recordTitle = 'font-display text-[1.625rem] leading-tight font-semi
  * pointer and a deeper one in focus say it is a field, without waiting for a hover to find out.
  */
 export const recordField =
-    'plaintext rounded-lg border-transparent bg-transparent transition-colors hover:bg-text/5 focus-visible:bg-text/8 dark:bg-transparent dark:hover:bg-text/5 dark:focus-visible:bg-text/8';
+    'plaintext rounded-area border-transparent bg-transparent transition-colors hover:bg-text/5 focus-visible:bg-text/8 dark:bg-transparent dark:hover:bg-text/5 dark:focus-visible:bg-text/8';
 
 type Props = {
     value: string;

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import en from '../../lang/en.json';
 
+import type { AiBudget } from '@/types/shared';
 import { AppShell, useShellPoll } from './AppShell';
 
 type PollOptions = { only: string[]; reset?: string[] };
@@ -24,6 +25,8 @@ const poll = vi.hoisted(() => ({
 
 const shellState = vi.hoisted(() => ({
     aiEnabled: false,
+    url: '/tasks',
+    aiBudget: null as AiBudget | null,
 }));
 
 vi.mock('@/entity/adapter/useBreakpoint', () => ({ useBreakpoint: () => true }));
@@ -42,18 +45,21 @@ vi.mock('@inertiajs/react', () => ({
         visit: vi.fn(),
     },
     usePage: () => ({
-        url: '/tasks',
+        url: shellState.url,
         props: {
             name: 'Enan',
             user: { name: 'Ali', email: 'ali@example.com', can_administer: false },
             theme: 'dark',
             wallpaper: 'none',
+            palette: 'classic',
+            accent: 'teal',
+            glow: 40,
             ai_enabled: shellState.aiEnabled,
             numerals: 'western',
             locale: 'en',
             dir: 'ltr',
             messages: en,
-            nav: { tasks: 2, notifications: 1 },
+            nav: { overdue: 2, kpis: 3, notifications: 1, ai_budget: shellState.aiBudget },
         },
     }),
     usePoll: (interval: number, options: () => PollOptions) => {
@@ -64,9 +70,11 @@ vi.mock('@inertiajs/react', () => ({
 
 afterEach(() => {
     cleanup();
+    localStorage.removeItem('enan.nav.collapsed');
     poll.interval = 0;
     poll.options = null;
     shellState.aiEnabled = false;
+    shellState.url = '/tasks';
     listeners.httpException.clear();
 });
 
@@ -129,7 +137,11 @@ it('HOME-B15: collapsing navigation keeps all six destinations available', () =>
         </AppShell>,
     );
     const sidebar = within(screen.getByRole('complementary'));
+    expect(sidebar.getByText('My day')).toBeTruthy();
+    expect(sidebar.getByRole('link', { name: /^Tasks\s*2 late$/ })).toBeTruthy();
+    expect(sidebar.getByRole('link', { name: /^KPIs\s*3$/ })).toBeTruthy();
     fireEvent.click(sidebar.getByRole('button', { name: 'Collapse navigation' }));
+    expect(sidebar.getByText('Committees').className).not.toContain('sr-only');
     expect(within(sidebar.getByRole('navigation')).getAllByRole('link')).toHaveLength(6);
     expect(sidebar.getByRole('link', { name: /Tasks/ }).getAttribute('aria-current')).toBe('page');
     expect(sidebar.getByRole('link', { name: 'People' }).getAttribute('href')).toBe('/people');
@@ -137,7 +149,50 @@ it('HOME-B15: collapsing navigation keeps all six destinations available', () =>
     expect(sidebar.getByRole('button', { name: 'Collapse navigation' }).getAttribute('aria-expanded')).toBe('true');
 });
 
-it('NOTIF-B04: the top bar keeps unread notifications and the named account available with navigation collapsed', () => {
+it('ADMIN-B80: the page takes the saved colours and glow without a reload', () => {
+    render(
+        <AppShell>
+            <p>Home</p>
+        </AppShell>,
+    );
+    expect(document.documentElement.dataset.palette).toBe('classic');
+    expect(document.documentElement.dataset.accent).toBe('teal');
+    expect(document.documentElement.style.getPropertyValue('--glow')).toBe('0.4');
+});
+
+it('HOME-B15: the navigation stays collapsed, or expanded, after a reload', () => {
+    const page = (
+        <AppShell>
+            <p>Home</p>
+        </AppShell>
+    );
+    const toggle = (name: string) => within(screen.getByRole('complementary')).getByRole('button', { name });
+    render(page);
+    fireEvent.click(toggle('Collapse navigation'));
+    cleanup();
+    render(page);
+    fireEvent.click(toggle('Expand navigation'));
+    cleanup();
+    render(page);
+    expect(toggle('Collapse navigation')).toBeTruthy();
+});
+
+it('HOME-B16: the top bar adds a task from every page but Tasks, which has its own button', () => {
+    const page = (
+        <AppShell>
+            <p>Home</p>
+        </AppShell>
+    );
+    const add = () => within(screen.getByRole('banner')).queryByRole('link', { name: 'Add task' });
+    render(page);
+    expect(add()).toBeNull();
+    cleanup();
+    shellState.url = '/';
+    render(page);
+    expect(add()?.getAttribute('href')).toBe('/tasks?new=1');
+});
+
+it('NOTIF-B04: unread notifications and the account stay available with navigation collapsed', () => {
     render(
         <AppShell>
             <p>Home</p>
@@ -147,6 +202,33 @@ it('NOTIF-B04: the top bar keeps unread notifications and the named account avai
     const bar = within(screen.getByRole('banner'));
     expect(bar.getByRole('button', { name: 'Notifications, one unread' })).toBeTruthy();
     expect(bar.getByRole('button', { name: 'Account, Ali' }).textContent).toContain('Ali');
+    const sidebar = within(screen.getByRole('complementary'));
+    expect(sidebar.getByRole('button', { name: 'Account, Ali' })).toBeTruthy();
+});
+
+it('AI-B21: the menu tells an administrator what AI has cost this month, and against which limit', () => {
+    const meter = () => screen.queryByRole('link', { name: /AI this month/ });
+    const show = (budget: AiBudget | null) => {
+        cleanup();
+        shellState.aiBudget = budget;
+        render(
+            <AppShell>
+                <p>Home</p>
+            </AppShell>,
+        );
+    };
+
+    show(null);
+    expect(meter()).toBeNull();
+
+    show({ used_micros: 1_630_000, limit_micros: null, approaching_limit: false, limit_reached: false });
+    expect(meter()?.getAttribute('aria-label')).toBe('AI this month · $1.63 · No limit set');
+    expect(meter()?.getAttribute('href')).toBe('/admin/ai#budget');
+
+    show({ used_micros: 17_000_000, limit_micros: 20_000_000, approaching_limit: true, limit_reached: false });
+    expect(meter()?.getAttribute('aria-label')).toBe('AI this month · $17.00 · of $20.00 · Close to limit');
+
+    shellState.aiBudget = null;
 });
 
 it('shows a toast notice and cancels Inertia modal on CSRF token mismatch, ignoring other 403s', () => {

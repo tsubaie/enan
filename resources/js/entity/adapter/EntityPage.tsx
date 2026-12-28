@@ -217,7 +217,6 @@ export function EntityPage<T extends Entity, D extends Revised, P extends object
                             sorts={props.sorts}
                             covered={panelKey(state) !== null}
                             change={list.change}
-                            clear={list.clear}
                             create={panel.create}
                             openFilters={() => setFiltersOpen(true)}
                             facets={facets.length > 0}

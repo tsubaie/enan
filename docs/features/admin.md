@@ -32,7 +32,7 @@ Everything but `users` and `people` is made by `2026_12_06_000000_create_workspa
 | `workspace_setup`, `recovery_tokens` | `workspace_setup` (the setup token's hash, the completed submission) and `recovery_tokens` (hashes of used tokens). |
 | `mail_settings` | `mail_settings`, one row, the password encrypted. |
 
-The registry of settings is `src/support/settings.rs`: `workspace.name`, `workspace.principal_person_id`, `workspace.default_locale`, `workspace.timezone`, `workspace.arabic_numerals`, `workspace.wallpaper`, `retention.trash_days`, `retention.backup_count`, `auth.sign_in_methods`, `notes.types`, `notes.default_type`, `notes.templates`, `kpis.status_thresholds`, `tasks.default_view`, and a member's own `user.locale`, `user.theme`, `user.numerals`.
+The registry of settings is `src/support/settings.rs`: `workspace.name`, `workspace.principal_person_id`, `workspace.default_locale`, `workspace.timezone`, `workspace.arabic_numerals`, `workspace.wallpaper`, `workspace.palette`, `workspace.glow`, `workspace.accent`, `retention.trash_days`, `retention.backup_count`, `auth.sign_in_methods`, `notes.types`, `notes.default_type`, `notes.templates`, `kpis.status_thresholds`, `tasks.default_view`, and a member's own `user.locale`, `user.theme`, `user.numerals`.
 
 A backup is a folder under `BACKUP_DIR` (default `storage/app/backups`) holding the database's copy and `manifest.json` (time, size, SHA-256).
 
@@ -73,7 +73,8 @@ Status: **done**, **partly** (what is missing), **left out** (why).
 - ADMIN-B09 **partly.** The thresholds editor sits under the objectives on `/admin/objectives`, stores `kpis.status_thresholds`, validates the order of each direction on the page and on the server, and shows a worked example. The scorecard reads the saved thresholds. Missing: the count of KPIs that would change status.
 - ADMIN-B48 **done** for the trash and the backups: 0 means never. The daily purge deletes tasks, notes, people, committees, KPIs (with their readings and targets) and objectives that outstayed `retention.trash_days`, skips an item something still links to (a person a task, a note or a KPI names), and deletes the comments of what it deleted. Its audit entry counts every kind it deleted. `retention.meeting_files_days` is left out: there are no meeting files.
 - ADMIN-B49 **left out.** The framework has no server-timing header.
-- ADMIN-B42 **done.** The canvas stays solid during startup and navigation. The legacy wallpaper setting is retained for compatibility and audit history. It has no control in Settings and does not affect the theme.
+- ADMIN-B42 **done.** The canvas is part of the theme and stays the same during startup and navigation: solid in the light theme, and graphite with a fixed blue glow at the top end corner in the dark one (solid when the reader asks for reduced transparency). The legacy wallpaper setting is retained for compatibility and audit history. It has no control in Settings and does not affect the theme.
+- ADMIN-B80 **done.** Settings, Appearance: an administrator chooses the colours of the dark theme for the whole workspace, Modern (the default, stored as `graphite`) or Classic (near-black blue with a gold marker and no glow). Only colours change; the layout and the light theme are the same under both. With Modern, the highlight colour is one of seven (`workspace.accent`: blue, the default, teal, green, gold, rose, violet or silver; not red, which says overdue), and the buttons, links, icons, chart, voice capture, glow and the glass of record cards, side menus and record panels all take it (Home's cards and panels stay neutral) as it is chosen; and a slider sets the glow from 0% (none) to 150% of its designed strength in steps of 10, and the light on the main buttons' edges follows it: the page shows it while the slider moves, and it is saved when let go. All of them reach every page, the sign-in page included, from the first frame.
 - ADMIN-B47 **left out.** Uploaded wallpapers need image decoding and a file store that is not here.
 
 ### AI
@@ -106,7 +107,7 @@ Status: **done**, **partly** (what is missing), **left out** (why).
 
 ### Shell
 
-- ADMIN-B19 **done.** On desktop, the avatar in the header opens the account menu (Account, Administration for an administrator, Sign out) beside the language toggle. On mobile (`< lg`), those live inside the floating bottom bar's **More** sheet alongside overflow destinations.
+- ADMIN-B19 **done.** On desktop, the avatar in the header opens the account menu (Account, Administration for an administrator, Sign out) beside the language toggle. On mobile (`< lg`), those live inside the floating bottom bar's **More** sheet alongside overflow destinations. The bar is glass: pages and lists run on under it to the foot of the screen, blurred, and keep room for their last row above it. It is solid in the Classic look and for a reader who asks for less transparency.
 - ADMIN-B39 **done.** A missing or stale backup offers the same Create backup button as Backups. It queues the job and takes the administrator to Backups after the server accepts the request. The overview places alerts for failed jobs in seven days and missing or stale backups above links to members, jobs, backups and email. Workspace activity totals stay off this page.
 - ADMIN-B40 **done.** Administration uses the full available content width with 20 px navigation icons and 44 px navigation rows. The pages are grouped as Workspace (with Notifications, NOTIF-B31), Work and strategy, and Maintenance, in a rail from `lg` and in a compact section picker opening a bottom sheet below `lg`.
 - ADMIN-B43 **done.** Jobs and audit entries are said in words, grouped by day, with a run of reorders as one line.
@@ -179,7 +180,7 @@ Each page is the original's, in `resources/js/pages/admin`: `Overview`, `Setting
 - `tests/suite/setup_recovery.rs`: ADMIN-B01, B02, B22.
 - `tests/suite/admin_users.rs`: ADMIN-B03, B04, B06, and ACCT-B07.
 - `tests/suite/login_codes.rs`: ADMIN-B63, and ADMIN-B64 and B03 for a code that is not sent.
-- `tests/suite/admin_settings.rs`: ADMIN-B07, B08, B09, B42.
+- `tests/suite/admin_settings.rs`: ADMIN-B07, B08, B09, B42, B80.
 - `tests/suite/admin_sign_in.rs`: ADMIN-B64, B65, B72.
 - `tests/suite/admin_mail.rs`: ADMIN-B60, B61.
 - `tests/suite/admin_backups.rs`: ADMIN-B12, B14, B44, B78. `scripts/build/smoke-image.sh` restores for real, also from a backup older than a table. The snapshot statement (`VACUUM INTO`) cannot run inside a test's transaction, so it is proved on a database file of the test's own; `create` as a whole (the snapshot of the application's own database, then the prune) is not covered.

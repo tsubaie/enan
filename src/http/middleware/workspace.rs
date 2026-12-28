@@ -8,8 +8,8 @@ use crate::ai::providers;
 use crate::http::handlers::sessions;
 use crate::models::User;
 use crate::support::settings::{
-    AI_ACCESS, AI_ACCESS_MEMBERS, AI_ENABLED, AI_SEMANTIC_SEARCH_ENABLED, ARABIC_NUMERALS, NAME, TASKS_VIEW, THEME,
-    TIMEZONE, USER_NUMERALS, WALLPAPER,
+    ACCENT, AI_ACCESS, AI_ACCESS_MEMBERS, AI_ENABLED, AI_SEMANTIC_SEARCH_ENABLED, ARABIC_NUMERALS, GLOW, NAME, PALETTE,
+    TASKS_VIEW, THEME, TIMEZONE, USER_NUMERALS, WALLPAPER,
 };
 
 /// ADMIN-B07: what every page needs of the settings is read once a request, in one query, so
@@ -24,6 +24,9 @@ pub async fn apply_workspace_settings(
         TIMEZONE,
         NAME,
         WALLPAPER,
+        PALETTE,
+        GLOW,
+        ACCENT,
         TASKS_VIEW,
         ARABIC_NUMERALS,
         AI_ENABLED,

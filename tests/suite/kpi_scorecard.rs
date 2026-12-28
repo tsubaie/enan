@@ -291,6 +291,23 @@ fn kpis_b05_history_carries_forward_readings_into_periods_without_one() {
 }
 
 #[test]
+fn kpis_b05_history_reaches_back_to_the_first_reading() {
+    let kpi = facts(
+        Direction::Higher,
+        &[(date(2023, 2, 10), "60"), (date(2026, 8, 1), "80")],
+        &[(2026, 4, "100")],
+    );
+    let history = kpi.history(&at(date(2026, 12, 20)));
+
+    assert_eq!(history.len(), 16);
+    assert_eq!(
+        (history[0].year, history[0].period, history[0].value),
+        (2023, 1, Some(60.0))
+    );
+    assert_eq!(history[15].value, Some(80.0));
+}
+
+#[test]
 fn kpis_b11_the_status_rolls_over_with_the_day() {
     let kpi = facts(Direction::Higher, &[(date(2026, 8, 10), "100")], &[(2026, 3, "100")]);
 

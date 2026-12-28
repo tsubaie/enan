@@ -4,10 +4,11 @@ use laravel::time::civil::Date;
 use serde::Serialize;
 
 use super::{TaskQuery, TaskRow, in_view, list_page};
-use crate::models::{Task, ViewerScope};
+use crate::models::{Task, TaskStatus, ViewerScope};
 use crate::support::tasks::{TaskView, past_cutoff};
 
-const SHOWN: usize = 5;
+/// HOME-B15: a panel scrolls through its rows; past these, View all has the rest.
+const SHOWN: usize = 20;
 const STALE_DAYS: i64 = 30;
 
 /// HOME-B01, B09, B10, B14: what the tasks module tells Home.
@@ -15,6 +16,8 @@ const STALE_DAYS: i64 = 30;
 pub struct TaskHome {
     pub overdue: Band,
     pub today: Band,
+    /// HOME-B19: top-level tasks due today that are already completed.
+    pub done_today: u64,
     pub week: Vec<Day>,
     pub waiting: Waiting,
 }
@@ -50,11 +53,17 @@ pub async fn home(today: Date, viewer: Option<ViewerScope>) -> laravel::Result<T
         .filter(Task::directly_visible_to(viewer))
         .count()
         .await?;
+    let done_today = Task::query()
+        .filter(Task::live() & Task::top_level() & Task::status.eq(TaskStatus::Completed) & Task::due_date.eq(today))
+        .filter(Task::directly_visible_to(viewer))
+        .count()
+        .await?;
     let waiting = band(TaskView::Waiting, None, viewer).await?;
 
     Ok(TaskHome {
         overdue: Band { stale, ..overdue },
         today: band(TaskView::All, Some(today), viewer).await?,
+        done_today,
         week: week(today, past_cutoff, viewer).await?,
         waiting: Waiting {
             count: waiting.count,

@@ -67,7 +67,7 @@ export function DatePicker({
                             size={size === 'sm' ? 'sm' : 'default'}
                             className={cn(
                                 // It may be narrower than its words: the date is cut before anything runs under the ×.
-                                'w-full min-w-0 shrink justify-start gap-2 rounded-lg font-normal',
+                                'w-full min-w-0 shrink justify-start gap-2 rounded-control font-normal',
                                 size === 'sm' && 'min-h-7 text-xs',
                                 !value && 'text-text-muted',
                                 value && tone === 'danger' && 'text-danger',

@@ -1,10 +1,11 @@
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
-import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
+import { useRef, type ReactNode, type Ref } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { cn } from '@/lib/cn';
 
 import { Dialog, DialogContent } from './Dialog';
+import { useMoreBelow } from './use-more-below';
 
 type Props = {
     /** What the window is showing, named in its bar: the note's title. */
@@ -113,7 +114,9 @@ function Frame({ title, maximized, toggle, ref, children }: FrameProps) {
                     maximized ? 'flex-1' : 'min-h-56 max-h-104 p-4 max-lg:max-h-[55dvh]',
                 )}
             >
-                <div className={cn('flex min-w-0 grow flex-col', maximized && 'text-base leading-7')}>{children}</div>
+                <div className={cn('flex min-w-0 grow flex-col', maximized ? 'text-base leading-7' : 'note-inline')}>
+                    {children}
+                </div>
             </div>
         </div>
     );
@@ -155,36 +158,4 @@ function Light({ tone, label, press, hidden = false }: LightProps) {
             <i className={cn('size-3 rounded-full transition-transform group-hover:scale-125', tone)} />
         </button>
     );
-}
-
-/** Whether the box holds more than it shows below what is in view, so the fade says only what is true. */
-function useMoreBelow(box: { current: HTMLDivElement | null }) {
-    const [more, setMore] = useState(false);
-
-    useEffect(() => {
-        const element = box.current;
-
-        if (!element) {
-            return;
-        }
-
-        const measure = () => setMore(element.scrollHeight - element.scrollTop - element.clientHeight > 8);
-        const watch = new ResizeObserver(measure);
-
-        watch.observe(element);
-
-        if (element.firstElementChild) {
-            watch.observe(element.firstElementChild);
-        }
-
-        element.addEventListener('scroll', measure, { passive: true });
-        measure();
-
-        return () => {
-            watch.disconnect();
-            element.removeEventListener('scroll', measure);
-        };
-    }, [box]);
-
-    return more;
 }

@@ -20,6 +20,7 @@ import { usePlainDate } from '@/lib/format';
 import { OwnerSelect } from '@/pages/tasks/TaskPickers';
 import type { Assignee } from '@/pages/tasks/types';
 
+import { LowerIsBetter } from './KpiCard';
 import { KpiReadings } from './KpiReadings';
 import { KpiTargets, type TargetFocus } from './KpiTargets';
 import { unitIcons, useKpiLabels } from './labels';
@@ -66,11 +67,6 @@ export function KpiDetail({ kpi, today, people, objectives, api, me, mentionable
     const [targetFocus, setTargetFocus] = useState<TargetFocus | null>(null);
     const activeView = kpi.periods[Number(chosenPeriod)] ?? kpi.periods[1];
     const activePeriodKey = activeView ? `${activeView.year}-${activeView.period}` : undefined;
-    const periodKeys = kpi.periods.map((period) => `${period.year}-${period.period}`);
-    const selectPeriodKey = (periodKey: string) => {
-        const index = periodKeys.indexOf(periodKey);
-        if (index >= 0) setChosenPeriod(String(index));
-    };
     const openTargetsFor = (view: PeriodView) => {
         if (targetsFold.current) {
             targetsFold.current.open = true;
@@ -125,14 +121,7 @@ export function KpiDetail({ kpi, today, people, objectives, api, me, mentionable
             </div>
             {/* The chart says what it is; its name is kept for a screen reader. */}
             <section aria-label={t('trend')} className="min-w-0">
-                <KpiTrend
-                    kpi={kpi}
-                    today={today}
-                    focus={activeView}
-                    currentKey={activePeriodKey}
-                    selectableKeys={periodKeys}
-                    onSelect={selectPeriodKey}
-                />
+                <KpiTrend kpi={kpi} today={today} focus={activeView} currentKey={activePeriodKey} />
             </section>
             <KpiReadings kpi={kpi} today={today} editable={!deleted} />
             <Fold title={t('targets')} detailsRef={targetsFold}>
@@ -249,7 +238,6 @@ function PeriodReading({
             <Gauge
                 achievement={view.achievement}
                 tone={labels.tone(view.status)}
-                dashed={missingTarget}
                 label={spoken}
                 start={
                     <Foot
@@ -292,8 +280,11 @@ function PeriodReading({
                     </>
                 )}
             </Gauge>
-            <span className={cn('rounded-full px-2.5 py-0.5 text-xs font-medium', labels.chip(view.status))}>
-                {labels.status(view.status)}
+            <span className="flex flex-wrap items-center justify-center gap-2">
+                <span className={cn('rounded-full px-2.5 py-0.5 text-xs font-medium', labels.chip(view.status))}>
+                    {labels.status(view.status)}
+                </span>
+                {kpi.direction === 'lower' && <LowerIsBetter className="rounded-full bg-text/[0.06] px-2.5 py-0.5" />}
             </span>
             {missingTarget && (
                 <p className="m-0 text-center text-xs text-text-muted">
@@ -392,15 +383,11 @@ function KpiTrend({
     today,
     focus,
     currentKey,
-    selectableKeys,
-    onSelect,
 }: {
     kpi: KpiRecord;
     today: string;
     focus?: PeriodView;
     currentKey?: string;
-    selectableKeys?: string[];
-    onSelect?: (key: string) => void;
 }) {
     const t = useTranslations('kpis');
     const labels = useKpiLabels();
@@ -408,7 +395,7 @@ function KpiTrend({
     const key = (period: { year: number; period: number }) => `${period.year}-${period.period}`;
     const targets = new Map(kpi.targets.map((row) => [key(row), row.target_value]));
     const historyByPeriod = new Map(kpi.history.map((period) => [key(period), period]));
-    // Include toggled periods (such as next year's Q1) so the chart can slide to show them.
+    // Include toggled periods (such as next year's Q1) so the chart can reach them.
     for (const period of kpi.periods) {
         if (!historyByPeriod.has(key(period))) {
             historyByPeriod.set(key(period), period);
@@ -447,16 +434,21 @@ function KpiTrend({
             })}
             rtl={locale.startsWith('ar')}
             currentKey={currentKey}
-            selectableKeys={selectableKeys}
-            onSelect={onSelect}
             labels={{
                 period: t('period'),
                 value: t('reading'),
                 target: t('target'),
+                noTarget: labels.status('no_target'),
+                gap: t('trendGap'),
+                gapShare: t('trendGapShare'),
+                lowerIsBetter: t('lowerShort'),
                 caption: t('trendCaption', { name: kpi.name }),
             }}
             format={(amount) => labels.value(amount, kpi.unit)}
             formatCompact={(amount) => labels.compact(amount, kpi.unit)}
+            formatGap={labels.change}
+            formatDifference={(amount) => labels.difference(amount, kpi.unit)}
+            lowerIsBetter={kpi.direction === 'lower'}
         />
     );
 }

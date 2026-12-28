@@ -2,10 +2,7 @@ import { expect, test } from './test';
 
 test('Arabic turns the page right to left', async ({ page }) => {
     await page.goto('/tasks');
-    await page
-        .getByRole('banner')
-        .getByRole('button', { name: /Account/ })
-        .click();
+    await page.getByRole('button', { name: /Account/ }).click();
     await page.getByRole('radio', { name: 'العربية' }).click();
 
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
@@ -30,10 +27,7 @@ for (const locale of ['en', 'ar', 'en @phone', 'ar @phone']) {
     test(`SEARCH-B24 U01 U04 U09 search palette keyboard and touch in ${locale}`, async ({ page, isMobile }) => {
         await page.goto('/tasks');
         if (locale.startsWith('ar')) {
-            await page
-                .getByRole('banner')
-                .getByRole('button', { name: /Account/ })
-                .click();
+            await page.getByRole('button', { name: /Account/ }).click();
             await page.getByRole('radio', { name: 'العربية' }).click();
             await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
         }

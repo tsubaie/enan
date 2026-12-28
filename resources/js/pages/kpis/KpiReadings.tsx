@@ -306,7 +306,9 @@ export function AmountInput({
                 dir="ltr"
                 inputMode="decimal"
                 autoComplete="off"
-                className={cn('text-start tabular-nums', symbol && 'pe-9')}
+                className="text-start tabular-nums"
+                // A unit is a sign or a word, and the figure keeps clear of either.
+                style={symbol ? { paddingInlineEnd: `calc(${symbol.length}ch + 1.25rem)` } : undefined}
             />
             {symbol && (
                 <span

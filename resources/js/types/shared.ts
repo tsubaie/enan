@@ -3,6 +3,14 @@ import type { AbstractIntlMessages } from 'use-intl';
 import type { Language } from '@/components/LanguageToggle';
 import type { Notice } from '@/components/NotificationList';
 
+/** AI-B21: this month's AI spending against its limit, sent to administrators while AI is on. */
+export type AiBudget = {
+    used_micros: number;
+    limit_micros: number | null;
+    approaching_limit: boolean;
+    limit_reached: boolean;
+};
+
 /** The props HandleInertiaRequests::share sends with every page. */
 export type SharedProps = {
     name: string;
@@ -11,6 +19,10 @@ export type SharedProps = {
     theme: 'dark' | 'light';
     /** ADMIN-B42: the workspace's wallpaper. */
     wallpaper: string;
+    /** ADMIN-B80: the dark theme's colours, Modern's highlight, and how strong its glow is, in percent. */
+    palette: 'graphite' | 'classic';
+    accent: string;
+    glow: number;
     /** AI-B01: workspace AI master toggle; member AI/voice UI stays hidden while false. */
     ai_enabled?: boolean;
     /** AI-B15, SEARCH-B14: true when both AI and semantic search are active for this member. */
@@ -20,8 +32,14 @@ export type SharedProps = {
     locale: Language;
     dir: 'ltr' | 'rtl';
     messages: AbstractIntlMessages;
-    /** TASKS-B17, VOICE-B09: what the sidebar says beside its destinations; absent for a guest. */
-    nav?: { tasks: number; notifications: number; voice?: number } | null;
+    /** TASKS-B17, KPIS-B34, VOICE-B09: what the sidebar says beside its destinations; absent for a guest. */
+    nav?: {
+        overdue: number;
+        kpis: number;
+        notifications: number;
+        voice?: number;
+        ai_budget?: AiBudget | null;
+    } | null;
     /** NOTIF-B07: the bell's lines, sent only when the bell asks for them. */
     notices?: Notice[] | null;
 };

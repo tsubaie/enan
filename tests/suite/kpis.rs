@@ -150,6 +150,8 @@ async fn kpis_b01_each_kpi_carries_the_status_worked_out_today(app: Application)
         .await
         .assert_inertia()
         .has_count("kpis.data", 3)
+        // KPIS-B34: the sidebar carries the same count.
+        .equals("nav.kpis", 3)
         .equals("kpis.data.0.name", "C off")
         .equals("kpis.data.1.name", "D stale")
         .equals("kpis.data.2.name", "E empty");

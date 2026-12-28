@@ -393,7 +393,6 @@ export default function VoiceInbox({
                         sorts={[]}
                         covered={openId !== null}
                         change={handleChange}
-                        clear={handleClear}
                         create={handleCreate}
                         openFilters={() => setFiltersOpen(true)}
                         facets={false}

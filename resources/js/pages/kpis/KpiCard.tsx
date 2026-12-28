@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp } from 'lucide-react';
+import { ArrowDown, ArrowUp, TrendingDown } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 
 import { MeterArc } from '@/components/Meter';
@@ -19,8 +19,15 @@ export function KpiCard({ kpi, today }: { kpi: Kpi; today: string }) {
     return (
         <span data-kpi-tone={labels.tone(meta.status)} className="flex min-w-0 flex-1 flex-col gap-5">
             <span className="flex min-w-0 items-start justify-between gap-3">
-                <span dir="auto" className="line-clamp-2 min-w-0 text-base leading-relaxed font-medium wrap-anywhere">
-                    {kpi.name}
+                <span className="grid min-w-0 gap-1">
+                    <span
+                        dir="auto"
+                        className="line-clamp-2 min-w-0 text-base leading-relaxed font-medium wrap-anywhere"
+                    >
+                        {kpi.name}
+                    </span>
+                    {/* Most measures are meant to rise, so the one that is not says so. */}
+                    {kpi.direction === 'lower' && <LowerIsBetter className="font-light" />}
                 </span>
                 <span
                     className={cn(
@@ -81,6 +88,18 @@ export function KpiCard({ kpi, today }: { kpi: Kpi; today: string }) {
                     </span>
                 </span>
             </span>
+        </span>
+    );
+}
+
+/** The mark of a measure that is meant to go down. */
+export function LowerIsBetter({ className }: { className?: string }) {
+    const t = useTranslations('kpis');
+
+    return (
+        <span className={cn('inline-flex items-center gap-1.5 text-xs text-text-muted', className)}>
+            <TrendingDown className="size-3.5 shrink-0" aria-hidden={true} />
+            {t('lowerShort')}
         </span>
     );
 }

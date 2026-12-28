@@ -11,6 +11,10 @@ export function Select<Value, Multiple extends boolean | undefined = false>(
     return <SelectPrimitive.Root data-slot="select" {...props} />;
 }
 
+/** The look of a field that opens a list, shared with ChoiceSelect's searchable one. */
+export const selectTrigger =
+    "flex min-h-9 w-full min-w-0 items-center justify-between gap-2 rounded-control border border-input bg-transparent px-2.5 py-1 text-sm whitespace-nowrap transition-colors outline-none select-none hover:bg-muted/50 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive data-[size=sm]:min-h-7 data-[size=sm]:px-2 data-[size=sm]:text-xs dark:bg-input/30 dark:hover:bg-input/50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4";
+
 export function SelectTrigger({
     className,
     size = 'default',
@@ -21,10 +25,7 @@ export function SelectTrigger({
         <SelectPrimitive.Trigger
             data-slot="select-trigger"
             data-size={size}
-            className={cn(
-                "flex min-h-9 w-full min-w-0 items-center justify-between gap-2 rounded-lg border border-input bg-transparent px-2.5 py-1 text-sm whitespace-nowrap transition-colors outline-none select-none hover:bg-muted/50 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive data-[size=sm]:min-h-7 data-[size=sm]:rounded-md data-[size=sm]:px-2 data-[size=sm]:text-xs dark:bg-input/30 dark:hover:bg-input/50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
-                className,
-            )}
+            className={cn(selectTrigger, className)}
             {...props}
         >
             <span className="flex min-w-0 flex-1 items-center gap-2 truncate">{children}</span>

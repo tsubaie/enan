@@ -11,6 +11,7 @@ import { RecordSection } from '@/components/RecordSection';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/Select';
 import { adminLayout } from '@/layouts/AdminLayout';
 import { cn } from '@/lib/cn';
+import { formatMicros } from '@/lib/format';
 
 import { useSaveSetting, type Save } from './setting-controls';
 import { panel, settingOf, type Setting } from './types';
@@ -204,13 +205,6 @@ const panelCard = 'entity-surface grid gap-4 rounded-2xl border border-border/60
 
 function isSelfHosted(provider: AiProviderId) {
     return provider === 'ollama' || provider === 'openai_compatible';
-}
-
-export function formatMicros(micros: number): string {
-    const dollars = micros / 1_000_000;
-    if (dollars === 0) return '$0.00';
-    if (dollars < 0.01) return `$${dollars.toFixed(4)}`;
-    return `$${dollars.toFixed(2)}`;
 }
 
 // AI-B01..B04: Administration -> AI control plane. Always reachable by admins even while AI is off.
@@ -1428,7 +1422,7 @@ function Spending({
     };
 
     return (
-        <RecordSection title={t('aiBudgetTitle')}>
+        <RecordSection id="budget" title={t('aiBudgetTitle')}>
             <div className={panelCard}>
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                     <div>
@@ -1686,7 +1680,7 @@ function Advanced({ settings, save, disabled }: { settings: Setting[]; save: Sav
                                     type="button"
                                     variant="outline"
                                     size="sm"
-                                    className="h-9 rounded-lg px-3 text-xs"
+                                    className="h-9 px-3 text-xs"
                                     disabled={disabled}
                                     onClick={() => saveDays('ai.voice_retention_days', audioDays, setAudioDaysError)}
                                 >
@@ -1718,7 +1712,7 @@ function Advanced({ settings, save, disabled }: { settings: Setting[]; save: Sav
                                 type="button"
                                 variant="outline"
                                 size="sm"
-                                className="h-9 rounded-lg px-3 text-xs"
+                                className="h-9 px-3 text-xs"
                                 disabled={disabled}
                                 onClick={() =>
                                     saveDays('ai.transcript_retention_days', transcriptDays, setTranscriptDaysError)

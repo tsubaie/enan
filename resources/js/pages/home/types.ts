@@ -5,11 +5,15 @@ import type { Task } from '@/pages/tasks/types';
 export type HomeSummary = {
     overdue: TaskBand;
     today: TaskBand;
+    /** HOME-B19: tasks due today that are already completed. */
+    done_today: number;
     /** HOME-B14: today and the six days after it. */
     week: { date: string; count: number }[];
     waiting: Section<Task>;
     kpis: Section<Kpi>;
     decisions: Section<PendingDecision>;
+    /** HOME-B20: each counter over two weeks, oldest first, ending with now. */
+    trends: Record<'today' | 'overdue' | 'waiting' | 'kpis', number[]>;
 };
 
 export type PendingDecision = {

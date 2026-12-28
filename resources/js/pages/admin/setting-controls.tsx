@@ -1,4 +1,4 @@
-import { RotateCcw } from 'lucide-react';
+import { Check, RotateCcw } from 'lucide-react';
 import { useId, useState, type ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
 
@@ -163,6 +163,120 @@ export function NumberSetting({
                     {zero !== undefined && draft.trim() !== '' && Number(draft) === 0 ? zero : unit}
                 </span>
             </span>
+        </SettingRowFrame>
+    );
+}
+
+/** ADMIN-B80: the page itself shows the strength while the slider moves; letting go saves it. */
+export function GlowSetting({ setting, save }: { setting: Setting; save: Save }) {
+    const t = useTranslations('admin');
+    const hintId = useId();
+    const value = typeof setting.value === 'number' ? setting.value : 100;
+    const [draft, setDraft] = useState(value);
+    const [seen, setSeen] = useState(value);
+    const shown = t('settingsGlowValue', { value: draft / 100 });
+
+    if (seen !== value) {
+        setSeen(value);
+        setDraft(value);
+    }
+
+    const commit = () => {
+        if (draft !== value) {
+            save({ key: setting.key, value: draft });
+        }
+    };
+
+    return (
+        <SettingRowFrame
+            label={t('settingsGlow')}
+            setting={setting}
+            save={save}
+            hint={t('settingsGlowHint')}
+            hintId={hintId}
+        >
+            <span className="flex items-center gap-3">
+                <input
+                    id={hintId + '-input'}
+                    type="range"
+                    min={0}
+                    max={150}
+                    step={10}
+                    value={draft}
+                    aria-describedby={hintId}
+                    aria-valuetext={shown}
+                    className="h-11 w-48 cursor-pointer accent-accent"
+                    onChange={(event) => {
+                        const next = Number(event.target.value);
+
+                        setDraft(next);
+                        document.documentElement.style.setProperty('--glow', String(next / 100));
+                    }}
+                    onPointerUp={commit}
+                    onKeyUp={commit}
+                    onBlur={commit}
+                />
+                <span className="w-12 text-nav text-text-muted tabular-nums">{shown}</span>
+            </span>
+        </SettingRowFrame>
+    );
+}
+
+// As `ACCENTS` in src/support/settings.rs and `[data-accent]` in tokens.css.
+const ACCENTS = ['blue', 'teal', 'green', 'gold', 'rose', 'violet', 'silver'] as const;
+
+/** ADMIN-B80: Modern's highlight; the page takes the colour as it is chosen. */
+export function AccentSetting({ setting, save }: { setting: Setting; save: Save }) {
+    const t = useTranslations('admin');
+    const id = useId();
+    const value = ACCENTS.find((accent) => accent === setting.value) ?? 'blue';
+    const [chosen, setChosen] = useState<(typeof ACCENTS)[number]>(value);
+    const [seen, setSeen] = useState(value);
+
+    if (seen !== value) {
+        setSeen(value);
+        setChosen(value);
+    }
+
+    return (
+        <SettingRowFrame
+            label={t('settingsAccent')}
+            setting={setting}
+            save={save}
+            hint={t('settingsAccentHint')}
+            hintId={id}
+        >
+            <div role="radiogroup" aria-label={t('settingsAccent')} aria-describedby={id} className="flex flex-wrap">
+                {ACCENTS.map((accent) => (
+                    <label
+                        key={accent}
+                        title={t(`accents.${accent}`)}
+                        className="grid size-11 cursor-pointer place-items-center"
+                    >
+                        <input
+                            type="radio"
+                            id={accent === chosen ? id + '-input' : undefined}
+                            name={id}
+                            value={accent}
+                            checked={accent === chosen}
+                            aria-label={t(`accents.${accent}`)}
+                            className="peer sr-only"
+                            onChange={() => {
+                                setChosen(accent);
+                                document.documentElement.dataset.accent = accent;
+                                save({ key: setting.key, value: accent });
+                            }}
+                        />
+                        <span
+                            data-accent={accent}
+                            aria-hidden={true}
+                            className="accent-swatch grid size-7 place-items-center rounded-full text-[#14161a] ring-offset-2 ring-offset-bg transition-shadow peer-checked:ring-2 peer-checked:ring-text peer-focus-visible:ring-3 peer-focus-visible:ring-ring"
+                        >
+                            {accent === chosen && <Check className="size-4" strokeWidth={3} />}
+                        </span>
+                    </label>
+                ))}
+            </div>
         </SettingRowFrame>
     );
 }

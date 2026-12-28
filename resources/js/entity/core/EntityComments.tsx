@@ -404,7 +404,7 @@ function Composer({ submit, people }: Pick<Props, 'submit' | 'people'>) {
                 void post();
             }}
         >
-            <div className="flex min-w-0 items-end gap-1.5 rounded-2xl bg-text/[0.05] py-1.5 ps-3.5 pe-1.5 ring-1 ring-text/10 transition-colors focus-within:bg-text/[0.07] focus-within:ring-text/20">
+            <div className="entity-comments-field flex min-w-0 items-end gap-1.5 rounded-2xl bg-text/[0.05] py-1.5 ps-3.5 pe-1.5 ring-1 ring-text/10 transition-colors focus-within:bg-text/[0.07] focus-within:ring-text/20">
                 {/* The box and the copy of its text behind it, which is what draws a mention as a pill. */}
                 <div className="relative min-w-0 flex-1 text-base leading-6 md:text-sm">
                     {mention.layer}

@@ -31,15 +31,15 @@ describe('periods', () => {
         ]);
     });
 
-    it('KPIS-B05: a long history is cut to its last eight periods', () => {
+    it('KPIS-B05: a long history is drawn from its first period', () => {
         const span = trendSpan('2026-08-10', 'monthly', ['2024-01-15'], []);
 
-        expect(span).toHaveLength(8);
-        expect(span[0]).toEqual({ year: 2026, period: 1 });
+        expect(span).toHaveLength(32);
+        expect(span[0]).toEqual({ year: 2024, period: 1 });
         expect(span.at(-1)).toEqual({ year: 2026, period: 8 });
     });
 
-    it('KPIS-B05: focusing a period past year-end slides a 4-quarter window forward to include it', () => {
+    it('KPIS-B05: focusing a period past year-end reaches it and keeps the ones before', () => {
         const span = trendSpan(
             '2026-12-20',
             'quarterly',
@@ -48,11 +48,8 @@ describe('periods', () => {
             { year: 2027, period: 1 },
         );
 
-        expect(span).toEqual([
-            { year: 2026, period: 2 },
-            { year: 2026, period: 3 },
-            { year: 2026, period: 4 },
-            { year: 2027, period: 1 },
-        ]);
+        expect(span).toHaveLength(5);
+        expect(span[0]).toEqual({ year: 2026, period: 1 });
+        expect(span.at(-1)).toEqual({ year: 2027, period: 1 });
     });
 });

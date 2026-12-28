@@ -1,4 +1,3 @@
-import { Tooltip } from '@base-ui/react/tooltip';
 import { Link, router, usePage, usePoll } from '@inertiajs/react';
 import {
     ArrowRight,
@@ -6,6 +5,7 @@ import {
     PanelLeftOpen,
     Bell,
     ChevronDown,
+    ChevronsUpDown,
     Ellipsis,
     House,
     Landmark,
@@ -14,13 +14,15 @@ import {
     type LucideIcon,
     Mic,
     NotebookPen,
+    Plus,
     Search,
     Settings,
     Target,
     UserCog,
     UsersRound,
+    Sparkles,
 } from 'lucide-react';
-import { createContext, use, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { createContext, Fragment, use, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { IntlProvider, useTranslations } from 'use-intl';
 
@@ -33,12 +35,14 @@ import { LanguageToggle } from '@/components/LanguageToggle';
 import { Logo } from '@/components/Logo';
 import { NotificationList, type Notice } from '@/components/NotificationList';
 import { Skeleton, SkeletonRows } from '@/components/Skeleton';
+import { buttonClass } from '@/components/Button';
 import { cn } from '@/lib/cn';
-import { intlLocale, useCount } from '@/lib/format';
+import { intlLocale, useCount, formatMicros } from '@/lib/format';
 import { useDocumentLanguage } from '@/lib/useDocumentLanguage';
 import { useLanguageChoice } from '@/lib/useLanguageChoice';
 import { useTokenExpired } from '@/lib/useTokenExpired';
-import type { SharedProps } from '@/types/shared';
+import { links } from '@/pages/home/types';
+import type { AiBudget, SharedProps } from '@/types/shared';
 
 import { PageSkeleton, useArriving } from './PageSkeleton';
 import { SearchPaletteProvider, useGlobalSearch } from './search-palette';
@@ -61,6 +65,15 @@ const secondary: Destination[] = [
     { href: '/committees', key: 'committees', icon: Landmark },
     { href: '/people', key: 'people', icon: UsersRound },
 ];
+
+const recordings: Destination = { href: '/voice', key: 'voiceInbox', icon: Mic };
+const [home, tasks, notes, kpis] = primary as [Destination, Destination, Destination, Destination];
+
+// HOME-B15: the wide sidebar's two short groups: the reader's own day, then what the office keeps.
+const groups = [
+    { label: 'navDay', items: [home, tasks, notes, recordings] },
+    { label: 'navOffice', items: [kpis, ...secondary] },
+] as const;
 
 function isPathActive(path: string, href: string) {
     return href === '/' ? path === '/' : path === href || path.startsWith(`${href}/`);
@@ -108,13 +121,24 @@ export function ShellTitle({ children, after }: { children: ReactNode; after?: R
         : null;
 }
 
+// ADMIN-B80: the server draws these into the page's own tag; a change saved in Settings shows at once.
+function useDocumentColours({ palette, accent, glow }: Pick<SharedProps, 'palette' | 'accent' | 'glow'>) {
+    useEffect(() => {
+        document.documentElement.dataset.palette = palette;
+        document.documentElement.dataset.accent = accent;
+        document.documentElement.style.setProperty('--glow', String(glow / 100));
+    }, [palette, accent, glow]);
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
-    const { locale, dir, messages, numerals, user, ai_enabled, semantic_search_enabled } = usePage<SharedProps>().props;
+    const { locale, dir, messages, numerals, palette, accent, glow, user, ai_enabled, semantic_search_enabled } =
+        usePage<SharedProps>().props;
 
     const [title, setTitle] = useState<HTMLElement | null>(null);
     const pagePoll = useRef<PollExtras | null>(null);
 
     useDocumentLanguage(locale, dir);
+    useDocumentColours({ palette, accent, glow });
     useFreshCounts(pagePoll);
 
     return (
@@ -128,12 +152,18 @@ export function AppShell({ children }: { children: ReactNode }) {
                     enabled={user !== null && ai_enabled === true}
                     userKey={user?.id ?? user?.email ?? null}
                 >
-                    <div className="flex h-dvh flex-col overflow-hidden bg-bg lg:flex-row">
+                    <div className="app-shell flex h-dvh flex-col overflow-hidden lg:flex-row">
                         <DesktopNavigation />
-                        <div className="app-canvas flex min-h-0 min-w-0 flex-1 flex-col bg-surface overflow-hidden">
+                        <div className="app-canvas flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
                             <Header title={setTitle} />
                             <main
                                 id="content"
+                                onScroll={(event) =>
+                                    event.currentTarget.toggleAttribute(
+                                        'data-scrolled',
+                                        event.currentTarget.scrollTop > 8,
+                                    )
+                                }
                                 className="min-h-0 min-w-0 flex-1 overflow-y-auto pb-[var(--mobile-nav-clear)] lg:pb-0"
                             >
                                 <PollSlot value={pagePoll}>
@@ -206,34 +236,54 @@ function SessionNotice() {
     return null;
 }
 
+const COLLAPSED_KEY = 'enan.nav.collapsed';
+
+// HOME-B15: this browser remembers the choice. Where storage is blocked, it lasts until a reload.
+function readCollapsed() {
+    try {
+        return localStorage.getItem(COLLAPSED_KEY) === 'true';
+    } catch {
+        return false;
+    }
+}
+
+function rememberCollapsed(collapsed: boolean) {
+    try {
+        localStorage.setItem(COLLAPSED_KEY, String(collapsed));
+    } catch {
+        // The menu still changes; only the memory of it is lost.
+    }
+}
+
+// HOME-B15: a floating panel. Collapsed, it is a rail that keeps each name under its icon.
 function DesktopNavigation() {
     const t = useTranslations('common');
     const { url, props } = usePage<SharedProps>();
     const count = useCount();
     const path = url.split('?')[0] ?? '/';
-    const [collapsed, setCollapsed] = useState(false);
+    const [collapsed, setCollapsed] = useState(readCollapsed);
     const Toggle = collapsed ? PanelLeftOpen : PanelLeftClose;
-    const tasks = props.nav?.tasks ?? 0;
-    const voicePending = props.nav?.voice ?? 0;
-    const destinations: Destination[] = props.ai_enabled
-        ? [...primary, ...secondary, { href: '/voice', key: 'voiceInbox', icon: Mic }]
-        : [...primary, ...secondary];
+    const counts: Partial<Record<Destination['key'], number>> = {
+        tasks: props.nav?.overdue,
+        kpisShort: props.nav?.kpis,
+        voiceInbox: props.nav?.voice,
+    };
     const label = t(collapsed ? 'expandNav' : 'collapseNav');
 
     return (
         <aside
             className={cn(
-                'app-sidebar hidden shrink-0 flex-col gap-5 overflow-x-hidden overflow-y-auto border-e bg-bg p-3 motion-safe:transition-[width] motion-safe:duration-200 motion-safe:ease-out lg:flex',
-                collapsed ? 'w-20' : 'w-56',
+                'app-sidebar my-3 ms-3 hidden shrink-0 flex-col overflow-x-hidden overflow-y-auto rounded-[22px] border motion-safe:transition-[width] motion-safe:duration-200 motion-safe:ease-out lg:flex',
+                collapsed ? 'w-[104px] px-2 py-3' : 'w-60 px-3 pt-3 pb-2.5',
             )}
         >
-            <div className={cn('flex items-center justify-between gap-2', collapsed && 'flex-col')}>
+            <div className={cn('flex shrink-0 items-center justify-between gap-1', collapsed && 'flex-col')}>
                 <Link
                     href="/"
                     aria-label={t('brand')}
-                    className="flex min-h-11 shrink-0 items-center gap-3 px-2 text-2xl font-semibold"
+                    className="flex min-h-11 shrink-0 items-center gap-2 px-2 text-[1.5625rem] ltr:tracking-[-0.04em]"
                 >
-                    <Logo className="size-8 text-accent" />
+                    <Logo className="size-[33px] text-accent" />
                     {!collapsed && t('brand')}
                 </Link>
                 <button
@@ -242,73 +292,166 @@ function DesktopNavigation() {
                     title={label}
                     aria-expanded={!collapsed}
                     aria-controls="desktop-links"
-                    onClick={() => setCollapsed(!collapsed)}
-                    className="grid size-11 shrink-0 place-items-center rounded-xl text-text-muted transition-colors duration-150 hover:bg-surface-raised hover:text-text focus-visible:outline-accent"
+                    onClick={() => {
+                        setCollapsed(!collapsed);
+                        rememberCollapsed(!collapsed);
+                    }}
+                    className="grid size-11 shrink-0 place-items-center rounded-xl text-text-muted transition-colors duration-150 hover:bg-[var(--nav-hover)] hover:text-text"
                 >
-                    <Toggle className="size-5 rtl:rotate-180" aria-hidden />
+                    <Toggle className="size-[19px] rtl:rotate-180" strokeWidth={1.7} aria-hidden />
                 </button>
             </div>
-            <nav id="desktop-links" className="grid grid-cols-1 gap-1.5">
-                {destinations.map(({ href, key, icon: Icon }) => {
-                    const current = isPathActive(path, href);
-                    const name = t(key === 'kpisShort' ? 'kpis' : key);
-                    const badge = key === 'tasks' ? tasks : key === 'voiceInbox' ? voicePending : 0;
-                    const link = (
-                        <Link
-                            key={href}
-                            href={href}
-                            aria-current={current ? 'page' : undefined}
-                            className={cn(
-                                'group/nav relative flex min-h-12 items-center gap-3.5 rounded-xl px-3.5 text-nav font-medium text-text-muted transition-colors duration-150 hover:bg-[var(--nav-hover)] hover:text-text aria-[current=page]:bg-accent/10 aria-[current=page]:font-semibold aria-[current=page]:text-accent rtl:text-base',
-                                collapsed && 'justify-center',
-                            )}
-                        >
-                            <Icon
-                                className="size-[21px] shrink-0 motion-safe:transition-transform motion-safe:duration-150 motion-safe:group-hover/nav:scale-105"
-                                strokeWidth={1.8}
+            <nav id="desktop-links" className="grid grid-cols-1 gap-0.5 pb-3">
+                {groups.map(({ label: group, items }, index) => (
+                    <Fragment key={group}>
+                        {collapsed ? (
+                            <span
                                 aria-hidden
+                                className={cn('mx-4 my-2 border-t', index === 0 && 'border-transparent my-0')}
                             />
-                            <span className={collapsed ? 'sr-only' : 'min-w-0 flex-1 truncate'}>{name}</span>
-                            {badge > 0 && (
-                                <span className={collapsed ? 'absolute -end-1 -top-1 flex' : undefined}>
-                                    <CountCircle
-                                        current={current}
-                                        className={cn(
-                                            !current && 'bg-surface-raised',
-                                            collapsed &&
-                                                'h-4 min-w-4 bg-elevated px-1 text-[10px] leading-4 ring-1 ring-bg',
-                                        )}
-                                    >
-                                        {count(badge)}
-                                    </CountCircle>
-                                </span>
-                            )}
-                        </Link>
-                    );
-                    if (!collapsed) return link;
-
-                    return (
-                        <Tooltip.Root key={href}>
-                            <Tooltip.Trigger render={link} delay={250} />
-                            <Tooltip.Portal>
-                                <Tooltip.Positioner
-                                    side={props.dir === 'rtl' ? 'left' : 'right'}
-                                    sideOffset={10}
-                                    className="z-50"
-                                >
-                                    <Tooltip.Popup
-                                        role="tooltip"
-                                        className="rounded-lg border bg-elevated px-3 py-1.5 text-sm font-medium text-text"
-                                    >
-                                        {name}
-                                    </Tooltip.Popup>
-                                </Tooltip.Positioner>
-                            </Tooltip.Portal>
-                        </Tooltip.Root>
-                    );
-                })}
+                        ) : (
+                            <p
+                                className={cn(
+                                    'px-3 pb-1.5 text-xs text-text-faint rtl:text-meta',
+                                    index ? 'pt-5' : 'pt-4',
+                                )}
+                            >
+                                {t(group)}
+                            </p>
+                        )}
+                        {items
+                            .filter(({ key }) => key !== 'voiceInbox' || props.ai_enabled)
+                            .map((item) => (
+                                <SidebarLink
+                                    key={item.href}
+                                    item={item}
+                                    current={isPathActive(path, item.href)}
+                                    badge={counts[item.key] ?? 0}
+                                    collapsed={collapsed}
+                                    count={count}
+                                />
+                            ))}
+                    </Fragment>
+                ))}
             </nav>
+            {props.nav?.ai_budget && <AiBudgetMeter budget={props.nav.ai_budget} collapsed={collapsed} />}
+            {props.user && (
+                <div
+                    className={cn(
+                        'border-t pt-2.5',
+                        !props.nav?.ai_budget && 'mt-auto',
+                        collapsed && 'mx-2 grid place-items-center',
+                    )}
+                >
+                    <AccountMenu user={props.user} place={collapsed ? 'rail' : 'sidebar'} />
+                </div>
+            )}
         </aside>
+    );
+}
+
+/** AI-B21: what AI has cost this month, against the limit when there is one. It opens where both are set. */
+function AiBudgetMeter({ budget, collapsed }: { budget: AiBudget; collapsed: boolean }) {
+    const t = useTranslations('common');
+    const { used_micros: used, limit_micros: limit } = budget;
+    const share = limit === null ? null : limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 100;
+    const spent = formatMicros(used);
+    const standing = limit === null ? t('aiNoLimit') : t('aiOfLimit', { limit: formatMicros(limit) });
+    const state = budget.limit_reached ? t('aiLimitReached') : budget.approaching_limit ? t('aiNearLimit') : null;
+    const ink = budget.limit_reached ? 'text-danger' : budget.approaching_limit ? 'text-warning' : 'text-text';
+
+    return (
+        <Link
+            href="/admin/ai#budget"
+            aria-label={[t('aiThisMonth'), spent, standing, state].filter(Boolean).join(' · ')}
+            title={collapsed ? `${t('aiThisMonth')} · ${standing}` : undefined}
+            className={cn(
+                'mt-auto mb-2 shrink-0 rounded-xl text-text-muted transition-colors duration-150 hover:bg-[var(--nav-hover)]',
+                collapsed
+                    ? 'grid justify-items-center gap-1 px-2 py-2 text-xs'
+                    : 'grid grid-cols-1 gap-2 px-3 py-2.5 text-xs',
+            )}
+        >
+            <span className={cn('flex items-center gap-2', collapsed && 'flex-col gap-1')}>
+                <Sparkles className={collapsed ? 'size-[19px]' : 'size-4'} strokeWidth={1.7} aria-hidden />
+                {!collapsed && <span className="min-w-0 flex-1 truncate">{t('aiThisMonth')}</span>}
+                <bdi dir="ltr" className={cn('font-medium tabular-nums', ink)}>
+                    {spent}
+                </bdi>
+            </span>
+            {share !== null && (
+                <span className="h-1 w-full overflow-hidden rounded-full bg-text/10" aria-hidden>
+                    <span
+                        className={cn(
+                            'block h-full rounded-full',
+                            budget.limit_reached ? 'bg-danger' : budget.approaching_limit ? 'bg-warning' : 'bg-accent',
+                        )}
+                        style={{ width: `${share}%` }}
+                    />
+                </span>
+            )}
+            {!collapsed && (
+                <span className="flex justify-between gap-2 text-text-faint">
+                    <span>{standing}</span>
+                    {state && <span className={ink}>{state}</span>}
+                </span>
+            )}
+        </Link>
+    );
+}
+
+function SidebarLink({
+    item: { href, key, icon: Icon },
+    current,
+    badge,
+    collapsed,
+    count,
+}: {
+    item: Destination;
+    current: boolean;
+    badge: number;
+    collapsed: boolean;
+    count: (value: number) => string;
+}) {
+    const t = useTranslations('common');
+    const late = key === 'tasks';
+
+    return (
+        <Link
+            href={href}
+            aria-current={current ? 'page' : undefined}
+            className={cn(
+                'relative flex items-center rounded-xl text-text-muted transition-colors duration-150 hover:bg-[var(--nav-hover)] hover:text-text aria-[current=page]:bg-accent/10 aria-[current=page]:text-text',
+                collapsed
+                    ? 'min-h-[60px] flex-col justify-center gap-1 px-1 py-2 text-xs'
+                    : 'min-h-11 gap-3 px-3 text-nav rtl:text-base',
+            )}
+        >
+            <Icon
+                className={cn('shrink-0', collapsed ? 'size-[21px]' : 'size-[19px]', current && 'text-accent')}
+                strokeWidth={1.7}
+                aria-hidden
+            />
+            <span className={cn('truncate', collapsed ? 'max-w-full' : 'min-w-0 flex-1')}>{t(key)}</span>
+            {badge > 0 ? (
+                <span
+                    className={cn(
+                        'text-xs leading-5 font-medium tabular-nums',
+                        late ? 'rounded-md bg-danger/12 px-1.5 text-danger' : 'text-text-faint',
+                        // Beside the icon, growing away from it, so a longer number never covers it.
+                        collapsed && 'absolute start-[calc(50%+13px)] top-1 leading-[18px]',
+                        collapsed && late && 'px-1',
+                    )}
+                >
+                    {/* TASKS-B17: a reader who cannot see the red hears what the number counts. */}
+                    <span aria-hidden={late}>{count(badge)}</span>
+                    {late && <span className="sr-only">{t('lateTasksCount', { count: badge })}</span>}
+                </span>
+            ) : (
+                current &&
+                !collapsed && <span aria-hidden className="nav-dot size-1.5 shrink-0 rounded-full bg-accent" />
+            )}
+        </Link>
     );
 }
 
@@ -500,9 +643,12 @@ function MobileNav() {
 
 function Header({ title }: { title: (slot: HTMLElement | null) => void }) {
     const t = useTranslations('common');
-    const { user } = usePage<SharedProps>().props;
+    const { url, props } = usePage<SharedProps>();
+    const { user } = props;
+    const path = url.split('?')[0] ?? '/';
+
     return (
-        <header className="flex min-h-[calc(3.5rem+env(safe-area-inset-top))] shrink-0 items-center gap-1 border-b bg-surface/50 px-2 pt-[env(safe-area-inset-top)] sm:gap-3 sm:px-5 lg:min-h-15 lg:px-8">
+        <header className="app-header flex min-h-[var(--app-header)] shrink-0 items-center gap-1 px-2 pt-[env(safe-area-inset-top)] sm:gap-3 sm:px-5 lg:px-6 xl:px-10">
             <Link
                 href="/"
                 aria-label={t('home')}
@@ -513,16 +659,45 @@ function Header({ title }: { title: (slot: HTMLElement | null) => void }) {
             <div ref={title} className="flex min-w-0 items-center gap-2 empty:hidden lg:me-5" />
             {user && (
                 <>
-                    <div className="ms-auto flex shrink-0 items-center gap-1 sm:gap-2">
+                    <SearchLauncher />
+                    <div className="flex shrink-0 items-center gap-1 sm:gap-2">
                         <VoiceCaptureLauncher />
-                        <SearchLauncher />
                         <NotificationBell />
-                        <span aria-hidden className="mx-1 h-5 w-px bg-border" />
-                        <AccountMenu user={user} />
+                        <AddTask path={path} />
+                        <div className="lg:hidden">
+                            <AccountMenu user={user} place="bar" />
+                        </div>
                     </div>
                 </>
             )}
         </header>
+    );
+}
+
+// HOME-B16: a task can be added from every page. Home gives it the primary look; elsewhere the page's
+// own create action is the primary one, so this one is quiet, and on a phone only Home has room for
+// it. Tasks already has the same button beside its list.
+function AddTask({ path }: { path: string }) {
+    const label = useTranslations('common')('addTask');
+    const home = path === '/';
+
+    if (isPathActive(path, '/tasks')) {
+        return null;
+    }
+
+    return (
+        <Link
+            href={links.addTask}
+            aria-label={label}
+            className={cn(
+                buttonClass(home ? 'primary' : 'outline'),
+                'h-[42px] px-3 sm:px-4 rtl:text-nav',
+                !home && 'max-lg:hidden',
+            )}
+        >
+            <Plus aria-hidden className="size-[18px]" />
+            <span className="max-sm:hidden">{label}</span>
+        </Link>
     );
 }
 
@@ -552,8 +727,8 @@ function VoiceCaptureLauncher() {
     );
 }
 
-// SEARCH-B11: a compact pill beside the bell (icon + label + shortcut hint on desktop, icon alone on
-// mobile) — never a second text field above the entity list's own search bar.
+// SEARCH-B11: a pill at the bar's start after the title (icon + label + shortcut hint on desktop,
+// icon alone and at the end on mobile) — never a second text field above the entity list's own search bar.
 function SearchLauncher() {
     const t = useTranslations('common');
     const search = useGlobalSearch();
@@ -565,7 +740,7 @@ function SearchLauncher() {
             aria-label={t('search')}
             aria-keyshortcuts="Meta+K Control+K"
             title={t('search')}
-            className="press flex size-11 shrink-0 items-center justify-center gap-2.5 rounded-xl text-sm text-text-muted transition-colors duration-150 outline-none hover:bg-muted hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50 lg:w-60 lg:border lg:border-border lg:bg-surface-raised/40 lg:ps-3.5 lg:pe-2.5 lg:hover:border-accent/30 lg:hover:bg-surface-raised"
+            className="press ms-auto flex size-11 shrink-0 items-center justify-center gap-2.5 rounded-button text-sm text-text-muted transition-colors duration-150 outline-none hover:bg-muted hover:text-text focus-visible:ring-3 focus-visible:ring-ring/50 lg:ms-0 lg:me-auto lg:h-10 lg:w-[min(21rem,28vw)] lg:shrink lg:border lg:border-border lg:bg-surface-raised/40 lg:ps-3.5 lg:pe-2.5 lg:hover:border-accent/30 lg:hover:bg-surface-raised"
             onClick={() => search?.open()}
         >
             <Search aria-hidden={true} className="size-5 shrink-0 lg:size-[17px]" strokeWidth={1.9} />
@@ -670,9 +845,10 @@ const menuItem =
 
 // ACCT-B08, ported from Enan's AccountMenu and AccountPanel: the reader's mark opens their name and
 // email, then Account, Administration for an administrator (ADMIN-B19), and Sign out.
-function AccountMenu({ user }: { user: NonNullable<SharedProps['user']> }) {
+// On a wide screen it stands at the sidebar's foot, with the workspace's name; below 1024 px, in the bar.
+function AccountMenu({ user, place }: { user: NonNullable<SharedProps['user']>; place: 'bar' | 'sidebar' | 'rail' }) {
     const t = useTranslations('common');
-    const { locale } = usePage<SharedProps>().props;
+    const { locale, name: workspace } = usePage<SharedProps>().props;
     const { pending, choose } = useLanguageChoice();
     const [open, setOpen] = useState(false);
 
@@ -680,17 +856,41 @@ function AccountMenu({ user }: { user: NonNullable<SharedProps['user']> }) {
         <Popover open={open} onOpenChange={setOpen}>
             <PopoverTrigger
                 aria-label={`${t('account')}, ${user.name}${user.update_available ? ', ' + t('updateAvailable') : ''}`}
-                className="relative inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2.5 rounded-xl sm:px-2.5 transition-colors duration-150 aria-expanded:bg-muted outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
+                className={cn(
+                    'relative inline-flex min-h-11 min-w-11 shrink-0 items-center gap-2.5 rounded-xl text-start transition-colors duration-150 outline-none hover:bg-[var(--nav-hover)] focus-visible:ring-3 focus-visible:ring-ring/50 aria-expanded:bg-[var(--nav-hover)]',
+                    place === 'sidebar' ? 'w-full p-2' : 'justify-center',
+                    place === 'bar' && 'sm:px-2.5',
+                )}
             >
                 <Avatar name={user.name} size="sm" />
-                <bdi className="hidden max-w-44 truncate text-sm font-medium sm:block rtl:text-nav">{user.name}</bdi>
-                <ChevronDown aria-hidden className="hidden size-4 text-text-muted sm:block" />
+                {place === 'bar' && (
+                    <>
+                        <bdi className="hidden max-w-44 truncate text-sm font-medium sm:block rtl:text-nav">
+                            {user.name}
+                        </bdi>
+                        <ChevronDown aria-hidden className="hidden size-4 text-text-muted sm:block" />
+                    </>
+                )}
+                {place === 'sidebar' && (
+                    <>
+                        <span className="grid min-w-0 flex-1 leading-snug">
+                            <bdi className="truncate text-sm rtl:text-nav">{user.name}</bdi>
+                            <bdi className="truncate text-xs text-text-faint">{workspace}</bdi>
+                        </span>
+                        <ChevronsUpDown aria-hidden className="size-4 shrink-0 text-text-faint" />
+                    </>
+                )}
                 {/* ADMIN-B58: a new release waits for Install now. */}
                 {user.update_available && (
                     <span className="absolute end-0.5 top-0.5 size-2.5 rounded-full bg-accent ring-2 ring-bg" />
                 )}
             </PopoverTrigger>
-            <PopoverContent align="end" surface="elevated" className="header-popover w-72 rounded-2xl border p-2">
+            <PopoverContent
+                side={place === 'bar' ? 'bottom' : 'top'}
+                align={place === 'bar' ? 'end' : 'start'}
+                surface="elevated"
+                className="header-popover w-72 rounded-2xl border p-2"
+            >
                 <div className="flex items-center gap-3 border-b px-3 py-3 text-start">
                     <Avatar name={user.name} size="sm" />
                     <div className="grid min-w-0 gap-0.5">

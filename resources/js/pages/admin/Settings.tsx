@@ -1,6 +1,6 @@
 import { Head, Link } from '@inertiajs/react';
 import { ArrowUpRight } from 'lucide-react';
-import { useMemo } from 'react';
+import { useId, useMemo } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { ChoiceSelect } from '@/components/ChoiceSelect';
@@ -9,7 +9,15 @@ import { RecordSection } from '@/components/RecordSection';
 import { Segmented } from '@/components/Segmented';
 import { adminLayout } from '@/layouts/AdminLayout';
 
-import { NumberSetting, SettingRowFrame, TextSetting, useSaveSetting, type Save } from './setting-controls';
+import {
+    AccentSetting,
+    GlowSetting,
+    NumberSetting,
+    SettingRowFrame,
+    TextSetting,
+    useSaveSetting,
+    type Save,
+} from './setting-controls';
 import { chipLink, settingOf, type Setting } from './types';
 
 type Person = { id: string; full_name: string };
@@ -28,6 +36,7 @@ export default function Settings({ settings, people }: Props) {
                 <p className="text-nav font-normal text-text-muted">{t('settingsDescription')}</p>
                 {refusal}
                 <WorkspaceSection settings={settings} people={people} save={save} />
+                <AppearanceSection settings={settings} save={save} />
                 <RetentionSection settings={settings} save={save} />
                 <p className="mt-8 flex flex-wrap items-center gap-x-2.5 gap-y-2 text-sm text-text-muted">
                     {t('settingsElsewhere')}
@@ -141,6 +150,42 @@ function WorkspaceSection({ settings, people, save }: Section & { people: Person
                         onChange={(value) => save({ key: numerals.key, value: value === 'arabic' })}
                     />
                 </SettingRowFrame>
+            </PropertySheet>
+        </RecordSection>
+    );
+}
+
+/** ADMIN-B80: the dark theme's colours for everyone, and Modern's highlight and glow. */
+function AppearanceSection({ settings, save }: Section) {
+    const t = useTranslations('admin');
+    const hintId = useId();
+    const palette = settingOf(settings, 'workspace.palette');
+    const chosen = palette.value === 'classic' ? 'classic' : 'graphite';
+
+    return (
+        <RecordSection title={t('settingsAppearance')}>
+            <PropertySheet className="@container divide-y divide-border">
+                <SettingRowFrame
+                    label={t('settingsPalette')}
+                    setting={palette}
+                    save={save}
+                    hint={t('settingsPaletteHint')}
+                    hintId={hintId}
+                >
+                    <Segmented
+                        label={t('settingsPalette')}
+                        value={chosen}
+                        options={[
+                            { value: 'graphite', label: t('paletteGraphite') },
+                            { value: 'classic', label: t('paletteClassic') },
+                        ]}
+                        onChange={(value) => save({ key: palette.key, value })}
+                    />
+                </SettingRowFrame>
+                {chosen === 'graphite' && (
+                    <AccentSetting setting={settingOf(settings, 'workspace.accent')} save={save} />
+                )}
+                {chosen === 'graphite' && <GlowSetting setting={settingOf(settings, 'workspace.glow')} save={save} />}
             </PropertySheet>
         </RecordSection>
     );

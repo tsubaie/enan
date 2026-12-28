@@ -6,9 +6,9 @@ import { cn } from '@/lib/cn';
 export type Tone = 'positive' | 'caution' | 'negative' | 'neutral';
 
 const strokes: Record<Tone, string> = {
-    positive: 'stroke-chart-good',
-    caution: 'stroke-chart-warn',
-    negative: 'stroke-chart-bad',
+    positive: 'stroke-chart-good [--arc-light:var(--chart-good)]',
+    caution: 'stroke-chart-warn [--arc-light:var(--chart-warn)]',
+    negative: 'stroke-chart-bad [--arc-light:var(--chart-bad)]',
     neutral: 'stroke-text-muted',
 };
 
@@ -38,7 +38,11 @@ export function MeterArc({ ratio, tone, className }: { ratio: number | null; ton
     const portion = portionOf(ratio);
 
     return (
-        <svg viewBox="0 0 100 100" aria-hidden={true} className={cn('size-full rtl:-scale-x-100', className)}>
+        <svg
+            viewBox="0 0 100 100"
+            aria-hidden={true}
+            className={cn('size-full overflow-visible rtl:-scale-x-100', className)}
+        >
             <path d={arcPath(1)} fill="none" strokeWidth={ARC.width} strokeLinecap="round" className="stroke-border" />
             {portion > 0 && (
                 <path
@@ -58,8 +62,6 @@ type GaugeProps = {
     /** The proportion of the target reached, or null when there is none to draw. */
     achievement: number | null;
     tone: Tone;
-    /** Renders a ghosted dashed track to signal an unconfigured target instead of an empty bar. */
-    dashed?: boolean;
     /** What the arc says, in words. */
     label: string;
     /** The figures under the arc's two feet. */
@@ -83,7 +85,7 @@ function gaugePath(portion: number) {
 }
 
 // KPIS-B03: fill the arc from the reading edge in either direction, matching MeterArc and TrendChart.
-export function Gauge({ achievement, tone, dashed = false, label, start, end, children }: GaugeProps) {
+export function Gauge({ achievement, tone, label, start, end, children }: GaugeProps) {
     const portion = portionOf(achievement);
     const [tipX, tipY] = gaugePoint(portion);
 
@@ -96,26 +98,16 @@ export function Gauge({ achievement, tone, dashed = false, label, start, end, ch
                     viewBox="0 0 224 124"
                     role="img"
                     aria-label={label}
-                    className="block rtl:-scale-x-100"
+                    className="block overflow-visible rtl:-scale-x-100"
                 >
                     <path
                         d={gaugePath(1)}
                         fill="none"
                         strokeWidth={GAUGE.width}
                         strokeLinecap="round"
-                        className={dashed ? 'stroke-text/[0.05]' : 'stroke-text/[0.08]'}
+                        className="stroke-text/[0.08]"
+                        data-track={true}
                     />
-                    {dashed && portion === 0 && (
-                        <path
-                            d={gaugePath(1)}
-                            fill="none"
-                            strokeWidth={2}
-                            strokeLinecap="round"
-                            strokeDasharray="4 6"
-                            data-dashed-track="true"
-                            className="stroke-text/20"
-                        />
-                    )}
                     {portion > 0 && (
                         <>
                             <path

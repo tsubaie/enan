@@ -30,7 +30,7 @@ describe('the list bar', () => {
         expect(narrowed({ ...state, facets: { priority: '', due: '' } })).toBe(false);
 
         renderWithMessages(
-            <EntityToolbar {...bar} state={state} change={noop} clear={noop} create={noop} openFilters={openFilters} />,
+            <EntityToolbar {...bar} state={state} change={noop} create={noop} openFilters={openFilters} />,
         );
 
         fireEvent.click(screen.getByRole('button', { name: 'Filters · 1' }));
@@ -50,7 +50,6 @@ describe('the list bar', () => {
                 covered={false}
                 selection={{ selecting: false, toggle: noop }}
                 change={noop}
-                clear={noop}
                 create={noop}
                 openFilters={noop}
             />,
@@ -79,7 +78,6 @@ describe('the list bar', () => {
                     sorts={[]}
                     covered={false}
                     change={noop}
-                    clear={noop}
                     create={create}
                     openFilters={noop}
                 />
@@ -90,6 +88,36 @@ describe('the list bar', () => {
         expect(buttons).toHaveLength(2);
         for (const button of buttons) fireEvent.click(button);
         expect(create).toHaveBeenCalledTimes(2);
+    });
+
+    it('EP-B58: Clear stands in the search field only while there is something to clear, and keeps the view', () => {
+        const change = vi.fn<() => void>();
+        const noop = () => {};
+        const show = (facets: Record<string, string>) => (
+            <EntityToolbar
+                createLabel="Add task"
+                searchLabel="Search tasks"
+                sorts={[]}
+                covered={false}
+                facets
+                state={{ view: 'today', q: '', sort: '', facets }}
+                change={change}
+                create={noop}
+                openFilters={noop}
+            />
+        );
+
+        renderWithMessages(show({ priority: '' }));
+        expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
+        fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'budget' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+        expect(screen.getByRole<HTMLInputElement>('searchbox').value).toBe('');
+        expect(document.activeElement).toBe(screen.getByRole('searchbox'));
+        cleanup();
+
+        renderWithMessages(show({ priority: 'urgent' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+        expect(change).toHaveBeenLastCalledWith({ q: '', facets: { priority: '' } });
     });
 
     it('EP-B57: a list opened from a record offers the way back to it', () => {
@@ -104,7 +132,6 @@ describe('the list bar', () => {
                 sorts={[]}
                 covered={false}
                 change={noop}
-                clear={noop}
                 create={noop}
                 openFilters={noop}
                 back={{ label: 'Audit Committee', go }}
@@ -120,7 +147,9 @@ describe('the list bar', () => {
         vi.useFakeTimers();
         const search = vi.fn<(query: string) => void>();
 
-        renderWithMessages(<EntitySearch query="" label="Search tasks" search={search} />);
+        renderWithMessages(
+            <EntitySearch query="" label="Search tasks" search={search} clear={() => {}} narrowed={false} />,
+        );
 
         const field = screen.getByRole('searchbox', { name: 'Search tasks' });
 

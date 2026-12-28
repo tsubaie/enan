@@ -80,16 +80,18 @@ export function useArriving(): PageShape | null {
 export function PageSkeleton({ shape, label }: { shape: PageShape; label: string }) {
     if (shape === 'home') {
         return (
-            <Skeleton label={label} className="mx-auto max-w-[1280px] px-4 pt-8 pb-10 sm:px-6 lg:px-10">
+            <Skeleton label={label} className="mx-auto max-w-[92rem] px-4 pt-5 pb-10 sm:px-6 sm:pt-7 xl:px-10">
                 <Bar className="h-4 w-40" />
-                <Bar className="mt-3 h-7 w-[32rem] max-w-full" />
-                <Tile className="mt-6 h-32 sm:h-18" />
-                <div className="mt-6 grid gap-8 lg:grid-cols-[1.55fr_1fr]">
-                    <div>
-                        <Bar className="h-6 w-28" />
-                        <Tile className="mt-4 h-56" />
-                    </div>
-                    <Tile className="h-48" />
+                <Bar className="mt-4 h-10 w-[28rem] max-w-full" />
+                <Bar className="mt-3 h-4 w-80 max-w-full" />
+                <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
+                    {Array.from({ length: 4 }, (_, tile) => (
+                        <Tile key={tile} className="h-28" />
+                    ))}
+                </div>
+                <div className="mt-4 grid gap-4 lg:grid-cols-[1.55fr_1fr]">
+                    <Tile className="h-96" />
+                    <Tile className="h-96" />
                 </div>
             </Skeleton>
         );

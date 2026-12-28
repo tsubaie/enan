@@ -74,7 +74,7 @@ Invariants:
 | TASKS-B11 | **Trash.** Delete is a soft delete under one operation id. The trash view lists deleted top-level tasks. Restore is by operation id. Selected tasks can be trashed together under one operation, which one Undo restores; a bulk delete does not name revisions, because it loses nothing a reader wrote. | 3, 5 |
 | TASKS-B12 | **Concurrency.** Every save and action carries `revision`. A stale one is refused and the reader is offered "Reload and reapply". | 3 |
 | TASKS-B16 | **Counts** for every view ship with every list response, with the facets and search applied. | 2 |
-| TASKS-B17 | **Sidebar count.** The Tasks entry in the sidebar shows the number of open top-level tasks; hidden at zero. | 6a |
+| TASKS-B17 | **Sidebar count.** The Tasks entry in the sidebar shows, in red, the number of overdue top-level tasks the reader can see, read aloud as late; hidden at zero. | 6a |
 | TASKS-B18 | **Default view.** A list opened without a view shows `today` when it has rows, otherwise `next`. The response names the view it chose. | 2 |
 | TASKS-B19 | **Clearing the due date.** A set due date shows a × labelled "Clear date" that saves no date and returns focus to the field. | 3 |
 | TASKS-B20 | **Comments.** Any signed-in member comments on a task that is not in the trash: `POST /comments { entity_type: "task", entity_id, body }` (the shared routes, EP-B53), plain text, required, at most 1,000 characters, trimmed. The record lists its comments newest first with each author's name, and says whether the member may comment (`can_comment`, from the policy) (EP-B53). A comment on a trashed task is refused. Comments are not audited: they are content, shown on the record itself. | 10 |

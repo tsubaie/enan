@@ -22,6 +22,7 @@
     --color-info: var(--accent);
     --color-chart-good: var(--chart-good);
     --color-chart-warn: var(--chart-warn);
+    --color-chart-target: var(--chart-target);
     --color-chart-bad: var(--chart-bad);
     --color-status-good: var(--status-good);
     --color-status-warn: var(--status-warn);
@@ -48,6 +49,9 @@
     --color-scrim: var(--scrim);
     --radius-lg: 0.625rem;
     --radius-xl: 0.875rem;
+    --radius-button: var(--button-radius);
+    --radius-control: var(--control-radius);
+    --radius-area: var(--area-radius);
     --font-sans: 'Inter', var(--font-arabic-custom,) var(--font-arabic), sans-serif;
     /* ADR 0030: the named steps the restyle added between Tailwind's own, so a size is a decision
      made once here rather than a number written into a component. `meta` is a property label,
@@ -66,6 +70,11 @@
     --font-display: var(--display-stack);
 }
 :root {
+    /* The one place that says how round a control is: `rounded-button` for a button and what stands in
+       a row with it, `rounded-control` for a field or picker, `rounded-area` for a field that grows. */
+    --button-radius: 0.875rem;
+    --control-radius: 0.625rem;
+    --area-radius: 0.625rem;
     /* ADR 0030, the paper theme: a cool grey paper ground, a near-white sheet for surfaces, near-black
      ink, and moss as the marker -- the sage of the night theme taken down until it clears 4.5:1
      on the sheet, so the two themes share one marker hue at two depths. */
@@ -100,6 +109,17 @@
     --scrim: #1b1e1c99;
     --elevated: #fcfbf8;
     --canvas: var(--surface);
+    --glass: var(--surface);
+    --glass-edge: var(--border);
+    --glass-rim: var(--border);
+    --glass-shadow: none;
+    /* The marks of Home's counters. */
+    --tone-today: #815e26;
+    --tone-waiting: #695090;
+    --tone-kpis: var(--status-warn-ink);
+    /* The two ends of Home's workload curve and progress ring. */
+    --curve-from: var(--accent);
+    --curve-to: var(--accent);
     /* A row in a navigation menu: the wash under the pointer and under the current entry. */
     --nav-hover: rgb(0 0 0 / 0.045);
     --nav-selected: rgb(0 0 0 / 0.08);
@@ -107,6 +127,8 @@
      carry a word on the sheet as well as a mark. */
     --chart-good: #14815e;
     --chart-warn: #ea9c2e;
+    /* The target line crosses every status color, so it is the text's own: white in the dark, ink in the light. */
+    --chart-target: var(--text);
     --chart-bad: #d2322e;
     --status-good: #157a3c;
     --status-warn: #b46100;
@@ -153,9 +175,230 @@
     }
 }
 .dark {
-    --sidebar: #0c1015;
+    /* Modern's controls are pills: half a touch target and a little more, so one line of any height is
+       round. A field that grows keeps softer corners. */
+    --button-radius: 1.5rem;
+    --control-radius: 1.5rem;
+    --area-radius: 1.25rem;
+    /* Graphite: a neutral grey ground lit from the top end corner by a blue glow, panels of dark
+       glass over it, and one light blue as the marker. */
     --font-weight-light: 400;
 
+    --bg: #191b1f;
+    --surface: #212329;
+    --raised: rgb(224 234 255 / 0.07);
+    --border: rgb(224 234 255 / 0.11);
+    --text: #f4f6fb;
+    --muted-text: #b4bbc8;
+    --faint-text: #9ba4b3;
+    --accent: #a8cbff;
+    --accent-soft: rgb(141 186 255 / 0.12);
+    --on-accent: #101832;
+    --primary: #f4f6fb;
+    --primary-hover: #ffffff;
+    --primary-active: #d8dde8;
+    --on-primary: #191b1f;
+    --success: #65c59b;
+    --success-soft: rgb(101 197 155 / 0.13);
+    --warning: #e8b866;
+    --warning-soft: rgb(232 184 102 / 0.13);
+    --danger: #ffaca4;
+    --danger-soft: rgb(255 155 146 / 0.12);
+    --voice-rec: #8b9cff;
+    --voice-rec-hi: #91caff;
+    --voice-rec-crest: #b4d9ff;
+    --voice-rec-deep: #2b3566;
+    --voice-rec-glow: rgb(108 146 254 / 0.22);
+    --status-good: var(--success);
+    --status-warn: #ffb020;
+    --status-bad: var(--danger);
+    --status-good-ink: var(--success);
+    --status-warn-ink: var(--status-warn);
+    --status-bad-ink: var(--danger);
+    --shadow-panel: 0 12px 36px -18px rgb(0 0 0 / 0.6);
+    --shadow-slideover: 0 0 1px rgb(255 255 255 / 0.12), 0 0 60px -10px rgb(0 0 0 / 0.75);
+    --scrim: rgb(9 11 17 / 0.65);
+    --elevated: #2a2d35;
+    --sky-near: rgb(32 54 96);
+    --sky-corner: rgb(25 27 52);
+    --sky-wide: rgb(29 30 34);
+    --sky-phone: rgb(63 85 143);
+    /* The main button: its body, its edge, and the light that rises in each. */
+    --lamp-body: #2b3453;
+    --lamp-light: #86a4ff;
+    /* ADMIN-B80: `--glow` is the workspace's own strength, 1 until an administrator changes it.
+       Each light is solid and fades to black, and whatever paints the canvas adds them with
+       `background-blend-mode: screen`: a graphics card rounds a faint see-through gradient into rings.
+       Fixed to the window, so a sticky bar painted with it continues the ground behind it. */
+    --canvas:
+        radial-gradient(
+                ellipse 34% 48% at 78% 5%,
+                rgb(from var(--sky-near) calc(r * var(--glow, 1)) calc(g * var(--glow, 1)) calc(b * var(--glow, 1))),
+                #000 75%
+            )
+            fixed,
+        radial-gradient(
+                ellipse 40% 66% at 97% 0%,
+                rgb(from var(--sky-corner) calc(r * var(--glow, 1)) calc(g * var(--glow, 1)) calc(b * var(--glow, 1))),
+                #000 77%
+            )
+            fixed,
+        radial-gradient(
+                ellipse 70% 65% at 25% 11%,
+                rgb(from var(--sky-wide) calc(r * var(--glow, 1)) calc(g * var(--glow, 1)) calc(b * var(--glow, 1))),
+                #000 89%
+            )
+            fixed,
+        var(--bg);
+    /* Panels are a thin, even veil of white under a lit top edge, so the ground's light runs on through
+       them. Even, because a sheen that fades is drawn in bands; thin, because a dark, dense glass both
+       hides the light and flattens it into bands. */
+    /* Every pane but Home's is a thin layer of this: white with a hint of the workspace's highlight (ADMIN-B80).
+       The share of the highlight is the one place to make all the glass more or less coloured. */
+    --glass-ink: color-mix(in srgb, var(--lamp-light) 58%, #fff);
+    --glass: color-mix(in srgb, var(--glass-ink) 3.6%, transparent);
+    --glass-edge: #e0eaff12;
+    --glass-rim: #e3efff26;
+    --glass-shadow: inset 0 1px #ffffff08;
+    --tone-today: #91caff;
+    --tone-waiting: #abb1ff;
+    --tone-kpis: #8ed6ff;
+    --curve-from: #5672c4;
+    --curve-to: var(--accent);
+    /* The floating navigation, its current entry and dot, Home's counters, and an open record's edge. */
+    --panel: color-mix(in srgb, var(--glass-ink) 3.2%, transparent);
+    --panel-rim: #e3efff2e;
+    --current-from: #353d59;
+    --current-to: #262d35;
+    --dot: #cfe3ff;
+    --dot-glow: #91bdff;
+    /* Home's counters and panels are neutral glass; the hint of the highlight is for the lists and the navigation. */
+    --count: #ffffff12;
+    --tile: #ffffff08;
+    /* A record's card: thinner than a counter, held by a clearer edge. Any thinner and it reads as black. */
+    --card: color-mix(in srgb, var(--glass-ink) 5.6%, transparent);
+    --card-edge: color-mix(in srgb, var(--glass-ink) 13%, transparent);
+    --count-active: #363c49;
+    --sheet-edge: #30343d;
+    --nav-hover: rgb(219 228 255 / 0.06);
+    --nav-selected: color-mix(in oklab, var(--accent) 15%, transparent);
+    color-scheme: dark;
+}
+/* Arabic mirrors the ground: the glow stays at the end corner, away from the navigation. */
+.dark[dir='rtl'] {
+    --canvas:
+        radial-gradient(
+                ellipse 34% 48% at 22% 5%,
+                rgb(from var(--sky-near) calc(r * var(--glow, 1)) calc(g * var(--glow, 1)) calc(b * var(--glow, 1))),
+                #000 75%
+            )
+            fixed,
+        radial-gradient(
+                ellipse 40% 66% at 3% 0%,
+                rgb(from var(--sky-corner) calc(r * var(--glow, 1)) calc(g * var(--glow, 1)) calc(b * var(--glow, 1))),
+                #000 77%
+            )
+            fixed,
+        radial-gradient(
+                ellipse 70% 65% at 75% 11%,
+                rgb(from var(--sky-wide) calc(r * var(--glow, 1)) calc(g * var(--glow, 1)) calc(b * var(--glow, 1))),
+                #000 89%
+            )
+            fixed,
+        var(--bg);
+}
+@media (max-width: 640px) {
+    .dark {
+        --canvas:
+            radial-gradient(
+                    ellipse 65% 42% at 100% 5%,
+                    rgb(
+                        from var(--sky-phone) calc(r * var(--glow, 1)) calc(g * var(--glow, 1)) calc(b * var(--glow, 1))
+                    ),
+                    #000
+                )
+                fixed,
+            var(--bg);
+    }
+    .dark[dir='rtl'] {
+        --canvas:
+            radial-gradient(
+                    ellipse 65% 42% at 0% 5%,
+                    rgb(
+                        from var(--sky-phone) calc(r * var(--glow, 1)) calc(g * var(--glow, 1)) calc(b * var(--glow, 1))
+                    ),
+                    #000
+                )
+                fixed,
+            var(--bg);
+    }
+}
+/* ADMIN-B80: the highlight colours an administrator can choose for Modern, each a hue and how much of
+   it. Blue is the design's own and is written out above; red is not offered, because it says overdue. */
+[data-accent='blue'] {
+    --hue: 262;
+    --tint: 1;
+}
+[data-accent='teal'] {
+    --hue: 200;
+    --tint: 0.85;
+}
+[data-accent='green'] {
+    --hue: 158;
+    --tint: 0.9;
+}
+[data-accent='gold'] {
+    --hue: 84;
+    --tint: 1;
+}
+[data-accent='rose'] {
+    --hue: 338;
+    --tint: 1;
+}
+[data-accent='violet'] {
+    --hue: 303;
+    --tint: 1.1;
+}
+[data-accent='silver'] {
+    --hue: 262;
+    --tint: 0.12;
+}
+/* Any other choice keeps each blue's lightness, so contrast holds, and turns its hue. */
+.dark[data-accent]:not([data-accent='blue'], [data-palette='classic']) {
+    --accent: oklch(0.84 calc(0.09 * var(--tint)) var(--hue));
+    --accent-soft: oklch(0.78 calc(0.11 * var(--tint)) var(--hue) / 0.12);
+    --on-accent: oklch(0.22 calc(0.04 * var(--tint)) var(--hue));
+    --voice-rec: oklch(0.72 calc(0.13 * var(--tint)) var(--hue));
+    --voice-rec-hi: oklch(0.82 calc(0.1 * var(--tint)) var(--hue));
+    --voice-rec-crest: oklch(0.87 calc(0.07 * var(--tint)) var(--hue));
+    --voice-rec-deep: oklch(0.34 calc(0.07 * var(--tint)) var(--hue));
+    --voice-rec-glow: oklch(0.68 calc(0.14 * var(--tint)) var(--hue) / 0.22);
+    --sky-near: oklch(0.335 calc(0.07 * var(--tint)) var(--hue));
+    --sky-corner: oklch(0.235 calc(0.045 * var(--tint)) var(--hue));
+    --sky-wide: oklch(0.236 calc(0.008 * var(--tint)) var(--hue));
+    --sky-phone: oklch(0.455 calc(0.085 * var(--tint)) var(--hue));
+    --tone-today: oklch(0.82 calc(0.1 * var(--tint)) var(--hue));
+    --tone-waiting: oklch(0.79 calc(0.1 * var(--tint)) calc(var(--hue) + 28));
+    --tone-kpis: oklch(0.84 calc(0.09 * var(--tint)) calc(var(--hue) - 28));
+    --curve-from: oklch(0.57 calc(0.12 * var(--tint)) var(--hue));
+    --curve-to: var(--accent);
+    --current-from: oklch(0.365 calc(0.045 * var(--tint)) var(--hue));
+    --current-to: oklch(0.29 calc(0.016 * var(--tint)) var(--hue));
+    --dot: oklch(0.91 calc(0.045 * var(--tint)) var(--hue));
+    --dot-glow: oklch(0.79 calc(0.11 * var(--tint)) var(--hue));
+    --count-active: oklch(0.355 calc(0.02 * var(--tint)) var(--hue));
+    --lamp-body: oklch(0.33 calc(0.055 * var(--tint)) var(--hue));
+    --lamp-light: oklch(0.73 calc(0.13 * var(--tint)) var(--hue));
+}
+.accent-swatch {
+    background: oklch(0.8 calc(0.115 * var(--tint)) var(--hue));
+}
+/* ADMIN-B80: the other dark palette an administrator can choose: near-black blue, flat panels, a gold
+   marker and no glow. It changes colours alone, so it only sets the names Graphite sets above. */
+.dark[data-palette='classic'] {
+    --button-radius: 0.875rem;
+    --control-radius: 0.625rem;
+    --area-radius: 0.625rem;
     --bg: #101419;
     --surface: #191f26;
     --raised: rgb(195 212 228 / 0.09);
@@ -167,13 +410,8 @@
     --accent-soft: rgb(226 183 92 / 0.12);
     --on-accent: #221c10;
     --primary: #f1f3f5;
-    --primary-hover: #ffffff;
     --primary-active: #d7dce2;
     --on-primary: #101419;
-    --success: #65c59b;
-    --success-soft: rgb(101 197 155 / 0.13);
-    --warning: #e8b866;
-    --warning-soft: rgb(232 184 102 / 0.13);
     --danger: #f28b82;
     --danger-soft: rgb(242 139 130 / 0.12);
     --voice-rec: #d4a13e;
@@ -181,20 +419,28 @@
     --voice-rec-crest: #f2cf7e;
     --voice-rec-deep: #5e3d0d;
     --voice-rec-glow: rgb(226 183 92 / 0.18);
-    --status-good: var(--success);
-    --status-warn: #ffb020;
-    --status-bad: var(--danger);
-    --status-good-ink: var(--success);
-    --status-warn-ink: var(--status-warn);
-    --status-bad-ink: var(--danger);
-    --shadow-panel: 0 12px 36px -18px rgb(0 0 0 / 0.6);
-    --shadow-slideover: 0 0 1px rgb(255 255 255 / 0.12), 0 0 60px -10px rgb(0 0 0 / 0.75);
     --scrim: rgb(4 10 19 / 0.65);
     --elevated: #222a33;
     --canvas: var(--bg);
+    --glass: var(--surface);
+    --glass-edge: var(--border);
+    --glass-rim: var(--border);
+    --glass-shadow: none;
+    --curve-from: var(--accent);
+    --curve-to: var(--accent);
+    --tone-today: #efd197;
+    --tone-waiting: #c0ace8;
+    --tone-kpis: var(--status-warn-ink);
+    --panel: #0c1015;
+    --panel-rim: var(--border);
+    --current-from: var(--nav-selected);
+    --current-to: var(--nav-selected);
+    --dot: var(--accent);
+    --dot-glow: var(--accent);
+    --count: var(--surface);
+    --count-active: var(--elevated);
+    --sheet-edge: #2b323b;
     --nav-hover: rgb(192 214 240 / 0.08);
-    --nav-selected: color-mix(in oklab, var(--accent) 15%, transparent);
-    color-scheme: dark;
 }
 /* The capsule under the chosen one of a few side-by-side choices (useGlide): it sits behind the
    choices, is sized and placed by script, and slides to the next choice with a spring-like settle. */
@@ -217,7 +463,7 @@
     }
 }
 .entity-toolbar [data-slot='select-trigger'] {
-    border-radius: var(--radius-xl);
+    border-radius: var(--button-radius);
 }
 /* The list's controls and every menu's choices are Light, the weight of the views menu beside them,
    so the page's titles and the record names carry the weight: the search field (its placeholder
@@ -315,13 +561,11 @@
 .entity-row:not(.press-tile):has(> .entity-card-open:not(:disabled, [aria-disabled='true']):active)::before {
     opacity: 0.08;
 }
-/* A card answers the pointer: it rises a pixel, its edge brightens and a soft shadow settles under
-   it. Under 2 px and the micro duration, so it reads as feedback rather than motion; only translate,
-   colour and shadow move, never layout, and leaving reverses it the same way. The scale is the
-   tile's release. Off under reduced motion. */
+/* A card answers the pointer where it stands: its edge brightens and a soft shadow settles under it.
+   Only colour and shadow change, and leaving reverses it the same way. The scale is the tile's
+   release. */
 .entity-card {
     transition:
-        translate var(--duration-micro) var(--ease-rise),
         border-color var(--duration-micro) ease-out,
         background-color var(--duration-micro) var(--ease-rise),
         box-shadow var(--duration-micro) ease-out,
@@ -329,7 +573,6 @@
 }
 @media (hover: hover) {
     .entity-card:hover {
-        translate: 0 -1px;
         box-shadow: 0 8px 22px -14px rgb(0 0 0 / 0.55);
     }
 }
@@ -349,14 +592,14 @@
     .entity-card {
         transition: none;
     }
-    .entity-card:hover {
-        translate: none;
-    }
 }
-.dark .app-canvas {
+.app-shell {
+    background: var(--canvas);
+    background-blend-mode: screen;
+}
+.app-canvas {
     position: relative;
     isolation: isolate;
-    background: var(--canvas);
 }
 
 [data-slot='popover-content'][data-surface='elevated'],
@@ -366,8 +609,34 @@
     backdrop-filter: none;
 }
 .dark .entity-toolbar {
-    background: var(--canvas);
+    background: none;
     border-bottom-color: transparent;
+}
+/* On a scaled display the outermost pixel of a blended background is drawn dark, so it is drawn
+   larger and cut back; it reaches above the bar, where a row could show through a part pixel. */
+.dark .entity-toolbar::before {
+    content: '';
+    position: absolute;
+    inset: -4px -1px -2px;
+    z-index: -1;
+    pointer-events: none;
+    background: var(--canvas);
+    background-blend-mode: screen;
+    clip-path: inset(1px);
+}
+/* iOS ignores a fixed background, which would draw the whole glow again inside the bar. */
+@supports (-webkit-touch-callout: none) {
+    .dark .entity-toolbar::before {
+        content: none;
+    }
+    .dark .entity-toolbar {
+        background: color-mix(in srgb, var(--bg) 72%, transparent);
+        backdrop-filter: blur(20px);
+    }
+}
+.dark .auth-page {
+    background: var(--canvas);
+    background-blend-mode: screen;
 }
 :has(> [data-slot='dialog-content'][data-sheet]) > [data-slot='dialog-overlay'] {
     background: color-mix(in oklch, var(--color-scrim), transparent 65%);
@@ -470,7 +739,7 @@ main:has(.home-page)::-webkit-scrollbar {
         0 40px 100px -24px rgb(0 0 0 / 0.75);
 }
 /* The last lines dissolve only while there is more below them. */
-.note-window-body[data-more] {
+:is(.note-window-body, .home-scroll)[data-more] {
     mask-image: linear-gradient(to bottom, black calc(100% - 3.5rem), transparent);
 }
 /* A note's content as the server renders it (support::markdown). The elements arrive bare, so the
@@ -585,6 +854,28 @@ mark.mention-typed button:hover {
     font-weight: 600;
     line-height: 1.35;
 }
+/* In the record the note is set at the size of the facts above it, and its headings stay under the
+   record's own title; expanded, it is a page for reading and keeps the larger scale. A touch screen
+   keeps 16 px, which a field needs there so the page does not zoom, and the text drawn behind the
+   field must match it. */
+.note-inline {
+    line-height: 1.75;
+    @media (min-width: 1024px) and (pointer: fine) {
+        font-size: 0.875rem;
+    }
+    & .markdown {
+        line-height: inherit;
+        & h1 {
+            font-size: 1.2em;
+        }
+        & h2 {
+            font-size: 1.125em;
+        }
+        & h3 {
+            font-size: 1.03em;
+        }
+    }
+}
 .markdown > :first-child {
     margin-block-start: 0;
 }
@@ -686,11 +977,20 @@ mark.mention-typed button:hover {
 /* A reader who has asked the system for less transparency gets the same theme on solid ground. */
 @media (prefers-reduced-transparency: reduce) {
     .dark {
+        --raised: #2c2f37;
+        --border: #3c414c;
+    }
+    .dark,
+    .dark[dir='rtl'] {
+        --canvas: var(--bg);
+        --glass: var(--surface);
+        --count: var(--elevated);
+        --tile: var(--elevated);
+        --card: var(--elevated);
+    }
+    .dark[data-palette='classic'] {
         --raised: #29313b;
         --border: #39434f;
-    }
-    html.dark {
-        background-image: none;
     }
 }
 @layer base {
@@ -837,11 +1137,11 @@ mark.mention-typed button:hover {
 }
 @media (min-width: 1024px) {
     .entity-detail {
-        --panel-slide: 100%;
+        --panel-slide: calc(100% + 0.75rem);
         animation-duration: 260ms;
     }
     [dir='rtl'] .entity-detail {
-        --panel-slide: -100%;
+        --panel-slide: calc(-100% - 0.75rem);
     }
 }
 /* Below 1024 px a record is a sheet risen from the bottom, the way iOS presents one: the page
@@ -865,8 +1165,8 @@ mark.mention-typed button:hover {
     /* The desktop record's backdrop, value for value (EP-B23): it blurs and dims the page, so the
      sheet's glass reads as the same material it is beside the list on a desktop. */
     .entity-backdrop {
-        background: color-mix(in oklch, var(--color-scrim), transparent 65%);
-        backdrop-filter: blur(10px) saturate(120%);
+        background: color-mix(in srgb, var(--color-scrim), transparent 40%);
+        backdrop-filter: blur(14px);
         animation: backdrop-in 220ms ease-out both;
     }
     /* The bar is drawn by the shell, above the page the sheet lives in, so it would float over the
@@ -892,6 +1192,13 @@ mark.mention-typed button:hover {
     }
 }
 
+/* EP-B23: the page's lit button would glow through the blur beside the record, so it goes out while
+   one is open. */
+.dark .entity-page-open :is(.entity-rail, .entity-toolbar) .action-button:not(.destructive-action, .task-complete) {
+    border-color: transparent;
+    background: var(--glass);
+    box-shadow: none;
+}
 /* Shared entity surfaces keep list and detail independently reachable. The page fills the column
    the shell gives it, which is the screen less the header and the bottom bar; measuring either of
    those here would only be a second copy of a number the shell already knows (docs/05). */
@@ -1070,8 +1377,87 @@ mark.mention-typed button:hover {
    rise out of a soft blur — and nothing else on the page moves on arrival. The tiles, the strip
    and the marks are at rest from the first frame, so the one moment that moves is the one that
    matters. `backwards` holds it at its start state until it runs. */
+/* The navigation floats over the ground, which runs on behind it. */
+.app-sidebar {
+    /* Above the page, so the bar's ground never covers the panel's shadow. */
+    position: relative;
+    z-index: 1;
+    scrollbar-width: none;
+    background: var(--bg);
+}
 .dark .app-sidebar {
-    background-color: var(--sidebar);
+    background: var(--panel);
+    border-color: var(--glass-edge);
+    border-top-color: var(--panel-rim);
+    box-shadow:
+        inset 0 1px #ffffff0a,
+        0 4px 12px #05070c33;
+}
+.dark .app-sidebar [aria-current='page'] {
+    background: linear-gradient(100deg, var(--current-from), var(--current-to));
+    box-shadow: inset 0 1px #dbe7ff1c;
+    &:dir(rtl) {
+        background: linear-gradient(-100deg, var(--current-from), var(--current-to));
+    }
+}
+.dark .nav-dot {
+    background: var(--dot);
+    box-shadow:
+        0 0 0 3px color-mix(in srgb, var(--dot-glow) 14%, transparent),
+        0 0 12px 2px var(--dot-glow);
+}
+/* The bar has no ground of its own. Home scrolls under it, and only then does it cover what passes
+   behind, fading out below its edge. It covers with the page's own ground, so no edge shows where
+   the bar meets the navigation. The other pages keep their own sticky toolbar below the bar. */
+:root {
+    --app-header: calc(3.5rem + env(safe-area-inset-top));
+    @media (min-width: 1024px) {
+        --app-header: 4.625rem;
+    }
+}
+.app-header {
+    position: relative;
+    z-index: 20;
+}
+.app-header::before {
+    content: '';
+    position: absolute;
+    inset: 0 -1px -1.625rem;
+    z-index: -1;
+    pointer-events: none;
+    background: var(--canvas);
+    background-blend-mode: screen;
+    mask-image: linear-gradient(#000 60%, transparent);
+    clip-path: inset(0 1px);
+    opacity: 0;
+    transition: opacity var(--duration-micro) var(--ease-rise);
+}
+/* iOS ignores a fixed background: there the bar only blurs, which leaves the ground's colour as it is. */
+@supports (-webkit-touch-callout: none) {
+    .dark .app-header::before {
+        background: none;
+        backdrop-filter: blur(24px);
+    }
+}
+.app-canvas:has(> main[data-scrolled] .home-page) > .app-header::before {
+    opacity: 1;
+}
+main:has(.home-page) {
+    margin-top: calc(-1 * var(--app-header));
+    padding-top: var(--app-header);
+    scroll-padding-top: var(--app-header);
+}
+@media (prefers-reduced-transparency: reduce) {
+    .dark .app-sidebar {
+        background: var(--surface);
+    }
+    .app-header::before,
+    .dark .app-header::before {
+        background: var(--bg);
+        backdrop-filter: none;
+        mask-image: none;
+        inset: 0;
+    }
 }
 
 .home-page :is(button, a):focus-visible,
@@ -1079,24 +1465,174 @@ mark.mention-typed button:hover {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
 }
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-    .home-dunes {
-        transition:
-            translate 600ms ease-in-out,
-            opacity 600ms ease-in-out;
-    }
-    header:hover > .home-dunes {
-        opacity: 0.28;
-        translate: 8px 0;
-        &:dir(rtl) {
-            translate: -8px 0;
-        }
-    }
-}
 .home-headline {
     animation: home-headline var(--duration-enter) var(--ease-rise) backwards;
 }
 /* A muted 12 px link on Home keeps a hit area of 24 px, 44 px under a coarse pointer (HOME-B14). */
+/* Home's panels and counters: edged and shadowed like every record surface. */
+.home-tile,
+.home-count {
+    background: var(--glass);
+    border-color: var(--glass-edge);
+    border-top-color: var(--glass-rim);
+    box-shadow: var(--glass-shadow);
+}
+.dark .home-count {
+    background: var(--count);
+}
+.dark:not([data-palette='classic']) .home-tile {
+    background: var(--tile);
+}
+.home-count:is(:hover, [aria-pressed='true']) {
+    border-color: var(--tone);
+}
+.dark .home-count:is(:hover, [aria-pressed='true']) {
+    background: var(--count-active);
+}
+/* A counter answers like the main button: light in its own colour rises from below under the pointer,
+   and stays while the counter is the one chosen. At rest it is flat. */
+.dark:not([data-palette='classic']) .home-count {
+    --light: calc(var(--lit) * (0.1 + 0.2 * var(--glow, 1)) * 100%);
+    background: radial-gradient(
+        ellipse calc(60% + 30% * var(--lit)) calc(40% + 60% * var(--lit)) at 50% 115%,
+        color-mix(in srgb, var(--tone) var(--light), var(--count)),
+        var(--count)
+    );
+    &:is(:hover, :focus-visible, [aria-pressed='true']) {
+        --lit: 1;
+        border-color: color-mix(in srgb, var(--tone) 35%, var(--count));
+    }
+    &[aria-pressed='true'] {
+        border-color: color-mix(in srgb, var(--tone) 70%, var(--count));
+    }
+    @media (prefers-reduced-motion: no-preference) {
+        transition:
+            --lit 320ms ease-out,
+            border-color 320ms ease-out,
+            scale var(--duration-micro);
+    }
+}
+/* A line in one of Home's panels answers the pointer too: fainter than a counter, since many stand
+   together. */
+.home-row {
+    transition: background-color var(--duration-micro);
+    &:hover {
+        background-color: var(--nav-hover);
+    }
+}
+.dark:not([data-palette='classic']) .home-row {
+    --light: calc(var(--lit) * (0.07 + 0.12 * var(--glow, 1)) * 100%);
+    --ink: var(--tone, var(--accent));
+    --reach: calc(60% + 70% * var(--lit));
+    background: radial-gradient(
+        ellipse 55% var(--reach) at 50% 120%,
+        color-mix(in srgb, var(--ink) var(--light), transparent),
+        transparent
+    );
+    @media (hover: hover) {
+        &:hover {
+            --lit: 1;
+        }
+    }
+    &:focus-visible {
+        --lit: 1;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+        transition: --lit 260ms ease-out;
+    }
+}
+.dark:not([data-palette='classic']) .home-row {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) calc(var(--lit) * 16%), transparent);
+}
+/* HOME-B15: beside the week, the list takes the week's height and scrolls within it: its panel is out
+   of the flow, so its length has no say in the row. */
+@media (min-width: 1024px) {
+    .home-briefing {
+        position: relative;
+        & > section {
+            position: absolute;
+            inset: 0;
+        }
+    }
+    .home-scroll {
+        overflow: hidden auto;
+        scrollbar-width: thin;
+        scrollbar-color: color-mix(in srgb, var(--color-text) 16%, transparent) transparent;
+    }
+}
+@media (max-width: 1023.98px) {
+    .home-scroll .home-list > li:nth-child(n + 6) {
+        display: none;
+    }
+}
+/* A lit row has an edge of its own, so the hairlines on either side of it step back. */
+.home-list > li {
+    &:is(:hover, :has(:focus-visible)),
+    &:has(+ li:is(:hover, :has(:focus-visible))) {
+        border-color: transparent;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+        transition: border-color 260ms ease-out;
+    }
+}
+/* HOME-B14: a day's bar, to the height of its share of the busiest day. A day without work keeps a
+   sliver. Today is the lit one, with its figure in a bubble; a day that is pointed at joins it. */
+.home-bar {
+    position: relative;
+    width: min(74%, 2.25rem);
+    height: max(2.25rem, calc(var(--share) * 8.5rem));
+    background: color-mix(in srgb, var(--accent) calc(28% + 30% * var(--lit)), transparent);
+    @media (prefers-reduced-motion: no-preference) {
+        transition: --lit 200ms ease-out;
+    }
+}
+/* In Modern the bars are a deep navy, and brighten towards its light. */
+.dark:not([data-palette='classic']) .home-bar {
+    background: color-mix(in srgb, var(--lamp-light) calc(14% + 34% * var(--lit)), var(--lamp-body));
+}
+.home-day.home-day[data-empty] .home-bar {
+    height: 0.625rem;
+    background: color-mix(in srgb, var(--accent) calc(12% + 14% * var(--lit)), transparent);
+}
+.home-day:is(:hover, :focus-visible) .home-bar {
+    --lit: 1;
+}
+html .home-day.home-day[aria-current='date'] .home-bar {
+    background: linear-gradient(var(--curve-to), var(--curve-from));
+}
+.home-day[aria-current='date']:not([data-empty]) .home-bar::after {
+    content: '';
+    position: absolute;
+    inset: 0.5rem 0 auto;
+    width: 0.75rem;
+    height: 0.75rem;
+    margin-inline: auto;
+    border: 2.5px solid #14161a;
+    border-radius: 50%;
+    background: #fff;
+}
+.dark:not([data-palette='classic']) .home-day[aria-current='date'] .home-bar {
+    box-shadow: 0 6px 26px -6px color-mix(in srgb, var(--curve-from) calc(45% * var(--glow, 1)), transparent);
+}
+.home-day:is([aria-current='date'], :hover, :focus-visible) .home-figure {
+    background: var(--color-text);
+    color: var(--color-bg);
+    font-weight: 500;
+    &::after {
+        content: '';
+        position: absolute;
+        inset: auto 0 -3px;
+        width: 0.5rem;
+        height: 0.5rem;
+        margin-inline: auto;
+        border-radius: 1px;
+        background: inherit;
+        rotate: 45deg;
+    }
+}
+.home-day:focus-visible {
+    box-shadow: 0 0 0 2px var(--accent);
+}
 .home-hit {
     position: relative;
 }
@@ -1133,8 +1669,68 @@ mark.mention-typed button:hover {
         animation: home-rise var(--duration-micro) var(--ease-rise);
     }
     .home-bar {
-        transform-origin: bottom;
-        animation: home-grow 280ms var(--ease-rise) backwards;
+        animation: home-grow 500ms var(--ease-rise) calc(250ms + 40ms * var(--order)) backwards;
+    }
+}
+/* KPIS-B07: a KPI's arc gives off a little of its own status colour, as far as the workspace's glow allows.
+   Wide and faint: a strong light close to the arc reads as a blurred edge. */
+.dark:not([data-palette='classic']) .meter-arc {
+    filter: drop-shadow(
+        0 0 9px
+            color-mix(in srgb, var(--arc-light, transparent) calc((0.12 + 0.16 * var(--glow, 1)) * 100%), transparent)
+    );
+}
+/* HOME-B21: finishing the day's work draws the check, sends one ring outwards and throws a few sparks. */
+.home-dial-check {
+    stroke-dasharray: 1;
+}
+.home-dial :is(.home-dial-wave, .home-dial-spark) {
+    opacity: 0;
+    transform-box: view-box;
+    transform-origin: center;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .home-dial circle {
+        transition: stroke-dasharray 600ms var(--ease-rise);
+    }
+    .home-dial[data-celebrating] {
+        & .home-dial-check {
+            animation: home-dial-check 450ms var(--ease-rise) 450ms backwards;
+        }
+        & .home-dial-wave {
+            animation: home-dial-wave 1100ms var(--ease-rise) 450ms;
+        }
+        & .home-dial-spark {
+            animation: home-dial-spark 1200ms var(--ease-rise) 500ms;
+        }
+    }
+}
+@keyframes home-dial-check {
+    from {
+        stroke-dashoffset: 1;
+        opacity: 0;
+    }
+}
+@keyframes home-dial-wave {
+    from {
+        opacity: 0.7;
+    }
+    to {
+        opacity: 0;
+        transform: scale(1.35);
+    }
+}
+@keyframes home-dial-spark {
+    from {
+        opacity: 1;
+        transform: translateY(6px);
+    }
+    50% {
+        opacity: 1;
+    }
+    to {
+        opacity: 0;
+        transform: translateY(-13px);
     }
 }
 @keyframes home-rise {
@@ -1145,7 +1741,7 @@ mark.mention-typed button:hover {
 }
 @keyframes home-grow {
     from {
-        transform: scaleY(0);
+        height: 0.625rem;
     }
 }
 @keyframes home-headline {
@@ -1608,8 +2204,83 @@ mark.mention-typed button:hover {
 .trend-col-enter {
     animation: trend-enter 320ms var(--ease-rise) backwards;
 }
+/* KPIS-B05: the slider under a long trend. Its thumb is as long as the part of the history in view. */
+.trend-scroll {
+    scrollbar-width: none;
+}
+.trend-scroll::-webkit-scrollbar {
+    display: none;
+}
+.trend-slider {
+    height: 1.25rem;
+    appearance: none;
+    background: transparent;
+    cursor: pointer;
+    outline: none;
+    &::-webkit-slider-runnable-track {
+        height: 0.375rem;
+        border-radius: 999px;
+        background: color-mix(in srgb, var(--color-text) 9%, transparent);
+    }
+    &::-moz-range-track {
+        height: 0.375rem;
+        border-radius: 999px;
+        background: color-mix(in srgb, var(--color-text) 9%, transparent);
+    }
+    &::-webkit-slider-thumb {
+        appearance: none;
+        width: var(--share);
+        height: 0.375rem;
+        border-radius: 999px;
+        background: color-mix(in srgb, var(--accent) 60%, transparent);
+    }
+    &::-moz-range-thumb {
+        width: var(--share);
+        height: 0.375rem;
+        border: 0;
+        border-radius: 999px;
+        background: color-mix(in srgb, var(--accent) 60%, transparent);
+    }
+    &:is(:hover, :active)::-webkit-slider-thumb {
+        background: var(--accent);
+    }
+    &:is(:hover, :active)::-moz-range-thumb {
+        background: var(--accent);
+    }
+    &:focus-visible {
+        border-radius: 999px;
+        box-shadow: 0 0 0 2px var(--ring);
+    }
+}
 .trend-chart [data-bar] {
     transition: d 340ms var(--ease-rise);
+}
+/* A period's callout stands on its bar's figure, with a small tip pointing at it. */
+.trend-callout {
+    --callout-edge: color-mix(in srgb, var(--color-text) 18%, transparent);
+    transform: translate(-50%, -100%);
+    background: color-mix(in srgb, var(--color-text) 9%, var(--color-surface));
+    box-shadow:
+        0 0 0 1px var(--callout-edge),
+        0 14px 34px -10px rgb(0 0 0 / 0.5);
+    animation: trend-callout-in 140ms var(--ease-rise);
+}
+.trend-callout-tip {
+    position: absolute;
+    bottom: -4px;
+    width: 9px;
+    height: 9px;
+    margin-left: -4.5px;
+    rotate: 45deg;
+    border-radius: 0 0 2px;
+    background: inherit;
+    box-shadow: 1px 1px 0 var(--callout-edge);
+}
+@keyframes trend-callout-in {
+    from {
+        opacity: 0;
+        translate: 0 4px;
+    }
 }
 @keyframes trend-enter {
     from {
@@ -1626,6 +2297,7 @@ mark.mention-typed button:hover {
     .entity-row-entering,
     .count-tick,
     .save-tick,
+    .trend-callout,
     .trend-col-enter {
         animation: none;
     }
@@ -1638,10 +2310,10 @@ mark.mention-typed button:hover {
 }
 @media (min-width: 1024px) {
     /* EP-B23 (ADR 0031): an open record is the only thing in focus. A backdrop under the sheet blurs
-     and lightly dims the whole window behind it (menu, list, bar), and fades in with the sheet. */
+     and dims the page behind it, and fades in with the sheet. */
     .entity-backdrop {
-        background: color-mix(in oklch, var(--color-scrim), transparent 65%);
-        backdrop-filter: blur(10px) saturate(120%);
+        background: color-mix(in srgb, var(--color-scrim), transparent 40%);
+        backdrop-filter: blur(14px);
         animation: backdrop-in 220ms ease-out both;
     }
     @keyframes backdrop-in {
@@ -1673,7 +2345,7 @@ mark.mention-typed button:hover {
      that. The measure is the panel's own (EP-B07), read against the viewport because the panel is
      fixed to it, and it is logical rather than left or right so RTL needs no second rule. */
     .entity-page-open .entity-toolbar {
-        padding-inline-end: clamp(480px, 46vw, 880px);
+        padding-inline-end: calc(clamp(480px, 46vw, 880px) + 0.75rem);
     }
 }
 
@@ -1690,14 +2362,90 @@ mark.mention-typed button:hover {
     --mobile-nav-bottom: max(var(--mobile-nav-gap), calc(env(safe-area-inset-bottom) - 8px));
     --mobile-nav-clear: calc(var(--mobile-nav-bottom) + var(--mobile-nav-height) + var(--mobile-nav-gap));
 }
+/* The page goes on under the bar and shows through it, blurred. The rim catches the light at two
+   corners, and the current page's slot is a brighter piece of the same glass. */
 .mobile-navigation {
-    background: var(--color-bg);
-    box-shadow: var(--shadow-panel);
+    --bar: rgb(255 255 255 / 0.46);
+    --bar-rim: linear-gradient(165deg, #fff, rgb(0 0 0 / 0.07) 38%, rgb(0 0 0 / 0.05) 66%, #fff);
+    --bar-lit: rgb(0 0 0 / 0.07);
+    border-color: transparent;
+    border-radius: 999px;
+    background: var(--bar);
+    backdrop-filter: blur(14px);
+    box-shadow:
+        inset 0 1px 0 rgb(255 255 255 / 0.6),
+        0 0 0 1px rgb(0 0 0 / 0.04),
+        0 16px 36px -14px rgb(0 0 0 / 0.28);
+}
+.mobile-navigation::before {
+    content: '';
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    padding: 1px;
+    background: var(--bar-rim);
+    mask:
+        linear-gradient(#000 0 0) content-box exclude,
+        linear-gradient(#000 0 0);
+    pointer-events: none;
+}
+.mobile-navigation > :is(a, button) {
+    border-radius: 999px;
+}
+/* Labels over whatever scrolls by need more ink than on a solid ground. */
+.mobile-navigation > :is(a, button):not([aria-current='page']) {
+    color: color-mix(in srgb, var(--text) 82%, var(--text-muted));
+}
+.mobile-navigation > [aria-current='page'] {
+    background: var(--bar-lit);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.5);
 }
 .dark .mobile-navigation {
-    background: var(--surface);
-    border-color: var(--border);
-    box-shadow: var(--shadow-panel);
+    --bar: color-mix(in srgb, color-mix(in srgb, var(--glass-ink) 9%, #1b1c21) 38%, transparent);
+    --bar-rim: linear-gradient(
+        165deg,
+        rgb(255 255 255 / 0.42),
+        rgb(255 255 255 / 0.09) 36%,
+        rgb(255 255 255 / 0.06) 66%,
+        rgb(255 255 255 / 0.26)
+    );
+    --bar-lit: color-mix(in srgb, var(--glass-ink) 15%, transparent);
+    box-shadow:
+        inset 0 1px 0 rgb(255 255 255 / 0.06),
+        0 18px 40px -12px rgb(0 0 0 / 0.65);
+}
+.dark .mobile-navigation > [aria-current='page'] {
+    box-shadow:
+        inset 0 1px 0 rgb(255 255 255 / 0.16),
+        0 0 18px -4px rgb(from var(--accent) r g b / calc(0.35 * var(--glow, 1)));
+}
+/* The classic look keeps its solid bar. */
+.dark[data-palette='classic'] .mobile-navigation {
+    --bar: var(--surface);
+    --bar-rim: var(--border);
+    --bar-lit: var(--nav-selected);
+    backdrop-filter: none;
+}
+@media (prefers-reduced-transparency: reduce) {
+    .mobile-navigation,
+    .dark .mobile-navigation {
+        --bar: var(--surface);
+        backdrop-filter: none;
+    }
+}
+/* A list scrolls in a box of its own, so it is that box that runs to the screen's foot, under the
+   bar, and keeps the room for its last row. */
+@media (max-width: 1023.98px) {
+    main:has([data-entity-list]) {
+        padding-bottom: 0;
+    }
+    [data-entity-list] {
+        padding-bottom: var(--mobile-nav-clear);
+        scroll-padding-bottom: var(--mobile-nav-clear);
+    }
+    main {
+        scroll-padding-bottom: var(--mobile-nav-clear);
+    }
 }
 /* The bar's last slot is a button (the More sheet, ADMIN-B19), not a link. */
 .mobile-navigation > a,
@@ -1988,9 +2736,6 @@ progress::-moz-progress-bar {
     min-height: 2.5rem;
     font-size: var(--text-nav);
 }
-.admin-page :is([data-slot='input'], [data-slot='select-trigger']) {
-    border-radius: var(--radius-lg);
-}
 .admin-page [data-slot='button'][data-size^='icon'] {
     min-width: 2.5rem;
     min-height: 2.5rem;
@@ -2031,8 +2776,10 @@ progress::-moz-progress-bar {
     color: var(--color-text);
 }
 .dark :is(.entity-surface, .entity-rail, .auth-panel) {
-    background: var(--surface);
-    border-color: var(--border);
+    background: var(--glass);
+    border-color: var(--glass-edge);
+    border-top-color: var(--glass-rim);
+    box-shadow: var(--glass-shadow);
 }
 .entity-surface {
     position: relative;
@@ -2048,7 +2795,7 @@ progress::-moz-progress-bar {
 }
 .auth-panel :is([data-slot='input'], button[type='submit']) {
     min-height: 2.75rem;
-    border-radius: 0.625rem;
+    border-radius: var(--control-radius);
 }
 /* Popups render in portals outside the page. Share the briefing surface there too. */
 .search-palette {
@@ -2079,7 +2826,7 @@ progress::-moz-progress-bar {
     background: var(--accent-soft);
     box-shadow: inset 0 0 0 1px var(--accent);
 }
-.search-palette input[type='search']::-webkit-search-cancel-button {
+:is(.search-palette, .entity-toolbar) input[type='search']::-webkit-search-cancel-button {
     display: none;
 }
 .dark .spotlight-hit:is(:hover, :focus-visible, [data-active]) {
@@ -2094,12 +2841,84 @@ progress::-moz-progress-bar {
     --primary-active: color-mix(in srgb, var(--action-color) 10%, var(--surface));
     border-color: color-mix(in srgb, var(--action-color) 35%, transparent);
 }
-.dark .action-button:not(.task-complete, .destructive-action) {
+.dark[data-palette='classic'] .action-button:not(.task-complete, .destructive-action) {
     border-color: color-mix(in srgb, var(--accent) 18%, transparent);
     @media (hover: hover) {
         &:hover:not(:disabled, [aria-disabled='true']) {
             border-color: color-mix(in srgb, var(--accent) 35%, transparent);
         }
+    }
+}
+.dark:not([data-palette='classic']) .action-button {
+    font-weight: 500;
+}
+.dark:not([data-palette='classic']) .action-button {
+    border-radius: 999px;
+}
+.dark:not([data-palette='classic']) .task-fields [data-property-tone] [data-slot='select-value'] {
+    border-radius: 999px;
+}
+.dark:not([data-palette='classic']) .record-box {
+    border-radius: var(--area-radius);
+}
+.dark:not([data-palette='classic']) .entity-comments-field {
+    border-radius: var(--control-radius);
+}
+.dark:not([data-palette='classic']) :is(.entity-detail, [data-slot='dialog-content']) .property-sheet {
+    border-radius: 1.5rem;
+    & > .property {
+        border-radius: 1.25rem;
+    }
+}
+.dark:not([data-palette='classic']) [data-slot='input'].font-display {
+    padding-inline: 1rem;
+}
+/* A card has one opener, so the keyboard's ring goes around the card and not inside it. */
+.entity-card .entity-card-open:focus-visible {
+    outline: none;
+    box-shadow: none;
+}
+.entity-card:has(.entity-card-open:focus-visible) {
+    outline: 2px solid color-mix(in srgb, var(--accent) 75%, transparent);
+    outline-offset: -2px;
+}
+/* The main action is a quiet pill in the accent. Its fine edge catches the light along the top, and
+   brightens with the body as `--lit` goes from 0 to 1 under the pointer. The edge's strength follows
+   the workspace's glow (ADMIN-B80). */
+@property --lit {
+    syntax: '<number>';
+    inherits: false;
+    initial-value: 0;
+}
+.dark:not([data-palette='classic']) .action-button:not(.task-complete, .destructive-action) {
+    --edge: calc(54% + 20% * var(--glow, 1) + 26% * var(--lit));
+    --ground: color-mix(in srgb, var(--accent) calc(9% + 8% * var(--lit)), #1d1f25);
+    background:
+        linear-gradient(var(--ground), var(--ground)) padding-box,
+        linear-gradient(
+                color-mix(in srgb, var(--accent) var(--edge), var(--ground)),
+                color-mix(in srgb, var(--accent) calc(16% + 20% * var(--lit)), var(--ground)) 60%,
+                color-mix(in srgb, var(--accent) calc(24% + 24% * var(--lit)), var(--ground))
+            )
+            border-box;
+    color: color-mix(in srgb, var(--accent) calc(88% - 40% * var(--lit)), #fff);
+    border-color: transparent;
+    box-shadow: 0 6px 20px -8px rgb(from var(--accent) r g b / calc(0.4 * var(--glow, 1) * var(--lit)));
+    @media (hover: hover) {
+        &:hover:not(:disabled, [aria-disabled='true']) {
+            --lit: 1;
+        }
+    }
+    /* The glow takes the place of the usual focus ring, so focus is an outline. */
+    &:focus-visible {
+        --lit: 1;
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+        transition:
+            --lit 280ms ease-out,
+            scale var(--duration-micro);
     }
 }
 .action-button.task-complete {
@@ -2118,29 +2937,14 @@ progress::-moz-progress-bar {
             background-color var(--duration-micro),
             border-color var(--duration-micro),
             color var(--duration-micro),
-            translate var(--duration-micro),
             scale var(--duration-micro);
     }
     .app-button:active:not(:disabled, [aria-disabled='true']) {
         scale: 0.98;
     }
-    @media (hover: hover) and (pointer: fine) {
-        .action-button > .lucide-plus {
-            transition: rotate var(--duration-micro) ease-out;
-        }
-        .action-button:hover:not(:disabled, [aria-disabled='true']) {
-            translate: 0 -1px;
-            & > .lucide-plus {
-                rotate: 90deg;
-            }
-        }
-    }
 }
 
 /* Shared record surfaces and controls. */
-[data-module] .entity-toolbar > button.invisible {
-    display: none;
-}
 .dark :is([data-module], .admin-page) .entity-card {
     transition:
         border-color 180ms ease-out,
@@ -2158,19 +2962,38 @@ progress::-moz-progress-bar {
         transition: none;
     }
 }
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-    .dark :is([data-module], .admin-page) .entity-card {
-        transition-property: border-color, background-color, box-shadow, translate;
-    }
-    .dark :is([data-module], .admin-page) .entity-card:hover {
-        translate: 0 -2px;
+@media (hover: hover) and (pointer: fine) {
+    .dark[data-palette='classic'] :is([data-module], .admin-page) .entity-card:hover {
         background-color: color-mix(in srgb, var(--surface) 60%, var(--elevated));
-        box-shadow: 0 8px 18px -8px rgb(0 0 0 / 0.5);
     }
-    .dark [data-module] .entity-card:has(> .entity-card-open:enabled:active) {
-        translate: none;
-        box-shadow: none;
-        transition-duration: 100ms;
+}
+/* A record's card is lit from below like Home's counters, in the accent: under the pointer, from the
+   keyboard, and while its record is open. */
+.dark:not([data-palette='classic']) :is([data-module], .admin-page) .entity-card {
+    --light: calc(var(--lit) * (0.07 + 0.14 * var(--glow, 1)) * 100%);
+    border-color: var(--card-edge);
+    background: radial-gradient(
+        ellipse calc(35% + 20% * var(--lit)) calc(50% + 80% * var(--lit)) at 50% 125%,
+        color-mix(in srgb, var(--accent) var(--light), var(--card)),
+        var(--card)
+    );
+    &:is(:focus-within, :focus-visible, [data-current]) {
+        --lit: 1;
+    }
+    &:is(:hover, :focus-within, [data-current]) {
+        border-color: color-mix(in srgb, var(--accent) 35%, var(--card));
+        box-shadow: var(--glass-shadow);
+    }
+    @media (hover: hover) {
+        &:hover {
+            --lit: 1;
+        }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+        transition:
+            --lit 320ms ease-out,
+            border-color 320ms ease-out,
+            scale var(--duration-enter) var(--ease-spring);
     }
 }
 .dark [data-module] .entity-rail {
@@ -2214,10 +3037,91 @@ progress::-moz-progress-bar {
     gap: 0.125rem;
 }
 .dark [data-module] .entity-detail {
-    --border: #2b323b;
+    --border: var(--sheet-edge);
     border-color: var(--border);
     background: var(--bg);
     box-shadow: var(--shadow-slideover);
+}
+/* The open record is a pane of the menu's glass, but solid, because a page lies under it. The light
+   falls from behind its title. */
+.dark:not([data-palette='classic']) [data-module] .entity-detail {
+    --pane: color-mix(in srgb, var(--glass-ink) 2%, #191a1e);
+    border-color: var(--glass-edge);
+    border-top-color: var(--panel-rim);
+    background: radial-gradient(
+        ellipse 80% 22rem at 50% -4rem,
+        color-mix(in srgb, var(--accent) calc((0.1 + 0.2 * var(--glow, 1)) * 100%), var(--pane)),
+        var(--pane)
+    );
+}
+/* EP-B52: a record's facts sit on a card of their own, between its title and its content. The
+   hairlines between them step back beside the row that is pointed at. */
+:is(.entity-detail, [data-slot='dialog-content']) .property-sheet {
+    gap: 0.3125rem;
+    border: 1px solid color-mix(in srgb, var(--color-text) 9%, transparent);
+    border-radius: 1.125rem;
+    background: color-mix(in srgb, var(--color-text) 3.5%, transparent);
+    padding: 0.375rem;
+    & > .property {
+        position: relative;
+        border-radius: 0.8125rem;
+    }
+    & > .property + .property::before {
+        content: '';
+        position: absolute;
+        inset: -3px 0.75rem auto;
+        height: 1px;
+        background: color-mix(in srgb, var(--color-text) 7%, transparent);
+        pointer-events: none;
+        transition: opacity var(--duration-micro);
+    }
+    & > .property:is(:hover, :focus-within)::before,
+    & > .property:is(:hover, :focus-within) + .property::before {
+        opacity: 0;
+    }
+}
+/* EP-B25: a row is one shape. The wash under the pointer is the row's, so the control inside draws
+   no second box; the keyboard's ring goes around the row as well. A refused value keeps its mark. */
+:is(.entity-detail, :root)
+    .property-rows
+    .property.property-quiet
+    :is(
+        [data-slot='select-trigger'],
+        [data-slot='popover-trigger'],
+        [data-slot='input'],
+        [data-slot='textarea'],
+        [data-slot='native-select']
+    ):not([aria-invalid='true']),
+:is(.entity-detail, :root)
+    .property-rows
+    .property
+    :is([data-slot='select-trigger'], [data-slot='popover-trigger'], [data-slot='textarea']):not(
+        [aria-invalid='true']
+    ) {
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+    outline: none;
+}
+.property-rows
+    .property:has(
+        :is([data-slot='select-trigger'], [data-slot='popover-trigger'], [data-slot='textarea']):focus-visible:not(
+                [aria-invalid='true']
+            )
+    ),
+.property-rows
+    .property.property-quiet:has(
+        :is([data-slot='input'], [data-slot='native-select']):focus-visible:not([aria-invalid='true'])
+    ) {
+    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+/* A form's text field shows its own box, so its row takes no wash around it. */
+.property-rows .property:not(.property-quiet):has([data-slot='input']):is(:hover, :focus-within) {
+    background: transparent;
+}
+/* The same for a quiet field in a table's row: its box comes with the typing, not the pointer. */
+:is(.entity-detail, :root) .property-quiet:not(.property, :focus-within):hover [data-slot='input'] {
+    border-color: transparent;
 }
 [data-module] .panel-scroll > div:has(.record-hero) {
     padding-top: 0.75rem;
@@ -2264,13 +3168,6 @@ section:has(> .task-checklist) > h3 {
     color: var(--muted-text);
 }
 @media (min-width: 1024px) {
-    [data-module] .entity-detail {
-        inset-block: 0;
-        inset-inline-end: 0;
-        border-block-width: 0;
-        border-inline-end-width: 0;
-        border-radius: 0;
-    }
     .dark [data-module] {
         --list-control: 2.75rem;
         --list-inset: 0.75rem;

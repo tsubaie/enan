@@ -1,6 +1,7 @@
 import { Head, Link, usePage } from '@inertiajs/react';
 import {
     ArrowRight,
+    ArrowUpRight,
     CalendarDays,
     CircleCheck,
     NotebookPen,
@@ -16,8 +17,8 @@ import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { useFormatter, useLocale, useTranslations } from 'use-intl';
 
 import { buttonClass } from '@/components/Button';
+import { Sparkline } from '@/components/Sparkline';
 import { AppShell } from '@/layouts/AppShell';
-import { useVoiceCapture } from '@/layouts/voice-capture';
 import { cn } from '@/lib/cn';
 import { atUtc } from '@/lib/days';
 import { useCount } from '@/lib/format';
@@ -29,10 +30,10 @@ import { links, type HomeSummary } from './home/types';
 type Props = { today: string; home: HomeSummary };
 
 const sections = [
-    { key: 'today', icon: ListChecks, tone: '[--tone:#815e26] dark:[--tone:#efd197]' },
+    { key: 'today', icon: ListChecks, tone: '[--tone:var(--tone-today)]' },
     { key: 'overdue', icon: ClockAlert, tone: '[--tone:var(--danger)]' },
-    { key: 'waiting', icon: UsersRound, tone: '[--tone:#695090] dark:[--tone:#c0ace8]' },
-    { key: 'kpis', icon: Target, tone: '[--tone:var(--status-warn-ink)]' },
+    { key: 'waiting', icon: UsersRound, tone: '[--tone:var(--tone-waiting)]' },
+    { key: 'kpis', icon: Target, tone: '[--tone:var(--tone-kpis)]' },
 ] as const;
 const shortcuts = [
     { href: links.addTask, icon: Plus, label: 'addTask' },
@@ -55,7 +56,6 @@ export default function Home({ today, home: summary }: Props) {
     const shared = usePage<SharedProps>().props;
     const name = shared.user?.name.trim();
     const voicePending = shared.ai_enabled ? (shared.nav?.voice ?? 0) : 0;
-    const voice = useVoiceCapture();
     const [selected, select] = useState<Focus | null>(null);
     const [filtered, setFiltered] = useState(false);
     const focus =
@@ -80,6 +80,7 @@ export default function Home({ today, home: summary }: Props) {
         if (home.waiting.count) highlights.push(t('headline_waiting', { count: home.waiting.count }));
         if (home.decisions.count) highlights.push(t('headline_decisions', { count: home.decisions.count }));
     }
+    const supporting = (['waiting', 'kpis'] as const).filter((key) => focus !== key && home[key].count > 0);
     const quiet = sections.reduce((sum, { key }) => sum + home[key].count, home.decisions.count) <= 1;
     const date = format.dateTime(atUtc(today), {
         timeZone: 'UTC',
@@ -93,60 +94,48 @@ export default function Home({ today, home: summary }: Props) {
     return (
         <>
             <Head title={common('brand')} />
-            <div className="home-page mx-auto max-w-7xl px-4 py-4 sm:px-8 sm:py-6 xl:px-12">
-                <header className="relative isolate grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 overflow-hidden rounded-3xl border bg-surface p-4 sm:px-7 sm:py-5">
-                    <Dunes />
-                    <p className="col-span-2 flex items-center gap-2 text-sm text-text-muted">
-                        <CalendarDays className="size-4 text-accent" aria-hidden />
-                        {date}
-                    </p>
-                    <h1 className="home-headline text-2xl leading-relaxed font-semibold wrap-anywhere sm:text-3xl sm:leading-relaxed">
-                        {name ? t(greeting, { name }) : t('title')}
-                    </h1>
-                    <div className="flex items-center gap-2">
-                        {voice?.enabled && (
-                            <button
-                                type="button"
-                                onClick={() => voice.open()}
-                                aria-label={t('recordVoice')}
-                                className={cn(buttonClass('outline'), 'h-[46px] px-3 sm:px-4 rtl:text-nav')}
+            <div className="home-page mx-auto max-w-[92rem] px-4 pt-5 pb-10 sm:px-6 sm:pt-7 xl:px-10">
+                <header className="flex flex-col gap-4 px-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-8">
+                    <div className="min-w-0">
+                        <p className="flex items-center gap-2.5 text-sm text-text-muted ltr:text-[11px] ltr:font-medium ltr:tracking-[0.14em] ltr:uppercase">
+                            <CalendarDays className="size-4 text-accent" strokeWidth={1.7} aria-hidden />
+                            {date}
+                        </p>
+                        <h1 className="home-headline mt-2.5 mb-1.5 text-[clamp(1.75rem,3vw,3rem)] leading-tight font-[300] wrap-anywhere ltr:tracking-[-0.035em] rtl:leading-snug">
+                            {name ? t(greeting, { name }) : t('title')}
+                        </h1>
+                        <p className="text-sm leading-relaxed text-text-muted sm:text-base rtl:text-[17px]">
+                            {highlights.length ? t('summary', { items: list.format(highlights) }) : t('headline_clear')}
+                        </p>
+                        {voicePending > 0 && (
+                            <Link
+                                href="/voice"
+                                aria-label={`${t('voicePending', { count: voicePending })} · ${t('openVoiceInbox')}`}
+                                className={cn(
+                                    buttonClass(),
+                                    'group mt-4 h-auto min-h-10 max-w-full py-1.5 whitespace-normal pointer-coarse:min-h-11',
+                                )}
                             >
-                                <Mic aria-hidden className="size-[18px] text-accent" />
-                                <span className="hidden sm:inline">{t('recordVoice')}</span>
-                            </button>
+                                <Mic strokeWidth={1.7} aria-hidden />
+                                <span className="min-w-0">{t('voicePending', { count: voicePending })}</span>
+                                <ArrowRight
+                                    className="opacity-70 transition-opacity group-hover:opacity-100 rtl:rotate-180"
+                                    aria-hidden
+                                />
+                            </Link>
                         )}
-                        <Link href={links.addTask} className={cn(buttonClass(), 'h-[46px] px-3 sm:px-5 rtl:text-nav')}>
-                            <Plus aria-hidden className="size-[18px]" />
-                            {t('addTask')}
-                        </Link>
                     </div>
-                    <p className="col-span-2 text-base leading-relaxed text-text-muted rtl:text-[17px]">
-                        {highlights.length ? t('summary', { items: list.format(highlights) }) : t('headline_clear')}
-                    </p>
+                    <Progress
+                        done={summary.done_today}
+                        total={summary.done_today + summary.today.count}
+                        overdue={summary.overdue.count}
+                        today={today}
+                    />
                 </header>
-                {voicePending > 0 && (
-                    <Link
-                        href="/voice"
-                        className="mt-4 flex items-center justify-between gap-3 rounded-2xl border border-accent/25 bg-surface px-4 py-3 text-sm transition-colors hover:border-accent/45 hover:bg-surface-raised/70 sm:px-5"
-                    >
-                        <span className="flex min-w-0 items-center gap-3">
-                            <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-accent/12 text-accent">
-                                <Mic className="size-4" aria-hidden />
-                            </span>
-                            <span className="truncate font-medium text-text">
-                                {t('voicePending', { count: voicePending })}
-                            </span>
-                        </span>
-                        <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-medium text-accent">
-                            <span>{t('openVoiceInbox')}</span>
-                            <ArrowRight className="size-3.5 rtl:rotate-180" aria-hidden />
-                        </span>
-                    </Link>
-                )}
                 <div
                     role="group"
                     aria-label={t('overview')}
-                    className="mt-4 grid grid-cols-2 gap-2 sm:mt-5 sm:grid-cols-4 sm:gap-4"
+                    className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4 xl:gap-[18px]"
                 >
                     {sections.map(({ key, icon: Icon, tone }, index) => {
                         const total = home[key].count;
@@ -163,20 +152,31 @@ export default function Home({ today, home: summary }: Props) {
                                     select(selected === key ? null : key);
                                 }}
                                 className={cn(
-                                    'home-count @container min-w-0 overflow-hidden rounded-2xl border bg-surface px-3 py-3 text-start transition hover:border-[var(--tone)] motion-safe:hover:-translate-y-0.5 motion-safe:active:scale-[0.98] motion-reduce:transition-none aria-pressed:border-[var(--tone)] aria-pressed:ring-1 aria-pressed:ring-[var(--tone)] aria-pressed:ring-inset sm:px-4 sm:py-5 xl:px-5',
+                                    'home-count min-w-0 rounded-2xl border px-3.5 py-3.5 text-start transition motion-safe:active:scale-[0.98] motion-reduce:transition-none sm:px-5 sm:py-[18px]',
                                     total ? tone : '[--tone:var(--color-text-muted)]',
                                 )}
                             >
-                                <span className="grid grid-cols-[auto_1fr] items-center gap-2 @min-[13rem]:grid-cols-[auto_1fr_auto] @min-[13rem]:gap-3">
-                                    <span className="grid size-8 place-items-center rounded-xl bg-current/[0.07] text-[var(--tone)] @min-[13rem]:size-10">
-                                        <Icon className="size-5" strokeWidth={1.75} aria-hidden />
-                                    </span>
-                                    <span className="col-span-2 row-start-2 text-sm font-medium text-text-muted @min-[13rem]:col-span-1 @min-[13rem]:row-start-auto @min-[13rem]:rtl:text-[15px]">
-                                        {t(key)}
-                                    </span>
-                                    <span className="justify-self-end text-3xl font-bold tabular-nums text-[var(--tone)] @min-[13rem]:text-[2.125rem]">
+                                <span className="flex items-center gap-2 sm:gap-2.5">
+                                    <Icon
+                                        className="size-[18px] shrink-0 text-[var(--tone)]"
+                                        strokeWidth={1.7}
+                                        aria-hidden
+                                    />
+                                    <span className="min-w-0 flex-1 text-sm rtl:text-[15px]">{t(key)}</span>
+                                    <ArrowUpRight
+                                        className="size-4 shrink-0 text-text-faint max-sm:hidden rtl:-scale-x-100"
+                                        strokeWidth={1.7}
+                                        aria-hidden
+                                    />
+                                </span>
+                                <span className="mt-2.5 flex items-end justify-between gap-3 sm:mt-3">
+                                    <span className="text-[2rem] leading-tight font-[300] tabular-nums sm:text-[2.5rem] ltr:tracking-[-0.04em]">
                                         {count(total)}
                                     </span>
+                                    <Sparkline
+                                        values={home.trends[key]}
+                                        className="mb-1.5 w-[min(55%,7.5rem)] shrink-0"
+                                    />
                                 </span>
                             </button>
                         );
@@ -184,14 +184,14 @@ export default function Home({ today, home: summary }: Props) {
                 </div>
                 <div
                     data-cascade={!filtered || undefined}
-                    className="home-panels mt-4 grid gap-4 sm:mt-5 sm:gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(19rem,1fr)] lg:items-start xl:gap-6"
+                    className="home-panels mt-3 grid gap-3 lg:mt-4 lg:grid-cols-[minmax(0,1.55fr)_minmax(21rem,1fr)] lg:gap-4 xl:mt-[18px] xl:gap-[18px]"
                 >
-                    <div id="briefing" className="flex min-w-0 flex-col" aria-live="polite">
+                    <div id="briefing" className="home-briefing flex min-w-0 flex-col" aria-live="polite">
                         <Fragment key={focus ?? 'all'}>
                             {(focus ? home[focus].count : home.overdue.count + home.today.count) === 0 ? (
-                                <section className="home-tile flex flex-col items-center justify-center gap-2 rounded-2xl border bg-surface px-5 py-8 text-center">
+                                <section className="home-tile flex flex-col items-center justify-center gap-2 rounded-2xl border px-5 py-8 text-center">
                                     <CircleCheck aria-hidden className="mb-1 size-7 text-accent" strokeWidth={1.5} />
-                                    <h2 className="text-xl font-semibold first-letter:uppercase">
+                                    <h2 className="text-xl font-normal first-letter:uppercase">
                                         {t(`quiet_${focus ?? 'actions'}`)}
                                     </h2>
                                     <p className="text-sm text-text-muted rtl:text-base">
@@ -205,17 +205,17 @@ export default function Home({ today, home: summary }: Props) {
                             )}
                         </Fragment>
                     </div>
-                    <div className="home-support grid min-w-0 gap-4 sm:gap-5 xl:gap-6">
-                        <Week home={home} today={today} />
-                    </div>
-                    {focus !== 'waiting' && home.waiting.count > 0 && (
-                        <div className="col-span-full min-w-0">
-                            <Stream compact section="waiting" home={home} today={today} />
-                        </div>
-                    )}
-                    {focus !== 'kpis' && home.kpis.count > 0 && (
-                        <div className="col-span-full min-w-0">
-                            <Stream compact section="kpis" home={home} today={today} />
+                    <Week home={home} today={today} />
+                    {supporting.length > 0 && (
+                        <div
+                            className={cn(
+                                'home-support col-span-full grid min-w-0 gap-3 lg:gap-4 xl:gap-[18px]',
+                                supporting.length > 1 && 'md:grid-cols-2',
+                            )}
+                        >
+                            {supporting.map((key) => (
+                                <Stream key={key} compact section={key} home={home} today={today} />
+                            ))}
                         </div>
                     )}
                     {home.decisions.items.length > 0 && (
@@ -224,16 +224,16 @@ export default function Home({ today, home: summary }: Props) {
                         </div>
                     )}
                     {quiet && (
-                        <section className="home-tile col-span-full rounded-2xl border bg-surface p-4 sm:p-5">
-                            <h2 className="text-xl font-semibold">{t('quickActions')}</h2>
+                        <section className="home-tile col-span-full rounded-2xl border p-4 sm:p-5">
+                            <h2 className="text-[1.1875rem] font-normal">{t('quickActions')}</h2>
                             <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
                                 {shortcuts.map(({ href, icon: Icon, label }) => (
                                     <Link
                                         key={href}
                                         href={href}
                                         className={cn(
-                                            buttonClass(),
-                                            'h-auto whitespace-normal px-2 py-3 text-center rtl:text-base',
+                                            buttonClass('outline'),
+                                            'h-auto px-2 py-3 text-center font-normal whitespace-normal rtl:text-base',
                                         )}
                                     >
                                         <Icon aria-hidden className="size-5 shrink-0 text-accent" />
@@ -251,23 +251,155 @@ export default function Home({ today, home: summary }: Props) {
 
 Home.layout = (page: ReactNode) => <AppShell>{page}</AppShell>;
 
-function Dunes() {
+/** HOME-B22: a day with nothing due has no progress, so the ring's place says so, with the empty lists' picture made small. */
+function NothingToday({ overdue }: { overdue: number }) {
+    const t = useTranslations('home');
+
     return (
-        <svg
-            aria-hidden
-            viewBox="0 0 760 200"
-            preserveAspectRatio="none"
-            className="home-dunes pointer-events-none absolute inset-y-0 end-0 -z-10 h-full w-3/5 text-accent opacity-20 rtl:-scale-x-100"
-        >
-            {Array.from({ length: 16 }, (_, index) => (
+        <div className="flex shrink-0 items-center gap-3 sm:gap-[18px] lg:me-[2%]">
+            <svg
+                viewBox="0 0 100 100"
+                fill="none"
+                className="size-16 shrink-0 text-text sm:size-[112px] rtl:-scale-x-100"
+                aria-hidden
+            >
+                <g stroke="currentColor" strokeWidth="0.8">
+                    <circle cx="50" cy="50" r="49" opacity="0.1" />
+                    <circle cx="50" cy="50" r="41" opacity="0.18" />
+                </g>
+                {[22, 63].map((y) => (
+                    <g key={y} opacity="0.55">
+                        <rect x="22" y={y} width="56" height="15" rx="4.5" fill="var(--glass)" />
+                        <rect x="22" y={y} width="56" height="15" rx="4.5" stroke="currentColor" strokeOpacity="0.2" />
+                        <circle cx="30.5" cy={y + 7.5} r="3.8" fill="currentColor" fillOpacity="0.14" />
+                        <path
+                            d={`M39 ${y + 5.7}h26M39 ${y + 10}h16`}
+                            stroke="currentColor"
+                            strokeOpacity="0.22"
+                            strokeWidth="1.8"
+                            strokeLinecap="round"
+                        />
+                    </g>
+                ))}
+                <rect x="15" y="40" width="70" height="20" rx="6" fill="var(--color-surface-raised)" />
+                <rect x="15" y="40" width="70" height="20" rx="6" stroke="var(--color-accent)" strokeOpacity="0.6" />
+                <circle cx="26" cy="50" r="6" fill="var(--color-accent)" fillOpacity="0.18" />
                 <path
-                    key={index}
-                    d={`M0 208 C240 210 310 ${20 + index * 7} 480 ${108 + index * 4} S650 ${176 - index * 6} 770 ${34 - index * 2}`}
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="0.8"
+                    d="M23 47.7h6v5.6h-6zM23 49.7h6M24.7 46.5v1.6M27.3 46.5v1.6"
+                    stroke="var(--color-accent)"
+                    strokeWidth="0.9"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
                 />
-            ))}
-        </svg>
+                <path
+                    d="M38 47.4h33M38 52.8h21"
+                    stroke="currentColor"
+                    strokeOpacity="0.3"
+                    strokeWidth="2.1"
+                    strokeLinecap="round"
+                />
+            </svg>
+            <span className="grid gap-0.5 text-sm sm:text-[15px]">
+                {t('quiet_today')}
+                <span className="text-meta text-text-muted">
+                    {overdue ? t('headline_overdue', { count: overdue }) : t('nothingTodayDetail')}
+                </span>
+            </span>
+        </div>
+    );
+}
+
+const sparks = Array.from({ length: 14 }, (_, index) => (index * 360) / 14);
+
+/** HOME-B21: true from the first time today's work is seen finished, once a day in this browser. */
+function useCelebration(complete: boolean, today: string) {
+    const [celebrating, setCelebrating] = useState(false);
+    useEffect(() => {
+        if (!complete) return setCelebrating(false);
+        try {
+            if (localStorage.getItem('enan.home.celebrated') === today) return;
+            localStorage.setItem('enan.home.celebrated', today);
+        } catch {
+            // Without storage the day could not be remembered, and the moment would repeat on every visit.
+            return;
+        }
+        setCelebrating(true);
+    }, [complete, today]);
+
+    return celebrating;
+}
+
+/** HOME-B19: how much of the work due today is done. */
+function Progress({ done, total, overdue, today }: { done: number; total: number; overdue: number; today: string }) {
+    const t = useTranslations('home');
+    const format = useFormatter();
+    const complete = total > 0 && done === total;
+    const celebrating = useCelebration(complete, today);
+    if (!total) return <NothingToday overdue={overdue} />;
+    const share = done / total;
+    const percent = format.number(share, { style: 'percent', maximumFractionDigits: 0 });
+
+    return (
+        <div className="flex shrink-0 items-center gap-3 sm:gap-[18px] lg:me-[2%]">
+            <span className="relative grid size-13 shrink-0 place-items-center text-xs font-[300] tabular-nums sm:size-[98px] sm:text-[22px]">
+                <svg
+                    viewBox="0 0 100 100"
+                    data-celebrating={celebrating || undefined}
+                    className="home-dial absolute inset-0 size-full -rotate-90 overflow-visible"
+                    aria-hidden
+                >
+                    <defs>
+                        <linearGradient id="home-dial" x1="0" y1="0" x2="1" y2="1">
+                            <stop stopColor="var(--curve-to)" />
+                            <stop offset="1" stopColor="var(--curve-from)" />
+                        </linearGradient>
+                    </defs>
+                    <g fill="none" strokeWidth="4.5" strokeLinecap="round">
+                        <circle cx="50" cy="50" r="43" className="stroke-text/[0.17]" />
+                        {done > 0 && (
+                            <circle
+                                cx="50"
+                                cy="50"
+                                r="43"
+                                stroke="url(#home-dial)"
+                                pathLength="100"
+                                strokeDasharray={`${share * 100} 100`}
+                            />
+                        )}
+                        {complete && (
+                            <path
+                                d="M34 51.5 45.5 63 67 39"
+                                transform="rotate(90 50 50)"
+                                strokeLinejoin="round"
+                                stroke="var(--curve-to)"
+                                pathLength="1"
+                                className="home-dial-check"
+                            />
+                        )}
+                        {celebrating && (
+                            <>
+                                <circle cx="50" cy="50" r="43" stroke="var(--curve-to)" className="home-dial-wave" />
+                                {sparks.map((angle, index) => (
+                                    <g key={angle} transform={`rotate(${angle} 50 50)`}>
+                                        <circle
+                                            cx="50"
+                                            cy="3"
+                                            r={index % 2 ? 1.5 : 2.4}
+                                            fill={index % 2 ? 'var(--color-text)' : 'var(--curve-to)'}
+                                            className="home-dial-spark"
+                                        />
+                                    </g>
+                                ))}
+                            </>
+                        )}
+                    </g>
+                </svg>
+                {complete ? <span className="sr-only">{percent}</span> : percent}
+            </span>
+            <span className="grid gap-0.5 text-sm sm:text-[15px]">
+                {t(complete ? 'progressComplete' : 'progress')}
+                <span className="text-meta text-text-muted">{t('progressDetail', { done, total })}</span>
+            </span>
+        </div>
     );
 }

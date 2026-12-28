@@ -25,13 +25,10 @@ export function shiftPeriod(period: Period, by: number, frequency: Frequency): P
     return { year: Math.floor(index / size), period: (((index % size) + size) % size) + 1 };
 }
 
-const HISTORY = 8;
-
 /**
- * KPIS-B05: the periods a trend draws: back to the oldest reading or target, at most eight, and
- * forward to the last planned one, never past the end of this year. When `focus` names a period
- * outside that span (for example next year's Q1 from the record's toggle), the window slides to
- * include it while keeping its size.
+ * KPIS-B05: the periods a trend draws: every one from the oldest reading or target forward to the last
+ * planned one, never past the end of this year. When `focus` names a period outside that span (for
+ * example next year's Q1 from the record's toggle), the span reaches it.
  */
 export function trendSpan(
     today: string,
@@ -47,21 +44,9 @@ export function trendSpan(
         ...readingDays.filter((day) => day <= today).map((day) => periodIndex(periodOf(day, frequency), frequency)),
         ...targets.map((target) => periodIndex(target, frequency)),
     ];
-    let last = Math.min(Math.max(now, ...marks), yearEnd);
-    let from = Math.max(Math.min(now, ...marks), last - (HISTORY - 1));
-
-    if (focus) {
-        const target = periodIndex(focus, frequency);
-        const count = last - from + 1;
-
-        if (target > last) {
-            last = target;
-            from = count >= 4 ? last - count + 1 : Math.max(from, last - (HISTORY - 1));
-        } else if (target < from) {
-            from = target;
-            last = count >= 4 ? from + count - 1 : Math.min(last, from + (HISTORY - 1));
-        }
-    }
+    const reached = focus ? [periodIndex(focus, frequency)] : [];
+    const last = Math.max(Math.min(Math.max(now, ...marks), yearEnd), ...reached);
+    const from = Math.min(now, ...marks, ...reached);
 
     return Array.from({ length: last - from + 1 }, (_, index) => shiftPeriod(current, from + index - now, frequency));
 }

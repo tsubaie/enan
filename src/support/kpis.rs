@@ -437,7 +437,7 @@ impl Facts {
             .collect()
     }
 
-    /// KPIS-B05: every period from the earliest reading through the trend's end (at most eight),
+    /// KPIS-B05: every period from the earliest reading through the trend's end,
     /// carrying forward the last logged reading into periods without one, each against its own target.
     pub fn history(&self, at: &MeasuredAt) -> Vec<PeriodView> {
         let reading_periods: Vec<Period> = self
@@ -476,7 +476,7 @@ impl Facts {
         let last_idx = last_mark
             .max(now.index(self.frequency))
             .min(year_end.index(self.frequency));
-        let first_idx = first.index(self.frequency).max(last_idx - 7);
+        let first_idx = first.index(self.frequency);
         let now_idx = now.index(self.frequency);
 
         (first_idx..=last_idx)

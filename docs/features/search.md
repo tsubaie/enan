@@ -53,9 +53,9 @@ or name.
   through authenticated `GET /search/recent` with a JSON `records` query parameter. Preserve
   order, remove duplicates and inaccessible rows, and return current summaries without excerpts.
   Clear removes the local list. The endpoint accepts at most five identities and never invokes AI.
-- **SEARCH-B11** The header launcher is a compact rounded pill at the end of the header, beside the
-  notification bell (left in Arabic, right in English): icon + label + `⌘K` hint on desktop, icon
-  alone on mobile. It is never a second text input above the list's own search field.
+- **SEARCH-B11** The header launcher is a rounded pill at the start of the header, after the page title
+  (right in Arabic, left in English): icon + label + `⌘K` hint on desktop. On mobile it is the icon
+  alone, at the header's end. It is never a second text input above the list's own search field.
 - **SEARCH-B12** When opened over an entity list, a separate button above results offers *"Search in {Module} for
   '{query}'"* — choosing it closes the palette and filters that list in place. Enter in the search field always targets the selected record. From a list's
   no-matches state, the reader can hand their phrase over into the global palette.
