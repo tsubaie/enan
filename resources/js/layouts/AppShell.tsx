@@ -674,9 +674,9 @@ function Header({ title }: { title: (slot: HTMLElement | null) => void }) {
     );
 }
 
-// HOME-B16: a task can be added from every page. Home gives it the primary look; elsewhere the page's
-// own create action is the primary one, so this one is quiet, and on a phone only Home has room for
-// it. Tasks already has the same button beside its list.
+// HOME-B16: from 1024 px a task can be added from every page. Home gives it the primary look; elsewhere
+// the page's own create action is the primary one, so this one is quiet. Tasks already has the same
+// button beside its list, which is where a phone adds one.
 function AddTask({ path }: { path: string }) {
     const label = useTranslations('common')('addTask');
     const home = path === '/';
@@ -688,15 +688,10 @@ function AddTask({ path }: { path: string }) {
     return (
         <Link
             href={links.addTask}
-            aria-label={label}
-            className={cn(
-                buttonClass(home ? 'primary' : 'outline'),
-                'h-[42px] px-3 sm:px-4 rtl:text-nav',
-                !home && 'max-lg:hidden',
-            )}
+            className={cn(buttonClass(home ? 'primary' : 'outline'), 'h-[42px] px-4 max-lg:hidden rtl:text-nav')}
         >
             <Plus aria-hidden className="size-[18px]" />
-            <span className="max-sm:hidden">{label}</span>
+            {label}
         </Link>
     );
 }
