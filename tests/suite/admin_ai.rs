@@ -1265,18 +1265,14 @@ async fn ai_b15_semantic_search_consent_reapproval_pause_clear_and_egress_guards
     )
     .await?;
 
-    // Missing pgvector blocks enabling.
+    // SEARCH-B13: a server that gained pgvector after its migrations ran has it available but not
+    // enabled. Approving turns it on, with no command to run by hand.
     let conn = laravel::db::default_connection()?;
     conn.query("DROP EXTENSION IF EXISTS vector CASCADE")
         .statement()
         .await?;
-    app.put(route!(ai_semantic_search::update)?)
-        .from("/")
-        .acting_as(&admin)
-        .json(json!({ "action": "enable" }))
-        .await
-        .assert_invalid_messages(&[("semantic_search", "pgvector_unavailable")]);
-    app::support::pgvector::ensure_enabled_if_available(&conn).await?;
+    assert!(!app::support::pgvector::status_on(&conn).await?.enabled);
+    assert!(ai_actions::overview().await?.semantic_search.pgvector_available);
 
     // Approving with pgvector + configured embedding slot enables, records one audit entry (no
     // duplicate `setting.updated` noise), and stores the approved destination.
@@ -1288,6 +1284,7 @@ async fn ai_b15_semantic_search_consent_reapproval_pause_clear_and_egress_guards
         .await
         .assert_redirect_back_without_errors();
     assert_eq!(AuditEntry::query().count().await?, audit_before + 1);
+    assert!(app::support::pgvector::embedding_tables_ready_on(&conn).await?);
 
     let overview = ai_actions::overview().await?;
     assert!(overview.semantic_search.enabled);

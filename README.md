@@ -146,7 +146,7 @@ Every commit of `main` that passes the Gate is published as `ghcr.io/tsubaie/ena
 
 ### Updates
 
-The `updater` service in `compose.production.yaml` runs the same image with `./enan-rust updater:run` and the Docker socket. It checks the tag the app runs (`ENAN_TAG`) once a day, and **Administration → Updates** shows when a new image is out. **Install now** takes a backup, swaps the container, waits for `/health`, and puts the previous container back if the new one does not come up; the page follows each step and offers to reload when it is done. Leave the service out to update by hand with `docker compose pull && docker compose up -d`.
+The `updater` service in `compose.production.yaml` runs the same image with `./enan-rust updater:run` and the Docker socket. It checks the tag the app runs (`ENAN_TAG`) once a day, and **Administration → Updates** shows when a new image is out. **Install now** takes a backup, swaps the container, waits for `/health`, and puts the previous container back if the new one does not come up; the page follows each step and offers to reload when it is done. It replaces only the app's image: changes to `compose.production.yaml`, such as a new database image, are made by hand. Leave the service out to update by hand with `docker compose pull && docker compose up -d`.
 
 ### Redis
 
@@ -163,7 +163,9 @@ The `updater` service in `compose.production.yaml` runs the same image with `./e
 1. Take a fresh backup in **Administration → Backups** (or `backup:create`).
 2. Change the `postgres` service image in your compose file from `postgres:19` to `pgvector/pgvector:pg19`.
 3. Run `docker compose pull postgres && docker compose up -d postgres`.
-4. Enable the extension in the existing database with `docker compose exec postgres psql -U enan -d enan -c "CREATE EXTENSION IF NOT EXISTS vector;"` (new installs and backup restores enable it automatically).
+4. Turn on search by meaning in **Administration → AI**. That enables the extension in the existing database (new installs and backup restores enable it automatically).
+
+Keep the new image in the compose file from then on: with stock `postgres:19` the stored vectors cannot be read, and backups fail.
 
 `AGENTS.md` describes the project layout and conventions, and `.agents/skills/` holds the framework guides for agents.
 

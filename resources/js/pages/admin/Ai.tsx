@@ -137,7 +137,7 @@ export type SemanticSearchOverview = {
     aliases_enabled: boolean;
     aliases_indexed: number;
     aliases_failed: number;
-    pgvector_enabled: boolean;
+    pgvector_available: boolean;
     enabled: boolean;
     paused: boolean;
     needs_reapproval: boolean;
@@ -928,7 +928,7 @@ function SemanticSearch({ settings, ai, save, disabled }: Props & { save: Save; 
     const waitingForAi = semantic.enabled && !aiEnabled;
 
     const canApprove =
-        semantic.pgvector_enabled && dest.configured && !dest.blocked_by_local_only && !dest.unusable_reason;
+        semantic.pgvector_available && dest.configured && !dest.blocked_by_local_only && !dest.unusable_reason;
     const missingEmbeddings =
         semantic.enabled &&
         !semantic.indexing_in_progress &&
@@ -1155,14 +1155,22 @@ function SemanticSearch({ settings, ai, save, disabled }: Props & { save: Save; 
                         </div>
                     )}
 
-                    {!semantic.pgvector_enabled && (
-                        <p
+                    {!semantic.pgvector_available && (
+                        <div
                             role="status"
                             className="flex items-start gap-2 rounded-xl bg-warning/10 p-3 text-xs text-warning"
                         >
                             <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden={true} />
-                            <span>{t('aiSemanticPgvectorMissing')}</span>
-                        </p>
+                            <div className="grid min-w-0 gap-2">
+                                <p>{t('aiSemanticPgvectorMissing')}</p>
+                                <code
+                                    dir="ltr"
+                                    className="overflow-x-auto rounded-lg bg-text/[0.08] px-2.5 py-1.5 text-start text-text"
+                                >
+                                    docker compose pull postgres && docker compose up -d postgres
+                                </code>
+                            </div>
+                        </div>
                     )}
 
                     {blockedByLocalOnly && (

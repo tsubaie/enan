@@ -90,7 +90,8 @@ pub struct SemanticSearchOverview {
     pub aliases_indexed: u64,
     /// Records given up on after three tries; resuming tries them again.
     pub aliases_failed: u64,
-    pub pgvector_enabled: bool,
+    /// Whether the PostgreSQL server ships `pgvector`; approving semantic search turns it on.
+    pub pgvector_available: bool,
     pub enabled: bool,
     pub paused: bool,
     pub needs_reapproval: bool,
@@ -483,7 +484,7 @@ async fn semantic_search_overview(
         aliases_failed,
         refinement_target,
         refinement_enabled,
-        pgvector_enabled: pg.enabled,
+        pgvector_available: pg.available,
         enabled,
         paused,
         needs_reapproval,
@@ -1093,7 +1094,7 @@ pub async fn update_semantic_search(
     match action {
         SemanticSearchAction::ApproveAndEnable => {
             let conn = db::default_connection()?;
-            let pg = pgvector::status_on(&conn).await?;
+            let pg = pgvector::ensure_enabled_if_available(&conn).await?;
             if !pg.enabled {
                 return Ok(Err("pgvector_unavailable"));
             }
