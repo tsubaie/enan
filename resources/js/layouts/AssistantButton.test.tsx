@@ -128,7 +128,10 @@ test('ASST-B16: a question from a page with a record open is about that record, 
         expect(screen.getByRole('link', { name: 'Open in full page' }).getAttribute('href')).toBe('/assistant/chat-1'),
     );
     const stored = request.mock.calls.find(([url, init]) => url.endsWith('/threads') && init?.method === 'POST');
-    expect(JSON.parse(String(stored?.[1]?.body))).toEqual({ context_entity_type: 'task', context_entity_id: 'task-1' });
+    expect(JSON.parse(stored?.[1]?.body as string)).toEqual({
+        context_entity_type: 'task',
+        context_entity_id: 'task-1',
+    });
 });
 
 test('ASST-B16: a record taken off the chat is not sent with the question', async () => {
@@ -144,7 +147,7 @@ test('ASST-B16: a record taken off the chat is not sent with the question', asyn
     fireEvent.keyDown(composer, { key: 'Enter' });
     await waitFor(() => expect(request.mock.calls.some(([url]) => url.endsWith('/messages'))).toBe(true));
     const stored = request.mock.calls.find(([url, init]) => url.endsWith('/threads') && init?.method === 'POST');
-    expect(JSON.parse(String(stored?.[1]?.body))).toEqual({});
+    expect(JSON.parse(stored?.[1]?.body as string)).toEqual({});
 });
 
 test('ASST-B16: press and hold offers to hide it', async () => {
