@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::actions::assistant_proposals::{self, AssistantProposalView};
-use crate::actions::{account, ai_settings, committees, kpis, notes, objectives, people, settings, tasks};
+use crate::actions::{account, ai_settings, kpis, settings};
 use crate::ai::agents::{AssistantContext, ExecutiveAssistantAgent, MAX_OUTPUT_TOKENS, MAX_STEPS};
 use crate::ai::budget::{self, ReservationRequest, Settlement, StreamHold};
 use crate::ai::capabilities;
@@ -24,8 +24,7 @@ use crate::ai::providers::{self, PolicyRefusal, ResolvedAttempt};
 use crate::ai::tools::assistant::{SharedCollector, ToolRunCollector};
 use crate::models::{
     AiModality, AssistantCitationRef, AssistantThread, AssistantThreadPolicy, AssistantTurn, AssistantTurnRole,
-    AssistantTurnStatus, Committee, CommitteeDecision, CommitteePolicy, Kpi, KpiPolicy, Note, NotePolicy, Person,
-    PersonPolicy, Task, TaskPolicy, ToolActivityStep, User, ViewerScope,
+    AssistantTurnStatus, Committee, CommitteeDecision, Kpi, Note, Person, Task, ToolActivityStep, User, ViewerScope,
 };
 use crate::support::kpis::Status as KpiStatus;
 use crate::support::locale::Locale;
@@ -148,18 +147,6 @@ pub struct ThreadDetail {
     pub last_activity_at: Timestamp,
     pub created_at: Timestamp,
     pub turns: Vec<TurnView>,
-}
-
-/// Lookup lists required by each native entity detail component (`KpiDetail`, `TaskDetail`, etc.)
-/// when opened as a slide-over right over the assistant chat (`ASST-B07`).
-#[derive(Serialize, Default)]
-pub struct AssistantPanelContext {
-    pub assignees: Vec<people::Assignee>,
-    pub objectives: Vec<objectives::ObjectiveOption>,
-    pub committees: Vec<committees::CommitteeChoice>,
-    pub note_people: Vec<people::Assignee>,
-    pub tags: Vec<String>,
-    pub mentionable: Vec<people::Assignee>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -620,128 +607,6 @@ async fn erase_thread(thread: AssistantThread) -> laravel::Result<()> {
         Ok(())
     })
     .await
-}
-
-/// Maps an incoming citation/panel entity type onto the native Enan module detail component that renders it.
-pub fn canonical_panel_type(entity_type: Option<&str>) -> Option<&'static str> {
-    match entity_type? {
-        "kpi" => Some("kpi"),
-        "task" => Some("task"),
-        "note" => Some("note"),
-        "committee" | "decision" => Some("committee"),
-        "person" => Some("person"),
-        _ => None,
-    }
-}
-
-/// ASST-B07: load the real native module detail record (`KpiDetail`, `TaskDetail`, `NoteDetail`,
-/// `CommitteeDetail`, `PersonDetail`) for the slide-over panel opened right over the assistant chat.
-/// Enforces module policies and viewer visibility; returns `Ok(None)` when inaccessible.
-pub async fn open_panel_detail(
-    user: &User,
-    entity_type: Option<&str>,
-    id: Option<Uuid>,
-) -> laravel::Result<Option<serde_json::Value>> {
-    let (Some(entity_type), Some(id)) = (entity_type, id) else {
-        return Ok(None);
-    };
-
-    match entity_type {
-        "kpi" => {
-            if !user.can(KpiPolicy::view_any, ()).await? {
-                return Ok(None);
-            }
-            let record = kpis::open_record(user, Some(id)).await?;
-            Ok(record.map(serde_json::to_value).transpose()?)
-        }
-        "task" => {
-            if !user.can(TaskPolicy::view_any, ()).await? {
-                return Ok(None);
-            }
-            let record = tasks::open_record(user, Some(id)).await?;
-            Ok(record.map(serde_json::to_value).transpose()?)
-        }
-        "note" => {
-            if !user.can(NotePolicy::view_any, ()).await? {
-                return Ok(None);
-            }
-            let record = notes::open_record(user, Some(id)).await?;
-            Ok(record.map(serde_json::to_value).transpose()?)
-        }
-        "committee" => {
-            if !user.can(CommitteePolicy::view_any, ()).await? {
-                return Ok(None);
-            }
-            let record = committees::open_record(user, Some(id)).await?;
-            Ok(record.map(serde_json::to_value).transpose()?)
-        }
-        "decision" => {
-            if !user.can(CommitteePolicy::view_any, ()).await? {
-                return Ok(None);
-            }
-            let viewer = user.viewer_scope().await?;
-            let visible_committee = match Committee::visible_to(viewer) {
-                Some(scope) => Committee::live() & scope,
-                None => Committee::live(),
-            };
-            let Some(decision) = CommitteeDecision::query()
-                .filter(CommitteeDecision::id.eq(id) & CommitteeDecision::live())
-                .filter(CommitteeDecision::committee.exists_where(visible_committee))
-                .first()
-                .await?
-            else {
-                return Ok(None);
-            };
-            let record = committees::open_record(user, Some(decision.committee_id)).await?;
-            Ok(record.map(serde_json::to_value).transpose()?)
-        }
-        "person" => {
-            if !user.can(PersonPolicy::view_any, ()).await? {
-                return Ok(None);
-            }
-            let record = people::open_record(user, Some(id)).await?;
-            Ok(record.map(serde_json::to_value).transpose()?)
-        }
-        _ => Ok(None),
-    }
-}
-
-/// Loads only the picker/lookup data required by the currently opened native entity detail panel.
-pub async fn load_panel_context(
-    user: &User,
-    entity_type: Option<&str>,
-) -> laravel::Result<Option<AssistantPanelContext>> {
-    let Some(kind) = canonical_panel_type(entity_type) else {
-        return Ok(None);
-    };
-    let viewer = user.viewer_scope().await?;
-    let mut ctx = AssistantPanelContext::default();
-
-    match kind {
-        "kpi" => {
-            ctx.assignees = people::assignable().await?;
-            ctx.objectives = objectives::options().await?;
-            ctx.mentionable = people::directory().await?;
-        }
-        "task" => {
-            ctx.assignees = people::assignable().await?;
-            ctx.committees = committees::choices(None, viewer).await?;
-            ctx.mentionable = people::directory().await?;
-        }
-        "note" => {
-            ctx.tags = notes::tags(viewer).await?.into_iter().map(|t| t.tag).collect();
-            ctx.note_people = people::directory().await?;
-            ctx.committees = committees::choices(None, viewer).await?;
-        }
-        "committee" => {}
-        "person" => {
-            ctx.tags = people::tags().await?.into_iter().map(|t| t.tag).collect();
-            ctx.mentionable = people::directory().await?;
-        }
-        _ => return Ok(None),
-    }
-
-    Ok(Some(ctx))
 }
 
 /// Who would answer, the backup included, and the most that could cost: every step of both, each at its longest.

@@ -213,6 +213,7 @@ impl Agent for ExecutiveAssistantAgent {
             .model(self.model.as_str())
             .max_steps(MAX_STEPS)
             .max_tokens(MAX_OUTPUT_TOKENS)
+            .repair_unknown_tools(true)
             .timeout(90.seconds());
         if let Some(ref fallback) = self.fallback {
             opts = opts.fallback(fallback.clone());

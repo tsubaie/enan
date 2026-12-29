@@ -5,6 +5,7 @@ use serde_json::json;
 
 use crate::actions;
 use crate::actions::assistant::{self, AssistantError};
+use crate::actions::assistant_panel;
 use crate::models::{AssistantThread, User};
 use crate::support::locale::Locale;
 use crate::support::tasks::today;
@@ -59,7 +60,7 @@ fn disabled_response(locale: Locale, request: &Request) -> Response {
             active_thread => Option::<assistant::ThreadDetail>::None,
             detail => Option::<serde_json::Value>::None,
             detail_type => Option::<String>::None,
-            detail_context => Option::<assistant::AssistantPanelContext>::None,
+            detail_context => Option::<assistant_panel::PanelContext>::None,
             today => String::new(),
             messages => locale.messages(&["common", "assistant", "errors"]),
         },
@@ -80,7 +81,7 @@ async fn page(
     let assignees = actions::people::assignable().await?;
     let viewer = user.viewer_scope().await?;
     let detail_type = panel
-        .and_then(|_| assistant::canonical_panel_type(panel_type.as_deref()))
+        .and_then(|_| assistant_panel::canonical_type(panel_type.as_deref()))
         .map(str::to_owned);
     let detail_user = user.clone();
     let detail_panel_type = panel_type.clone();
@@ -96,14 +97,14 @@ async fn page(
             assignees => assignees,
             active_thread => active_thread,
             detail => inertia::lazy(async move || {
-                assistant::open_panel_detail(&detail_user, detail_panel_type.as_deref(), panel).await
+                assistant_panel::open_detail(&detail_user, detail_panel_type.as_deref(), panel).await
             }),
             detail_type => detail_type,
             detail_context => inertia::lazy(async move || {
                 if panel.is_none() {
                     return Ok(None);
                 }
-                assistant::load_panel_context(&user, panel_type.as_deref()).await
+                assistant_panel::load_context(&user, panel_type.as_deref()).await
             }),
             attachable_tasks => inertia::optional(async move || actions::notes::tasks::attachable(viewer).await),
             today => today()?.to_string(),

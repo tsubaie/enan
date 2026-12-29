@@ -538,7 +538,7 @@ async fn hold(
 }
 
 /// ASST-W02, ASST-W04, ASST-W05: validate, re-authorize, version-check, and apply one server-stored proposal.
-pub async fn apply_proposal(user: &User, proposal: AssistantProposal, edits: Option<Value>) -> Outcome {
+pub async fn apply(user: &User, proposal: AssistantProposal, edits: Option<Value>) -> Outcome {
     user.authorize(AssistantProposalPolicy::update, &proposal).await?;
 
     // The record's change and the card's new state are saved together, or not at all.
@@ -1391,7 +1391,7 @@ async fn apply_set_kpi_targets(user: &User, proposal: AssistantProposal, payload
 }
 
 /// ASST-W02, ASST-W05: discard one pending proposal without touching any workspace data.
-pub async fn discard_proposal(user: &User, proposal: AssistantProposal) -> Outcome {
+pub async fn discard(user: &User, proposal: AssistantProposal) -> Outcome {
     user.authorize(AssistantProposalPolicy::update, &proposal).await?;
 
     db::transaction(async |_| {
@@ -1714,7 +1714,7 @@ async fn reverse(user: &User, proposal: &AssistantProposal) -> laravel::Result<b
 }
 
 /// ASST-W06, ASST-W05: reverse an applied proposal within the undo path, checking if the record changed again.
-pub async fn undo_proposal(user: &User, proposal: AssistantProposal) -> Outcome {
+pub async fn undo(user: &User, proposal: AssistantProposal) -> Outcome {
     user.authorize(AssistantProposalPolicy::update, &proposal).await?;
 
     db::transaction(async |_| {
@@ -1743,7 +1743,7 @@ pub async fn undo_proposal(user: &User, proposal: AssistantProposal) -> Outcome 
 }
 
 /// ASST-W07: apply all pending proposals on one grouped multi-record turn in order.
-pub async fn apply_all_for_turn(
+pub async fn apply_all(
     user: &User,
     turn: &AssistantTurn,
     edits_by_id: HashMap<Uuid, Value>,
@@ -1766,7 +1766,7 @@ pub async fn apply_all_for_turn(
         }
         let id = row.id;
         let edits = edits_by_id.get(&id).cloned();
-        let view = match apply_proposal(user, row, edits).await {
+        let view = match apply(user, row, edits).await {
             Ok(Ok(view)) => view,
             Ok(Err(
                 ProposalActionError::PermissionDenied(view)

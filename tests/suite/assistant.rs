@@ -5,8 +5,9 @@ use app::ai::agents::ExecutiveAssistantAgent;
 use app::ai::budget::{self, BudgetRefusal, ReservationRequest, StreamHold};
 use app::http::handlers::{ai_connections, ai_settings as ai_handler, settings};
 use app::models::{
-    AiRun, AssistantProposal, AssistantThread, AssistantTurn, AuditEntry, Comment, Committee, CommitteeDecision, Kpi,
-    KpiReading, KpiTarget, Note, Person, Task, TaskStatus, User, VoiceCapture, VoiceCaptureStatus,
+    AiRun, AssistantProposal, AssistantThread, AssistantTurn, AssistantTurnRole, AssistantTurnStatus, AuditEntry,
+    Comment, Committee, CommitteeDecision, Kpi, KpiReading, KpiTarget, Note, Person, Task, TaskStatus, User,
+    VoiceCapture, VoiceCaptureStatus,
 };
 use laravel::ai::{Agent, Reply};
 use laravel::http::client;
@@ -1696,9 +1697,9 @@ async fn asst_w04_a_second_apply_changes_nothing(app: Application) -> laravel::R
 
     // Both clicks read the card while it was still waiting.
     let second = AssistantProposal::find_or_fail(first.id).await?;
-    assert!(proposal_actions::apply_proposal(&admin, first, None).await?.is_ok());
+    assert!(proposal_actions::apply(&admin, first, None).await?.is_ok());
     assert!(matches!(
-        proposal_actions::apply_proposal(&admin, second, None).await?,
+        proposal_actions::apply(&admin, second, None).await?,
         Err(proposal_actions::ProposalActionError::AlreadySettled)
     ));
     assert_eq!(Task::query().filter(Task::title.eq("مرة واحدة")).count().await?, 1);
@@ -2328,6 +2329,30 @@ async fn asst_b05_a_filter_that_cannot_be_read_reads_nothing(app: Application) -
         .first_or_fail()
         .await?;
     assert_eq!(turn.citations.0.len(), 1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn asst_b04_a_tool_the_ai_made_up_does_not_break_the_reply(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    enable_assistant_chat_with_provider(&app, &admin).await?;
+    let thread = assistant_actions::create_thread(&admin, None, None).await?;
+
+    let _fake = ExecutiveAssistantAgent::fake()
+        .script([
+            Reply::call("calendar_list", json!({})),
+            Reply::text("There is no calendar here."),
+        ])
+        .prevent_stray_prompts();
+    ask(&app, &admin, thread.id, "What is on my calendar?").await?;
+
+    let answer = AssistantTurn::query()
+        .filter(AssistantTurn::thread_id.eq(thread.id) & AssistantTurn::role.eq(AssistantTurnRole::Assistant))
+        .first_or_fail()
+        .await?;
+    assert_eq!(answer.status, AssistantTurnStatus::Completed);
+    assert_eq!(answer.content, "There is no calendar here.");
 
     Ok(())
 }
