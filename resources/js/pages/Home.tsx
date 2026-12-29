@@ -2,6 +2,7 @@ import { Head, Link, usePage } from '@inertiajs/react';
 import {
     ArrowRight,
     ArrowUpRight,
+    CalendarCheck,
     CalendarDays,
     CircleCheck,
     NotebookPen,
@@ -251,16 +252,23 @@ export default function Home({ today, home: summary }: Props) {
 
 Home.layout = (page: ReactNode) => <AppShell>{page}</AppShell>;
 
+/** HOME-B19: on a phone, today's progress is a panel as wide as the counters below it. */
+const progressPanel =
+    'home-progress flex shrink-0 items-center gap-3 sm:gap-[18px] lg:me-[2%] max-sm:rounded-2xl max-sm:px-3.5 max-sm:py-3';
+const progressText =
+    'grid gap-0.5 text-sm sm:text-[15px] max-sm:flex max-sm:min-w-0 max-sm:flex-1 max-sm:flex-wrap max-sm:items-baseline max-sm:justify-between max-sm:gap-x-3';
+
 /** HOME-B22: a day with nothing due has no progress, so the ring's place says so, with the empty lists' picture made small. */
 function NothingToday({ overdue }: { overdue: number }) {
     const t = useTranslations('home');
 
     return (
-        <div className="flex shrink-0 items-center gap-3 sm:gap-[18px] lg:me-[2%]">
+        <div className={progressPanel}>
+            <CalendarCheck className="size-[18px] shrink-0 text-accent sm:hidden" strokeWidth={1.7} aria-hidden />
             <svg
                 viewBox="0 0 100 100"
                 fill="none"
-                className="size-16 shrink-0 text-text sm:size-[112px] rtl:-scale-x-100"
+                className="size-[112px] shrink-0 text-text max-sm:hidden rtl:-scale-x-100"
                 aria-hidden
             >
                 <g stroke="currentColor" strokeWidth="0.8">
@@ -299,7 +307,7 @@ function NothingToday({ overdue }: { overdue: number }) {
                     strokeLinecap="round"
                 />
             </svg>
-            <span className="grid gap-0.5 text-sm sm:text-[15px]">
+            <span className={progressText}>
                 {t('quiet_today')}
                 <span className="text-meta text-text-muted">
                     {overdue ? t('headline_overdue', { count: overdue }) : t('nothingTodayDetail')}
@@ -340,8 +348,13 @@ function Progress({ done, total, overdue, today }: { done: number; total: number
     const percent = format.number(share, { style: 'percent', maximumFractionDigits: 0 });
 
     return (
-        <div className="flex shrink-0 items-center gap-3 sm:gap-[18px] lg:me-[2%]">
-            <span className="relative grid size-13 shrink-0 place-items-center text-xs font-[300] tabular-nums sm:size-[98px] sm:text-[22px]">
+        <div className={progressPanel}>
+            <span
+                className={cn(
+                    'relative grid size-10 shrink-0 place-items-center text-xs font-[300] tabular-nums sm:size-[98px] sm:text-[22px]',
+                    !complete && 'max-sm:hidden',
+                )}
+            >
                 <svg
                     viewBox="0 0 100 100"
                     data-celebrating={celebrating || undefined}
@@ -396,9 +409,17 @@ function Progress({ done, total, overdue, today }: { done: number; total: number
                 </svg>
                 {complete ? <span className="sr-only">{percent}</span> : percent}
             </span>
-            <span className="grid gap-0.5 text-sm sm:text-[15px]">
+            <span className={progressText}>
                 {t(complete ? 'progressComplete' : 'progress')}
                 <span className="text-meta text-text-muted">{t('progressDetail', { done, total })}</span>
+                {!complete && (
+                    <span className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-text/10 sm:hidden" aria-hidden>
+                        <span
+                            className="block h-full rounded-full bg-linear-to-r from-[var(--curve-from)] to-[var(--curve-to)] rtl:bg-linear-to-l"
+                            style={{ width: `${share * 100}%` }}
+                        />
+                    </span>
+                )}
             </span>
         </div>
     );

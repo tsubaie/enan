@@ -1483,6 +1483,17 @@ main:has(.home-page) {
 .dark:not([data-palette='classic']) .home-tile {
     background: var(--tile);
 }
+@media (max-width: 639.98px) {
+    .home-progress {
+        background: var(--glass);
+        border: 1px solid var(--glass-edge);
+        border-top-color: var(--glass-rim);
+        box-shadow: var(--glass-shadow);
+    }
+    .dark:not([data-palette='classic']) .home-progress {
+        background: var(--tile);
+    }
+}
 .home-count:is(:hover, [aria-pressed='true']) {
     border-color: var(--tone);
 }
