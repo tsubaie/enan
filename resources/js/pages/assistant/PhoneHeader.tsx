@@ -31,7 +31,7 @@ type Props = {
     onForceDelete: (thread: ThreadDetail) => void;
 };
 
-/** ASST-B17: a phone's chat fills the screen, and this bar is all that stands over it. */
+/** ASST-B20: a phone's chat fills the screen, and this bar is all that stands over it. */
 export function PhoneHeader({
     title,
     thread,

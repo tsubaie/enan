@@ -60,6 +60,7 @@ function thread(id: string, turns: TurnView[]): ThreadDetail {
         id,
         title: `Chat ${id}`,
         context: null,
+        to_review: false,
         archived_at: null,
         deleted_at: null,
         last_activity_at: at,
@@ -85,7 +86,7 @@ function page(active: ThreadDetail | null, threads: ThreadDetail[] = []) {
                     detail_type={null}
                     detail_context={null}
                     today="2026-12-29"
-                    user={null}
+                    user={{ name: 'Sara Ali', email: 'sara@example.com', can_administer: false }}
                 />
             </ToastHost>
         </IntlProvider>
@@ -314,7 +315,7 @@ test('ASST-B08: a long temporary answer is cut to what the server takes back', a
     expect(sent.history.map((item) => item.content.length)).toEqual([5, 7999]);
 });
 
-test('ASST-B17: on a phone a new chat greets the reader, offers what to ask, and does not zoom when typed in', async () => {
+test('ASST-B20: on a phone a new chat greets the reader, offers what to ask, and does not zoom when typed in', async () => {
     inertia.desktop = false;
     request.mockImplementation((url) =>
         url.endsWith('/threads')
@@ -330,7 +331,7 @@ test('ASST-B17: on a phone a new chat greets the reader, offers what to ask, and
     expect(request.mock.calls.at(-1)?.[1]?.body).toContain('Summarize overdue tasks');
 });
 
-test('ASST-B17: a phone renames, archives and deletes the chat from its title', async () => {
+test('ASST-B20: a phone renames, archives and deletes the chat from its title', async () => {
     inertia.desktop = false;
     request.mockImplementation(() => Promise.resolve(Response.json({ archived_at: at, deleted_at: at })));
     render(page(thread('a', [turn('r1', 'assistant', 'Very well.')])));
@@ -355,4 +356,29 @@ test('ASST-B17: a phone renames, archives and deletes the chat from its title', 
         'POST /api/v1/assistant/threads/a/archive',
         'DELETE /api/v1/assistant/threads/a',
     ]);
+});
+
+test('ASST-B20: words not sent are there on return, for the chat they were typed in', () => {
+    const draft = (value: string) => fireEvent.change(composer(), { target: { value } });
+    const first = render(page(thread('kept', [])));
+    draft('Half a ques');
+    first.unmount();
+
+    const other = render(page(thread('other', [])));
+    expect(composer().value).toBe('');
+    other.unmount();
+
+    render(page(thread('kept', [])));
+    expect(composer().value).toBe('Half a ques');
+    draft('');
+});
+
+test('ASST-B09: a chat with an action to review says so until it is decided', async () => {
+    request.mockImplementation(() => Promise.resolve(Response.json({ proposal: card('one', 'discarded') })));
+    const open = thread('a', [turn('r1', 'assistant', 'Ready.', [card('one', 'pending')])]);
+    render(page(open, [open, { ...thread('b', []), to_review: true }]));
+    expect(screen.getAllByText('To review')).toHaveLength(2);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(screen.getAllByText('To review')).toHaveLength(1));
 });

@@ -204,6 +204,47 @@ async fn asst_b01_threads_are_private_persisted_renamed_and_archived(app: Applic
 }
 
 #[laravel::test]
+async fn asst_b09_a_chat_with_an_action_to_review_says_so(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    enable_assistant_chat_with_provider(&app, &admin).await?;
+    let thread = assistant_actions::create_thread(&admin, None, None).await?;
+    let quiet = assistant_actions::create_thread(&admin, None, None).await?;
+    let turn = create!(AssistantTurn {
+        thread_id: thread.id,
+        role: AssistantTurnRole::Assistant,
+        content: "Ready.".to_owned(),
+        status: AssistantTurnStatus::Completed,
+        tool_activity: laravel::db::Json(Vec::new()),
+        citations: laravel::db::Json(Vec::new()),
+        meta: laravel::db::Json(json!({})),
+    })
+    .await?;
+    let mut proposal = create!(AssistantProposal {
+        user_id: admin.id,
+        thread_id: thread.id,
+        turn_id: turn.id,
+        kind: app::models::AssistantProposalKind::CreateTask,
+    })
+    .await?;
+
+    let waiting = async || -> laravel::Result<Vec<laravel::str::Uuid>> {
+        let threads = assistant_actions::list_threads(&admin, false).await?;
+        Ok(threads.iter().filter(|row| row.to_review).map(|row| row.id).collect())
+    };
+    assert_eq!(waiting().await?, [thread.id]);
+    assert_eq!(assistant_actions::list_threads(&admin, false).await?.len(), 2);
+    assert_ne!(quiet.id, thread.id);
+
+    laravel::model::update!(proposal {
+        status: app::models::AssistantProposalStatus::Discarded
+    })
+    .await?;
+    assert!(waiting().await?.is_empty());
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn asst_b01_context_pill_is_persisted_and_dismissible(app: Application) -> laravel::Result<()> {
     let admin = User::factory().admin().create().await?;
     let restricted = User::factory().scoped().create().await?;

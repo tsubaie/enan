@@ -149,6 +149,7 @@ export default function AssistantIndex({
     const { activeThread, setActiveThread, dropReply, resumeReply, leave, view } = useChat({
         initial: initialActive,
         temporary: temporaryMode,
+        draftsOf: user?.email,
         created: (thread) => {
             setThreads((prev) => [thread, ...prev.filter((item) => item.id !== thread.id)]);
             replaceBrowserUrl(`/assistant/${thread.id}`);
@@ -271,6 +272,20 @@ export default function AssistantIndex({
     useEffect(() => setThreads(initialThreads), [initialThreads, reads]);
     useEffect(() => setArchivedThreads(initialArchived), [initialArchived, reads]);
     useEffect(() => setTrashedThreads(initialTrashed), [initialTrashed, reads]);
+
+    // What was decided in the open chat shows in the list at once.
+    useEffect(() => {
+        if (!activeThread) return;
+        const to_review = activeThread.turns.some((turn) =>
+            turn.proposals?.some((proposal) => proposal.status === 'pending'),
+        );
+        const mark = (list: ThreadSummary[]) =>
+            list.some((item) => item.id === activeThread.id && item.to_review !== to_review)
+                ? list.map((item) => (item.id === activeThread.id ? { ...item, to_review } : item))
+                : list;
+        setThreads(mark);
+        setArchivedThreads(mark);
+    }, [activeThread]);
 
     // Detect in-place edits inside the native record slide-over so closing refreshes visual chat cards.
     useEffect(() => {

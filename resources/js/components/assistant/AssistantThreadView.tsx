@@ -32,7 +32,7 @@ import type { AssistantProposalView, CitationRef, ContextPillView, ToolActivityS
 
 type Props = {
     dir: 'rtl' | 'ltr';
-    /** ASST-B17: the chat is a phone's whole screen, with a header of its own over it. */
+    /** ASST-B20: the chat is a phone's whole screen, with a header of its own over it. */
     fullScreen?: boolean;
     userName?: string | undefined;
     assistantAvatar?: AssistantAvatarStyle | undefined;
@@ -135,7 +135,7 @@ export function AssistantThreadView({
         const messages = [...(list?.querySelectorAll<HTMLElement>('[data-role]') ?? [])];
         const newest = messages.at(-1);
         if (!list || !newest) return;
-        // ASST-B17: a phone keeps the question in sight over its answer.
+        // ASST-B20: a phone keeps the question in sight over its answer.
         const first = (fullScreen && newest.dataset.role === 'assistant' && messages.at(-2)) || newest;
 
         const end = list.scrollHeight - list.clientHeight;

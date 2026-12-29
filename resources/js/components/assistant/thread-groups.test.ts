@@ -10,6 +10,7 @@ function thread(id: string, at: Date): ThreadSummary {
         id,
         title: id,
         context: null,
+        to_review: false,
         archived_at: null,
         deleted_at: null,
         last_activity_at: at.toISOString(),

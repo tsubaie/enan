@@ -105,7 +105,7 @@ test('ASST-B16: a drag moves it and opens nothing; a press opens the chat and Es
     await waitFor(() => expect(document.activeElement).toBe(button()));
 });
 
-test('ASST-B17: on a phone the button goes to the full page, and Back to where the reader was', () => {
+test('ASST-B20: on a phone the button goes to the full page, and Back to where the reader was', () => {
     page.desktop = false;
     page.url = '/tasks';
     const view = render(<App />);

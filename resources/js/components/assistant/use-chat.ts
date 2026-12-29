@@ -44,6 +44,9 @@ type Reply = {
  */
 const replies = new Map<string, Reply>();
 
+/** What was typed and not sent, by reader and chat. Gone with the browser tab. */
+const drafts = new Map<string, string>();
+
 /** The page may have been read after the answer was saved and before it said so. */
 const withAnswer = (turns: TurnView[], answer: TurnView) =>
     turns.some((turn) => turn.id === answer.id) ? turns : [...turns, answer];
@@ -69,6 +72,8 @@ type Options = {
     temporary?: boolean;
     /** ASST-B16: the record the next question is about. The chat takes it on when the question is sent. */
     about?: ContextPillView | null;
+    /** ASST-B20: whose unsent words are kept while they are on another page; nobody's when left out. */
+    draftsOf?: string | undefined;
     created?: (thread: ThreadSummary) => void;
     titled?: (threadId: string, title: string) => void;
     applied?: () => void;
@@ -77,7 +82,7 @@ type Options = {
 };
 
 /** One chat with the Assistant: its questions, the reply being written and its cards. The page and the panel share it. */
-export function useChat({ initial = null, temporary = false, about = null, ...listeners }: Options) {
+export function useChat({ initial = null, temporary = false, about = null, draftsOf, ...listeners }: Options) {
     const t = useTranslations('assistant');
     const c = useTranslations('common');
     const undoToast = useUndoToast();
@@ -90,7 +95,17 @@ export function useChat({ initial = null, temporary = false, about = null, ...li
     const [activeThread, setActiveThread] = useState<ThreadDetail | null>(initial);
     const [temporaryTurns, setTemporaryTurns] = useState<TurnView[]>([]);
 
-    const [draft, setDraft] = useState('');
+    const draftKey = draftsOf && !temporary ? `${draftsOf}:${activeThread?.id ?? 'new'}` : null;
+    const [draft, showDraft] = useState(() => (draftKey && drafts.get(draftKey)) || '');
+    const setDraft = useCallback(
+        (value: string) => {
+            showDraft(value);
+            if (!draftKey) return;
+            if (value) drafts.set(draftKey, value);
+            else drafts.delete(draftKey);
+        },
+        [draftKey],
+    );
     const [streaming, setStreaming] = useState(false);
     const [streamingText, setStreamingText] = useState('');
     const [streamingSteps, setStreamingSteps] = useState<ToolActivityStep[]>([]);
@@ -184,7 +199,7 @@ export function useChat({ initial = null, temporary = false, about = null, ...li
         setLastFailedPrompt(null);
         setDraft('');
         setTemporaryTurns([]);
-    }, [detachReply, dropReply]);
+    }, [detachReply, dropReply, setDraft]);
 
     const ensureThread = useCallback(
         async (signal: AbortSignal): Promise<ThreadDetail | null> => {

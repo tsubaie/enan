@@ -27,7 +27,7 @@ export type ThreadSummary = {
     created_at: string;
     snippet?: string | null;
     /** An action the Assistant proposed there still waits for the reader. */
-    to_review?: boolean;
+    to_review: boolean;
 };
 
 export type TurnRole = 'user' | 'assistant' | 'call_summary';

@@ -104,7 +104,7 @@ function QuickChat({ about, threadId, onThread, opening, onOpened }: Props) {
 
     const fullPage = () => router.visit(threadId ? `/assistant/${threadId}` : '/assistant');
     const show = () => {
-        // ASST-B17: on a phone the chat is a screen of its own.
+        // ASST-B20: on a phone the chat is a screen of its own.
         if (!desktop) {
             fullPage();
             return;

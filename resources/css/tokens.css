@@ -2859,7 +2859,7 @@ html .home-day.home-day[aria-current='date'] .home-bar {
         display: none;
     }
 }
-/* ASST-B17: on a phone the chat is the whole screen, held to the part above the keyboard. */
+/* ASST-B20: on a phone the chat is the whole screen, held to the part above the keyboard. */
 @media (max-width: 1023.98px) {
     .app-canvas:has([data-chat-screen]) > .app-header,
     body:has([data-chat-screen]) .mobile-navigation {
