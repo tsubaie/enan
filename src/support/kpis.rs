@@ -117,6 +117,33 @@ impl Period {
         }
     }
 
+    /// ASST-W08: a period written in the cadence's own form: `2027-03`, `2027-Q1` or `2027`. A period written in
+    /// another cadence's form is no period of this KPI, so a month is never read as a quarter.
+    pub fn parse(text: &str, frequency: Frequency) -> Option<Self> {
+        let (year, period) = match (frequency, text.trim().split_once('-')) {
+            (Frequency::Annual, None) => (text.trim(), "1"),
+            (Frequency::Quarterly, Some((year, quarter))) => (year, quarter.strip_prefix(['Q', 'q'])?),
+            (Frequency::Monthly, Some((year, month))) if month.len() == 2 => (year, month),
+            _ => return None,
+        };
+        let year = year.parse().ok().filter(|year| (1900..=2999).contains(year))?;
+        let period = period
+            .parse()
+            .ok()
+            .filter(|period| (1..=frequency.periods_per_year()).contains(period))?;
+
+        Some(Self { year, period })
+    }
+
+    /// The form `parse` reads.
+    pub fn code(self, frequency: Frequency) -> String {
+        match frequency {
+            Frequency::Monthly => format!("{}-{:02}", self.year, self.period),
+            Frequency::Quarterly => format!("{}-Q{}", self.year, self.period),
+            Frequency::Annual => self.year.to_string(),
+        }
+    }
+
     /// One comparable number, so "this period or the first after it" is an ordering.
     pub fn index(self, frequency: Frequency) -> i32 {
         self.year * frequency.periods_per_year() + self.period - 1

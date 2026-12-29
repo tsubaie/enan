@@ -4,7 +4,7 @@ use laravel::db;
 use laravel::time::ToSpan;
 use serde_json::json;
 
-use crate::actions::{audit, settings};
+use crate::actions::{assistant, audit, settings};
 use crate::models::{AuditEntry, CommitteeMember, Kpi, KpiReading, KpiTarget};
 
 /// ADMIN-B48: deletes for good what has been in the trash longer than `retention.trash_days`
@@ -95,6 +95,8 @@ pub async fn purge() -> laravel::Result<u64> {
             .delete()
             .await?;
 
+        let assistant_threads = assistant::purge_trashed_threads(before).await?;
+
         // The item's own parts: comments on a record that no longer exists.
         db::query!(
             "DELETE FROM comments WHERE
@@ -115,7 +117,8 @@ pub async fn purge() -> laravel::Result<u64> {
             + kpis
             + objectives
             + readings
-            + targets;
+            + targets
+            + assistant_threads;
 
         if purged > 0 {
             let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
@@ -128,7 +131,7 @@ pub async fn purge() -> laravel::Result<u64> {
                     "tasks": tasks, "notes": notes, "people": people, "committees": committees,
                     "committee_members": committee_members, "committee_decisions": committee_decisions,
                     "kpis": kpis, "objectives": objectives, "kpi_readings": readings,
-                    "kpi_targets": targets, "duration_ms": duration_ms,
+                    "kpi_targets": targets, "assistant_threads": assistant_threads, "duration_ms": duration_ms,
                 }),
             )
             .await?;

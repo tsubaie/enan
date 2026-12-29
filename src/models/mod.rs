@@ -1,6 +1,8 @@
 mod ai_proposal;
 mod ai_run;
 mod ai_settings;
+mod assistant_proposal;
+mod assistant_thread;
 mod audit;
 mod comment;
 mod committee;
@@ -30,6 +32,14 @@ pub use ai_proposal::{
 };
 pub use ai_run::AiRun;
 pub use ai_settings::{AiConnection, AiModality, AiProviderKind, AiSettings, AiSettingsPolicy, AiSlot};
+pub use assistant_proposal::{
+    AssistantProposal, AssistantProposalKind, AssistantProposalPolicy, AssistantProposalStatus,
+    AssistantProposalWarning, ProposalCandidate, ProposalDuplicateRef,
+};
+pub use assistant_thread::{
+    AssistantCitationRef, AssistantThread, AssistantThreadPolicy, AssistantTurn, AssistantTurnRole,
+    AssistantTurnStatus, ToolActivityStep,
+};
 pub use audit::{AuditEntry, AuditEntryPolicy};
 pub use comment::{Comment, CommentLike, CommentPolicy};
 pub use committee::{

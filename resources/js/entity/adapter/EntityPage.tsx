@@ -419,7 +419,7 @@ type RecordProps<D extends Revised, P extends object> = {
 };
 
 // The open record: its saves, its delete and restore, and what the reader is told about each.
-function RecordPanel<D extends Revised, P extends object>(props: RecordProps<D, P>) {
+export function RecordPanel<D extends Revised, P extends object>(props: RecordProps<D, P>) {
     const t = useTranslations('common');
     const { record, guard, back } = props;
     const backLabel = useReturnLabel(back);

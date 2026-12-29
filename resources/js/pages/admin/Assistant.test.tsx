@@ -1,0 +1,157 @@
+import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { afterEach, expect, test, vi } from 'vite-plus/test';
+
+import { renderWithMessages } from '@/testing/render';
+
+import Assistant from './Assistant';
+import type { Setting } from './types';
+
+const writeSpy = vi.hoisted(() => vi.fn());
+
+vi.mock('@inertiajs/react', () => ({
+    Head: () => null,
+    Link: ({ children, href, className }: { children?: React.ReactNode; href: string; className?: string }) => (
+        <a href={href} className={className}>
+            {children}
+        </a>
+    ),
+}));
+
+vi.mock('./write', () => ({
+    useWrite: () => ({
+        send: writeSpy,
+        pending: false,
+        errors: {},
+    }),
+}));
+
+// Tested on its own.
+vi.mock('./AboutMe', () => ({ AboutMe: () => null }));
+
+afterEach(() => {
+    cleanup();
+    writeSpy.mockReset();
+});
+
+const baseSettings = (overrides: Record<string, unknown> = {}): Setting[] => [
+    { key: 'ai.enabled', value: true, default: false },
+    { key: 'ai.assistant_chat_enabled', value: true, default: false },
+    { key: 'ai.assistant_chat_monthly_budget_micros', value: null, default: null },
+    {
+        key: 'ai.assistant_avatar',
+        value: overrides['ai.assistant_avatar'] ?? 'classic',
+        default: 'classic',
+    },
+    {
+        key: 'ai.assistant_name',
+        value: overrides['ai.assistant_name'] ?? null,
+        default: null,
+    },
+    {
+        key: 'ai.assistant_personality',
+        value: overrides['ai.assistant_personality'] ?? null,
+        default: null,
+    },
+];
+
+const usage = {
+    assistant_chat: {
+        spent_micros: 20_000_000,
+        reserved_micros: 0,
+        run_count: 14,
+        limit_micros: 20_000_000,
+        limit_reached: true,
+    },
+};
+
+test('ASST-B03: admin Assistant page toggles chat, sets its monthly cap, resets default personality, and saves a face', () => {
+    renderWithMessages(<Assistant settings={baseSettings()} ai={{ usage }} />);
+
+    expect(screen.getByRole('radio', { name: 'Default' }).getAttribute('aria-checked')).toBe('true');
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Robot' }));
+    expect(writeSpy).toHaveBeenCalledWith({
+        url: '/admin/settings',
+        method: 'patch',
+        data: { key: 'ai.assistant_avatar', value: 'visor' },
+    });
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Bubble' }));
+    expect(writeSpy).toHaveBeenCalledWith({
+        url: '/admin/settings',
+        method: 'patch',
+        data: { key: 'ai.assistant_avatar', value: 'bubble' },
+    });
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /Assistant — Text Chat/i }));
+    expect(writeSpy).toHaveBeenCalledWith({
+        url: '/admin/settings',
+        method: 'patch',
+        data: { key: 'ai.assistant_chat_enabled', value: false },
+    });
+
+    const capButtons = screen.getAllByRole('button', { name: /Set monthly limit/i });
+    fireEvent.click(capButtons[0]);
+    fireEvent.change(screen.getByLabelText(/Text Chat monthly limit/i), { target: { value: '25' } });
+    fireEvent.click(screen.getAllByRole('button', { name: /Save/i })[0]);
+    expect(writeSpy).toHaveBeenCalledWith({
+        url: '/admin/settings',
+        method: 'patch',
+        data: { key: 'ai.assistant_chat_monthly_budget_micros', value: 25_000_000 },
+    });
+
+    fireEvent.change(screen.getByLabelText(/Assistant name/i), { target: { value: 'Noura' } });
+    fireEvent.click(screen.getAllByRole('button', { name: /Save/i })[1]);
+    expect(writeSpy).toHaveBeenCalledWith({
+        url: '/admin/settings',
+        method: 'patch',
+        data: { key: 'ai.assistant_name', value: 'Noura' },
+    });
+
+    const personalityBox = screen.getByLabelText(/Personality prompt/i) as HTMLTextAreaElement;
+    expect(personalityBox.value).toContain('Calm, concise, and executive');
+
+    fireEvent.change(personalityBox, {
+        target: { value: 'Lead with risks first and stay concise.' },
+    });
+    fireEvent.click(screen.getAllByRole('button', { name: /Save/i })[2]);
+    expect(writeSpy).toHaveBeenCalledWith({
+        url: '/admin/settings',
+        method: 'patch',
+        data: { key: 'ai.assistant_personality', value: 'Lead with risks first and stay concise.' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Reset to default/i }));
+    expect(personalityBox.value).toContain('Calm, concise, and executive');
+
+    expect(screen.getByText(/Monthly limit reached for this feature/i)).toBeTruthy();
+});
+
+test('ASST-B03: Reset to default persists null when a custom personality was saved', () => {
+    renderWithMessages(
+        <Assistant settings={baseSettings({ 'ai.assistant_personality': 'Custom executive tone.' })} ai={{ usage }} />,
+    );
+
+    const personalityBox = screen.getByLabelText(/Personality prompt/i) as HTMLTextAreaElement;
+    expect(personalityBox.value).toBe('Custom executive tone.');
+
+    fireEvent.click(screen.getByRole('button', { name: /Reset to default/i }));
+    expect(personalityBox.value).toContain('Calm, concise, and executive');
+    expect(writeSpy).toHaveBeenCalledWith({
+        url: '/admin/settings',
+        method: 'patch',
+        data: { key: 'ai.assistant_personality', value: null },
+    });
+});
+
+test('ASST-B03: beside the monthly limit stands what one reply sets aside, rounded up to the cent', () => {
+    renderWithMessages(<Assistant settings={baseSettings()} ai={{ usage }} reply_cost_micros={1_167_361} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Set monthly limit/i }));
+    expect(screen.getByText(/can set aside up to \$1\.17 /)).toBeTruthy();
+});
+
+test('ASST-B03: a face saved before the present ones reads as the default', () => {
+    renderWithMessages(<Assistant settings={baseSettings({ 'ai.assistant_avatar': 'female' })} ai={{ usage }} />);
+    expect(screen.getByRole('radio', { name: 'Default' }).getAttribute('aria-checked')).toBe('true');
+});

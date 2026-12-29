@@ -112,6 +112,15 @@ export type UncertainRunSummary = {
     created_at: string;
 };
 
+export type FeatureBudgetUsage = {
+    limit_micros: number | null;
+    spent_micros: number;
+    reserved_micros: number;
+    remaining_micros: number | null;
+    limit_reached: boolean;
+    run_count: number;
+};
+
 export type MonthlyUsageSummary = {
     month: string;
     limit_micros: number | null;
@@ -125,6 +134,7 @@ export type MonthlyUsageSummary = {
     uncertain_run_count: number;
     uncertain_runs: UncertainRunSummary[];
     by_capability: CapabilityUsageRow[];
+    assistant_chat: FeatureBudgetUsage;
 };
 
 export type EligibleModuleCount = {

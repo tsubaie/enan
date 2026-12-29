@@ -1,0 +1,177 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { ComponentPropsWithRef } from 'react';
+import { IntlProvider } from 'use-intl';
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vite-plus/test';
+
+import { ToastHost } from '@/components/Toast';
+
+import en from '../../lang/en.json';
+import { AssistantButton } from './AssistantButton';
+import { QuickChatProvider, PopOutChat } from './quick-chat';
+
+const page = vi.hoisted(() => ({
+    url: '/',
+    desktop: true,
+    props: {} as Record<string, unknown>,
+    visit: vi.fn(),
+}));
+
+vi.mock('@/entity/adapter/useBreakpoint', () => ({ useBreakpoint: () => page.desktop }));
+vi.mock('@inertiajs/react', () => ({
+    Link: (props: ComponentPropsWithRef<'a'>) => <a {...props} />,
+    router: { visit: page.visit, reload: vi.fn() },
+    usePage: () => ({
+        url: page.url,
+        props: {
+            user: { name: 'Ali', email: 'ali@example.com' },
+            dir: 'ltr',
+            locale: 'en',
+            assistant_chat_enabled: true,
+            assistant_button: true,
+            ...page.props,
+        },
+    }),
+}));
+
+const request = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
+const answer = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status }));
+const summary = { id: 'chat-1', title: 'Budget', context: null, archived_at: null, deleted_at: null };
+
+// The panel is loaded when it is first opened, which on a busy machine outlasts a test's patience.
+beforeAll(() => import('./AssistantPanel'));
+beforeEach(() => {
+    page.url = '/';
+    page.desktop = true;
+    page.props = {};
+    page.visit.mockReset();
+    request.mockReset();
+    request.mockImplementation((url) => {
+        if (url.endsWith('/panel')) return answer({ messages: en, assignees: [], today: '2026-12-29' });
+        if (url.endsWith('/messages')) return answer({ code: 'x', message: 'Down' }, 503);
+        if (url.endsWith('/threads')) return answer({ thread: summary }, 201);
+        return answer({ thread: { ...summary, turns: [] } });
+    });
+    vi.stubGlobal('fetch', request);
+});
+afterEach(() => {
+    cleanup();
+    localStorage.clear();
+    vi.unstubAllGlobals();
+});
+
+const App = () => (
+    <IntlProvider locale="en" messages={en} timeZone="UTC">
+        <ToastHost label="Notices" closeLabel="Close">
+            <div className="app-canvas">
+                <QuickChatProvider>
+                    {page.url.startsWith('/assistant') && <PopOutChat threadId="chat-1" />}
+                    <AssistantButton />
+                </QuickChatProvider>
+            </div>
+        </ToastHost>
+    </IntlProvider>
+);
+const button = () => screen.getByRole('button', { name: 'Open the Assistant' });
+
+test('ASST-B16: it is not shown on the full page, with chat off, or once put away', () => {
+    page.url = '/assistant/chat-1';
+    const view = render(<App />);
+    expect(screen.queryByRole('button', { name: 'Open the Assistant' })).toBeNull();
+
+    page.url = '/';
+    page.props = { assistant_chat_enabled: false };
+    view.rerender(<App />);
+    expect(screen.queryByRole('button')).toBeNull();
+
+    page.props = { assistant_button: false };
+    view.rerender(<App />);
+    expect(screen.queryByRole('button')).toBeNull();
+});
+
+test('ASST-B16: a drag moves it and opens nothing; a press opens the chat and Esc brings the button back', async () => {
+    render(<App />);
+    fireEvent.pointerDown(button(), { button: 0, isPrimary: true, pointerId: 1, clientX: 500, clientY: 500 });
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 100, clientY: 100 });
+    fireEvent.pointerUp(window, { pointerId: 1, clientX: 100, clientY: 100 });
+    fireEvent.click(button());
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(localStorage.getItem('enan.assistant.corner')).not.toBeNull();
+
+    fireEvent.click(button());
+    const composer = await screen.findByRole('textbox');
+    await waitFor(() => expect(document.activeElement).toBe(composer));
+    fireEvent.keyDown(composer, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(button()));
+});
+
+test('ASST-B16: the shortcut opens and closes the chat, on an Arabic keyboard and with the button put away', async () => {
+    page.props = { assistant_button: false };
+    render(<App />);
+    fireEvent.keyDown(window, { key: 'ت', code: 'KeyJ', ctrlKey: true });
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'ت', code: 'KeyJ', ctrlKey: true });
+    expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+test('ASST-B16: a question from a page with a record open is about that record, and its chat has a full page', async () => {
+    page.url = '/tasks?panel=task-1';
+    page.props = { detail: { id: 'task-1', title: 'Renew the lease', deleted_at: null } };
+    render(<App />);
+    fireEvent.click(button());
+    const composer = await screen.findByRole('textbox');
+    expect(screen.getByText(/Renew the lease/)).toBeTruthy();
+
+    fireEvent.change(composer, { target: { value: 'What is late?' } });
+    fireEvent.keyDown(composer, { key: 'Enter' });
+    await waitFor(() =>
+        expect(screen.getByRole('link', { name: 'Open in full page' }).getAttribute('href')).toBe('/assistant/chat-1'),
+    );
+    const stored = request.mock.calls.find(([url, init]) => url.endsWith('/threads') && init?.method === 'POST');
+    expect(JSON.parse(stored?.[1]?.body as string)).toEqual({
+        context_entity_type: 'task',
+        context_entity_id: 'task-1',
+    });
+});
+
+test('ASST-B16: a record taken off the chat is not sent with the question', async () => {
+    page.url = '/tasks?panel=task-1';
+    page.props = { detail: { id: 'task-1', title: 'Renew the lease', deleted_at: null } };
+    render(<App />);
+    fireEvent.click(button());
+    const composer = await screen.findByRole('textbox');
+    fireEvent.click(screen.getByRole('button', { name: en.assistant.removeContext }));
+    expect(screen.queryByText(/Renew the lease/)).toBeNull();
+
+    fireEvent.change(composer, { target: { value: 'What is late?' } });
+    fireEvent.keyDown(composer, { key: 'Enter' });
+    await waitFor(() => expect(request.mock.calls.some(([url]) => url.endsWith('/messages'))).toBe(true));
+    const stored = request.mock.calls.find(([url, init]) => url.endsWith('/threads') && init?.method === 'POST');
+    expect(JSON.parse(stored?.[1]?.body as string)).toEqual({});
+});
+
+test('ASST-B16: press and hold offers to hide it', async () => {
+    render(<App />);
+    fireEvent.contextMenu(button());
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Hide the button' }));
+    expect(page.visit).toHaveBeenCalledWith(
+        '/account/preferences',
+        expect.objectContaining({ data: { key: 'user.assistant_button', value: 'hidden' } }),
+    );
+});
+
+test('ASST-B16: the full page goes back to where the reader was, with the same chat open over it', async () => {
+    page.url = '/tasks?view=today';
+    const view = render(<App />);
+    page.url = '/assistant/chat-1';
+    view.rerender(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Minimize' }));
+    expect(page.visit).toHaveBeenCalledWith('/tasks?view=today');
+
+    page.url = '/tasks?view=today';
+    view.rerender(<App />);
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+    await waitFor(() =>
+        expect(request.mock.calls.some(([url]) => url === '/api/v1/assistant/threads/chat-1')).toBe(true),
+    );
+});

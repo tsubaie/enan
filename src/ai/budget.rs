@@ -1,7 +1,8 @@
 use laravel::db;
 use laravel::model::create;
 use laravel::str::Uuid;
-use laravel::time::Timestamp;
+use laravel::task;
+use laravel::time::{Timestamp, ToSpan};
 use serde::Serialize;
 use serde_json::json;
 
@@ -53,6 +54,13 @@ pub enum BudgetRefusal {
         committed_micros: u64,
         requested_micros: u64,
     },
+    /// Separate Assistant Text Chat monthly spending cap would be exceeded by this reservation.
+    AssistantChatLimitExceeded {
+        month: String,
+        limit_micros: u64,
+        committed_micros: u64,
+        requested_micros: u64,
+    },
     /// Model has no known pricing while a hard monthly cap is configured.
     UnpricedUnderHardCap,
 }
@@ -62,6 +70,7 @@ impl BudgetRefusal {
         match self {
             Self::MonthlyLimitExceeded { .. } => "budget_exceeded",
             Self::BackfillLimitExceeded { .. } => "backfill_budget_exceeded",
+            Self::AssistantChatLimitExceeded { .. } => "assistant_chat_budget_exceeded",
             Self::UnpricedUnderHardCap => "unpriced_model",
         }
     }
@@ -97,6 +106,17 @@ pub enum Settlement {
     },
 }
 
+/// Per-feature monthly usage and cap breakdown shown on `/admin/ai` (`ASST-B03`).
+#[derive(Debug, Clone, Serialize)]
+pub struct FeatureBudgetUsage {
+    pub limit_micros: Option<u64>,
+    pub spent_micros: u64,
+    pub reserved_micros: u64,
+    pub remaining_micros: Option<u64>,
+    pub limit_reached: bool,
+    pub run_count: u64,
+}
+
 /// Workspace monthly budget & usage summary shown on `/admin/ai` (AI-B04).
 #[derive(Debug, Clone, Serialize)]
 pub struct MonthlyUsageSummary {
@@ -112,6 +132,7 @@ pub struct MonthlyUsageSummary {
     pub uncertain_run_count: u64,
     pub uncertain_runs: Vec<UncertainRunSummary>,
     pub by_capability: Vec<CapabilityUsageRow>,
+    pub assistant_chat: FeatureBudgetUsage,
 }
 
 #[derive(Debug, Clone, Serialize, db::FromRow)]
@@ -171,6 +192,12 @@ async fn configured_backfill_limit_micros() -> laravel::Result<Option<u64>> {
     Ok(value.as_u64())
 }
 
+async fn configured_assistant_chat_limit_micros() -> laravel::Result<Option<u64>> {
+    let value = settings::get("ai.assistant_chat_monthly_budget_micros").await?;
+
+    Ok(value.as_u64())
+}
+
 async fn configured_warning_percent() -> laravel::Result<u64> {
     Ok(settings::whole("ai.budget_warning_percent").await?.clamp(1, 99))
 }
@@ -185,11 +212,18 @@ pub async fn reserve(request: ReservationRequest) -> laravel::Result<Result<Budg
     } else {
         None
     };
+    let assistant_chat_limit = if request.capability == "assistant_chat" {
+        configured_assistant_chat_limit_micros().await?
+    } else {
+        None
+    };
     let warning_percent = configured_warning_percent().await?;
+
+    let any_cap = limit.is_some() || backfill_limit.is_some() || assistant_chat_limit.is_some();
 
     let reserved_micros = match request.max_cost_micros {
         Some(cost) => cost,
-        None if limit.is_some() || backfill_limit.is_some() => return Ok(Err(BudgetRefusal::UnpricedUnderHardCap)),
+        None if any_cap => return Ok(Err(BudgetRefusal::UnpricedUnderHardCap)),
         None => 0,
     };
 
@@ -256,6 +290,18 @@ pub async fn reserve(request: ReservationRequest) -> laravel::Result<Result<Budg
             }
         }
 
+        if let Some(cap) = assistant_chat_limit {
+            let chat_committed = capability_committed_in_tx(tx, &month, "assistant_chat").await?;
+            if chat_committed.saturating_add(reserved_micros) > cap {
+                return Ok(Err(BudgetRefusal::AssistantChatLimitExceeded {
+                    month: month.clone(),
+                    limit_micros: cap,
+                    committed_micros: chat_committed,
+                    requested_micros: reserved_micros,
+                }));
+            }
+        }
+
         let new_reserved = currently_reserved.saturating_add(reserved_micros);
         let new_reserved_i64 = i64::try_from(new_reserved).unwrap_or(i64::MAX);
 
@@ -315,12 +361,14 @@ pub async fn reserve(request: ReservationRequest) -> laravel::Result<Result<Budg
 /// AI-B13: the reservation is committed by now, so a notification that cannot be written is only logged.
 async fn announce(outcome: &Result<BudgetReservation, BudgetRefusal>, month: &str) {
     let month = month.to_owned();
-    let told = match outcome {
+    tell(match outcome {
         Ok(reservation) if reservation.approaching_limit => AiBudgetNearlySpent { month }.dispatch().await,
         Err(BudgetRefusal::MonthlyLimitExceeded { .. }) => AiBudgetRefused { month }.dispatch().await,
         _ => Ok(()),
-    };
+    });
+}
 
+fn tell(told: laravel::Result<()>) {
     if let Err(error) = told {
         tracing::warn!(%error, "A budget notification was not sent");
     }
@@ -486,6 +534,135 @@ pub async fn settle(run_id: Uuid, settlement: Settlement) -> laravel::Result<boo
     .await
 }
 
+/// AI-B04: the reservation of one streamed call. One that is dropped before it was settled, because the stream was cut
+/// short or something failed on the way, settles itself.
+pub struct StreamHold {
+    run_id: Uuid,
+    reserved_micros: u64,
+    /// The provider has started answering, so a call that is cut short may still be charged.
+    pub saw_output: bool,
+    pub attempts: i32,
+    /// What the call has used so far, erring high, when the caller can tell. Held instead of the whole reservation.
+    pub used_micros: Option<u64>,
+    settled: bool,
+}
+
+impl StreamHold {
+    pub fn new(reservation: &BudgetReservation) -> Self {
+        Self {
+            run_id: reservation.run_id,
+            reserved_micros: reservation.reserved_micros,
+            saw_output: false,
+            attempts: 1,
+            used_micros: None,
+            settled: false,
+        }
+    }
+
+    pub async fn settle(&mut self, settlement: Settlement) -> laravel::Result<()> {
+        settle(self.run_id, settlement).await?;
+        self.settled = true;
+
+        Ok(())
+    }
+
+    /// The provider failed. What it charges is unknown once it started answering, or when it never replied in time.
+    pub async fn fail(&mut self, reason: &'static str) -> laravel::Result<()> {
+        let settlement = if self.saw_output || reason == "timeout" {
+            Settlement::Uncertain {
+                held_micros: self.used_micros.unwrap_or(self.reserved_micros),
+                attempts: self.attempts,
+                error_code: reason,
+            }
+        } else {
+            Settlement::Failed {
+                actual_micros: 0,
+                input_tokens: 0,
+                output_tokens: 0,
+                audio_seconds: 0,
+                attempts: self.attempts,
+                error_code: reason,
+            }
+        };
+
+        self.settle(settlement).await
+    }
+
+    /// The reader stopped it. Providers report usage only at the end, so the caller's estimate is charged.
+    pub async fn stop(&mut self, estimated_micros: u64, input_tokens: u64, output_tokens: u64) -> laravel::Result<()> {
+        if !self.saw_output {
+            return self.abandon().await;
+        }
+
+        self.settle(Settlement::Failed {
+            actual_micros: estimated_micros.min(self.reserved_micros),
+            input_tokens,
+            output_tokens,
+            audio_seconds: 0,
+            attempts: self.attempts,
+            error_code: "stopped",
+        })
+        .await
+    }
+
+    /// The call ended with no word from the provider.
+    pub async fn abandon(&mut self) -> laravel::Result<()> {
+        self.settle(self.cut_short()).await
+    }
+
+    fn cut_short(&self) -> Settlement {
+        if self.saw_output {
+            Settlement::Uncertain {
+                held_micros: self.used_micros.unwrap_or(self.reserved_micros),
+                attempts: self.attempts,
+                error_code: "aborted",
+            }
+        } else {
+            Settlement::Cancelled {
+                attempts: self.attempts,
+            }
+        }
+    }
+}
+
+impl Drop for StreamHold {
+    fn drop(&mut self) {
+        if self.settled {
+            return;
+        }
+        let run_id = self.run_id;
+        let settlement = self.cut_short();
+
+        // Refused only while the app shuts down; `settle_abandoned` finds the reservation later.
+        let _ = task::background(async move { settle(run_id, settlement).await.map(|_| ()) });
+    }
+}
+
+/// AI-B04: a crash or a restart leaves a streamed call's reservation open for ever. No stream runs for an hour, so one
+/// that old is held as uncertain for an administrator to reconcile. Queued work, which may wait longer, is left alone.
+pub async fn settle_abandoned() -> laravel::Result<()> {
+    let before = (laravel::now() - 1.hours()).timestamp();
+    let runs = AiRun::query()
+        .filter(AiRun::status.eq(AiRun::STATUS_RESERVED) & AiRun::created_at.lt(before))
+        .filter(AiRun::capability.is_in(["assistant_chat", "note_improve"]))
+        .get()
+        .await?;
+
+    for run in runs {
+        settle(
+            run.id,
+            Settlement::Uncertain {
+                held_micros: u64::try_from(run.reserved_micros).unwrap_or(0),
+                attempts: 1,
+                error_code: "abandoned",
+            },
+        )
+        .await?;
+    }
+
+    Ok(())
+}
+
 /// AI-B04: reconcile an uncertain hold once the final charge (possibly `0`) is confirmed.
 pub async fn reconcile_uncertain(run_id: Uuid, confirmed_micros: u64, actor: Option<&User>) -> laravel::Result<bool> {
     let now = laravel::now();
@@ -584,6 +761,31 @@ impl Standing {
     }
 }
 
+/// Whether an Assistant reply of this cost would be let through now. Holds nothing: `reserve` still decides.
+pub async fn has_room_for_chat(max_cost_micros: Option<u64>) -> laravel::Result<bool> {
+    let limit = configured_limit_micros().await?;
+    let chat_limit = configured_assistant_chat_limit_micros().await?;
+    if limit.is_none() && chat_limit.is_none() {
+        return Ok(true);
+    }
+    let Some(cost) = max_cost_micros else {
+        return Ok(false);
+    };
+
+    let month = current_month().await?;
+    let used = standing().await?.used_micros;
+    let chat_used = db::transaction(async |tx| capability_committed_in_tx(tx, &month, "assistant_chat").await).await?;
+    let fits = |used: u64, cap: Option<u64>| cap.is_none_or(|cap| used.saturating_add(cost) <= cap);
+
+    if !fits(used, limit) {
+        // AI-B13: refused here, the call never reaches `reserve`, which would have told the administrators.
+        tell(AiBudgetRefused { month }.dispatch().await);
+        return Ok(false);
+    }
+
+    Ok(fits(chat_used, chat_limit))
+}
+
 /// One read by primary key, light enough for every page an administrator opens.
 pub async fn standing() -> laravel::Result<Standing> {
     let month = current_month().await?;
@@ -660,6 +862,13 @@ pub async fn monthly_summary() -> laravel::Result<MonthlyUsageSummary> {
     let remaining_micros = limit_micros.map(|cap| cap.saturating_sub(committed));
     let standing = Standing::of(committed, limit_micros, warning_percent);
 
+    let assistant_chat = feature_usage(
+        &month,
+        "assistant_chat",
+        configured_assistant_chat_limit_micros().await?,
+    )
+    .await?;
+
     Ok(MonthlyUsageSummary {
         month,
         limit_micros,
@@ -673,5 +882,73 @@ pub async fn monthly_summary() -> laravel::Result<MonthlyUsageSummary> {
         uncertain_run_count: u64::try_from(uncertain_run_count.max(0)).unwrap_or(0),
         uncertain_runs,
         by_capability,
+        assistant_chat,
+    })
+}
+
+async fn capability_committed_in_tx(
+    tx: &mut db::Transaction<'_>,
+    month: &str,
+    capability: &str,
+) -> laravel::Result<u64> {
+    let committed: i64 = db::query!(
+        tx,
+        "SELECT COALESCE(SUM(
+            CASE
+                WHEN status = 'reserved' THEN reserved_micros
+                WHEN status = 'uncertain' THEN uncertain_micros
+                ELSE actual_micros
+            END
+        ), 0)::BIGINT
+         FROM ai_runs
+         WHERE budget_month = {month} AND capability = {capability}"
+    )
+    .scalar()
+    .await?
+    .unwrap_or(0);
+
+    Ok(u64::try_from(committed.max(0)).unwrap_or(0))
+}
+
+#[derive(Debug, Default, db::FromRow)]
+struct FeatureTotalsRow {
+    run_count: i64,
+    spent_micros: i64,
+    reserved_micros: i64,
+}
+
+async fn feature_usage(
+    month: &str,
+    capability: &str,
+    limit_micros: Option<u64>,
+) -> laravel::Result<FeatureBudgetUsage> {
+    let row = db::query!(
+        "SELECT COUNT(*)::BIGINT AS run_count,
+                COALESCE(SUM(actual_micros), 0)::BIGINT AS spent_micros,
+                COALESCE(SUM(
+                    CASE
+                        WHEN status = 'reserved' THEN reserved_micros
+                        WHEN status = 'uncertain' THEN uncertain_micros
+                        ELSE 0
+                    END
+                ), 0)::BIGINT AS reserved_micros
+         FROM ai_runs
+         WHERE budget_month = {month} AND capability = {capability}"
+    )
+    .select_one_as::<FeatureTotalsRow>()
+    .await?
+    .unwrap_or_default();
+
+    let spent_micros = u64::try_from(row.spent_micros.max(0)).unwrap_or(0);
+    let reserved_micros = u64::try_from(row.reserved_micros.max(0)).unwrap_or(0);
+    let committed = spent_micros.saturating_add(reserved_micros);
+
+    Ok(FeatureBudgetUsage {
+        limit_micros,
+        spent_micros,
+        reserved_micros,
+        remaining_micros: limit_micros.map(|cap| cap.saturating_sub(committed)),
+        limit_reached: limit_micros.is_some_and(|cap| committed >= cap),
+        run_count: u64::try_from(row.run_count.max(0)).unwrap_or(0),
     })
 }

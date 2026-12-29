@@ -25,6 +25,7 @@ const poll = vi.hoisted(() => ({
 
 const shellState = vi.hoisted(() => ({
     aiEnabled: false,
+    assistantChatEnabled: false,
     url: '/tasks',
     aiBudget: null as AiBudget | null,
 }));
@@ -55,6 +56,7 @@ vi.mock('@inertiajs/react', () => ({
             accent: 'teal',
             glow: 40,
             ai_enabled: shellState.aiEnabled,
+            assistant_chat_enabled: shellState.assistantChatEnabled,
             numerals: 'western',
             locale: 'en',
             dir: 'ltr',
@@ -74,6 +76,7 @@ afterEach(() => {
     poll.interval = 0;
     poll.options = null;
     shellState.aiEnabled = false;
+    shellState.assistantChatEnabled = false;
     shellState.url = '/tasks';
     listeners.httpException.clear();
 });
@@ -289,4 +292,23 @@ it('AI-B01, VOICE-B01: hides the header voice capture button while AI is off and
         </AppShell>,
     );
     expect(bar.getByRole('button', { name: en.common.voiceCapture })).toBeTruthy();
+});
+
+it('ASST-B03: hides the sidebar Assistant link while assistant chat is off and shows it when enabled', () => {
+    shellState.assistantChatEnabled = false;
+    const view = render(
+        <AppShell>
+            <p>Home</p>
+        </AppShell>,
+    );
+    expect(screen.queryByRole('link', { name: en.common.assistant })).toBeNull();
+
+    shellState.assistantChatEnabled = true;
+    view.rerender(
+        <AppShell>
+            <p>Home</p>
+        </AppShell>,
+    );
+    const link = screen.getByRole('link', { name: en.common.assistant });
+    expect(link.getAttribute('href')).toBe('/assistant');
 });

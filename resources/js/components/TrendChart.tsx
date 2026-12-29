@@ -1,15 +1,15 @@
 import { TrendingDown } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 
 import { cn } from '@/lib/cn';
 
 import type { Tone } from './Meter';
 
-const barFill: Record<Tone, string> = {
-    positive: 'fill-chart-good',
-    caution: 'fill-chart-warn',
-    negative: 'fill-chart-bad',
-    neutral: 'fill-text-muted',
+const barColor: Record<Tone, string> = {
+    positive: 'var(--chart-good)',
+    caution: 'var(--chart-warn)',
+    negative: 'var(--chart-bad)',
+    neutral: 'var(--color-text-muted)',
 };
 
 const gapInk: Record<Tone, string> = {
@@ -79,6 +79,7 @@ export function TrendChart({
     rtl = false,
     currentKey,
 }: Props) {
+    const fillId = useId();
     const [pointed, setPointed] = useState<Called | null>(null);
     const [pinned, setPinned] = useState<Called | null>(null);
     const called = pointed ?? pinned;
@@ -209,6 +210,15 @@ export function TrendChart({
                         style={{ width: viewWidth * SCALE }}
                         onPointerLeave={() => setPointed(null)}
                     >
+                        <defs>
+                            {Object.entries(barColor).map(([tone, color]) => (
+                                <linearGradient key={tone} id={`${fillId}-${tone}`} x2="0" y2="1">
+                                    {/* Lighter at the top, as the bar of today is in Home's week (HOME-B14). */}
+                                    <stop style={{ stopColor: `oklch(from ${color} calc(l + 0.1) calc(c * 1.1) h)` }} />
+                                    <stop offset="1" style={{ stopColor: color }} />
+                                </linearGradient>
+                            ))}
+                        </defs>
                         {GRID_STEPS.map((ratio) => {
                             const y = floor - plotHeight * ratio;
 
@@ -266,7 +276,7 @@ export function TrendChart({
                                         <g
                                             className={cn(
                                                 hasCurrent && 'transition-opacity duration-200',
-                                                muted && 'opacity-45',
+                                                muted && 'opacity-70',
                                             )}
                                             data-dimmed={muted || undefined}
                                         >
@@ -274,9 +284,12 @@ export function TrendChart({
                                                 d={capsule(-BAR.width / 2, barTop, BAR.width, tall)}
                                                 // A reading with no target has nothing to be judged by, so its bar takes no color.
                                                 className={
+                                                    unmeasured ? 'fill-text-muted/20 stroke-text-muted/30' : undefined
+                                                }
+                                                fill={
                                                     unmeasured
-                                                        ? 'fill-text-muted/20 stroke-text-muted/30'
-                                                        : barFill[point.tone ?? 'neutral']
+                                                        ? undefined
+                                                        : `url(#${fillId}-${point.tone ?? 'neutral'})`
                                                 }
                                                 data-unmeasured={unmeasured || undefined}
                                                 data-bar={true}

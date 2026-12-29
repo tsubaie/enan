@@ -7,7 +7,8 @@ use super::{Completion, Write, at_revision};
 use crate::actions::audit;
 use crate::models::{Task, TaskCompletion, TaskCompletionItem, TaskStatus, User};
 
-fn open_subtasks(task: &Task) -> Builder<Task> {
+/// The subtasks that completing the task would complete with it.
+pub fn open_subtasks(task: &Task) -> Builder<Task> {
     Task::query().filter(Task::parent_id.eq(task.id) & Task::open())
 }
 

@@ -8,7 +8,6 @@ use laravel::http::sse::{Event as SseEvent, EventStream};
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::stream::StreamExt;
-use laravel::task;
 use laravel::validation::{Sometimes, invalid};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -17,7 +16,7 @@ use crate::actions::audit;
 use crate::actions::notes::{self, EditNote};
 use crate::actions::people::Assignee;
 use crate::ai::agents::{NoteImprovePreset, NoteImproverAgent};
-use crate::ai::budget::{self, ReservationRequest, Settlement};
+use crate::ai::budget::{self, ReservationRequest, Settlement, StreamHold};
 use crate::ai::capabilities;
 use crate::ai::providers;
 use crate::models::{AiModality, Note, NotePolicy, Person, User};
@@ -133,17 +132,11 @@ pub async fn stream(
     let note_date = note.note_date.to_string();
 
     Ok(EventStream::channel(async move |sse| {
-        let mut guard = StreamSettlementGuard {
-            run_id: reservation.run_id,
-            reserved_micros: reservation.reserved_micros,
-            settled: false,
-            saw_delta: false,
-            attempts: 0,
-        };
+        let mut hold = StreamHold::new(&reservation);
 
         let total_attempts = attempts.len();
         for (index, attempt) in attempts.into_iter().enumerate() {
-            guard.attempts = i32::try_from(index + 1).unwrap_or(i32::MAX);
+            hold.attempts = i32::try_from(index + 1).unwrap_or(i32::MAX);
             let is_last = index + 1 == total_attempts;
 
             let agent = NoteImproverAgent {
@@ -168,7 +161,7 @@ pub async fn stream(
                 match item {
                     Ok(Event::TextDelta { delta, .. }) => {
                         if !delta.is_empty() {
-                            guard.saw_delta = true;
+                            hold.saw_output = true;
                             sse.send(SseEvent::new("text_delta", Json(json!({ "delta": delta }))))
                                 .await?;
                         }
@@ -181,18 +174,14 @@ pub async fn stream(
                         )
                         .unwrap_or(0);
 
-                        budget::settle(
-                            guard.run_id,
-                            Settlement::Completed {
-                                actual_micros,
-                                input_tokens: response.usage.input_tokens,
-                                output_tokens: response.usage.output_tokens,
-                                audio_seconds: 0,
-                                attempts: guard.attempts,
-                            },
-                        )
+                        hold.settle(Settlement::Completed {
+                            actual_micros,
+                            input_tokens: response.usage.input_tokens,
+                            output_tokens: response.usage.output_tokens,
+                            audio_seconds: 0,
+                            attempts: hold.attempts,
+                        })
                         .await?;
-                        guard.settled = true;
 
                         let before_text = note_owned.content.as_deref().unwrap_or_default();
                         let replace_content =
@@ -243,7 +232,7 @@ pub async fn stream(
 
             // AI-B03: failover is allowed only before any token has reached the browser...
             let reason = failed_reason.unwrap_or("provider_error");
-            if !guard.saw_delta && !is_last {
+            if !hold.saw_output && !is_last {
                 tracing::warn!(
                     preset = preset.as_str(),
                     provider = attempt.provider.as_str(),
@@ -253,24 +242,7 @@ pub async fn stream(
                 continue;
             }
 
-            let settlement = if reason == "timeout" || guard.saw_delta {
-                Settlement::Uncertain {
-                    held_micros: guard.reserved_micros,
-                    attempts: guard.attempts,
-                    error_code: reason,
-                }
-            } else {
-                Settlement::Failed {
-                    actual_micros: 0,
-                    input_tokens: 0,
-                    output_tokens: 0,
-                    audio_seconds: 0,
-                    attempts: guard.attempts,
-                    error_code: reason,
-                }
-            };
-            budget::settle(guard.run_id, settlement).await?;
-            guard.settled = true;
+            hold.fail(reason).await?;
 
             // AI-B10: log only opaque metadata and safe error code, never note content...
             tracing::warn!(
@@ -484,39 +456,4 @@ async fn compute_participant_diff(
         removed,
         can_change_participants,
     })
-}
-
-/// Ensures an aborted SSE stream (client disconnect or dropped future) always settles its budget hold.
-struct StreamSettlementGuard {
-    run_id: Uuid,
-    reserved_micros: u64,
-    settled: bool,
-    saw_delta: bool,
-    attempts: i32,
-}
-
-impl Drop for StreamSettlementGuard {
-    fn drop(&mut self) {
-        if self.settled {
-            return;
-        }
-        let run_id = self.run_id;
-        let held_micros = self.reserved_micros;
-        let saw_delta = self.saw_delta;
-        let attempts = self.attempts.max(1);
-
-        let _ = task::background(async move {
-            let settlement = if saw_delta {
-                Settlement::Uncertain {
-                    held_micros,
-                    attempts,
-                    error_code: "aborted",
-                }
-            } else {
-                Settlement::Cancelled { attempts }
-            };
-            let _ = budget::settle(run_id, settlement).await;
-            Ok(())
-        });
-    }
 }

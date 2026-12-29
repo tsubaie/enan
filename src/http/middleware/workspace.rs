@@ -8,8 +8,9 @@ use crate::ai::providers;
 use crate::http::handlers::sessions;
 use crate::models::User;
 use crate::support::settings::{
-    ACCENT, AI_ACCESS, AI_ACCESS_MEMBERS, AI_ENABLED, AI_SEMANTIC_SEARCH_ENABLED, ARABIC_NUMERALS, GLOW, NAME, PALETTE,
-    TASKS_VIEW, THEME, TIMEZONE, USER_NUMERALS, WALLPAPER,
+    ACCENT, AI_ACCESS, AI_ACCESS_MEMBERS, AI_ASSISTANT_AVATAR, AI_ASSISTANT_CHAT_ENABLED, AI_ASSISTANT_NAME,
+    AI_ENABLED, AI_SEMANTIC_SEARCH_ENABLED, ARABIC_NUMERALS, ASSISTANT_BUTTON, GLOW, NAME, PALETTE, TASKS_VIEW, THEME,
+    TIMEZONE, USER_NUMERALS, WALLPAPER,
 };
 
 /// ADMIN-B07: what every page needs of the settings is read once a request, in one query, so
@@ -33,6 +34,9 @@ pub async fn apply_workspace_settings(
         AI_ACCESS,
         AI_ACCESS_MEMBERS,
         AI_SEMANTIC_SEARCH_ENABLED,
+        AI_ASSISTANT_CHAT_ENABLED,
+        AI_ASSISTANT_AVATAR,
+        AI_ASSISTANT_NAME,
     ];
     let mut ai_access: Option<String> = None;
     let mut ai_access_members: Option<serde_json::Value> = None;
@@ -48,7 +52,10 @@ pub async fn apply_workspace_settings(
         }
         // A null is "not chosen" (the tasks view is then worked out), which is the same as no value.
         if !value.is_null()
-            && let Some(key) = keys.iter().chain(&[THEME, USER_NUMERALS]).find(|known| **known == key)
+            && let Some(key) = keys
+                .iter()
+                .chain(&[THEME, USER_NUMERALS, ASSISTANT_BUTTON])
+                .find(|known| **known == key)
         {
             context::add_hidden(key, value);
         }

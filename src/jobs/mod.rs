@@ -9,6 +9,7 @@ mod reconcile_voice_captures;
 mod send_kpi_reminders;
 mod send_login_code;
 mod send_task_reminders;
+mod settle_abandoned_ai_runs;
 mod transcribe_voice_capture;
 mod warn_retiring_models;
 
@@ -26,5 +27,6 @@ pub use reconcile_voice_captures::ReconcileVoiceCaptures;
 pub use send_kpi_reminders::SendKpiReminders;
 pub use send_login_code::SendLoginCode;
 pub use send_task_reminders::SendTaskReminders;
+pub use settle_abandoned_ai_runs::SettleAbandonedAiRuns;
 pub use transcribe_voice_capture::TranscribeVoiceCapture;
 pub use warn_retiring_models::WarnRetiringModels;
