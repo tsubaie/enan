@@ -105,6 +105,15 @@ test('ASST-B16: a drag moves it and opens nothing; a press opens the chat and Es
     await waitFor(() => expect(document.activeElement).toBe(button()));
 });
 
+test('ASST-B16: on a phone the chat has its own way out, and tapping its text box does not zoom the page', async () => {
+    page.desktop = false;
+    render(<App />);
+    fireEvent.click(button());
+    expect((await screen.findByRole('textbox')).className).toContain('pointer-coarse:text-base');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+});
+
 test('ASST-B16: the shortcut opens and closes the chat, on an Arabic keyboard and with the button put away', async () => {
     page.props = { assistant_button: false };
     render(<App />);
