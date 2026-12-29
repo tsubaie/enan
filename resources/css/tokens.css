@@ -2710,7 +2710,8 @@ html .home-day.home-day[aria-current='date'] .home-bar {
     }
 }
 /* ASST-B16: the Assistant's button rests in a corner of the page's column, so it is clear of the side menu
-   and the header by itself. The chat opens in the same corner; on a phone it takes most of the screen. */
+   and the header by itself. The chat opens in the same corner; on a phone it is a sheet as wide as the screen,
+   from just under the status bar down. */
 .assistant-button {
     position: absolute;
     z-index: 31;
@@ -2847,12 +2848,12 @@ html .home-day.home-day[aria-current='date'] .home-bar {
         background: var(--color-scrim);
     }
     .assistant-place .assistant-panel {
-        inset: calc(var(--visible-top, 0px) + max(3rem, env(safe-area-inset-top) + 0.5rem)) 0.5rem auto;
+        --sheet-top: calc(env(safe-area-inset-top, 0px) + 0.5rem);
+        inset: calc(var(--visible-top, 0px) + var(--sheet-top)) 0 auto;
         width: auto;
-        height: calc(
-            var(--visible-height, 100dvh) - max(3rem, env(safe-area-inset-top) + 0.5rem) - 0.5rem -
-                env(safe-area-inset-bottom)
-        );
+        height: calc(var(--visible-height, 100dvh) - var(--sheet-top));
+        border-width: 1px 0 0;
+        border-radius: 1.75rem 1.75rem 0 0;
     }
     body:has(.assistant-panel:not([hidden])) .mobile-navigation {
         display: none;

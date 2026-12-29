@@ -451,6 +451,7 @@ export function AssistantThreadView({
                     className="shrink-0 px-4 pt-2 pb-[max(14px,env(safe-area-inset-bottom))] @xl:px-8 lg:pb-5"
                 >
                     <div className="mx-auto flex w-full max-w-3xl items-end gap-2 rounded-2xl border border-border/70 bg-surface/90 p-2 ps-4 shadow-xs transition-colors focus-within:border-accent/55 focus-within:ring-2 focus-within:ring-accent/15 dark:bg-surface/80">
+                        {/* iOS zooms the page into a field under 16px, and it then slides sideways. */}
                         <textarea
                             ref={composerRef}
                             rows={1}
@@ -460,7 +461,7 @@ export function AssistantThreadView({
                             placeholder={composerPlaceholder}
                             aria-label={composerPlaceholder}
                             disabled={streaming}
-                            className="min-h-[38px] max-h-36 flex-1 resize-none bg-transparent py-2 text-[15px] leading-6 text-text placeholder:text-text-muted/80 focus:outline-none disabled:opacity-60"
+                            className="min-h-[38px] max-h-36 flex-1 resize-none bg-transparent py-2 text-[15px] pointer-coarse:text-base leading-6 text-text placeholder:text-text-muted/80 focus:outline-none disabled:opacity-60"
                         />
                         {streaming ? (
                             <Button

@@ -154,7 +154,7 @@ function SearchableChoiceSelect<V extends string>({
                             autoFocus
                             placeholder={common('search')}
                             aria-label={common('search')}
-                            className="h-8 w-full rounded-control border border-border/60 bg-bg/60 ps-8 pe-2.5 text-xs text-text placeholder:text-text-faint outline-none focus:border-ring focus:ring-2 focus:ring-ring/40"
+                            className="h-8 w-full rounded-control border border-border/60 bg-bg/60 ps-8 pe-2.5 text-xs pointer-coarse:text-base text-text placeholder:text-text-faint outline-none focus:border-ring focus:ring-2 focus:ring-ring/40"
                             onChange={(event) => {
                                 setQuery(event.target.value);
                                 setActiveIndex(0);
