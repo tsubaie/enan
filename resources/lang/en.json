@@ -1215,6 +1215,7 @@
         "tagRefused": "These notes already have five tags, so nothing was changed:",
         "createTask": "Create task",
         "aiImprove": "Improve with AI",
+        "aiImproveShort": "Improve",
         "aiPresetMinutes": "Format as meeting minutes",
         "aiPresetCleanUp": "Clean up writing",
         "aiPresetSummarize": "Summarize",

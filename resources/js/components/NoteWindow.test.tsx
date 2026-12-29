@@ -50,11 +50,16 @@ describe('NoteWindow', () => {
         expect(screen.queryByText('preview')).toBeNull();
         expect(screen.getByText('Open in the expanded view.')).toBeTruthy();
 
-        // Yellow is the announced way back; red does the same for the pointer.
-        fireEvent.click(screen.getByRole('button', { name: 'Exit expanded view' }));
+        // The stylesheet shows one of the two: a phone's back button, or the lights, of which yellow is
+        // the announced way back and red does the same for the pointer.
+        const [back, yellow, ...others] = screen.getAllByRole('button', { name: 'Exit expanded view' });
+
+        expect(others).toEqual([]);
+        fireEvent.click(back!);
+        fireEvent.click(yellow!);
         fireEvent.click(screen.getAllByTitle('Exit expanded view')[0]!);
 
-        expect(change.mock.calls).toEqual([[false], [false]]);
+        expect(change.mock.calls).toEqual([[false], [false], [false]]);
         expect(screen.queryByRole('button', { name: 'Expand' })).toBeNull();
     });
 
@@ -64,6 +69,35 @@ describe('NoteWindow', () => {
         fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
 
         expect(change.mock.calls[0]?.[0]).toBe(false);
+    });
+
+    it('NOTES-B28: maximized, it follows the part of the page a phone keyboard leaves on show', () => {
+        const view = Object.assign(new EventTarget(), { offsetTop: 0, height: 800, scale: 1 });
+        const { style } = document.documentElement;
+
+        vi.stubGlobal('visualViewport', view);
+
+        try {
+            mount(true);
+            expect(style.getPropertyValue('--visible-height')).toBe('800px');
+
+            Object.assign(view, { offsetTop: 120, height: 460 });
+            view.dispatchEvent(new Event('resize'));
+            expect(style.getPropertyValue('--visible-top')).toBe('120px');
+            expect(style.getPropertyValue('--visible-height')).toBe('460px');
+
+            // Zooming in is looking closer, not a smaller screen.
+            Object.assign(view, { height: 200, scale: 2 });
+            view.dispatchEvent(new Event('resize'));
+            expect(style.getPropertyValue('--visible-height')).toBe('');
+
+            Object.assign(view, { height: 800, scale: 1 });
+            view.dispatchEvent(new Event('resize'));
+            cleanup();
+            expect(style.getPropertyValue('--visible-height')).toBe('');
+        } finally {
+            vi.stubGlobal('visualViewport', undefined);
+        }
     });
 
     it('the last lines fade only while there is more below', () => {

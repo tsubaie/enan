@@ -45,13 +45,13 @@ export function EditorToolbar({ box, onChange, writing, onWritingChange, end }: 
             role="toolbar"
             aria-label={t('formatting')}
             // Solid: the text scrolls under it and must not show through.
-            className="editor-toolbar sticky top-0 z-10 flex min-h-12 shrink-0 bg-popover flex-wrap items-center gap-1 border-b border-border/50 px-2 py-1"
+            className="editor-toolbar sticky top-0 z-10 flex min-h-12 shrink-0 bg-popover flex-wrap items-center gap-1 border-b border-border/50 px-2 py-1 max-md:gap-2 max-md:px-4 max-md:py-2"
         >
             {writing &&
                 tools.map((tool, index) => (
                     <Fragment key={tool.label}>
                         {(index === 2 || index === 4 || index === 6) && (
-                            <span aria-hidden={true} className="mx-1 h-6 w-px bg-border" />
+                            <span aria-hidden={true} className="mx-1 h-6 w-px bg-border max-md:hidden" />
                         )}
                         <Button
                             variant="ghost"
@@ -92,6 +92,8 @@ export function EditorToolbar({ box, onChange, writing, onWritingChange, end }: 
             <span className="ms-auto flex items-center gap-2">
                 <Segmented
                     label={t('mode')}
+                    // The capsule keeps its height; a finger may land above or below it.
+                    className="[&_label]:after:absolute [&_label]:after:inset-x-0 [&_label]:after:-inset-y-2 handheld:[&_label]:after:content-['']"
                     value={writing ? 'write' : 'read'}
                     options={[
                         { value: 'read', label: t('readMode') },

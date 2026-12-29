@@ -1,4 +1,5 @@
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
+import { ChevronLeft } from 'lucide-react';
 import { useRef, type ReactNode, type Ref } from 'react';
 import { useTranslations } from 'use-intl';
 
@@ -6,6 +7,7 @@ import { cn } from '@/lib/cn';
 
 import { Dialog, DialogContent } from './Dialog';
 import { useMoreBelow } from './use-more-below';
+import { useVisibleViewport } from './use-visible-viewport';
 
 type Props = {
     /** What the window is showing, named in its bar: the note's title. */
@@ -19,13 +21,16 @@ type Props = {
 
 // The frame a note's content is read and written in: a window inside the record, under a slim bar
 // with a desktop window's three lights, lit only when they do something: green maximizes, and red or yellow brings the window back. The same window fills the screen when it is maximized (NOTES-B28, EP-B44); in the record
-// it keeps a fixed height, scrolls inside, and fades its last lines while there is more below.
+// it keeps a fixed height, scrolls inside, and fades its last lines while there is more below. Held in
+// the hand, the maximized window has a back button in place of the lights.
 export function NoteWindow({ title, maximized, onMaximizedChange, children }: Props) {
     const t = useTranslations('common');
     // The keyboard rests on the window itself when it opens and when it closes, never on a light:
     // a light that was not pressed should not look pressed.
     const inRecord = useRef<HTMLDivElement>(null);
     const onScreen = useRef<HTMLDivElement>(null);
+
+    useVisibleViewport(maximized);
 
     return (
         <>
@@ -49,7 +54,7 @@ export function NoteWindow({ title, maximized, onMaximizedChange, children }: Pr
                     closeLabel={null}
                     initialFocus={onScreen}
                     finalFocus={inRecord}
-                    className="note-window-sheet flex h-[94dvh] w-[min(1240px,calc(100%-2rem))] flex-col gap-0 overflow-hidden p-0 sm:max-w-none"
+                    className="note-window-sheet flex h-[min(94dvh,calc(100dvh-2*env(safe-area-inset-top,0px)))] w-[min(1240px,calc(100%-2rem))] flex-col gap-0 overflow-hidden p-0 sm:max-w-none"
                 >
                     <Frame
                         title={<DialogPrimitive.Title className="truncate">{title}</DialogPrimitive.Title>}
@@ -87,8 +92,24 @@ function Frame({ title, maximized, toggle, ref, children }: FrameProps) {
             data-maximized={maximized || undefined}
         >
             {/* The bar reads as a desktop window's wherever the page runs: the lights sit at the left. */}
-            <div dir="ltr" className="flex h-10 shrink-0 items-center border-b border-border/50 px-2">
-                <span className="flex w-24 shrink-0 items-center">
+            <div
+                className={cn(
+                    'flex h-10 shrink-0 items-center border-b border-border/50 px-2 [direction:ltr]',
+                    // A back button belongs on the side the reader's language starts from.
+                    maximized && 'handheld:h-14 handheld:[direction:inherit]',
+                )}
+            >
+                {leave && (
+                    <button
+                        type="button"
+                        aria-label={t('collapseContent')}
+                        className="press hidden size-11 shrink-0 items-center justify-center rounded-full text-text handheld:flex"
+                        onClick={leave}
+                    >
+                        <ChevronLeft aria-hidden={true} className="size-6 rtl:rotate-180" />
+                    </button>
+                )}
+                <span className={cn('flex w-24 shrink-0 items-center', maximized && 'handheld:hidden')}>
                     {/* Only a light that does something is lit. Red and yellow both bring a maximized
                         window back; red is the pointer's second way, so it is not announced twice. */}
                     <Light tone="bg-danger" label={t('collapseContent')} press={leave} hidden={true} />
@@ -99,10 +120,16 @@ function Frame({ title, maximized, toggle, ref, children }: FrameProps) {
                         press={maximized ? undefined : () => toggle(true)}
                     />
                 </span>
-                <span dir="auto" className="flex min-w-0 flex-1 justify-center text-xs font-medium text-text-muted">
+                <span
+                    dir="auto"
+                    className={cn(
+                        'flex min-w-0 flex-1 justify-center text-xs font-medium text-text-muted',
+                        maximized && 'handheld:px-2 handheld:text-sm handheld:text-text',
+                    )}
+                >
                     {title}
                 </span>
-                <span className="w-24 shrink-0" />
+                <span className={cn('w-24 shrink-0', maximized && 'handheld:w-11')} />
             </div>
             <div
                 ref={body}

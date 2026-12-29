@@ -116,40 +116,55 @@ export function NoteDetail({ note, today, tags, people, committees, attachable, 
     const improve = useNoteImprove(note, api, flushDraft, draftDirty);
     const proposals = useNoteProposals(note, api, flushDraft, draftDirty, aiEnabled);
 
-    const improveMenu = aiEnabled && !deleted && !improve.open && !proposals.open && (
-        <Menu>
-            <MenuTrigger
-                render={
-                    <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="h-9 gap-1.5 px-2.5 text-sm"
-                        disabled={improve.streaming || improve.applying || proposals.loading}
-                    />
-                }
-            >
-                <Sparkles className="size-4 text-accent" aria-hidden={true} />
-                {t('aiImprove')}
-            </MenuTrigger>
-            <MenuContent>
-                {IMPROVE_PRESETS.map(({ key, request }) => (
-                    <MenuItem key={key} onClick={() => improve.start(request)}>
-                        {t(key as never)}
-                    </MenuItem>
-                ))}
-                {!lockedMeta && (
-                    <>
-                        <div role="separator" className="my-1 h-px bg-border/70" />
-                        <MenuItem onClick={() => proposals.draft('extract_tasks_and_decisions')}>
-                            {t('aiExtractTasksDecisions')}
+    const improveMenu = (inToolbar: boolean) =>
+        aiEnabled &&
+        !deleted &&
+        !improve.open &&
+        !proposals.open && (
+            <Menu>
+                <MenuTrigger
+                    render={
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            aria-label={t('aiImprove')}
+                            title={t('aiImprove')}
+                            className={cn('h-9 gap-1.5 px-2.5 text-sm', inToolbar && 'handheld:h-11 handheld:min-w-11')}
+                            disabled={improve.streaming || improve.applying || proposals.loading}
+                        />
+                    }
+                >
+                    <Sparkles className="size-4 text-accent" aria-hidden={true} />
+                    {inToolbar ? (
+                        // The expanded view's row holds three controls: a narrow phone has room for a
+                        // shorter name, and the narrowest for the icon alone.
+                        <>
+                            <span className="max-[429.98px]:hidden">{t('aiImprove')}</span>
+                            <span className="max-[359.98px]:hidden min-[430px]:hidden">{t('aiImproveShort')}</span>
+                        </>
+                    ) : (
+                        t('aiImprove')
+                    )}
+                </MenuTrigger>
+                <MenuContent>
+                    {IMPROVE_PRESETS.map(({ key, request }) => (
+                        <MenuItem key={key} onClick={() => improve.start(request)}>
+                            {t(key as never)}
                         </MenuItem>
-                        <MenuItem onClick={() => proposals.draft('suggest_tags')}>{t('aiSuggestTags')}</MenuItem>
-                    </>
-                )}
-            </MenuContent>
-        </Menu>
-    );
+                    ))}
+                    {!lockedMeta && (
+                        <>
+                            <div role="separator" className="my-1 h-px bg-border/70" />
+                            <MenuItem onClick={() => proposals.draft('extract_tasks_and_decisions')}>
+                                {t('aiExtractTasksDecisions')}
+                            </MenuItem>
+                            <MenuItem onClick={() => proposals.draft('suggest_tags')}>{t('aiSuggestTags')}</MenuItem>
+                        </>
+                    )}
+                </MenuContent>
+            </Menu>
+        );
 
     const insertDictationRef = useRef<((transcript: string) => void) | null>(null);
     insertDictationRef.current = (transcript: string) => {
@@ -322,7 +337,7 @@ export function NoteDetail({ note, today, tags, people, committees, attachable, 
                             )}
                             {pendingSuggestionsButton}
                             {dictateButton}
-                            {(Boolean(note.content) || draftDirty) && improveMenu}
+                            {(Boolean(note.content) || draftDirty) && improveMenu(false)}
                         </span>
                     )
                 }
@@ -362,15 +377,15 @@ export function NoteDetail({ note, today, tags, people, committees, attachable, 
                                                   }),
                                 }}
                                 toolbarEnd={
-                                    <div className="flex items-center gap-1">
-                                        {improveMenu}
+                                    <div className="flex items-center gap-1 max-md:gap-2">
+                                        {improveMenu(true)}
                                         <Menu>
                                             <MenuTrigger
                                                 render={
                                                     <Button
                                                         variant="ghost"
                                                         size="sm"
-                                                        className="h-10 gap-2 px-3 text-sm"
+                                                        className="h-10 gap-2 px-3 text-sm handheld:h-11"
                                                     />
                                                 }
                                             >

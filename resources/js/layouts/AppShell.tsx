@@ -478,7 +478,7 @@ function MobileNav() {
 
     return (
         <>
-            <nav className="mobile-navigation fixed inset-x-3 bottom-[var(--mobile-nav-bottom)] z-30 flex gap-0.5 rounded-[28px] border p-1 lg:hidden">
+            <nav className="mobile-navigation fixed inset-x-4 bottom-[var(--mobile-nav-bottom)] z-30 flex gap-0.5 rounded-[32px] border p-[3px] lg:hidden">
                 {primary.map(({ href, key, icon: Icon }) => (
                     <Link
                         key={href}
