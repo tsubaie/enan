@@ -78,3 +78,108 @@ test('SEARCH-B10 U08 recent records resolve from identities after reload', async
     expect((await loaded).status()).toBe(200);
     await expect(dialog.getByRole('button', { name: 'Open ' + title, exact: true })).toBeVisible();
 });
+
+test.describe('with AI shown', () => {
+    // The page is told AI is on after the server has left the recorder's words out.
+    test.use({ expectedError: 'MISSING_MESSAGE: voice' });
+
+    test('NOTES-B28 a phone leaves the expanded note, and its row fits, in both languages @phone', async ({ page }) => {
+        // The insets of a phone with a notch, which the browser under test has none of.
+        const devtools = await page.context().newCDPSession(page);
+        await devtools.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 62, bottom: 34 } });
+        // AI needs a provider to be switched on, and its button is what makes the row a tight fit.
+        await page.route(/\/notes\?/, async (route) => {
+            const response = await route.fetch();
+            await route.fulfill({
+                response,
+                body: (await response.text()).replace('"ai_enabled":false', '"ai_enabled":true'),
+            });
+        });
+        await page.route('**/ai/proposals', (route) => route.fulfill({ json: null }));
+
+        await page.goto('/notes?new=1');
+        await page.getByRole('textbox', { name: 'Note title', exact: true }).fill(`Board prep ${unique()} `.repeat(4));
+        await page.getByRole('button', { name: 'Create', exact: true }).last().click();
+        await page.waitForURL(/panel=/);
+        const content = page.getByRole('textbox', { name: 'Content', exact: true });
+        await content.fill('Agenda');
+        const saved = page.waitForResponse((response) => response.request().method() === 'PATCH');
+        await content.blur();
+        await saved;
+
+        // English last: the language is the account's, and the other journeys read it.
+        const languages = [
+            {
+                language: 'العربية',
+                exit: 'إنهاء العرض الموسّع',
+                improve: 'تحسين بالذكاء الاصطناعي',
+                write: 'كتابة',
+                text: 'المحتوى',
+            },
+            {
+                language: 'English',
+                exit: 'Exit expanded view',
+                improve: 'Improve with AI',
+                write: 'Write',
+                text: 'Content',
+            },
+        ];
+        const note = new URL(page.url());
+        note.searchParams.set('focus', 'content');
+
+        for (const { language, exit, improve, write, text } of languages) {
+            await page.goto('/account');
+            await page.getByRole('button', { name: /More|المزيد/ }).click();
+            await page.getByRole('dialog').getByRole('radio', { name: language }).click();
+            const rtl = language !== 'English';
+            await expect(page.locator('html')).toHaveAttribute('dir', rtl ? 'rtl' : 'ltr');
+
+            await page.goto(`${note.pathname}${note.search}`);
+            const sheet = page.getByRole('dialog');
+            const back = sheet.getByRole('button', { name: exit });
+
+            for (const width of [320, 375, 390, 430]) {
+                await page.setViewportSize({ width, height: 812 });
+
+                for (const writing of [false, true]) {
+                    if (writing) {
+                        await sheet.getByRole('radio', { name: write }).check({ force: true });
+                        await expect(sheet.getByRole('textbox', { name: text })).toBeFocused();
+                    }
+
+                    // One way out: the lights are a desktop's.
+                    await expect(back).toHaveCount(1);
+                    const exitBox = (await back.boundingBox())!;
+                    expect(exitBox.y).toBeGreaterThanOrEqual(62);
+                    expect(Math.min(exitBox.width, exitBox.height)).toBeGreaterThanOrEqual(44);
+                    expect(rtl ? width - exitBox.x - exitBox.width : exitBox.x).toBeLessThan(16);
+
+                    const toolbar = sheet.getByRole('toolbar');
+                    await expect(toolbar.getByRole('button', { name: improve })).toBeVisible();
+                    const controls = await toolbar.locator('button, label').evaluateAll((elements) =>
+                        elements.map((element) => {
+                            const { left, right, height } = element.getBoundingClientRect();
+
+                            return { left, right, height, button: element.tagName === 'BUTTON' };
+                        }),
+                    );
+                    for (const { left, right, height, button } of controls) {
+                        expect(left).toBeGreaterThanOrEqual(0);
+                        expect(right).toBeLessThanOrEqual(width);
+                        if (button) expect(height).toBeGreaterThanOrEqual(44);
+                    }
+                }
+                await sheet.getByRole('textbox', { name: text }).press('Escape');
+            }
+
+            // Leaving while writing keeps what was written.
+            await sheet.getByRole('radio', { name: write }).check({ force: true });
+            await sheet.getByRole('textbox', { name: text }).fill(`Agenda ${language}`);
+            const kept = page.waitForResponse((response) => response.request().method() === 'PATCH');
+            await back.tap();
+            await kept;
+            await expect(sheet).toHaveCount(0);
+            await expect(page.locator('.note-window')).toContainText(`Agenda ${language}`);
+        }
+    });
+});

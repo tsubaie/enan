@@ -1215,6 +1215,7 @@
         "tagRefused": "في هذه الملاحظات خمسة وسوم، فلم يتغير شيء:",
         "createTask": "إنشاء مهمة",
         "aiImprove": "تحسين بالذكاء الاصطناعي",
+        "aiImproveShort": "تحسين بالذكاء",
         "aiPresetMinutes": "تنسيق كمحضر اجتماع",
         "aiPresetCleanUp": "تحسين الصياغة",
         "aiPresetSummarize": "تلخيص",
