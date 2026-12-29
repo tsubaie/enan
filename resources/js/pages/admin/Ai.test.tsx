@@ -267,6 +267,14 @@ function makeOverview(overrides: Partial<AiOverview> = {}): AiOverview {
                 limit_reached: false,
                 run_count: 0,
             },
+            assistant_call: {
+                limit_micros: null,
+                spent_micros: 0,
+                reserved_micros: 0,
+                remaining_micros: null,
+                limit_reached: false,
+                run_count: 0,
+            },
         },
         catalog: [
             {

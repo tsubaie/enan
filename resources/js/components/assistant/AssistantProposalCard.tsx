@@ -45,7 +45,16 @@ type Props = {
     onDiscard: (proposal: AssistantProposalView) => void;
     onApplyAll: (turnId: string, editsById: Record<string, Record<string, unknown>>) => void;
     onOpenCitation: (citation: CitationRef, trigger: HTMLElement) => void;
+    /** ASST-C05: during a call the card is applied, or left for after it. */
+    onLater?: (() => void) | undefined;
 };
+
+const NEEDS_TAP: AssistantProposalKind[] = ['add_kpi_reading', 'update_kpi_owner', 'set_kpi_targets'];
+
+/** ASST-C05: figures, and several changes at once, are never applied by voice. */
+function needsTap(proposals: AssistantProposalView[]): boolean {
+    return proposals.length !== 1 || proposals.some((proposal) => NEEDS_TAP.includes(proposal.kind));
+}
 
 function kindIcon(kind: AssistantProposalKind) {
     switch (kind) {
@@ -125,6 +134,8 @@ function hasUnresolvedBlocker(proposal: AssistantProposalView, draftEdits?: Reco
 type RowProps = {
     proposal: AssistantProposalView;
     grouped: boolean;
+    /** Applied or left as a whole, by buttons that are not the row's. */
+    settledBelow?: boolean;
     assignees: Assignee[];
     today: string;
     edits: Record<string, unknown> | undefined;
@@ -138,6 +149,7 @@ type RowProps = {
 function ProposalRow({
     proposal,
     grouped,
+    settledBelow = false,
     assignees,
     today,
     edits,
@@ -762,7 +774,7 @@ function ProposalRow({
             {proposal.status === 'undone' && <p className="text-xs text-text-muted">{t('proposalUndoneNotice')}</p>}
 
             {/* Action buttons */}
-            {isPending && (
+            {isPending && !settledBelow && (
                 <div className="flex flex-wrap items-center gap-2 pt-0.5">
                     {!grouped && (
                         <Button
@@ -815,6 +827,7 @@ export function AssistantProposalCard({
     onDiscard,
     onApplyAll,
     onOpenCitation,
+    onLater,
 }: Props) {
     const t = useTranslations('assistant');
     const [editsById, setEditsById] = useState<Record<string, Record<string, unknown>>>({});
@@ -826,6 +839,33 @@ export function AssistantProposalCard({
     // ASST-W07: the server marks a record that is gone and goes on with the rest.
     const anyPendingBlocked = pendingItems.some((p) => !p.hidden && hasUnresolvedBlocker(p, editsById[p.id]));
 
+    const duringCall = onLater && pendingItems.length > 0 && (
+        <div className="grid gap-3">
+            <p className="text-xs text-text-muted">{t(needsTap(proposals) ? 'callTapOnly' : 'callSayYes')}</p>
+            <div className="flex gap-2">
+                <Button
+                    type="button"
+                    disabled={anyPendingBlocked || busyAll || pendingItems.some((p) => busyIds?.has(p.id))}
+                    onClick={() =>
+                        grouped ? onApplyAll(turnId, editsById) : onApply(proposals[0], editsById[proposals[0].id])
+                    }
+                    className="h-11 min-w-0 flex-1 rounded-xl bg-[#2563EB] text-sm font-medium text-white hover:bg-[#1D4ED8] disabled:opacity-45"
+                >
+                    <Check aria-hidden={true} />
+                    {t(grouped ? 'proposalApplyAll' : 'proposalApply')}
+                </Button>
+                <Button
+                    type="button"
+                    variant="outline"
+                    onClick={onLater}
+                    className="h-11 min-w-0 flex-1 rounded-xl text-sm"
+                >
+                    {t('callLater')}
+                </Button>
+            </div>
+        </div>
+    );
+
     if (!grouped) {
         const proposal = proposals[0];
         const busy = Boolean(busyIds?.has(proposal.id));
@@ -834,6 +874,7 @@ export function AssistantProposalCard({
                 <ProposalRow
                     proposal={proposal}
                     grouped={false}
+                    settledBelow={Boolean(onLater)}
                     assignees={assignees}
                     today={today}
                     edits={editsById[proposal.id]}
@@ -843,6 +884,7 @@ export function AssistantProposalCard({
                     onDiscard={() => onDiscard(proposal)}
                     onOpenCitation={onOpenCitation}
                 />
+                {duringCall && <div className="mt-3">{duringCall}</div>}
             </div>
         );
     }
@@ -855,7 +897,7 @@ export function AssistantProposalCard({
                         ? t('proposalGroupHeader', { count: pendingItems.length })
                         : t('proposalGroupDone')}
                 </span>
-                {pendingItems.length > 0 && (
+                {pendingItems.length > 0 && !onLater && (
                     <Button
                         type="button"
                         size="sm"
@@ -873,6 +915,7 @@ export function AssistantProposalCard({
                         key={proposal.id}
                         proposal={proposal}
                         grouped={true}
+                        settledBelow={Boolean(onLater)}
                         assignees={assignees}
                         today={today}
                         edits={editsById[proposal.id]}
@@ -884,6 +927,7 @@ export function AssistantProposalCard({
                     />
                 ))}
             </div>
+            {duringCall && <div className="border-t border-border/50 p-4">{duringCall}</div>}
         </div>
     );
 }

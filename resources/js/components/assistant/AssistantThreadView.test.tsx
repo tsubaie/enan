@@ -515,3 +515,62 @@ test('ASST-B04: an answer is shown from its first line, and the question alone f
     expect(list.current?.scrollTop).toBe(884);
     vi.restoreAllMocks();
 });
+
+test('ASST-C02, ASST-C06: a call starts where nothing is typed yet, and leaves its summary in the chat', () => {
+    const onCall = vi.fn();
+    const view = (draft: string, calls = true) => (
+        <IntlProvider locale="en" messages={en} timeZone="UTC">
+            <AssistantThreadView
+                today="2026-12-29"
+                dir="ltr"
+                turns={[
+                    {
+                        id: 'c1',
+                        role: 'call_summary',
+                        content: '',
+                        status: 'completed',
+                        tool_activity: [],
+                        citations: [{ entity_type: 'committee', id: 'x', title: 'Digital Transformation Committee' }],
+                        call: {
+                            seconds: 134,
+                            takeaways: ['The portal launch moved to February.'],
+                            transcript: [
+                                { who: 'user', text: 'What did the committee decide?' },
+                                { who: 'assistant', text: 'It moved the launch.' },
+                            ],
+                        },
+                        created_at: '2026-12-29T10:00:00Z',
+                    },
+                ]}
+                context={null}
+                draft={draft}
+                onDraftChange={vi.fn()}
+                streaming={false}
+                streamingText=""
+                streamingSteps={[]}
+                errorMessage={null}
+                canRetry={false}
+                onSend={vi.fn()}
+                onStop={vi.fn()}
+                onRetry={vi.fn()}
+                onOpenCitation={vi.fn()}
+                onCall={calls ? onCall : undefined}
+            />
+        </IntlProvider>
+    );
+    const { rerender } = render(view(''));
+    fireEvent.click(screen.getByRole('button', { name: 'Talk to the Assistant' }));
+    expect(onCall).toHaveBeenCalled();
+
+    expect(screen.getByRole('timer', { name: 'Call length' }).textContent).toBe('02:14');
+    expect(screen.getByText('The portal launch moved to February.')).toBeTruthy();
+    expect(screen.queryByText('It moved the launch.')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show transcript' }));
+    expect(screen.getByText('It moved the launch.')).toBeTruthy();
+
+    rerender(view('Hello'));
+    expect(screen.queryByRole('button', { name: 'Talk to the Assistant' })).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled).toBe(false);
+    rerender(view('', false));
+    expect(screen.queryByRole('button', { name: 'Talk to the Assistant' })).toBeNull();
+});

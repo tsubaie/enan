@@ -196,6 +196,14 @@ pub async fn chat_enabled_for(user: &User) -> laravel::Result<bool> {
         .unwrap_or(false))
 }
 
+/// ASST-C01: calls need the chat they are saved in and a switch of their own. The voice goes to an outside provider,
+/// so a workspace that keeps AI local has none.
+pub async fn call_enabled_for(user: &User) -> laravel::Result<bool> {
+    let on = async |key| Ok::<_, laravel::Error>(settings::get(key).await?.as_bool().unwrap_or(false));
+
+    Ok(chat_enabled_for(user).await? && on("ai.assistant_call_enabled").await? && !on("ai.local_only").await?)
+}
+
 /// ASST-B01: a member's 100 most recent active threads, or their 100 most recent archived ones.
 pub async fn list_threads(user: &User, archived: bool) -> laravel::Result<Vec<ThreadSummary>> {
     let viewer = user.viewer_scope().await?;

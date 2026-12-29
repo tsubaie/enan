@@ -28,6 +28,7 @@ type FeatureBudgetUsage = {
 
 type AssistantUsage = {
     assistant_chat: FeatureBudgetUsage;
+    assistant_call: FeatureBudgetUsage;
 };
 
 type Props = {
@@ -47,7 +48,7 @@ const MAX_PERSONALITY_CHARS = 2000;
 
 /**
  * ASST-B03: Dedicated Administration -> Executive Assistant page.
- * Controls the Text Chat toggle, its monthly spending limit,
+ * Controls the text chat and voice call switches (ASST-C01), a monthly limit for each,
  * assistant name & personality prompt, and avatar style.
  */
 export default function Assistant({ settings, about_me, my_name = '', reply_cost_micros, ai }: Props) {
@@ -58,6 +59,8 @@ export default function Assistant({ settings, about_me, my_name = '', reply_cost
 
     const aiEnabled = settingOf(settings, 'ai.enabled').value === true;
     const chatEnabled = settingOf(settings, 'ai.assistant_chat_enabled').value === true;
+    const callEnabled = settingOf(settings, 'ai.assistant_call_enabled').value === true;
+    const localOnly = settingOf(settings, 'ai.local_only').value === true;
     const avatarRaw = settingOf(settings, 'ai.assistant_avatar').value;
     const selectedAvatar = ASSISTANT_FACES.find((face) => face === avatarRaw) ?? 'classic';
 
@@ -103,6 +106,7 @@ export default function Assistant({ settings, about_me, my_name = '', reply_cost
                     <div className="grid gap-3 rounded-2xl border border-border/60 bg-surface/50 p-4">
                         <p className="text-sm text-text-muted">{t('aiAssistantHelp')}</p>
                         <CapabilityCard
+                            feature="chat"
                             label={t('aiAssistantChatToggle')}
                             hint={t('aiAssistantChatHelp')}
                             checked={chatEnabled}
@@ -110,6 +114,25 @@ export default function Assistant({ settings, about_me, my_name = '', reply_cost
                             initialCap={settingOf(settings, 'ai.assistant_chat_monthly_budget_micros').value}
                             usage={ai.usage.assistant_chat}
                             replyCost={reply_cost_micros ?? 0}
+                            save={save}
+                            disabled={pending}
+                            saveLabel={c('save')}
+                        />
+                        <CapabilityCard
+                            feature="call"
+                            label={t('aiAssistantCallToggle')}
+                            hint={t('aiAssistantCallHelp')}
+                            notice={
+                                localOnly
+                                    ? t('aiAssistantCallLocalOnly')
+                                    : callEnabled && !chatEnabled
+                                      ? t('aiAssistantCallNeedsChat')
+                                      : null
+                            }
+                            checked={callEnabled}
+                            capLabel={t('aiAssistantCallCapLabel')}
+                            initialCap={settingOf(settings, 'ai.assistant_call_monthly_budget_micros').value}
+                            usage={ai.usage.assistant_call}
                             save={save}
                             disabled={pending}
                             saveLabel={c('save')}
@@ -303,24 +326,29 @@ export default function Assistant({ settings, about_me, my_name = '', reply_cost
 }
 
 function CapabilityCard({
+    feature,
     label,
     hint,
+    notice,
     checked,
     capLabel,
     initialCap,
     usage,
-    replyCost,
+    replyCost = 0,
     save,
     disabled,
     saveLabel,
 }: {
+    feature: 'chat' | 'call';
     label: string;
     hint: string;
+    /** Why it does not work although it is on. */
+    notice?: string | null;
     checked: boolean;
     capLabel: string;
     initialCap: unknown;
     usage: FeatureBudgetUsage;
-    replyCost: number;
+    replyCost?: number;
     save: Save;
     disabled: boolean;
     saveLabel: string;
@@ -338,7 +366,7 @@ function CapabilityCard({
         const trimmed = capDollars.trim();
         if (trimmed === '') {
             setCapError(undefined);
-            save({ key: 'ai.assistant_chat_monthly_budget_micros', value: null });
+            save({ key: `ai.assistant_${feature}_monthly_budget_micros`, value: null });
             return;
         }
         const parsed = Number(trimmed);
@@ -347,7 +375,7 @@ function CapabilityCard({
             return;
         }
         setCapError(undefined);
-        save({ key: 'ai.assistant_chat_monthly_budget_micros', value: Math.round(parsed * 1_000_000) });
+        save({ key: `ai.assistant_${feature}_monthly_budget_micros`, value: Math.round(parsed * 1_000_000) });
     };
 
     return (
@@ -361,9 +389,14 @@ function CapabilityCard({
                     checked={checked}
                     disabled={disabled}
                     aria-label={label}
-                    onCheckedChange={(value) => save({ key: 'ai.assistant_chat_enabled', value: Boolean(value) })}
+                    onCheckedChange={(value) => save({ key: `ai.assistant_${feature}_enabled`, value: Boolean(value) })}
                 />
             </label>
+            {notice && (
+                <p role="status" className="text-xs leading-relaxed text-status-warn-ink">
+                    {notice}
+                </p>
+            )}
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-muted">
                 <span>
                     {t('aiAssistantFeatureUsage', {

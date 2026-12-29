@@ -107,6 +107,14 @@ export type AssistantProposalView = {
     discarded_at: string | null;
 };
 
+export type CallLine = { who: 'user' | 'assistant'; text: string };
+
+export type CallSummary = {
+    seconds: number;
+    takeaways: string[];
+    transcript: CallLine[];
+};
+
 export type TurnView = {
     id: string;
     role: TurnRole;
@@ -117,6 +125,8 @@ export type TurnView = {
     visuals?: VisualCard[];
     results_note?: ResultsNote | null;
     proposals?: AssistantProposalView[];
+    /** Set on a `call_summary` turn. */
+    call?: CallSummary | null;
     created_at: string;
 };
 

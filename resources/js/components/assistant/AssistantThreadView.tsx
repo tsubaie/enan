@@ -2,6 +2,7 @@ import {
     Archive,
     ArchiveRestore,
     ArrowUp,
+    AudioLines,
     ClockAlert,
     Ellipsis,
     EyeOff,
@@ -27,6 +28,7 @@ import { AssistantProposalCard } from './AssistantProposalCard';
 import { AssistantVisualCards } from './AssistantVisualCards';
 import { CopyMessage } from './CopyMessage';
 import { ToolActivityPill } from './ToolActivityPill';
+import { CallSummaryCard } from './call/CallSummaryCard';
 import { detectTextDirection } from './direction';
 import type { AssistantProposalView, CitationRef, ContextPillView, ToolActivityStep, TurnView } from './types';
 
@@ -48,6 +50,8 @@ type Props = {
     canRetry: boolean;
     onSend: (message: string) => void;
     onStop: () => void;
+    /** ASST-C02: starts a voice call in this chat. Left out where there are none. */
+    onCall?: (() => void) | undefined;
     onRetry: () => void;
     onDismissContext?: () => void;
     onOpenCitation: (citation: CitationRef, trigger: HTMLElement) => void;
@@ -98,6 +102,7 @@ export function AssistantThreadView({
     canRetry,
     onSend,
     onStop,
+    onCall,
     onRetry,
     onDismissContext,
     onOpenCitation,
@@ -354,6 +359,23 @@ export function AssistantThreadView({
                 ) : (
                     <div dir={dir} className="mx-auto flex w-full max-w-3xl flex-col gap-8">
                         {turns.map((turn) => {
+                            if (turn.role === 'call_summary') {
+                                return (
+                                    <div key={turn.id} data-role={turn.role}>
+                                        <CallSummaryCard
+                                            turn={turn}
+                                            assignees={assignees}
+                                            today={today}
+                                            busyProposalIds={busyProposalIds}
+                                            busyAll={busyApplyAllTurnId === turn.id}
+                                            onApplyProposal={onApplyProposal}
+                                            onDiscardProposal={onDiscardProposal}
+                                            onApplyAllProposals={onApplyAllProposals}
+                                            onOpenCitation={onOpenCitation}
+                                        />
+                                    </div>
+                                );
+                            }
                             const isUser = turn.role === 'user';
                             const msgDir = detectTextDirection(turn.content, dir);
                             return (
@@ -551,6 +573,16 @@ export function AssistantThreadView({
                             >
                                 <Square className="size-3.5 fill-current" aria-hidden={true} />
                                 {t('stop')}
+                            </Button>
+                        ) : onCall && !temporary && !draft.trim() ? (
+                            <Button
+                                type="button"
+                                aria-label={t('callStart')}
+                                title={t('callStart')}
+                                onClick={onCall}
+                                className="size-9 shrink-0 rounded-xl max-lg:size-11 max-lg:rounded-full bg-accent p-0 text-on-accent hover:bg-accent/90"
+                            >
+                                <AudioLines className="size-4.5" aria-hidden={true} />
                             </Button>
                         ) : (
                             <Button

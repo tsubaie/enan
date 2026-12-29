@@ -426,3 +426,59 @@ test('ASST-W07: a record that is gone does not hold back Apply all', () => {
 
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Apply all' }).disabled).toBe(false);
 });
+
+function duringCall(proposals: AssistantProposalView[]) {
+    const on = { onApply: vi.fn(), onApplyAll: vi.fn(), onLater: vi.fn() };
+    renderWithMessages(
+        <AssistantProposalCard
+            today="2026-12-29"
+            turnId="turn-1"
+            proposals={proposals}
+            onDiscard={vi.fn()}
+            onOpenCitation={vi.fn()}
+            {...on}
+        />,
+    );
+    return on;
+}
+
+test('ASST-C05: during a call one task is applied by voice or tap, with the person chosen on the card, or left for later', () => {
+    const on = duringCall([
+        makeProposal({
+            has_blocking_warning: true,
+            warnings: [
+                {
+                    code: 'ambiguous_owner',
+                    blocking: true,
+                    field: 'owner_id',
+                    candidates: [
+                        { id: 'sara-1', label: 'Sara Al-Otaibi' },
+                        { id: 'sara-2', label: 'Sara Al-Qahtani' },
+                    ],
+                },
+            ],
+        }),
+    ]);
+    expect(screen.getByText('Say “Yes, apply it”, or tap Apply.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Discard' })).toBeNull();
+
+    const apply = screen.getByRole<HTMLButtonElement>('button', { name: 'Apply' });
+    expect(apply.disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: /Al-Otaibi/ }));
+    fireEvent.click(apply);
+    expect(on.onApply).toHaveBeenCalledWith(expect.objectContaining({ id: 'prop-1' }), { owner_id: 'sara-1' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Review after call' }));
+    expect(on.onLater).toHaveBeenCalled();
+});
+
+test('ASST-C05: a KPI reading and several changes at once ask for a tap', () => {
+    duringCall([makeProposal({ kind: 'add_kpi_reading', payload: { value: '91', reading_date: '2026-12-29' } })]);
+    expect(screen.getByText('This change requires tap confirmation.')).toBeTruthy();
+    cleanup();
+
+    const on = duringCall([makeProposal(), makeProposal({ id: 'prop-2', position: 1 })]);
+    expect(screen.getByText('This change requires tap confirmation.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Apply all' }));
+    expect(on.onApplyAll).toHaveBeenCalledWith('turn-1', {});
+});
