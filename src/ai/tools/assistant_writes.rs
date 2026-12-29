@@ -9,27 +9,17 @@ use serde_json::{Value, json};
 
 use crate::actions::{kpis, tasks};
 use crate::ai::agents::ExecutiveAssistantAgent;
-use crate::ai::tools::assistant::{DraftProposal, live_caller, record_activity, record_draft_proposal};
+use crate::ai::tools::assistant::{
+    DraftProposal, cited, live_caller, parse_date, parse_uuid, record_activity, record_draft_proposal,
+};
 use crate::models::{
-    AssistantCitationRef, AssistantProposalKind, AssistantProposalWarning, Committee, CommitteePolicy, Kpi, KpiPolicy,
+    AssistantProposalKind, AssistantProposalWarning, Committee, CommitteePolicy, CommitteeStatus, Kpi, KpiPolicy,
     KpiReading, KpiTarget, Note, NotePolicy, Person, PersonPolicy, ProposalCandidate, ProposalDuplicateRef, Task,
-    TaskPolicy, TaskPriority, User, ViewerScope,
+    TaskPolicy, TaskStatus, User, ViewerScope,
 };
 use crate::support::kpis::Period;
 use crate::support::search::normalize;
 use crate::support::tasks::today;
-
-fn parse_uuid(raw: Option<&str>) -> Option<Uuid> {
-    raw.map(str::trim)
-        .filter(|s| !s.is_empty())
-        .and_then(|s| Uuid::parse_str(s).ok())
-}
-
-fn parse_date(raw: Option<&str>) -> Option<Date> {
-    raw.map(str::trim)
-        .filter(|s| !s.is_empty())
-        .and_then(|s| s.parse::<Date>().ok())
-}
 
 /// A date the model sent. `Err` is its cue to ask: one that cannot be read is never dropped or guessed.
 fn given_date(raw: Option<&str>) -> Result<Option<Date>, Value> {
@@ -87,35 +77,6 @@ fn nothing_to_change() -> Value {
     })
 }
 
-fn priority_label(priority: Option<TaskPriority>) -> Option<&'static str> {
-    match priority {
-        Some(TaskPriority::Low) => Some("low"),
-        Some(TaskPriority::Medium) => Some("medium"),
-        Some(TaskPriority::High) => Some("high"),
-        Some(TaskPriority::Urgent) => Some("urgent"),
-        None => None,
-    }
-}
-
-fn cited(entity_type: &str, id: Uuid, committee_id: Option<Uuid>, title: impl Into<String>) -> AssistantCitationRef {
-    AssistantCitationRef {
-        entity_type: entity_type.to_owned(),
-        id,
-        committee_id,
-        title: title.into(),
-    }
-}
-
-fn person_display(person: &Person) -> String {
-    person
-        .display_name
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or(&person.full_name)
-        .to_owned()
-}
-
 /// The owner's id once one person is meant, and the name the card shows.
 type Owner = (Option<Uuid>, Option<String>);
 
@@ -133,7 +94,7 @@ async fn given_owner(
             .first()
             .await?
     {
-        return Ok(Ok(Some((Some(person.id), Some(person_display(&person))))));
+        return Ok(Ok(Some((Some(person.id), Some(person.name().to_owned())))));
     }
 
     let Some(raw_name) = owner_name.map(str::trim).filter(|s| !s.is_empty()) else {
@@ -149,9 +110,8 @@ async fn given_owner(
 
     let needle = normalize(raw_name);
     let people = Person::query()
-        .filter(Person::assignable())
+        .filter(Person::assignable() & Person::search_text.contains(needle.clone()))
         .order_by(Person::full_name.asc())
-        .limit(200)
         .get()
         .await?;
 
@@ -170,54 +130,25 @@ async fn given_owner(
 
     let matched = if !exact.is_empty() { exact } else { partial };
 
-    match matched.len() {
-        1 => {
-            let p = matched[0];
-            Ok(Ok(Some((Some(p.id), Some(person_display(p))))))
-        }
-        n if n > 1 => {
-            let candidates = matched
-                .into_iter()
-                .take(8)
-                .map(|p| ProposalCandidate {
-                    id: p.id,
-                    label: person_display(p),
-                    subtitle: p.role_title.clone().or_else(|| p.organization.clone()),
-                })
-                .collect();
-            warnings.push(AssistantProposalWarning {
-                code: "ambiguous_owner".to_owned(),
-                blocking: true,
-                field: Some("owner_id".to_owned()),
-                resolved_value: None,
-                source_text: Some(raw_name.to_owned()),
-                candidates,
-                duplicates: Vec::new(),
-            });
-            Ok(Ok(Some((None, Some(raw_name.to_owned())))))
-        }
-        _ => {
-            let candidates = people
-                .iter()
-                .take(8)
-                .map(|p| ProposalCandidate {
-                    id: p.id,
-                    label: person_display(p),
-                    subtitle: p.role_title.clone().or_else(|| p.organization.clone()),
-                })
-                .collect();
-            warnings.push(AssistantProposalWarning {
-                code: "ambiguous_owner".to_owned(),
-                blocking: true,
-                field: Some("owner_id".to_owned()),
-                resolved_value: None,
-                source_text: Some(raw_name.to_owned()),
-                candidates,
-                duplicates: Vec::new(),
-            });
-            Ok(Ok(Some((None, Some(raw_name.to_owned())))))
-        }
+    if let [person] = matched[..] {
+        return Ok(Ok(Some((Some(person.id), Some(person.name().to_owned())))));
     }
+
+    // Several people by that name, or nobody: the card waits until one is chosen.
+    warnings.push(AssistantProposalWarning {
+        candidates: matched
+            .into_iter()
+            .take(8)
+            .map(|person| ProposalCandidate {
+                id: person.id,
+                label: person.name().to_owned(),
+                subtitle: person.role_title.clone().or_else(|| person.organization.clone()),
+            })
+            .collect(),
+        ..warning("ambiguous_owner", true, "owner_id", Some(raw_name))
+    });
+
+    Ok(Ok(Some((None, Some(raw_name.to_owned())))))
 }
 
 /// Find likely duplicate open tasks visible to `viewer` (`ASST-W03`).
@@ -310,7 +241,14 @@ async fn given_committee(user: &User, raw: Option<&str>) -> laravel::Result<Resu
 
     Ok(match committee {
         Some(committee) if committee.deleted_at.is_none() && user.can(CommitteePolicy::view, &committee).await? => {
-            Ok(Some(committee))
+            if committee.status == CommitteeStatus::Active {
+                Ok(Some(committee))
+            } else {
+                Err(json!({
+                    "error": "committee_archived",
+                    "message": "Nothing was staged. Nothing new can be filed under an archived committee.",
+                }))
+            }
         }
         _ => Err(json!({
             "error": "committee_not_found",
@@ -320,17 +258,36 @@ async fn given_committee(user: &User, raw: Option<&str>) -> laravel::Result<Resu
     })
 }
 
-async fn visible_note_ref(user: &User, id: Option<Uuid>) -> laravel::Result<(Option<Uuid>, Option<String>)> {
-    let Some(id) = id else {
-        return Ok((None, None));
-    };
-    let Some(note) = Note::find(id).await? else {
-        return Ok((None, None));
-    };
-    if note.deleted_at.is_some() || !user.can(NotePolicy::view, &note).await? {
-        return Ok((None, None));
+/// The note a new task comes from. Linking it changes the note, so reading it is not enough.
+async fn given_source_note(user: &User, raw: Option<&str>) -> laravel::Result<Result<Option<Note>, Value>> {
+    if raw.is_none_or(|raw| raw.trim().is_empty()) {
+        return Ok(Ok(None));
     }
-    Ok((Some(note.id), Some(note.title)))
+    let note = match parse_uuid(raw) {
+        Some(id) => Note::find(id).await?,
+        None => None,
+    };
+
+    Ok(match note {
+        Some(note) if note.deleted_at.is_none() && user.can(NotePolicy::view, &note).await? => {
+            if user.can(NotePolicy::update, &note).await? {
+                Ok(Some(note))
+            } else {
+                Err(json!({
+                    "error": "permission_denied",
+                    "message": "Nothing was staged. Only the note's creator can link a task to it. Leave the note out, or tell the user.",
+                }))
+            }
+        }
+        _ => Err(json!({
+            "error": "source_note_not_found",
+            "message": "Nothing was staged. Search for the note and send its id, or leave it out.",
+        })),
+    })
+}
+
+fn permission_denied(message: &str) -> Value {
+    json!({ "error": "permission_denied", "message": message })
 }
 
 /// One subtask of a task being created.
@@ -499,14 +456,10 @@ pub async fn propose_create_task(
         Ok(committee) => committee,
         Err(unknown) => return Ok(unknown),
     };
-    let (resolved_note_id, resolved_note_title) =
-        visible_note_ref(&user, parse_uuid(source_note_id.as_deref())).await?;
-    if resolved_note_id.is_none() && source_note_id.as_deref().is_some_and(|raw| !raw.trim().is_empty()) {
-        return Ok(json!({
-            "error": "source_note_not_found",
-            "message": "Nothing was staged. Search for the note and send its id, or leave it out.",
-        }));
-    }
+    let source_note = match given_source_note(&user, source_note_id.as_deref()).await? {
+        Ok(note) => note,
+        Err(refused) => return Ok(refused),
+    };
     let subtasks = match resolve_subtasks(subtasks.unwrap_or_default()).await? {
         Ok(rows) => rows,
         Err(unsettled) => return Ok(unsettled),
@@ -521,8 +474,8 @@ pub async fn propose_create_task(
         "priority": priority,
         "committee_id": committee.as_ref().map(|committee| committee.id),
         "committee_name": committee.as_ref().map(|committee| &committee.name),
-        "source_note_id": resolved_note_id,
-        "source_note_title": resolved_note_title,
+        "source_note_id": source_note.as_ref().map(|note| note.id),
+        "source_note_title": source_note.as_ref().map(|note| &note.title),
         "subtasks": subtasks,
     });
 
@@ -589,9 +542,18 @@ pub async fn propose_update_task(
     if task.deleted_at.is_some() || !user.can(TaskPolicy::view, &task).await? {
         return Ok(json!({ "error": "not_found" }));
     }
+    if !user.can(TaskPolicy::update, &task).await? {
+        return Ok(permission_denied("Only the task's creator can change it."));
+    }
+    if task.status.is_finished() {
+        return Ok(json!({
+            "error": "task_is_finished",
+            "message": "Nothing was staged. The task is already completed or closed, so it has to be reopened first."
+        }));
+    }
 
     let current_owner_name = match task.owner_id {
-        Some(pid) => Person::find(pid).await?.map(|p| person_display(&p)),
+        Some(pid) => Person::find(pid).await?.map(|p| p.name().to_owned()),
         None => None,
     };
     let current_committee_name = match task.committee_id {
@@ -602,14 +564,10 @@ pub async fn propose_update_task(
     let mut warnings = Vec::new();
     let mut changes = serde_json::Map::new();
 
-    if let Some(raw_title) = title.as_deref().map(str::trim) {
-        if raw_title.is_empty() {
-            warnings.push(warning("missing_required", true, "title", None));
+    for (field, raw) in [("title", title.as_deref()), ("description", description.as_deref())] {
+        if let Some(text) = raw.map(str::trim).filter(|text| !text.is_empty()) {
+            changes.insert(field.to_owned(), json!(text));
         }
-        changes.insert("title".to_owned(), json!(raw_title));
-    }
-    if let Some(raw_desc) = description {
-        changes.insert("description".to_owned(), json!(raw_desc.trim()));
     }
     match given_owner(owner_id.as_deref(), owner_name.as_deref(), &mut warnings).await? {
         Ok(Some((resolved_id, resolved_name))) => {
@@ -649,6 +607,9 @@ pub async fn propose_update_task(
             Err(unknown) => return Ok(unknown),
         }
     }
+    // The committee it is already in is no change, even an archived one.
+    let current_committee = task.committee_id.map(|id| id.to_string());
+    let committee_id = committee_id.filter(|id| Some(id.trim().to_ascii_lowercase()) != current_committee);
     match given_committee(&user, committee_id.as_deref()).await? {
         Ok(Some(committee)) => {
             changes.insert("committee_id".to_owned(), json!(committee.id));
@@ -668,7 +629,7 @@ pub async fn propose_update_task(
         "owner_id": task.owner_id,
         "owner_name": current_owner_name,
         "due_date": task.due_date.map(|d| d.to_string()),
-        "priority": priority_label(task.priority),
+        "priority": task.priority,
         "status": task.status,
         "committee_id": task.committee_id,
         "committee_name": current_committee_name,
@@ -722,6 +683,17 @@ pub async fn propose_complete_task(
     if task.deleted_at.is_some() || !user.can(TaskPolicy::view, &task).await? {
         return Ok(json!({ "error": "not_found" }));
     }
+    if !user.can(TaskPolicy::work, &task).await? {
+        return Ok(permission_denied(
+            "The user may only change the subtasks assigned to them.",
+        ));
+    }
+    if task.status.is_finished() {
+        return Ok(json!({
+            "error": "task_is_finished",
+            "message": "Nothing was staged. The task is already completed or closed."
+        }));
+    }
 
     // They are completed with it, so the card says how many there are.
     let open_subtasks = tasks::open_subtasks(&task).count().await?;
@@ -774,6 +746,21 @@ pub async fn propose_reopen_task(
     };
     if task.deleted_at.is_some() || !user.can(TaskPolicy::view, &task).await? {
         return Ok(json!({ "error": "not_found" }));
+    }
+    if !user.can(TaskPolicy::work, &task).await? {
+        return Ok(permission_denied(
+            "The user may only change the subtasks assigned to them.",
+        ));
+    }
+    if !task.status.is_finished() {
+        return Ok(json!({ "error": "task_is_open", "message": "Nothing was staged. The task is already open." }));
+    }
+
+    if task.status == TaskStatus::Closed {
+        return Ok(json!({
+            "error": "task_is_closed",
+            "message": "Nothing was staged. The task was closed, not completed. Tell the user to open it and reopen it there.",
+        }));
     }
 
     record_draft_proposal(
@@ -936,11 +923,23 @@ pub async fn propose_update_note(
     let next_title = title
         .as_deref()
         .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-        .unwrap_or_else(|| note.title.clone());
-    if next_title == note.title && next_content == existing_content {
+        .filter(|title| !title.is_empty() && *title != note.title);
+    if next_title.is_none() && next_content == existing_content {
         return Ok(nothing_to_change());
+    }
+    // Whoever reads a note may write in it; its title is its creator's.
+    if next_title.is_some() && !user.can(NotePolicy::update, &note).await? {
+        return Ok(permission_denied(
+            "Only the note's creator can rename it. Its text can still be changed: leave the title out.",
+        ));
+    }
+
+    let mut changes = json!({ "mode": mode_str });
+    if let Some(next_title) = next_title {
+        changes["title"] = json!(next_title);
+    }
+    if next_content != existing_content {
+        changes["content"] = json!(next_content);
     }
 
     record_draft_proposal(
@@ -954,11 +953,7 @@ pub async fn propose_update_note(
                 "title": note.title,
                 "content": existing_content,
             }),
-            payload: json!({
-                "mode": mode_str,
-                "title": next_title,
-                "content": next_content,
-            }),
+            payload: changes,
             warnings: Vec::new(),
         },
     );
@@ -1000,6 +995,9 @@ pub async fn propose_add_kpi_reading(
     };
     if kpi.deleted_at.is_some() || !user.can(KpiPolicy::view, &kpi).await? {
         return Ok(json!({ "error": "not_found" }));
+    }
+    if !user.can(KpiPolicy::record_reading, &kpi).await? {
+        return Ok(permission_denied("The user may not record readings on this KPI."));
     }
 
     let mut warnings = Vec::new();
@@ -1118,6 +1116,9 @@ pub async fn propose_add_comment(
             if task.deleted_at.is_some() || !user.can(TaskPolicy::view, &task).await? {
                 return Ok(json!({ "error": "not_found" }));
             }
+            if !user.can(TaskPolicy::comment, &task).await? {
+                return Ok(permission_denied("The user may only comment on tasks of their own."));
+            }
             ("task", task.title, task.committee_id)
         }
         "kpi" => {
@@ -1126,6 +1127,9 @@ pub async fn propose_add_comment(
             };
             if kpi.deleted_at.is_some() || !user.can(KpiPolicy::view, &kpi).await? {
                 return Ok(json!({ "error": "not_found" }));
+            }
+            if !user.can(KpiPolicy::comment, &kpi).await? {
+                return Ok(permission_denied("The user may not comment on this KPI."));
             }
             ("kpi", kpi.name, None)
         }
@@ -1136,7 +1140,10 @@ pub async fn propose_add_comment(
             if person.deleted_at.is_some() || !user.can(PersonPolicy::view, &person).await? {
                 return Ok(json!({ "error": "not_found" }));
             }
-            ("person", person_display(&person), None)
+            if !user.can(PersonPolicy::comment, &person).await? {
+                return Ok(permission_denied("The user may not comment on this person."));
+            }
+            ("person", person.name().to_owned(), None)
         }
         _ => return Ok(json!({ "error": "unsupported_entity_type" })),
     };
@@ -1366,7 +1373,7 @@ pub async fn propose_update_kpi_owner(
     }
 
     let current_name = match kpi.owner_id {
-        Some(pid) => Person::find(pid).await?.map(|p| person_display(&p)),
+        Some(pid) => Person::find(pid).await?.map(|p| p.name().to_owned()),
         None => None,
     };
 

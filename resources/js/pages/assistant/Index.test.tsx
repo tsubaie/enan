@@ -272,3 +272,40 @@ test.each(['Archive', 'Delete'])('ASST-B01: Undo after %s brings the chat back w
     expect(screen.getByText('Very well.')).toBeTruthy();
     expect(request).toHaveBeenCalledTimes(2);
 });
+
+test('ASST-B04: starting a new conversation lets a saved chat finish its answer', async () => {
+    let signal: AbortSignal | null | undefined;
+    request.mockImplementation((_, init) => {
+        signal = init?.signal;
+        return Promise.resolve(new Response(new ReadableStream<Uint8Array>()));
+    });
+    render(page(thread('a', [])));
+    fireEvent.change(composer(), { target: { value: 'How are we doing?' } });
+    fireEvent.keyDown(composer(), { key: 'Enter' });
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'New conversation' })[0]);
+    expect(signal?.aborted).toBe(false);
+});
+
+test('ASST-B08: a long temporary answer is cut to what the server takes back', async () => {
+    // An emoji is two units long, and this one lies across the cut.
+    const long = `${'x'.repeat(7999)}😀${'x'.repeat(999)}`;
+    const frames = [
+        `event: text_delta\ndata: ${JSON.stringify({ text: long })}\n\n`,
+        `event: done\ndata: ${JSON.stringify({ turn: turn('t1', 'assistant', long) })}\n\n`,
+    ];
+    request.mockImplementation(() => Promise.resolve(new Response(frames.join(''))));
+    render(page(null));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Temporary chat' })[0]);
+    for (const question of ['First', 'Second']) {
+        const asked = request.mock.calls.length;
+        fireEvent.change(composer(), { target: { value: question } });
+        fireEvent.keyDown(composer(), { key: 'Enter' });
+        await waitFor(() => expect(request).toHaveBeenCalledTimes(asked + 1));
+        await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull());
+    }
+
+    const sent = JSON.parse(request.mock.calls[1][1]?.body as string) as { history: { content: string }[] };
+    expect(sent.history.map((item) => item.content.length)).toEqual([5, 7999]);
+});

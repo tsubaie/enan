@@ -10,6 +10,7 @@ use laravel::time::Timestamp;
 use laravel::time::civil::Date;
 use laravel::validation::Sometimes;
 use serde::Serialize;
+use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use crate::actions::assistant::resolve_live_titles;
@@ -19,12 +20,12 @@ use crate::actions::committees;
 use crate::actions::kpis::{self, EditKpi, NewReading, TargetChange, TargetsWrite};
 use crate::actions::notes::{self, EditNote, NewNote};
 use crate::actions::tasks::{self, Completion, EditTask, NewTask, Write};
-use crate::ai::tools::assistant::DraftProposal;
+use crate::ai::tools::assistant::{self, DraftProposal};
 use crate::models::{
     AssistantCitationRef, AssistantProposal, AssistantProposalKind, AssistantProposalPolicy, AssistantProposalStatus,
     AssistantProposalWarning, AssistantThread, AssistantThreadPolicy, AssistantTurn, Comment, Committee, Kpi,
-    KpiPolicy, KpiReading, KpiTarget, Note, NotePolicy, NoteType, Person, ProposalDuplicateRef, Task, TaskPolicy,
-    TaskPriority, TaskStatus, User,
+    KpiPolicy, KpiReading, KpiTarget, Note, NotePolicy, Person, ProposalDuplicateRef, Task, TaskPolicy, TaskStatus,
+    User,
 };
 
 /// Serialized Action Proposal Card sent to the frontend (`ASST-W02`..`ASST-W07`).
@@ -38,6 +39,8 @@ pub struct AssistantProposalView {
     pub position: i32,
     pub target: Option<AssistantCitationRef>,
     pub result: Option<AssistantCitationRef>,
+    /// The record is gone, or this reader may no longer open it, so nothing the card kept of it is sent.
+    pub hidden: bool,
     pub before_snapshot: Value,
     pub payload: Value,
     pub warnings: Vec<AssistantProposalWarning>,
@@ -72,86 +75,22 @@ fn has_blocking(warnings: &[AssistantProposalWarning]) -> bool {
 }
 
 fn parse_uuid(value: Option<&Value>) -> Option<Uuid> {
-    value
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .and_then(|s| Uuid::parse_str(s).ok())
+    assistant::parse_uuid(value?.as_str())
 }
 
 fn parse_date(value: Option<&Value>) -> Option<Date> {
-    value
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .and_then(|s| s.parse::<Date>().ok())
+    assistant::parse_date(value?.as_str())
 }
 
-fn parse_priority(value: Option<&Value>) -> Option<TaskPriority> {
-    match value
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .map(str::to_ascii_lowercase)
-        .as_deref()
-    {
-        Some("low") => Some(TaskPriority::Low),
-        Some("medium") => Some(TaskPriority::Medium),
-        Some("high") => Some(TaskPriority::High),
-        Some("urgent") => Some(TaskPriority::Urgent),
-        _ => None,
-    }
+/// One of an enum's own values, or nothing.
+fn parse_choice<T: DeserializeOwned>(value: Option<&Value>) -> Option<T> {
+    let sent = value?.as_str()?.trim().to_ascii_lowercase();
+
+    serde_json::from_value(json!(sent)).ok()
 }
 
 fn parse_open_status(value: Option<&Value>) -> Option<TaskStatus> {
-    match value
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .map(str::to_ascii_lowercase)
-        .as_deref()
-    {
-        Some("inbox") => Some(TaskStatus::Inbox),
-        Some("next_action") => Some(TaskStatus::NextAction),
-        Some("waiting_on") => Some(TaskStatus::WaitingOn),
-        Some("someday") => Some(TaskStatus::Someday),
-        _ => None,
-    }
-}
-
-fn parse_note_type(value: Option<&Value>) -> Option<NoteType> {
-    match value
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .map(str::to_ascii_lowercase)
-        .as_deref()
-    {
-        Some("board_meeting") => Some(NoteType::BoardMeeting),
-        Some("executive_meeting") => Some(NoteType::ExecutiveMeeting),
-        Some("sector_meeting") => Some(NoteType::SectorMeeting),
-        Some("one_on_one") => Some(NoteType::OneOnOne),
-        Some("personal") => Some(NoteType::Personal),
-        Some("other") => Some(NoteType::Other),
-        _ => None,
-    }
-}
-
-fn priority_str(priority: Option<TaskPriority>) -> Option<&'static str> {
-    match priority {
-        Some(TaskPriority::Low) => Some("low"),
-        Some(TaskPriority::Medium) => Some("medium"),
-        Some(TaskPriority::High) => Some("high"),
-        Some(TaskPriority::Urgent) => Some("urgent"),
-        None => None,
-    }
-}
-
-fn person_display(person: &Person) -> String {
-    person
-        .display_name
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or(&person.full_name)
-        .to_owned()
+    parse_choice(value).filter(|status: &TaskStatus| !status.is_finished())
 }
 
 /// ASST-W05: write an audit log entry for every proposal lifecycle outcome (applied, undone, discarded, failed).
@@ -244,6 +183,12 @@ pub async fn load_proposals_by_turn(
     Ok(grouped)
 }
 
+/// The records a card names beside its own: what they are, and where it keeps their id and their name.
+const NAMED: [(&str, &str, &str); 2] = [
+    ("committee", "committee_id", "committee_name"),
+    ("note", "source_note_id", "source_note_title"),
+];
+
 /// Live-hydrate target/result record chips and duplicate warning titles for `user` (`ASST-B02`, `ASST-W03`).
 pub async fn hydrate_proposals(
     user: &User,
@@ -261,6 +206,13 @@ pub async fn hydrate_proposals(
         }
         if let (Some(kind), Some(id)) = (p.result_entity_type.as_deref(), p.result_entity_id) {
             refs.push(AssistantCitationRef::stored(kind, id, None));
+        }
+        for kept in [&p.before_snapshot.0, &p.payload.0] {
+            for (kind, id, _) in NAMED {
+                if let Some(id) = parse_uuid(kept.get(id)) {
+                    refs.push(AssistantCitationRef::stored(kind, id, None));
+                }
+            }
         }
         for warning in &p.warnings.0 {
             for dup in &warning.duplicates {
@@ -311,6 +263,21 @@ pub async fn hydrate_proposals(
                 .filter(|w| w.code != "possible_duplicate" || !w.duplicates.is_empty())
                 .collect();
 
+            let hidden = p.target_entity_id.is_some() && target.is_none();
+            let shown = |mut kept: Value| {
+                if hidden {
+                    return json!({});
+                }
+                for (kind, id, name) in NAMED {
+                    if let Some(id) = parse_uuid(kept.get(id))
+                        && !titles.contains_key(&(kind.to_owned(), id))
+                    {
+                        kept[name] = Value::Null;
+                    }
+                }
+                kept
+            };
+            let warnings = if hidden { Vec::new() } else { warnings };
             let has_blocking_warning = has_blocking(&warnings);
             AssistantProposalView {
                 id: p.id,
@@ -321,8 +288,9 @@ pub async fn hydrate_proposals(
                 position: p.position,
                 target,
                 result,
-                before_snapshot: p.before_snapshot.0,
-                payload: p.payload.0,
+                hidden,
+                before_snapshot: shown(p.before_snapshot.0),
+                payload: shown(p.payload.0),
                 warnings,
                 has_blocking_warning,
                 error_code: p.error_code,
@@ -477,7 +445,7 @@ async fn merge_edits(
             .first()
             .await?
     {
-        map.insert("owner_name".to_owned(), json!(person_display(&person)));
+        map.insert("owner_name".to_owned(), json!(person.name().to_owned()));
     }
 
     // Re-compute blocking warnings after edits.
@@ -806,7 +774,7 @@ async fn apply_create_task(user: &User, proposal: AssistantProposal, payload: &V
         .map(str::to_owned);
     let owner_id = parse_uuid(payload.get("owner_id"));
     let due_date = parse_date(payload.get("due_date"));
-    let priority = parse_priority(payload.get("priority"));
+    let priority = parse_choice(payload.get("priority"));
     let committee_id = parse_uuid(payload.get("committee_id"));
     let source_note_id = parse_uuid(payload.get("source_note_id"));
 
@@ -886,7 +854,7 @@ async fn apply_update_task(user: &User, proposal: AssistantProposal, payload: &V
         && task.revision != expected
     {
         let fresh_owner = match task.owner_id {
-            Some(pid) => Person::find(pid).await?.map(|p| person_display(&p)),
+            Some(pid) => Person::find(pid).await?.map(|p| p.name().to_owned()),
             None => None,
         };
         let fresh_committee = match task.committee_id {
@@ -902,7 +870,7 @@ async fn apply_update_task(user: &User, proposal: AssistantProposal, payload: &V
                 "owner_id": task.owner_id,
                 "owner_name": fresh_owner,
                 "due_date": task.due_date.map(|d| d.to_string()),
-                "priority": priority_str(task.priority),
+                "priority": task.priority,
                 "status": task.status,
                 "committee_id": task.committee_id,
                 "committee_name": fresh_committee,
@@ -936,7 +904,7 @@ async fn apply_update_task(user: &User, proposal: AssistantProposal, payload: &V
     };
     let priority = match obj.and_then(|m| m.get("priority")) {
         Some(Value::Null) => Sometimes::Present(None),
-        Some(v) => Sometimes::Present(parse_priority(Some(v))),
+        Some(v) => Sometimes::Present(parse_choice(Some(v))),
         None => Sometimes::Missing,
     };
     let status = match parse_open_status(obj.and_then(|m| m.get("status"))) {
@@ -954,7 +922,7 @@ async fn apply_update_task(user: &User, proposal: AssistantProposal, payload: &V
         "description": task.description,
         "owner_id": task.owner_id,
         "due_date": task.due_date.map(|d| d.to_string()),
-        "priority": priority_str(task.priority),
+        "priority": task.priority,
         "status": task.status,
         "committee_id": task.committee_id,
     });
@@ -1065,7 +1033,7 @@ async fn apply_draft_note(user: &User, proposal: AssistantProposal, payload: &Va
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_owned);
-    let note_type = parse_note_type(payload.get("note_type"));
+    let note_type = parse_choice(payload.get("note_type"));
     let note_date = parse_date(payload.get("note_date"));
     let committee_id = parse_uuid(payload.get("committee_id"));
 
@@ -1104,7 +1072,13 @@ async fn apply_update_note(user: &User, proposal: AssistantProposal, payload: &V
     if note.deleted_at.is_some() || !user.can(NotePolicy::view, &note).await? {
         return fail_missing(user, proposal).await;
     }
-    if !user.can(NotePolicy::update, &note).await? {
+    let next_title = payload["title"]
+        .as_str()
+        .map(str::trim)
+        .filter(|title| !title.is_empty() && *title != note.title)
+        .map(str::to_owned);
+    // Whoever reads a note may write in it; its title is its creator's (NOTES-B08).
+    if next_title.is_some() && !user.can(NotePolicy::update, &note).await? {
         return fail_permission(user, proposal).await;
     }
     if let Some(expected) = proposal.expected_revision
@@ -1121,18 +1095,8 @@ async fn apply_update_note(user: &User, proposal: AssistantProposal, payload: &V
         .await;
     }
 
-    let restore_title = note.title.clone();
+    let restore_title = next_title.is_some().then(|| note.title.clone());
     let restore_content = note.content.clone();
-
-    let next_title = match payload
-        .get("title")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        Some(t) => Sometimes::Present(t.to_owned()),
-        None => Sometimes::Missing,
-    };
     let next_content = match payload.get("content").and_then(Value::as_str) {
         Some(c) => Sometimes::Present(Some(c.to_owned())),
         None => Sometimes::Missing,
@@ -1143,7 +1107,7 @@ async fn apply_update_note(user: &User, proposal: AssistantProposal, payload: &V
         &note,
         EditNote {
             revision: note.revision,
-            title: next_title,
+            title: next_title.map_or(Sometimes::Missing, Sometimes::Present),
             content: next_content,
             note_type: Sometimes::Missing,
             note_date: Sometimes::Missing,
@@ -1289,7 +1253,7 @@ fn owner_edit(revision: i64, owner_id: Option<Uuid>) -> EditKpi {
 
 async fn owner_snapshot(kpi: &Kpi) -> laravel::Result<Value> {
     let owner_name = match kpi.owner_id {
-        Some(id) => Person::find(id).await?.map(|person| person_display(&person)),
+        Some(id) => Person::find(id).await?.map(|person| person.name().to_owned()),
         None => None,
     };
 
@@ -1518,7 +1482,7 @@ async fn reverse(user: &User, proposal: &AssistantProposal) -> laravel::Result<b
                 Sometimes::Missing
             };
             let priority = if changed.contains(&"priority") {
-                Sometimes::Present(parse_priority(restore.and_then(|m| m.get("priority"))))
+                Sometimes::Present(parse_choice(restore.and_then(|m| m.get("priority"))))
             } else {
                 Sometimes::Missing
             };

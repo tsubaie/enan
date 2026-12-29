@@ -361,12 +361,14 @@ pub async fn reserve(request: ReservationRequest) -> laravel::Result<Result<Budg
 /// AI-B13: the reservation is committed by now, so a notification that cannot be written is only logged.
 async fn announce(outcome: &Result<BudgetReservation, BudgetRefusal>, month: &str) {
     let month = month.to_owned();
-    let told = match outcome {
+    tell(match outcome {
         Ok(reservation) if reservation.approaching_limit => AiBudgetNearlySpent { month }.dispatch().await,
         Err(BudgetRefusal::MonthlyLimitExceeded { .. }) => AiBudgetRefused { month }.dispatch().await,
         _ => Ok(()),
-    };
+    });
+}
 
+fn tell(told: laravel::Result<()>) {
     if let Err(error) = told {
         tracing::warn!(%error, "A budget notification was not sent");
     }
@@ -540,6 +542,8 @@ pub struct StreamHold {
     /// The provider has started answering, so a call that is cut short may still be charged.
     pub saw_output: bool,
     pub attempts: i32,
+    /// What the call has used so far, erring high, when the caller can tell. Held instead of the whole reservation.
+    pub used_micros: Option<u64>,
     settled: bool,
 }
 
@@ -550,6 +554,7 @@ impl StreamHold {
             reserved_micros: reservation.reserved_micros,
             saw_output: false,
             attempts: 1,
+            used_micros: None,
             settled: false,
         }
     }
@@ -565,7 +570,7 @@ impl StreamHold {
     pub async fn fail(&mut self, reason: &'static str) -> laravel::Result<()> {
         let settlement = if self.saw_output || reason == "timeout" {
             Settlement::Uncertain {
-                held_micros: self.reserved_micros,
+                held_micros: self.used_micros.unwrap_or(self.reserved_micros),
                 attempts: self.attempts,
                 error_code: reason,
             }
@@ -608,7 +613,7 @@ impl StreamHold {
     fn cut_short(&self) -> Settlement {
         if self.saw_output {
             Settlement::Uncertain {
-                held_micros: self.reserved_micros,
+                held_micros: self.used_micros.unwrap_or(self.reserved_micros),
                 attempts: self.attempts,
                 error_code: "aborted",
             }
@@ -754,6 +759,31 @@ impl Standing {
             limit_reached: limit_micros.is_some_and(|cap| used_micros >= cap),
         }
     }
+}
+
+/// Whether an Assistant reply of this cost would be let through now. Holds nothing: `reserve` still decides.
+pub async fn has_room_for_chat(max_cost_micros: Option<u64>) -> laravel::Result<bool> {
+    let limit = configured_limit_micros().await?;
+    let chat_limit = configured_assistant_chat_limit_micros().await?;
+    if limit.is_none() && chat_limit.is_none() {
+        return Ok(true);
+    }
+    let Some(cost) = max_cost_micros else {
+        return Ok(false);
+    };
+
+    let month = current_month().await?;
+    let used = standing().await?.used_micros;
+    let chat_used = db::transaction(async |tx| capability_committed_in_tx(tx, &month, "assistant_chat").await).await?;
+    let fits = |used: u64, cap: Option<u64>| cap.is_none_or(|cap| used.saturating_add(cost) <= cap);
+
+    if !fits(used, limit) {
+        // AI-B13: refused here, the call never reaches `reserve`, which would have told the administrators.
+        tell(AiBudgetRefused { month }.dispatch().await);
+        return Ok(false);
+    }
+
+    Ok(fits(chat_used, chat_limit))
 }
 
 /// One read by primary key, light enough for every page an administrator opens.

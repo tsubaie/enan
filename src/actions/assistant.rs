@@ -16,8 +16,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::actions::assistant_proposals::{self, AssistantProposalView};
-use crate::actions::{ai_settings, committees, kpis, notes, objectives, people, settings, tasks};
-use crate::ai::agents::{AssistantContext, ExecutiveAssistantAgent};
+use crate::actions::{account, ai_settings, committees, kpis, notes, objectives, people, settings, tasks};
+use crate::ai::agents::{AssistantContext, ExecutiveAssistantAgent, MAX_OUTPUT_TOKENS, MAX_STEPS};
 use crate::ai::budget::{self, ReservationRequest, Settlement, StreamHold};
 use crate::ai::capabilities;
 use crate::ai::providers::{self, PolicyRefusal, ResolvedAttempt};
@@ -29,11 +29,17 @@ use crate::models::{
 };
 use crate::support::kpis::Status as KpiStatus;
 use crate::support::locale::Locale;
+use crate::support::settings::ABOUT_ME;
 use crate::support::tasks::{timezone, today};
 
 const ASSISTANT_CHAT_CAPABILITY: &str = "assistant_chat";
+/// What one step of a reply may read and write.
 const MAX_CHAT_INPUT_TOKENS_RESERVE: u64 = 32_000;
-const MAX_CHAT_OUTPUT_TOKENS_RESERVE: u64 = 4_096;
+const MAX_CHAT_OUTPUT_TOKENS_RESERVE: u64 = MAX_OUTPUT_TOKENS as u64;
+/// How much of a chat the AI is reminded of. Together with the question it fits in the input reserved for a step.
+const MAX_HISTORY_MESSAGES: usize = 40;
+const MAX_HISTORY_CHARS: usize = 40_000;
+const MAX_MESSAGE_CHARS: usize = 8_000;
 const MAX_TITLE_CHARS: usize = 80;
 
 pub const VALID_CONTEXT_TYPES: &[&str] = &["task", "note", "committee", "kpi", "person"];
@@ -586,7 +592,7 @@ pub async fn purge_trashed_threads(before: Timestamp) -> laravel::Result<u64> {
     Ok(purged)
 }
 
-/// The AI keeps its own copy of the messages, in tables that nothing deletes for us.
+/// Chats from before the AI was reminded from the saved turns also have a copy in the framework's tables.
 async fn erase_thread(thread: AssistantThread) -> laravel::Result<()> {
     let conversation_id = thread.conversation_id.clone();
     let participant = thread.user_id.to_string();
@@ -613,25 +619,6 @@ async fn erase_thread(thread: AssistantThread) -> laravel::Result<()> {
         thread.delete().await?;
         Ok(())
     })
-    .await
-}
-
-/// The AI's copy of this thread. A first answer that was stopped or failed left a copy whose id the thread never
-/// learned, so the copy is found by the tag it carries.
-async fn ai_conversation(thread: &AssistantThread) -> laravel::Result<Option<String>> {
-    if thread.conversation_id.is_some() {
-        return Ok(thread.conversation_id.clone());
-    }
-
-    let participant = thread.user_id.to_string();
-    let tag = thread.id.to_string();
-
-    laravel::db::query!(
-        "SELECT id FROM agent_conversations
-         WHERE participant_id = {participant} AND meta::jsonb ->> 'assistant_thread_id' = {tag}
-         ORDER BY created_at DESC LIMIT 1"
-    )
-    .scalar()
     .await
 }
 
@@ -757,6 +744,51 @@ pub async fn load_panel_context(
     Ok(Some(ctx))
 }
 
+/// Who would answer, the backup included, and the most that could cost: every step of both, each at its longest.
+async fn plan_reply(user: &User) -> laravel::Result<Result<(Vec<ResolvedAttempt>, Option<u64>), AssistantError>> {
+    if !chat_enabled_for(user).await? {
+        return Ok(Err(AssistantError::Disabled));
+    }
+
+    let attempts = match providers::plan_attempts(AiModality::Text, Some(user), None).await? {
+        Ok(attempts) => attempts,
+        Err(refusal) => return Ok(Err(refusal.into())),
+    };
+    let max_cost_micros = max_cost(&attempts);
+
+    Ok(Ok((attempts, max_cost_micros)))
+}
+
+fn max_cost(attempts: &[ResolvedAttempt]) -> Option<u64> {
+    let steps = MAX_STEPS as u64;
+
+    attempts.iter().try_fold(0_u64, |total, attempt| {
+        capabilities::text_cost_micros(
+            attempt.pricing,
+            steps * MAX_CHAT_INPUT_TOKENS_RESERVE,
+            steps * MAX_CHAT_OUTPUT_TOKENS_RESERVE,
+        )
+        .map(|cost| total.saturating_add(cost))
+    })
+}
+
+/// ASST-B03: what one reply sets aside, shown beside the monthly limit even while the chat is off. Nothing when no
+/// model could answer.
+pub async fn reply_cost(user: &User) -> laravel::Result<Option<u64>> {
+    let attempts = providers::plan_attempts(AiModality::Text, Some(user), None).await?;
+
+    Ok(attempts.ok().and_then(|attempts| max_cost(&attempts)))
+}
+
+/// ASST-B09: why a question asked now would be refused, asked before a thread is stored for it.
+pub async fn refusal(user: &User) -> laravel::Result<Option<AssistantError>> {
+    Ok(match plan_reply(user).await? {
+        Err(refusal) => Some(refusal),
+        Ok((_, cost)) if !budget::has_room_for_chat(cost).await? => Some(AssistantError::BudgetReached),
+        Ok(_) => None,
+    })
+}
+
 /// ASST-B03, ASST-B04, ASST-B08: check live governance and budget, then stream the Assistant's reply over SSE.
 ///
 /// With a `thread` both turns are saved in it. Without one the chat is temporary: nothing is written to
@@ -773,24 +805,11 @@ pub async fn stream_reply(
         user.authorize(AssistantThreadPolicy::update, thread).await?;
     }
 
-    if !chat_enabled_for(&user).await? {
-        return Ok(Err(AssistantError::Disabled));
-    }
-
-    let attempts = match providers::plan_attempts(AiModality::Text, Some(&user), None).await? {
-        Ok(attempts) => attempts,
-        Err(refusal) => return Ok(Err(refusal.into())),
+    let (attempts, max_cost_micros) = match plan_reply(&user).await? {
+        Ok(plan) => plan,
+        Err(refusal) => return Ok(Err(refusal)),
     };
     let primary = attempts[0].clone();
-
-    let max_cost_micros = attempts.iter().try_fold(0_u64, |acc, attempt| {
-        capabilities::text_cost_micros(
-            attempt.pricing,
-            MAX_CHAT_INPUT_TOKENS_RESERVE,
-            MAX_CHAT_OUTPUT_TOKENS_RESERVE,
-        )
-        .map(|cost| acc.saturating_add(cost))
-    });
     let source_type = if thread.is_some() {
         "assistant_thread"
     } else {
@@ -824,9 +843,18 @@ pub async fn stream_reply(
         None => None,
     };
     let collector: SharedCollector = Arc::new(Mutex::new(ToolRunCollector::default()));
+    // ASST-B13: only administrators can open the page it is edited on, so nobody else's is sent.
+    let about_user = match user.is_admin() {
+        true => account::preference(&user, ABOUT_ME).await?,
+        false => Value::Null,
+    };
 
     let agent = ExecutiveAssistantAgent {
         user_id: user.id,
+        user_name: user.name.clone(),
+        user_person: account::person(&user).await?,
+        about_user: about_user.as_str().map(str::to_owned),
+        runs_workspace: user.is_admin(),
         locale,
         workspace_name: settings::text("workspace.name").await?,
         assistant_name: optional_text("ai.assistant_name").await?,
@@ -845,6 +873,18 @@ pub async fn stream_reply(
         Some(thread) => save_user_turn(thread, &message).await?,
         None => fleeting_turn(AssistantTurnRole::User, message.clone()),
     };
+    let history = match &thread {
+        Some(thread) => said_before(thread, &user_turn).await?,
+        None => history
+            .into_iter()
+            .filter_map(|item| match item.role.as_str() {
+                "user" => Some((AssistantTurnRole::User, item.content)),
+                "assistant" => Some((AssistantTurnRole::Assistant, item.content)),
+                _ => None,
+            })
+            .collect(),
+    };
+    let history = prior_messages(history);
     let start = json!({
         "user_turn": user_turn,
         "thread_title": thread.as_ref().map_or("", |thread| thread.title.as_str()),
@@ -921,18 +961,26 @@ async fn save_user_turn(thread: &mut AssistantThread, message: &str) -> laravel:
     })
     .await?;
 
-    // Asked again before it was answered: the question already there stands for both.
-    let last = AssistantTurn::query()
+    // Asked again before it was answered: the question already there stands for both, and the new answer takes the
+    // place of one that broke off.
+    let mut latest = AssistantTurn::query()
         .filter(AssistantTurn::thread_id.eq(thread.id))
         .order_by(AssistantTurn::created_at.desc())
         .order_by(AssistantTurn::id.desc())
-        .first()
-        .await?;
-    if let Some(last) = last
-        && last.role == AssistantTurnRole::User
-        && last.content == message
+        .limit(2)
+        .get()
+        .await?
+        .into_iter()
+        .peekable();
+    let broken_off = latest.next_if(|turn| turn.status == AssistantTurnStatus::Failed);
+    if let Some(asked) = latest.next()
+        && asked.role == AssistantTurnRole::User
+        && asked.content == message
     {
-        return Ok(hydrate_turn(last, &HashMap::new()));
+        if let Some(broken_off) = broken_off {
+            broken_off.delete().await?;
+        }
+        return Ok(hydrate_turn(asked, &HashMap::new()));
     }
 
     let turn = create!(AssistantTurn {
@@ -965,21 +1013,44 @@ fn fleeting_turn(role: AssistantTurnRole, content: String) -> TurnView {
     }
 }
 
-/// The last 30 turns of a temporary chat, each bounded in length.
-fn prior_messages(history: Vec<TemporaryHistoryMessage>) -> Vec<AiMessage> {
-    let skipped = history.len().saturating_sub(30);
+/// What was said in a thread before `asked`, stopped answers included. The AI is reminded of the turns alone, never of
+/// what its tools read: it reads a record again, so access taken away holds in old chats too (`ASST-B02`).
+async fn said_before(thread: &AssistantThread, asked: &TurnView) -> laravel::Result<Vec<(AssistantTurnRole, String)>> {
+    let mut turns = AssistantTurn::query()
+        .filter(AssistantTurn::thread_id.eq(thread.id) & AssistantTurn::id.ne(asked.id))
+        .order_by(AssistantTurn::created_at.desc())
+        .order_by(AssistantTurn::id.desc())
+        .limit(MAX_HISTORY_MESSAGES as u64)
+        .get()
+        .await?;
+    turns.reverse();
 
-    history
-        .into_iter()
-        .skip(skipped)
-        .filter_map(|item| {
-            let text: String = item.content.trim().chars().take(8_000).collect();
-            match item.role.as_str() {
-                _ if text.is_empty() => None,
-                "user" => Some(AiMessage::user(text)),
-                "assistant" => Some(AiMessage::assistant(text)),
-                _ => None,
-            }
+    Ok(turns.into_iter().map(|turn| (turn.role, turn.content)).collect())
+}
+
+/// The newest messages of a chat, oldest first, as far as there is room. Providers expect the first to be the reader's.
+fn prior_messages(said: Vec<(AssistantTurnRole, String)>) -> Vec<AiMessage> {
+    let mut room = MAX_HISTORY_CHARS;
+    let mut kept = Vec::new();
+
+    for (role, content) in said.into_iter().rev().take(MAX_HISTORY_MESSAGES) {
+        let text: String = content.trim().chars().take(MAX_MESSAGE_CHARS).collect();
+        if text.is_empty() {
+            continue;
+        }
+        let Some(left) = room.checked_sub(text.chars().count()) else {
+            break;
+        };
+        room = left;
+        kept.push((role, text));
+    }
+
+    kept.into_iter()
+        .rev()
+        .skip_while(|(role, _)| *role != AssistantTurnRole::User)
+        .map(|(role, text)| match role {
+            AssistantTurnRole::User => AiMessage::user(text),
+            _ => AiMessage::assistant(text),
         })
         .collect()
 }
@@ -1042,18 +1113,10 @@ impl Reply {
         mut self,
         agent: ExecutiveAssistantAgent,
         message: String,
-        history: Vec<TemporaryHistoryMessage>,
+        history: Vec<AiMessage>,
         sender: &SseSender,
     ) -> laravel::Result<()> {
-        let mut events = match &self.thread {
-            Some(thread) => agent
-                .for_user(&self.user)
-                .conversation(ai_conversation(thread).await?)
-                .meta(json!({ "assistant_thread_id": thread.id }))
-                .prompt(&message)
-                .stream(),
-            None => agent.prompt(&message).messages(prior_messages(history)).stream(),
-        };
+        let mut events = agent.prompt(&message).messages(history).stream();
         let mut filter = LiveCitationFilter::default();
         let mut shown_steps = 0_usize;
 
@@ -1094,8 +1157,12 @@ impl Reply {
                         self.pricing = attempt.pricing;
                     }
                     self.spent.running = true;
+                    self.hold.used_micros = Some(self.used().0);
                 }
-                AiEvent::StepFinish(step) => self.spent.finished(&step),
+                AiEvent::StepFinish(step) => {
+                    self.spent.finished(&step);
+                    self.hold.used_micros = Some(self.used().0);
+                }
                 AiEvent::TextDelta { delta, .. } => {
                     self.text.push_str(&delta);
                     let safe = filter.push(&delta, &collector_citation_keys(&self.collector));
@@ -1135,7 +1202,7 @@ impl Reply {
                     if !response.output.is_empty() {
                         self.text = response.output;
                     }
-                    let turn = self.finish(response.conversation_id, &response.model).await?;
+                    let turn = self.finish(&response.model).await?;
                     let _ = sender
                         .send(SseEvent::new("done", HttpJson(json!({ "turn": turn }))))
                         .await;
@@ -1146,10 +1213,17 @@ impl Reply {
         }
     }
 
-    /// ASST-B04: the reader stopped or left. Charge what was used and keep what was said.
-    async fn stop(mut self) -> laravel::Result<()> {
+    /// The estimated cost so far, with the tokens in and out it stands for.
+    fn used(&self) -> (u64, u64, u64) {
         let (input, output) = self.spent.estimate();
         let micros = capabilities::text_cost_micros(self.pricing, input, output).unwrap_or(0);
+
+        (micros, input, output)
+    }
+
+    /// ASST-B04: the reader stopped or left. Charge what was used and keep what was said.
+    async fn stop(mut self) -> laravel::Result<()> {
+        let (micros, input, output) = self.used();
         self.hold.stop(micros, input, output).await?;
 
         self.save_partial(AssistantTurnStatus::Stopped, json!({ "stopped": true }))
@@ -1157,15 +1231,14 @@ impl Reply {
     }
 
     /// The finished answer as the reader sees it, saved with its cards when the chat has a thread.
-    async fn finish(mut self, conversation_id: Option<String>, model: &str) -> laravel::Result<TurnView> {
+    async fn finish(mut self, model: &str) -> laravel::Result<TurnView> {
         let (steps, tool_citations) = snapshot_collector(&self.collector);
         let cleaned = sanitize_and_filter_citations(self.viewer, &self.text, &tool_citations).await?;
 
         let (mut view, saved_kpis) = match &mut self.thread {
             Some(thread) => {
                 update!(thread {
-                    conversation_id: conversation_id.or(thread.conversation_id.clone()),
-                    last_activity_at: laravel::now(),
+                    last_activity_at: laravel::now()
                 })
                 .await?;
 

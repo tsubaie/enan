@@ -93,6 +93,8 @@ export type AssistantProposalView = {
     position: number;
     target: CitationRef | null;
     result: CitationRef | null;
+    /** The record is gone or no longer the reader's to see, so the card has none of it. */
+    hidden?: boolean;
     before_snapshot: Record<string, unknown>;
     payload: Record<string, unknown>;
     warnings: AssistantProposalWarning[];

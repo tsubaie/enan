@@ -25,6 +25,9 @@ vi.mock('./write', () => ({
     }),
 }));
 
+// Tested on its own.
+vi.mock('./AboutMe', () => ({ AboutMe: () => null }));
+
 afterEach(() => {
     cleanup();
     writeSpy.mockReset();
@@ -139,4 +142,11 @@ test('ASST-B03: Reset to default persists null when a custom personality was sav
         method: 'patch',
         data: { key: 'ai.assistant_personality', value: null },
     });
+});
+
+test('ASST-B03: beside the monthly limit stands what one reply sets aside, rounded up to the cent', () => {
+    renderWithMessages(<Assistant settings={baseSettings()} ai={{ usage }} reply_cost_micros={1_167_361} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Set monthly limit/i }));
+    expect(screen.getByText(/can set aside up to \$1\.17 /)).toBeTruthy();
 });

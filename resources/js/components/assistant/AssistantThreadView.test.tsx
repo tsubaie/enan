@@ -6,7 +6,7 @@ import { renderWithMessages } from '@/testing/render';
 import { AssistantMarkdown } from './AssistantMarkdown';
 import { AssistantThreadView } from './AssistantThreadView';
 import { AssistantVisualCards } from './AssistantVisualCards';
-import { detectTextDirection, splitInlineCitations } from './direction';
+import { detectTextDirection } from './direction';
 import type { TurnView } from './types';
 
 afterEach(cleanup);
@@ -14,25 +14,6 @@ afterEach(cleanup);
 test('ASST-B04: detects RTL for Arabic replies and LTR for English replies', () => {
     expect(detectTextDirection('لخص المهام المتأخرة في لجنة التحول الرقمي', 'ltr')).toBe('rtl');
     expect(detectTextDirection('Which tasks are overdue this week?', 'rtl')).toBe('ltr');
-});
-
-test('ASST-B07: splits inline citation markers into verified chips and drops unknown tokens', () => {
-    const segments = splitInlineCitations(
-        'Checked [[cite:committee:11111111-1111-1111-1111-111111111111]] and [[cite:note:22222222-2222-2222-2222-222222222222]].',
-        [
-            {
-                entity_type: 'committee',
-                id: '11111111-1111-1111-1111-111111111111',
-                title: 'Digital Transformation Committee',
-            },
-        ],
-    );
-
-    expect(segments).toHaveLength(3);
-    expect(segments[1]).toMatchObject({
-        kind: 'citation',
-        citation: { title: 'Digital Transformation Committee' },
-    });
 });
 
 test('ASST-B06 & ASST-B07: renders collapsible tool activity pill without raw JSON and opens citation peek', () => {

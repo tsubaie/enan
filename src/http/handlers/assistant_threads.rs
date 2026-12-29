@@ -56,8 +56,9 @@ pub async fn store(
     input: ValidRequest<CreateThreadInput>,
 ) -> laravel::Result<Response> {
     let locale = Locale::of(input.request());
-    if !assistant::chat_enabled_for(&user).await? {
-        return Ok(refused(locale, AssistantError::Disabled));
+    // ASST-B09: a question that would be refused leaves no empty chat behind.
+    if let Some(refusal) = assistant::refusal(&user).await? {
+        return Ok(refused(locale, refusal));
     }
 
     let thread = assistant::create_thread(&user, input.context_entity_type.as_deref(), input.context_entity_id).await?;

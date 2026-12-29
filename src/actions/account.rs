@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use crate::actions::{audit, settings};
 use crate::models::{LoginSession, Person, User};
-use crate::support::settings::USER_KEYS;
+use crate::support::settings::{ABOUT_ME, USER_KEYS};
 
 /// ACCT-B05: the person this member is in the directory: shown, not edited.
 #[derive(Debug, Serialize)]
@@ -65,6 +65,8 @@ pub async fn preferences(user: &User) -> laravel::Result<Vec<Preference>> {
 
     Ok(USER_KEYS
         .iter()
+        // Written on the Assistant's settings page, not here (ASST-B13).
+        .filter(|key| **key != ABOUT_ME)
         .map(|key| Preference {
             key,
             value: own
@@ -86,6 +88,7 @@ pub async fn workspace_value(key: &str) -> laravel::Result<Value> {
                 json!("western")
             }
         }
+        ABOUT_ME => Value::Null,
         _ => json!("dark"),
     })
 }

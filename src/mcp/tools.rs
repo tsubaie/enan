@@ -244,7 +244,8 @@ pub fn all() -> Vec<Tool> {
         ),
         list(
             "tasks_list",
-            "List tasks. Without a view, the member's usual one.",
+            "List tasks. Without a view, the member's usual one. `upcoming` is the next 7 days only: for what falls due \
+             later, read `all` with sort `due_date`, page by page until past the last date asked about.",
             json!({
                 "view": one_of(TaskView::VARIANTS),
                 "sort": one_of(TaskSort::VARIANTS),

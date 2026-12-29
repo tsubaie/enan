@@ -6,6 +6,7 @@ use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::civil::Date;
 use serde::Serialize;
+use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use crate::actions::committees::CommitteeFilters;
@@ -151,29 +152,79 @@ fn trim_and_redact(value: &mut Value) {
     }
 }
 
-fn parse_uuid(raw: Option<&str>) -> Option<Uuid> {
-    raw.map(str::trim)
-        .filter(|s| !s.is_empty())
-        .and_then(|s| s.parse().ok())
+/// What the model sent, or nothing when it was left blank.
+fn given(raw: Option<&str>) -> Option<&str> {
+    raw.map(str::trim).filter(|s| !s.is_empty())
 }
 
-fn parse_date(raw: Option<&str>) -> Option<Date> {
-    raw.map(str::trim)
-        .filter(|s| !s.is_empty())
-        .and_then(|s| s.parse().ok())
+pub(crate) fn parse_uuid(raw: Option<&str>) -> Option<Uuid> {
+    given(raw)?.parse().ok()
 }
 
-fn parse_enum<T: serde::de::DeserializeOwned>(raw: Option<&str>) -> Option<T> {
-    raw.map(str::trim)
-        .filter(|s| !s.is_empty())
-        .and_then(|s| serde_json::from_value(Value::String(s.to_owned())).ok())
+pub(crate) fn parse_date(raw: Option<&str>) -> Option<Date> {
+    given(raw)?.parse().ok()
+}
+
+/// A filter that cannot be read. It is never left out: the whole list would pass for the answer (`ASST-B05`).
+fn unknown_filter(field: &str, value: &str, allowed: impl Serialize) -> Value {
+    json!({
+        "error": "invalid_filter",
+        "field": field,
+        "value": value,
+        "allowed": allowed,
+        "message": "Nothing was read. Send an allowed value, or leave the filter out.",
+    })
+}
+
+fn choice<T: laravel::Enum + Serialize + DeserializeOwned>(field: &str, raw: Option<&str>) -> Result<Option<T>, Value> {
+    let Some(sent) = given(raw) else {
+        return Ok(None);
+    };
+
+    serde_json::from_value(json!(sent.to_ascii_lowercase()))
+        .map(Some)
+        .map_err(|_| unknown_filter(field, sent, T::VARIANTS))
+}
+
+fn id_filter(field: &str, raw: Option<&str>) -> Result<Option<Uuid>, Value> {
+    match given(raw) {
+        Some(sent) => sent
+            .parse()
+            .map(Some)
+            .map_err(|_| unknown_filter(field, sent, "the record's UUID")),
+        None => Ok(None),
+    }
+}
+
+/// A record's ID, or `none` for the rows that name no record.
+fn id_or_none(field: &str, raw: Option<&str>) -> Result<Option<String>, Value> {
+    match given(raw) {
+        Some(sent) if sent == "none" || sent.parse::<Uuid>().is_ok() => Ok(Some(sent.to_owned())),
+        Some(sent) => Err(unknown_filter(field, sent, "the record's UUID, or `none`")),
+        None => Ok(None),
+    }
+}
+
+fn day_filter(field: &str, raw: Option<&str>) -> Result<Option<Date>, Value> {
+    match given(raw) {
+        Some(sent) => sent
+            .parse()
+            .map(Some)
+            .map_err(|_| unknown_filter(field, sent, "a date as YYYY-MM-DD")),
+        None => Ok(None),
+    }
 }
 
 fn no_access_result() -> Value {
     json!({ "found": false })
 }
 
-fn cited(entity_type: &str, id: Uuid, committee_id: Option<Uuid>, title: impl Into<String>) -> AssistantCitationRef {
+pub(crate) fn cited(
+    entity_type: &str,
+    id: Uuid,
+    committee_id: Option<Uuid>,
+    title: impl Into<String>,
+) -> AssistantCitationRef {
     AssistantCitationRef {
         entity_type: entity_type.to_owned(),
         id,
@@ -245,10 +296,14 @@ pub async fn hybrid_search(
         return Ok(json!({ "hits": [], "total": 0 }));
     }
 
+    let mode = match choice::<SearchMode>("mode", mode.as_deref()) {
+        Ok(mode) => mode,
+        Err(unknown) => return Ok(unknown),
+    };
     let search_query = SearchQuery {
         q: Some(trimmed.to_owned()),
         limit: limit.map(|n| (n as usize).clamp(1, 20)),
-        mode: parse_enum::<SearchMode>(mode.as_deref()),
+        mode,
     };
     let result = search_query.run(&user).await?;
 
@@ -289,7 +344,10 @@ fn extract_committee_id_from_href(href: &str) -> Option<Uuid> {
 #[allow(clippy::too_many_arguments)]
 pub async fn tasks_list(
     agent: &ExecutiveAssistantAgent,
-    /// Optional view: `today`, `overdue`, `upcoming`, `waiting`, `completed`, `all`, etc.
+    /// Optional view: `all` (default: every open task that is not snoozed), `inbox`, `next`, `waiting`, `someday`,
+    /// `today` (due by today), `overdue`, `upcoming` (due in the next 7 days only), `snoozed`, `completed`, `closed`.
+    /// Finished tasks are only in the last two. For what falls due later than 7 days from now, such as in a month, read
+    /// `all` with sort `due_date`, page by page until past the last date asked about.
     view: Option<String>,
     /// Optional priority: `low`, `medium`, `high`, `urgent`.
     priority: Option<String>,
@@ -301,7 +359,7 @@ pub async fn tasks_list(
     committee_id: Option<String>,
     /// Optional text filter.
     search: Option<String>,
-    /// Optional sort order.
+    /// Optional sort order: `due_date`, `priority`, `title`, `created_at`, `updated_at`.
     sort: Option<String>,
     /// Optional 1-based page number.
     page: Option<u64>,
@@ -313,19 +371,24 @@ pub async fn tasks_list(
         return Ok(no_access_result());
     }
 
-    let filters = TaskFilters {
-        view: parse_enum::<TaskView>(view.as_deref()),
-        q: search.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()),
-        sort: parse_enum::<TaskSort>(sort.as_deref()),
-        priority: parse_enum::<TaskPriority>(priority.as_deref()),
-        due: parse_date(due.as_deref()),
-        owner: parse_uuid(owner_id.as_deref()),
-        committee: parse_uuid(committee_id.as_deref()),
-        panel: None,
+    let filters = || -> Result<TaskFilters, Value> {
+        Ok(TaskFilters {
+            view: choice::<TaskView>("view", view.as_deref())?,
+            q: search.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()),
+            sort: choice::<TaskSort>("sort", sort.as_deref())?,
+            priority: choice::<TaskPriority>("priority", priority.as_deref())?,
+            due: day_filter("due", due.as_deref())?,
+            owner: id_filter("owner_id", owner_id.as_deref())?,
+            committee: id_filter("committee_id", committee_id.as_deref())?,
+            panel: None,
+        })
+    };
+    let filters = match filters() {
+        Ok(filters) => filters,
+        Err(unknown) => return Ok(unknown),
     };
 
-    let default_view = tasks::default_view(viewer).await?;
-    let paginator = tasks::list(&filters.query(default_view, viewer), Some(page.unwrap_or(1).max(1))).await?;
+    let paginator = tasks::list(&filters.query(TaskView::All, viewer), Some(page.unwrap_or(1).max(1))).await?;
     let total = paginator.total();
     let current_page = paginator.current_page();
     let last_page = paginator.last_page();
@@ -386,9 +449,9 @@ pub async fn tasks_get(
 #[allow(clippy::too_many_arguments)]
 pub async fn notes_list(
     agent: &ExecutiveAssistantAgent,
-    /// Optional view: `all`, `pinned`, `archived`, etc.
+    /// Optional view: `all` (default), `this_week`, `archived`.
     view: Option<String>,
-    /// Optional note type (e.g. `meeting`, `general`, `decision`, etc.).
+    /// Optional note type: `board_meeting`, `executive_meeting`, `sector_meeting`, `one_on_one`, `personal`, `other`.
     note_type: Option<String>,
     /// Optional tag name.
     tag: Option<String>,
@@ -398,7 +461,7 @@ pub async fn notes_list(
     committee_id: Option<String>,
     /// Optional text filter.
     search: Option<String>,
-    /// Optional sort order.
+    /// Optional sort order: `title`, `created_at`.
     sort: Option<String>,
     /// Optional 1-based page number.
     page: Option<u64>,
@@ -410,15 +473,21 @@ pub async fn notes_list(
         return Ok(no_access_result());
     }
 
-    let filters = NoteFilters {
-        view: parse_enum::<NoteView>(view.as_deref()),
-        sort: parse_enum::<NoteSort>(sort.as_deref()),
-        q: search.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()),
-        note_type: parse_enum::<NoteType>(note_type.as_deref()),
-        tag: tag.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()),
-        person: parse_uuid(person_id.as_deref()),
-        committee: parse_uuid(committee_id.as_deref()),
-        panel: None,
+    let filters = || -> Result<NoteFilters, Value> {
+        Ok(NoteFilters {
+            view: choice::<NoteView>("view", view.as_deref())?,
+            sort: choice::<NoteSort>("sort", sort.as_deref())?,
+            q: search.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()),
+            note_type: choice::<NoteType>("note_type", note_type.as_deref())?,
+            tag: tag.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()),
+            person: id_filter("person_id", person_id.as_deref())?,
+            committee: id_filter("committee_id", committee_id.as_deref())?,
+            panel: None,
+        })
+    };
+    let filters = match filters() {
+        Ok(filters) => filters,
+        Err(unknown) => return Ok(unknown),
     };
 
     let paginator = notes::list(&filters.query(viewer), Some(page.unwrap_or(1).max(1))).await?;
@@ -478,11 +547,12 @@ pub async fn notes_get(
 #[ai::tool]
 pub async fn committees_list(
     agent: &ExecutiveAssistantAgent,
-    /// Optional view: `active`, `archived`, `all`.
+    /// Optional view: `active` (default), `archived`, `all`, or active ones with tasks that are `overdue`, `today`, `open`
+    /// or `completed`.
     view: Option<String>,
     /// Optional scope: `internal`, `external`.
     scope: Option<String>,
-    /// Optional sort order.
+    /// Optional sort order: `name`, `status`, `open_tasks`, `manual`.
     sort: Option<String>,
     /// Optional text filter.
     search: Option<String>,
@@ -496,12 +566,18 @@ pub async fn committees_list(
         return Ok(no_access_result());
     }
 
-    let filters = CommitteeFilters {
-        view: parse_enum::<CommitteeView>(view.as_deref()),
-        q: search.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()),
-        scope: parse_enum::<CommitteeScope>(scope.as_deref()),
-        sort: parse_enum::<CommitteeSort>(sort.as_deref()),
-        panel: None,
+    let filters = || -> Result<CommitteeFilters, Value> {
+        Ok(CommitteeFilters {
+            view: choice::<CommitteeView>("view", view.as_deref())?,
+            q: search.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()),
+            scope: choice::<CommitteeScope>("scope", scope.as_deref())?,
+            sort: choice::<CommitteeSort>("sort", sort.as_deref())?,
+            panel: None,
+        })
+    };
+    let filters = match filters() {
+        Ok(filters) => filters,
+        Err(unknown) => return Ok(unknown),
     };
 
     let paginator = committees::list(&filters.query(viewer), Some(page.unwrap_or(1).max(1))).await?;
@@ -578,8 +654,14 @@ pub async fn decisions_list(
         return Ok(no_access_result());
     }
 
-    let committee_filter = parse_uuid(committee_id.as_deref());
-    let status_filter = parse_enum::<DecisionStatus>(status.as_deref());
+    let committee_filter = match id_filter("committee_id", committee_id.as_deref()) {
+        Ok(committee) => committee,
+        Err(unknown) => return Ok(unknown),
+    };
+    let status_filter = match choice::<DecisionStatus>("status", status.as_deref()) {
+        Ok(status) => status,
+        Err(unknown) => return Ok(unknown),
+    };
     let needle = search.as_deref().map(normalize).filter(|s| !s.is_empty());
 
     let visible_committee = match Committee::visible_to(viewer) {
@@ -655,7 +737,8 @@ pub async fn decisions_list(
 #[allow(clippy::too_many_arguments)]
 pub async fn kpis_list(
     agent: &ExecutiveAssistantAgent,
-    /// Optional view: `all`, `attention`, `off_track`, `near`, `on_track`, etc.
+    /// Optional view: `all` (default), `attention`, `on_target`, `near_target`, `off_target`, `no_data`, `stale`,
+    /// `no_target`.
     view: Option<String>,
     /// Optional objective UUID or `none`.
     objective_id: Option<String>,
@@ -663,11 +746,11 @@ pub async fn kpis_list(
     category: Option<String>,
     /// Optional owner person UUID or `none`.
     owner_id: Option<String>,
-    /// Optional comparison period.
+    /// Optional period to read against instead of the current one: `previous`, `next`.
     period: Option<String>,
     /// Optional text filter.
     search: Option<String>,
-    /// Optional sort order.
+    /// Optional sort order: `attention`, `status`, `name`, `change`.
     sort: Option<String>,
     /// Optional 1-based page number.
     page: Option<u64>,
@@ -679,15 +762,21 @@ pub async fn kpis_list(
         return Ok(no_access_result());
     }
 
-    let filters = KpiFilters {
-        view: parse_enum::<KpiView>(view.as_deref()),
-        q: search.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()),
-        sort: parse_enum::<KpiSort>(sort.as_deref()),
-        objective: objective_id.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()),
-        category: category.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()),
-        owner: owner_id.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()),
-        period: parse_enum::<Compare>(period.as_deref()),
-        panel: None,
+    let filters = || -> Result<KpiFilters, Value> {
+        Ok(KpiFilters {
+            view: choice::<KpiView>("view", view.as_deref())?,
+            q: search.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()),
+            sort: choice::<KpiSort>("sort", sort.as_deref())?,
+            objective: id_or_none("objective_id", objective_id.as_deref())?,
+            category: category.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()),
+            owner: id_or_none("owner_id", owner_id.as_deref())?,
+            period: choice::<Compare>("period", period.as_deref())?,
+            panel: None,
+        })
+    };
+    let filters = match filters() {
+        Ok(filters) => filters,
+        Err(unknown) => return Ok(unknown),
     };
 
     let paginator = kpis::list(&filters.query(viewer), Some(page.unwrap_or(1).max(1))).await?;
@@ -736,7 +825,7 @@ pub async fn kpis_get(
 #[ai::tool]
 pub async fn people_list(
     agent: &ExecutiveAssistantAgent,
-    /// Optional view: `all`, `internal`, `external`, `assignable`, etc.
+    /// Optional view: `all` (default), `assignable`, `internal`, `external`.
     view: Option<String>,
     /// Optional tag filter.
     tag: Option<String>,
@@ -754,12 +843,18 @@ pub async fn people_list(
         return Ok(no_access_result());
     }
 
-    let filters = PersonFilters {
-        view: parse_enum::<PersonView>(view.as_deref()),
-        q: search.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()),
-        tag: tag.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()),
-        organization: organization.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()),
-        panel: None,
+    let filters = || -> Result<PersonFilters, Value> {
+        Ok(PersonFilters {
+            view: choice::<PersonView>("view", view.as_deref())?,
+            q: search.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()),
+            tag: tag.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()),
+            organization: organization.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()),
+            panel: None,
+        })
+    };
+    let filters = match filters() {
+        Ok(filters) => filters,
+        Err(unknown) => return Ok(unknown),
     };
 
     let paginator = people::list(&filters.query(viewer), Some(page.unwrap_or(1).max(1))).await?;

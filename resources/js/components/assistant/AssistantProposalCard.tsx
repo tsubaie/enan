@@ -96,12 +96,14 @@ function isTooLong(warning: AssistantProposalWarning, merged: Record<string, unk
 
 function hasUnresolvedBlocker(proposal: AssistantProposalView, draftEdits?: Record<string, unknown>): boolean {
     if (proposal.status !== 'pending') return false;
+    if (proposal.hidden) return true;
     const merged = effectivePayload(proposal, draftEdits);
     if (proposal.kind === 'set_kpi_targets') {
         const targets = rowsOf<TargetRow>(merged.targets);
         return targets.length === 0 || targets.some((row) => !isFigure(row.target_value));
     }
     if (proposal.kind === 'update_kpi_owner' && !asString(merged.owner_id)) return true;
+    if (proposal.kind === 'update_task' && 'title' in merged && !asString(merged.title).trim()) return true;
     if (rowsOf<SubtaskRow>(merged.subtasks).some((row) => !row.title.trim())) return true;
     if (proposal.kind === 'add_kpi_reading' && !asString(merged.reading_date)) return true;
     for (const warning of proposal.warnings) {
@@ -157,10 +159,14 @@ function ProposalRow({
     const before = proposal.before_snapshot;
     const isPending = proposal.status === 'pending';
     const isBlocked = hasUnresolvedBlocker(proposal, edits);
-    const canEditFields = isPending && proposal.kind !== 'complete_task' && proposal.kind !== 'reopen_task';
+    const canEditFields =
+        isPending && !proposal.hidden && proposal.kind !== 'complete_task' && proposal.kind !== 'reopen_task';
 
     const isTaskForm = ['create_task', 'update_task', 'create_subtask'].includes(proposal.kind);
     const isNoteForm = proposal.kind === 'draft_note' || proposal.kind === 'update_note';
+
+    /** A change shows only what it changes; its editor starts from what the record holds. */
+    const held = (field: string) => (field in merged ? merged[field] : before[field]);
 
     const updateField = (key: string, value: unknown) => {
         onEditsChange({ ...edits, [key]: value });
@@ -291,7 +297,8 @@ function ProposalRow({
     );
 
     const renderOwnerSelect = () => {
-        const id = asString(merged.owner_id);
+        const id = asString(held('owner_id'));
+        const name = 'owner_id' in merged ? ownerDisplay : asString(before.owner_name);
         return (
             <Field label={isTaskForm ? tasks('owner') : t('proposalField_owner')}>
                 {(control) => (
@@ -303,8 +310,8 @@ function ProposalRow({
                             id
                                 ? {
                                       id,
-                                      name: ownerDisplay,
-                                      full_name: ownerDisplay,
+                                      name,
+                                      full_name: name,
                                       color_hue: null,
                                       initials: null,
                                       deleted: false,
@@ -324,7 +331,7 @@ function ProposalRow({
                 <Input
                     {...control}
                     inputMode={inputMode}
-                    value={asString(merged[field])}
+                    value={asString(held(field))}
                     onChange={(e) => updateField(field, e.target.value)}
                 />
             )}
@@ -336,7 +343,7 @@ function ProposalRow({
             {(control) => (
                 <Textarea
                     {...control}
-                    value={asString(merged[field])}
+                    value={asString(held(field))}
                     onChange={(e) => updateField(field, e.target.value)}
                 />
             )}
@@ -460,7 +467,7 @@ function ProposalRow({
                 const prevTitle = asString(before.title);
                 const nextTitle = asString(merged.title);
                 const prevContent = asString(before.content);
-                const nextContent = asString(merged.content);
+                const nextContent = 'content' in merged ? asString(merged.content) : prevContent;
                 const kept = prevContent.trimEnd();
                 // Added at the end, where a long note would hide it: only what is new is shown.
                 const added = kept && nextContent.startsWith(kept) ? nextContent.slice(kept.length).trim() : '';
@@ -533,7 +540,7 @@ function ProposalRow({
                         {(control) => (
                             <DueDateField
                                 id={control.id}
-                                value={asString(merged.due_date) || null}
+                                value={asString(held('due_date')) || null}
                                 today={today}
                                 onChange={(day) => updateField('due_date', day)}
                             />
@@ -543,7 +550,7 @@ function ProposalRow({
                         {(control) => (
                             <PrioritySelect
                                 id={control.id}
-                                value={asString(merged.priority) as TaskPriority | ''}
+                                value={asString(held('priority')) as TaskPriority | ''}
                                 onChange={(priority) => updateField('priority', priority || null)}
                             />
                         )}
@@ -601,7 +608,13 @@ function ProposalRow({
             </div>
 
             {/* Fields or inline editor */}
-            {editing && canEditFields ? renderInlineEditor() : renderFields()}
+            {proposal.hidden ? (
+                <p className="text-xs text-text-muted">{t('peekUnavailable')}</p>
+            ) : editing && canEditFields ? (
+                renderInlineEditor()
+            ) : (
+                renderFields()
+            )}
 
             {/* Warnings & ambiguity pickers */}
             {isPending && proposal.warnings.length > 0 && (
@@ -614,7 +627,13 @@ function ProposalRow({
                                     key={`ambig-${idx}`}
                                     className="rounded-xl border border-status-warn/35 bg-status-warn/10 p-3 text-xs"
                                 >
-                                    <p className="font-medium text-status-warn-ink">{t('proposalAmbiguousOwner')}</p>
+                                    <p className="font-medium text-status-warn-ink">
+                                        {t(
+                                            warning.candidates?.length
+                                                ? 'proposalAmbiguousOwner'
+                                                : 'proposalUnknownOwner',
+                                        )}
+                                    </p>
                                     {warning.candidates && warning.candidates.length > 0 && (
                                         <div className="mt-2 flex flex-wrap gap-1.5">
                                             {warning.candidates.map((cand) => {
@@ -804,7 +823,8 @@ export function AssistantProposalCard({
 
     const grouped = proposals.length > 1;
     const pendingItems = proposals.filter((p) => p.status === 'pending');
-    const anyPendingBlocked = pendingItems.some((p) => hasUnresolvedBlocker(p, editsById[p.id]));
+    // ASST-W07: the server marks a record that is gone and goes on with the rest.
+    const anyPendingBlocked = pendingItems.some((p) => !p.hidden && hasUnresolvedBlocker(p, editsById[p.id]));
 
     if (!grouped) {
         const proposal = proposals[0];

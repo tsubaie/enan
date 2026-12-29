@@ -369,3 +369,60 @@ test('ASST-W02: a note card shows the whole text it would save, its type and its
     expect(screen.getByText('Board meeting')).toBeTruthy();
     expect(screen.getByText('Budget talk')).toBeTruthy();
 });
+
+const card = (proposal: AssistantProposalView) =>
+    renderWithMessages(
+        <AssistantProposalCard
+            today="2026-12-29"
+            turnId="turn-1"
+            proposals={[proposal]}
+            assignees={[]}
+            onApply={vi.fn()}
+            onDiscard={vi.fn()}
+            onApplyAll={vi.fn()}
+            onOpenCitation={vi.fn()}
+        />,
+    );
+const apply = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Apply' });
+
+test('ASST-W02: editing a change starts from what the record holds, and a task keeps a title', () => {
+    card(
+        makeProposal({
+            kind: 'update_task',
+            before_snapshot: { title: 'Budget review', description: 'Second quarter', priority: 'low' },
+            payload: { priority: 'high' },
+        }),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit details' }));
+    expect(screen.getByDisplayValue('Second quarter')).toBeTruthy();
+    expect(apply().disabled).toBe(false);
+    fireEvent.change(screen.getByDisplayValue('Budget review'), { target: { value: ' ' } });
+    expect(apply().disabled).toBe(true);
+});
+
+test('ASST-B02: a card about a record the reader can no longer open can only be discarded', () => {
+    card(makeProposal({ kind: 'update_task', hidden: true, before_snapshot: {}, payload: {} }));
+
+    expect(screen.getByText('This record is no longer available.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Edit details' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Discard' })).toBeTruthy();
+    expect(screen.queryByRole<HTMLButtonElement>('button', { name: 'Apply' })?.disabled ?? true).toBe(true);
+});
+
+test('ASST-W07: a record that is gone does not hold back Apply all', () => {
+    renderWithMessages(
+        <AssistantProposalCard
+            today="2026-12-29"
+            turnId="turn-1"
+            proposals={[makeProposal(), makeProposal({ id: 'prop-2', kind: 'update_task', hidden: true, payload: {} })]}
+            assignees={[]}
+            onApply={vi.fn()}
+            onDiscard={vi.fn()}
+            onApplyAll={vi.fn()}
+            onOpenCitation={vi.fn()}
+        />,
+    );
+
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Apply all' }).disabled).toBe(false);
+});

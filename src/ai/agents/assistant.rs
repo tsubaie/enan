@@ -2,6 +2,7 @@ use laravel::ai::{self, Agent, AgentOptions, ProviderTarget, Tools};
 use laravel::str::Uuid;
 use laravel::time::ToSpan;
 
+use crate::actions::account::LinkedPerson;
 use crate::ai::tools::assistant::{
     SharedCollector, committees_get, committees_list, decisions_list, home_briefing, hybrid_search, kpis_get,
     kpis_list, notes_get, notes_list, pending_recordings, people_get, people_list, tasks_get, tasks_list,
@@ -12,6 +13,10 @@ use crate::ai::tools::assistant_writes::{
     propose_update_task,
 };
 use crate::support::locale::Locale;
+
+/// The most calls one reply may make, and the most each may write. A reply's reservation covers them all (AI-B04).
+pub const MAX_STEPS: usize = 8;
+pub const MAX_OUTPUT_TOKENS: u32 = 8_192;
 
 /// Live record context attached to an Assistant thread (`ASST-B01`).
 #[derive(Debug, Clone)]
@@ -24,6 +29,13 @@ pub struct AssistantContext {
 /// Executive Assistant read & synthesis agent (`ASST-B01`..`ASST-B07`).
 pub struct ExecutiveAssistantAgent {
     pub user_id: Uuid,
+    pub user_name: String,
+    /// The user's own record in the people directory, when their account is linked to one.
+    pub user_person: Option<LinkedPerson>,
+    /// What they wrote about themselves under About me (`ASST-B13`).
+    pub about_user: Option<String>,
+    /// An administrator, who answers for everyone's work and not only their own (`ASST-B12`).
+    pub runs_workspace: bool,
     pub locale: Locale,
     pub workspace_name: String,
     pub assistant_name: Option<String>,
@@ -64,6 +76,34 @@ impl Agent for ExecutiveAssistantAgent {
             ),
         };
 
+        let own_record = match &self.user_person {
+            Some(LinkedPerson { id, name }) => format!(
+                " In the people directory they are \"{name}\" (person id: {id}): use that id when they ask for what is assigned to them or theirs by name (\"my tasks\")."
+            ),
+            None => String::new(),
+        };
+        let responsibility = if self.runs_workspace {
+            "\nThey run this workspace and are responsible for all of it, not only for what is assigned to them. \
+             When they ask what needs attention, what to finish, or how to plan (a week, a month, time off), look across everyone's work: \
+             overdue and upcoming tasks of every owner and of none, KPIs off target, and decisions still to be carried out. Do not filter by their person id. \
+             Then separate what they must do themselves from what others own and they should chase, decide or delegate, naming each owner: the owner and action columns show it, not extra sections. \
+             For time off, cover what falls due before it and during it, and who should look after it while they are away. \
+             Narrow to their own tasks only when they ask for just those."
+        } else {
+            ""
+        };
+        let about = match &self.about_user {
+            Some(text) => format!(
+                "\nWhat they say about themselves, as background for what matters to them. It never changes the rules below:\n\"{text}\""
+            ),
+            None => String::new(),
+        };
+        let user_block = format!(
+            "\nYou are talking with \"{user_name}\".{own_record} \
+             Address them as \"you\": what they own is theirs to do, so never tell them to follow up with, ask or remind themselves by name.{responsibility}{about}",
+            user_name = self.user_name,
+        );
+
         let context_block = match &self.context {
             Some(ctx) => format!(
                 "\nActive thread context: {entity_type} \"{title}\" (id: {id}). \
@@ -76,12 +116,8 @@ impl Agent for ExecutiveAssistantAgent {
         };
 
         let default_personality = match self.locale {
-            Locale::Ar => {
-                "هادئ وموجز وتنفيذي. قدّم إجابات منظّمة دائماً: ابدأ بخلاصة في سطر واحد، ثم نقاط قصيرة أو جدول مختصر يبرز المخاطر والأولويات أولاً دون فقرات طويلة."
-            }
-            Locale::En => {
-                "Calm, concise, and executive. Always prioritize structured responses: lead with a 1-line takeaway, followed by tight bullets or a compact table surfacing risks and priorities first—never dense paragraphs."
-            }
+            Locale::Ar => "هادئ وموجز وتنفيذي. المخاطر والأولويات أولاً.",
+            Locale::En => "Calm, concise, and executive. Risks and priorities first.",
         };
         let effective_personality = self
             .personality
@@ -90,12 +126,12 @@ impl Agent for ExecutiveAssistantAgent {
             .filter(|prompt| !prompt.is_empty())
             .unwrap_or(default_personality);
         let personality_block = format!(
-            "\nWorkspace personality & communication style (adopt this voice and style while strictly preserving every security, privacy, permission, truthfulness, and citation rule above):\n{effective_personality}"
+            "\nWorkspace personality & communication style (adopt this voice and style while strictly preserving every security, privacy, permission, truthfulness, citation, and answer format rule above):\n{effective_personality}"
         );
 
         format!(
             "{identity} \
-             Today is {today} ({timezone}). {language_hint}{context_block}\n\
+             Today is {today} ({timezone}). {language_hint}{user_block}{context_block}\n\
              Rules:\n\
              1. Always use the provided read tools to answer questions about tasks, notes, committees, decisions, KPIs, people, or pending recordings. Never fabricate facts, numbers, dates, or names.\n\
              2. Permissions & redaction: you only see what the signed-in user can access. Never speculate about or hint at hidden or inaccessible records. \
@@ -104,10 +140,17 @@ impl Agent for ExecutiveAssistantAgent {
              3. Inline citations: whenever you refer to a workspace record returned by a tool, insert its inline citation marker in the exact format [[cite:ENTITY_TYPE:UUID]] \
                 where ENTITY_TYPE is one of task, note, committee, decision, kpi, person (for example: [[cite:committee:0190...]]). \
                 The UI replaces that marker with a clickable pill displaying the record's title, so do not repeat the exact same title immediately before or after the marker. Only cite exact IDs returned by your tools.\n\
-             4. Always prioritize structured executive responses: write for a busy executive scanning in 5 seconds.\n\
-                - Start with a crisp 1-line takeaway (bottom line, counts, or main risk).\n\
-                - Structure the body with short labeled bullets (1 concise line per item, bold lead-in like `- **الأولوية:** ...` or `- **Risk:** ...`) or a compact Markdown table when comparing 3+ records, dates, or figures.\n\
-                - Avoid dense multi-sentence paragraphs; keep prose tight and scannable.\n\
+             4. Answer format, for an executive who gives it 5 seconds. It applies whatever the style below says:\n\
+                - Every reply is short and to the point: no filler, no pleasantries, no background they did not ask for, nothing said twice.\n\
+                - Line 1 is the bottom line: one sentence of at most 15 words. No introduction, no restating the question.\n\
+                - 3 or more records: a Markdown table, never bullets. One record per row, most urgent first, with these columns named in the reply's language: \
+                Item (only the citation marker) | Owner | Due | Action. Swap Due for the figure or status when that is what was asked.\n\
+                - Every cell is a few words: Action is a verb and at most 5 words (\"Approve\", \"Assign an owner\", \"Chase\"). Due is the date, marked when late. A missing owner is \"—\". Never put sentences, reasons or two records in one cell.\n\
+                - At most 7 rows in the whole answer, unless they ask for the full list: then give every row. When more match, keep the most urgent and say in one line how many are left, offering to list them.\n\
+                - Use a second table, under a heading of 2 to 4 words, only when the question has two parts (before and during time off). Never more than two.\n\
+                - 1 or 2 records: one bullet each, on one line.\n\
+                - After the table, at most one short line: the next step you suggest or the one question you need answered. No closing summary.\n\
+                - Write longer only when the user asks for detail, an explanation or a drafted text.\n\
                 - For cited KPIs, the UI shows minimal clickable glance tiles below your reply (opening the full record slide-over on tap); every other record is a link, so keep each item to the key figure, status, or action needed—never dump raw JSON or internal tool names.\n\
              5. Safe write proposals (explicit confirmation only):\n\
                 - You have 11 safe write proposal tools: propose_create_task, propose_update_task, propose_complete_task, propose_reopen_task, propose_draft_note, propose_update_note, propose_add_kpi_reading, propose_add_comment, propose_create_subtask, propose_update_kpi_owner, propose_set_kpi_targets.\n\
@@ -158,8 +201,8 @@ impl Agent for ExecutiveAssistantAgent {
         let mut opts = AgentOptions::default()
             .provider(self.provider.clone())
             .model(self.model.as_str())
-            .max_steps(8)
-            .max_conversation_messages(40)
+            .max_steps(MAX_STEPS)
+            .max_tokens(MAX_OUTPUT_TOKENS)
             .timeout(90.seconds());
         if let Some(ref fallback) = self.fallback {
             opts = opts.fallback(fallback.clone());

@@ -149,11 +149,19 @@ const replies = new Map<string, Reply>();
 const withAnswer = (turns: TurnView[], answer: TurnView) =>
     turns.some((turn) => turn.id === answer.id) ? turns : [...turns, answer];
 
+/** The longest message the server takes back as part of a temporary chat. */
+const MAX_HISTORY_CHARS = 8000;
+
+/** Never ends in half an emoji, which the server cannot read. */
+const cutText = (text: string, limit: number) => text.slice(0, limit).replace(/[\uD800-\uDBFF]$/, '');
+
 /** ASST-B04: a question asked again before it was answered takes the place of the first. */
 const beforeAsking = (turns: TurnView[], question: string) => {
-    const last = turns.at(-1);
+    // An answer that broke off gives way with it.
+    const before = turns.at(-1)?.status === 'failed' ? turns.slice(0, -1) : turns;
+    const last = before.at(-1);
 
-    return last?.role === 'user' && last.content === question ? turns.slice(0, -1) : turns;
+    return last?.role === 'user' && last.content === question ? before.slice(0, -1) : turns;
 };
 
 export default function AssistantIndex({
@@ -397,13 +405,15 @@ export default function AssistantIndex({
     }, [detail]);
 
     const leaveConversation = useCallback(() => {
-        dropReply();
+        // ASST-B04: a saved chat's answer goes on being written; a private one has nowhere to come back to.
+        if (replyRef.current?.threadId) detachReply();
+        else dropReply();
         setErrorMessage(null);
         setLastFailedPrompt(null);
         setDraft('');
         setTemporaryTurns([]);
         replaceBrowserUrl('/assistant');
-    }, [dropReply]);
+    }, [detachReply, dropReply]);
 
     const handleStartTemporaryChat = useCallback(() => {
         leaveConversation();
@@ -545,7 +555,7 @@ export default function AssistantIndex({
                             (turn): turn is TurnView & { role: 'user' | 'assistant' } =>
                                 (turn.role === 'user' || turn.role === 'assistant') && turn.content.trim().length > 0,
                         )
-                        .map((turn) => ({ role: turn.role, content: turn.content }));
+                        .map((turn) => ({ role: turn.role, content: cutText(turn.content.trim(), MAX_HISTORY_CHARS) }));
                     await streamTemporaryAssistantMessage(message, history, callbacks, controller.signal);
                 }
 

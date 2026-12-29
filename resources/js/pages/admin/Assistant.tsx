@@ -14,6 +14,7 @@ import { adminLayout } from '@/layouts/AdminLayout';
 import { cn } from '@/lib/cn';
 import { formatMicros } from '@/lib/format';
 
+import { AboutMe } from './AboutMe';
 import { useSaveSetting, type Save } from './setting-controls';
 import { settingOf, type Setting } from './types';
 
@@ -31,6 +32,11 @@ type AssistantUsage = {
 
 type Props = {
     settings: Setting[];
+    /** The signed-in administrator's own, unlike everything else here. */
+    about_me?: string | null;
+    my_name?: string;
+    /** The most one reply can cost, set aside before it starts. */
+    reply_cost_micros?: number | null;
     ai: {
         usage: AssistantUsage;
     };
@@ -45,8 +51,9 @@ const MAX_PERSONALITY_CHARS = 2000;
  * Controls the Text Chat toggle, its monthly spending limit,
  * assistant name & personality prompt, and avatar style.
  */
-export default function Assistant({ settings, ai }: Props) {
+export default function Assistant({ settings, about_me, my_name = '', reply_cost_micros, ai }: Props) {
     const t = useTranslations('admin');
+    const a = useTranslations('assistant');
     const c = useTranslations('common');
     const { save, pending, refusal } = useSaveSetting();
 
@@ -103,6 +110,7 @@ export default function Assistant({ settings, ai }: Props) {
                             capLabel={t('aiAssistantChatCapLabel')}
                             initialCap={settingOf(settings, 'ai.assistant_chat_monthly_budget_micros').value}
                             usage={ai.usage.assistant_chat}
+                            replyCost={reply_cost_micros ?? 0}
                             save={save}
                             disabled={pending}
                             saveLabel={c('save')}
@@ -226,6 +234,13 @@ export default function Assistant({ settings, ai }: Props) {
                     </div>
                 </RecordSection>
 
+                <RecordSection title={a('aboutMe')}>
+                    <div className="grid gap-4 rounded-2xl border border-border/60 bg-surface/50 p-4">
+                        <p className="text-sm text-text-muted">{a('aboutMeOwn')}</p>
+                        <AboutMe saved={about_me ?? ''} name={my_name} />
+                    </div>
+                </RecordSection>
+
                 <RecordSection title={t('assistantAvatarTitle')}>
                     <div className="grid gap-4 rounded-2xl border border-border/60 bg-surface/50 p-4">
                         <p className="text-sm text-text-muted">{t('assistantAvatarHelp')}</p>
@@ -300,6 +315,7 @@ function CapabilityCard({
     capLabel,
     initialCap,
     usage,
+    replyCost,
     save,
     disabled,
     saveLabel,
@@ -310,6 +326,7 @@ function CapabilityCard({
     capLabel: string;
     initialCap: unknown;
     usage: FeatureBudgetUsage;
+    replyCost: number;
     save: Save;
     disabled: boolean;
     saveLabel: string;
@@ -412,6 +429,12 @@ function CapabilityCard({
                             {saveLabel}
                         </Button>
                     </div>
+                )}
+                {capOpen && replyCost > 0 && (
+                    <p className="mt-2 text-xs leading-relaxed text-text-muted">
+                        {/* Rounded up to the cent: a limit of exactly this amount lets a reply through. */}
+                        {t('aiAssistantReplyCost', { amount: formatMicros(Math.ceil(replyCost / 10_000) * 10_000) })}
+                    </p>
                 )}
             </div>
         </div>

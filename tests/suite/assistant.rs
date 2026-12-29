@@ -519,6 +519,10 @@ async fn asst_b03_chat_toggle_and_monthly_budget(app: Application) -> laravel::R
 
     let custom_agent = ExecutiveAssistantAgent {
         user_id: member.id,
+        user_name: "John".to_owned(),
+        user_person: None,
+        about_user: None,
+        runs_workspace: false,
         locale: app::support::locale::Locale::Ar,
         workspace_name: "Enan".to_owned(),
         assistant_name: Some("نورة".to_owned()),
@@ -537,6 +541,19 @@ async fn asst_b03_chat_toggle_and_monthly_budget(app: Application) -> laravel::R
     let custom_instructions = laravel::ai::Agent::instructions(&custom_agent);
     assert!(custom_instructions.contains("نورة"));
     assert!(custom_instructions.contains("Lead with risks first and keep replies crisp."));
+    // ASST-B14: a workspace's own personality does not loosen the answer format.
+    assert!(custom_instructions.contains("a Markdown table, never bullets"));
+    assert!(custom_instructions.contains("Every reply is short and to the point"));
+    assert!(custom_instructions.contains("unless they ask for the full list"));
+    assert!(custom_instructions.contains("citation, and answer format rule above"));
+    // ASST-B12: only an administrator answers for everyone's work.
+    let everyones = "responsible for all of it";
+    assert!(!custom_instructions.contains(everyones));
+    let run_by_admin = ExecutiveAssistantAgent {
+        runs_workspace: true,
+        ..custom_agent
+    };
+    assert!(laravel::ai::Agent::instructions(&run_by_admin).contains(everyones));
 
     // Re-enable chat and set a tiny monthly cap.
     set_setting(&app, &admin, "ai.assistant_chat_enabled", json!(true)).await?;
@@ -1039,11 +1056,11 @@ async fn asst_w03_ambiguity_duplicate_stale_permission_replay_and_group_apply(ap
         .create()
         .await?;
 
-    // Task owned by scoped_person (so scoped can view it) but created by admin (so scoped CANNOT update metadata).
+    // Task owned by scoped_person (so scoped can view it) and theirs to change until the card is staged.
     let admin_only_edit_task = Task::factory()
         .titled("تقرير مجلس الإدارة")
         .owned_by(&scoped_person)
-        .state(move |row, _| row.created_by(Some(admin_id)))
+        .state(move |row, _| row.created_by(Some(scoped_id)))
         .create()
         .await?;
 
@@ -1209,6 +1226,11 @@ async fn asst_w03_ambiguity_duplicate_stale_permission_replay_and_group_apply(ap
         .await
         .assert_ok();
 
+    Task::query()
+        .filter(Task::id.eq(admin_only_edit_task.id))
+        .update()
+        .created_by(Some(admin_id))
+        .await?;
     let scoped_proposal = AssistantProposal::query()
         .filter(AssistantProposal::thread_id.eq(scoped_thread.id))
         .first_or_fail()
@@ -1558,12 +1580,6 @@ async fn asst_b01_deleting_forever_also_deletes_the_ai_copy(app: Application) ->
     let admin = User::factory().admin().create().await?;
     enable_assistant_chat_with_provider(&app, &admin).await?;
     let thread = assistant_actions::create_thread(&admin, None, None).await?;
-    let _fake = ExecutiveAssistantAgent::fake().reply("Noted.").prevent_stray_prompts();
-    app.post(format!("/api/v1/assistant/threads/{}/messages", thread.id))
-        .acting_as(&admin)
-        .json(json!({ "message": "Remember this" }))
-        .await
-        .assert_ok();
 
     let copies = async || -> laravel::Result<i64> {
         Ok(laravel::db::query!(
@@ -1573,14 +1589,27 @@ async fn asst_b01_deleting_forever_also_deletes_the_ai_copy(app: Application) ->
         .await?
         .unwrap_or_default())
     };
-    assert!(copies().await? > 0);
 
-    // A reply that was stopped never told the thread which copy is its own.
-    AssistantThread::query()
-        .filter(AssistantThread::id.eq(thread.id))
-        .update()
-        .conversation_id(None::<String>)
-        .await?;
+    let _fake = ExecutiveAssistantAgent::fake().reply("Noted.").prevent_stray_prompts();
+    app.post(format!("/api/v1/assistant/threads/{}/messages", thread.id))
+        .acting_as(&admin)
+        .json(json!({ "message": "Remember this" }))
+        .await
+        .assert_ok();
+    assert_eq!(copies().await?, 0, "an answer makes no second copy");
+
+    // A chat from before has one, and a reply that was stopped never told the thread which is its own.
+    let (participant, meta) = (
+        admin.id.to_string(),
+        json!({ "assistant_thread_id": thread.id }).to_string(),
+    );
+    laravel::db::query!(
+        "INSERT INTO agent_conversations (id, title, participant_type, participant_id, meta, created_at, updated_at)
+         VALUES ('old-copy', 'Old', 'users', {participant}, {meta}, NOW(), NOW())"
+    )
+    .insert()
+    .await?;
+    assert_eq!(copies().await?, 1);
     app.delete(format!("/api/v1/assistant/threads/{}/trash", thread.id))
         .acting_as(&admin)
         .await
@@ -1621,6 +1650,14 @@ async fn ai_b04_a_streamed_reply_never_leaves_its_reservation_open(app: Applicat
     hold.saw_output = true;
     hold.abandon().await?;
     assert_eq!(AiRun::find_or_fail(late.run_id).await?.status, AiRun::STATUS_UNCERTAIN);
+
+    // Broken off when it is known what was used: only that is held.
+    let known = reserve().await?;
+    let mut hold = StreamHold::new(&known);
+    hold.saw_output = true;
+    hold.used_micros = Some(40);
+    hold.fail("provider_error").await?;
+    assert_eq!(AiRun::find_or_fail(known.run_id).await?.uncertain_micros, 40);
 
     // Stopped by the reader: the estimate is charged, never more than was reserved, and nothing stays held.
     let stopped = reserve().await?;
@@ -2141,6 +2178,10 @@ async fn asst_w03_a_value_that_cannot_be_used_stages_nothing(app: Application) -
             ("propose_draft_note", json!({ "title": "ج", "note_type": "standup" })),
             ("propose_update_task", json!({ "task_id": task.id, "owner_name": "" })),
             ("propose_update_note", json!({ "note_id": note.id, "content": " " })),
+            (
+                "propose_update_task",
+                json!({ "task_id": task.id, "title": "", "description": " " }),
+            ),
         ]),
     )
     .await?;
@@ -2159,11 +2200,435 @@ async fn asst_w03_a_value_that_cannot_be_used_stages_nothing(app: Application) -
                 "propose_update_task",
                 json!({ "task_id": task.id, "owner_id": nobody, "owner_name": "وجد العمار" }),
             ),
+            (
+                "propose_update_task",
+                json!({ "task_id": task.id, "owner_name": "Nobody Known" }),
+            ),
         ]),
     )
     .await?;
     assert_eq!(rows[0].payload.0, json!({ "priority": "high" }));
     assert_eq!(rows[1].payload.0["owner_name"], "وجد العمار");
+    // A name that is nobody's is asked about, without offering strangers.
+    assert!(rows[2].warnings.0[0].blocking && rows[2].warnings.0[0].candidates.is_empty());
+
+    Ok(())
+}
+
+async fn ask(app: &Application, user: &User, thread_id: laravel::str::Uuid, message: &str) -> laravel::Result<()> {
+    app.post(format!("/api/v1/assistant/threads/{thread_id}/messages"))
+        .acting_as(user)
+        .json(json!({ "message": message }))
+        .await
+        .assert_ok();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn asst_b04_the_ai_is_reminded_of_what_the_reader_saw(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    enable_assistant_chat_with_provider(&app, &admin).await?;
+    let thread = assistant_actions::create_thread(&admin, None, None).await?;
+    let said = async |role, content: &str, status| -> laravel::Result<()> {
+        create!(AssistantTurn {
+            thread_id: thread.id,
+            role: role,
+            content: content.to_owned(),
+            status: status,
+            tool_activity: laravel::db::Json(Vec::new()),
+            citations: laravel::db::Json(Vec::new()),
+            meta: laravel::db::Json(json!({})),
+        })
+        .await?;
+        app.travel(1.seconds());
+        Ok(())
+    };
+    use app::models::{AssistantTurnRole as Role, AssistantTurnStatus as Status};
+    said(Role::User, "What is late?", Status::Completed).await?;
+    said(Role::Assistant, "Two tasks are", Status::Stopped).await?;
+    said(Role::User, "Which ones?", Status::Completed).await?;
+    said(Role::Assistant, "The first is", Status::Failed).await?;
+
+    let fake = ExecutiveAssistantAgent::fake().reply("Both.").prevent_stray_prompts();
+    ask(&app, &admin, thread.id, "Which ones?").await?;
+
+    // The stopped answer is remembered; the one that broke off gives way to the new one.
+    fake.assert_prompted(|prompt| {
+        let sent: Vec<String> = prompt.messages.iter().map(|message| message.text()).collect();
+        let sent = sent.join("|");
+        prompt.text() == "Which ones?" && sent.contains("What is late?|Two tasks are") && !sent.contains("The first is")
+    });
+    let turns: Vec<String> = AssistantTurn::query()
+        .filter(AssistantTurn::thread_id.eq(thread.id))
+        .order_by(AssistantTurn::created_at.asc())
+        .pluck(AssistantTurn::content)
+        .await?;
+    assert_eq!(turns, ["What is late?", "Two tasks are", "Which ones?", "Both."]);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn asst_b05_a_filter_that_cannot_be_read_reads_nothing(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    enable_assistant_chat_with_provider(&app, &admin).await?;
+    let task = Task::factory().status(TaskStatus::NextAction).create().await?;
+    let thread = assistant_actions::create_thread(&admin, None, None).await?;
+    let activity = async || -> laravel::Result<usize> {
+        Ok(AssistantTurn::query()
+            .filter(AssistantTurn::thread_id.eq(thread.id))
+            .order_by(AssistantTurn::created_at.desc())
+            .order_by(AssistantTurn::id.desc())
+            .first_or_fail()
+            .await?
+            .tool_activity
+            .0
+            .len())
+    };
+
+    let unknown = [
+        ("tasks_list", json!({ "view": "late" })),
+        ("tasks_list", json!({ "due": "soon" })),
+        ("tasks_list", json!({ "committee_id": "Audit" })),
+        ("notes_list", json!({ "note_type": "meeting" })),
+        ("committees_list", json!({ "scope": "abroad" })),
+        ("decisions_list", json!({ "status": "done" })),
+        ("kpis_list", json!({ "view": "off_track" })),
+        ("people_list", json!({ "view": "staff" })),
+        ("hybrid_search", json!({ "query": "budget", "mode": "fuzzy" })),
+    ];
+    let fake = ExecutiveAssistantAgent::fake()
+        .script([
+            Reply::calls(unknown.map(|(tool, input)| (tool.to_owned(), input)).to_vec()),
+            Reply::text("Which list?"),
+        ])
+        .prevent_stray_prompts();
+    ask(&app, &admin, thread.id, "What is late?").await?;
+    assert_eq!(activity().await?, 0);
+    drop(fake);
+    app.travel(1.seconds());
+
+    // No view at all is every open task, whatever list the reader's own page opens on.
+    let _fake = ExecutiveAssistantAgent::fake()
+        .script([
+            Reply::call("tasks_list", json!({ "view": " " })),
+            Reply::text(format!("[[cite:task:{}]]", task.id)),
+        ])
+        .prevent_stray_prompts();
+    ask(&app, &admin, thread.id, "And in all?").await?;
+    let turn = AssistantTurn::query()
+        .filter(AssistantTurn::thread_id.eq(thread.id))
+        .order_by(AssistantTurn::created_at.desc())
+        .order_by(AssistantTurn::id.desc())
+        .first_or_fail()
+        .await?;
+    assert_eq!(turn.citations.0.len(), 1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn asst_b09_a_refused_first_question_leaves_no_empty_chat(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    enable_assistant_chat_with_provider(&app, &admin).await?;
+    let start = async || {
+        app.post("/api/v1/assistant/threads")
+            .acting_as(&admin)
+            .json(json!({}))
+            .await
+    };
+
+    // ASST-B03: the amount the settings page names is the lowest limit that lets a reply through.
+    let cost = app::actions::assistant::reply_cost(&admin).await?.unwrap();
+    app.get("/admin/assistant")
+        .acting_as(&admin)
+        .await
+        .assert_inertia()
+        .equals("reply_cost_micros", cost);
+    set_setting(&app, &admin, "ai.assistant_chat_monthly_budget_micros", json!(cost)).await?;
+    assert!(app::actions::assistant::refusal(&admin).await?.is_none());
+    set_setting(&app, &admin, "ai.assistant_chat_monthly_budget_micros", json!(cost - 1)).await?;
+    start().await.assert_status(StatusCode::TOO_MANY_REQUESTS);
+    set_setting(&app, &admin, "ai.assistant_chat_monthly_budget_micros", Value::Null).await?;
+    set_setting(&app, &admin, "ai.local_only", json!(true)).await?;
+    start().await.assert_status(StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(AssistantThread::query().count().await?, 0);
+
+    set_setting(&app, &admin, "ai.local_only", json!(false)).await?;
+    start().await.assert_successful();
+    assert_eq!(AssistantThread::query().count().await?, 1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn asst_w03_a_card_that_could_not_be_applied_is_not_staged(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    enable_assistant_chat_with_provider(&app, &admin).await?;
+    let member = User::factory().scoped().create().await?;
+    let person = create!(Person::factory() { full_name: "Noura", user_id: member.id }).await?;
+    let admin_id = admin.id;
+    let person_id = person.id;
+    let member_id = member.id;
+
+    // The member sees the parent only through the subtask they own.
+    let parent = Task::factory()
+        .state(move |row, _| row.created_by(Some(admin_id)))
+        .create()
+        .await?;
+    let parent_id = parent.id;
+    let own = Task::factory()
+        .state(move |row, _| {
+            row.created_by(Some(admin_id))
+                .owner_id(Some(person_id))
+                .parent_id(Some(parent_id))
+        })
+        .create()
+        .await?;
+    let shared = create!(Note::factory() { title: "Shared", created_by: admin.id }).await?;
+    shared.people().sync([person.id]).await?;
+    let closed = Committee::factory()
+        .archived()
+        .state(move |row, _| row.created_by(Some(member_id)))
+        .create()
+        .await?;
+    let done = Task::factory()
+        .completed()
+        .state(move |row, _| row.created_by(Some(member_id)))
+        .create()
+        .await?;
+
+    let closed_task = Task::factory()
+        .status(TaskStatus::Closed)
+        .state(move |row, _| row.created_by(Some(member_id)).closed_at(Some(laravel::now())))
+        .create()
+        .await?;
+
+    let refused = [
+        ("propose_update_task", json!({ "task_id": own.id, "title": "New" })),
+        ("propose_complete_task", json!({ "task_id": parent.id })),
+        (
+            "propose_add_comment",
+            json!({ "entity_type": "task", "entity_id": parent.id, "body": "Hi" }),
+        ),
+        ("propose_update_task", json!({ "task_id": done.id, "title": "New" })),
+        ("propose_complete_task", json!({ "task_id": done.id })),
+        ("propose_reopen_task", json!({ "task_id": own.id })),
+        ("propose_reopen_task", json!({ "task_id": closed_task.id })),
+        (
+            "propose_create_task",
+            json!({ "title": "New", "source_note_id": shared.id }),
+        ),
+        (
+            "propose_create_task",
+            json!({ "title": "New", "committee_id": closed.id }),
+        ),
+        (
+            "propose_update_note",
+            json!({ "note_id": shared.id, "title": "Renamed" }),
+        ),
+    ];
+    let calls = refused
+        .into_iter()
+        .map(|(tool, input)| (tool.to_owned(), input))
+        .collect();
+    assert!(staged(&app, &member, calls).await?.is_empty());
+
+    // What the member may do is still offered. A blank title is not a change.
+    let calls = vec![
+        ("propose_complete_task".to_owned(), json!({ "task_id": own.id })),
+        ("propose_reopen_task".to_owned(), json!({ "task_id": done.id })),
+        (
+            "propose_update_task".to_owned(),
+            json!({ "task_id": own.id, "title": " " }),
+        ),
+    ];
+    assert_eq!(staged(&app, &member, calls).await?.len(), 2);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn asst_w01_a_participant_writes_in_a_note_without_renaming_it(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    enable_assistant_chat_with_provider(&app, &admin).await?;
+    let member = User::factory().scoped().create().await?;
+    let person = create!(Person::factory() { full_name: "Noura", user_id: member.id }).await?;
+    let note = create!(Note::factory() {
+        title: "Shared",
+        content: "First @Noura",
+        created_by: admin.id,
+    })
+    .await?;
+    note.people().sync([person.id]).await?;
+
+    let rows = staged(
+        &app,
+        &member,
+        vec![(
+            "propose_update_note".to_owned(),
+            json!({ "note_id": note.id, "content": "Second", "mode": "append" }),
+        )],
+    )
+    .await?;
+    assert!(rows[0].payload.0.get("title").is_none());
+
+    let card = format!("/api/v1/assistant/proposals/{}", rows[0].id);
+    app.post(format!("{card}/apply"))
+        .acting_as(&member)
+        .json(json!({}))
+        .await
+        .assert_ok();
+    let saved = Note::find_or_fail(note.id).await?;
+    assert_eq!(saved.title, "Shared");
+    assert!(saved.content.unwrap_or_default().contains("Second"));
+
+    app.post(format!("{card}/undo"))
+        .acting_as(&member)
+        .json(json!({}))
+        .await
+        .assert_ok();
+    assert_eq!(
+        Note::find_or_fail(note.id).await?.content.as_deref(),
+        Some("First @Noura")
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn asst_b02_a_card_about_a_hidden_record_shows_nothing_of_it(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    enable_assistant_chat_with_provider(&app, &admin).await?;
+    let member = User::factory().scoped().create().await?;
+    let member_id = member.id;
+    let task = Task::factory()
+        .titled("Secret merger")
+        .state(move |row, _| row.created_by(Some(member_id)))
+        .create()
+        .await?;
+    let rows = staged(
+        &app,
+        &member,
+        vec![(
+            "propose_update_task".to_owned(),
+            json!({ "task_id": task.id, "description": "Secret figures" }),
+        )],
+    )
+    .await?;
+    let read = async || -> laravel::Result<Value> {
+        let thread = AssistantThread::find_or_fail(rows[0].thread_id).await?;
+        Ok(json!(
+            assistant_actions::open_thread(&member, &thread).await?.turns[1].proposals[0]
+        ))
+    };
+    assert_eq!(read().await?["before_snapshot"]["title"], "Secret merger");
+
+    Task::query()
+        .filter(Task::id.eq(task.id))
+        .update()
+        .created_by(Some(admin.id))
+        .await?;
+    let card = read().await?;
+    assert_eq!(card["hidden"], true);
+    assert!(!card.to_string().contains("Secret"));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn asst_b12_the_ai_is_told_who_it_is_talking_with(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    enable_assistant_chat_with_provider(&app, &admin).await?;
+    let person = create!(Person::factory() { full_name: "John Smith", user_id: admin.id }).await?;
+    let provider = client::fake().with("api.openai.com/*", 500);
+    let thread = assistant_actions::create_thread(&admin, None, None).await?;
+
+    ask(&app, &admin, thread.id, "What is late?").await?;
+    provider.assert_sent(|request| {
+        let sent = String::from_utf8_lossy(request.body());
+        sent.contains(&admin.name)
+            && sent.contains("John Smith")
+            && sent.contains(&person.id.to_string())
+            && sent.contains("responsible for all of it")
+    });
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn ai_b13_a_refused_new_chat_tells_the_administrators(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    enable_assistant_chat_with_provider(&app, &admin).await?;
+    set_setting(&app, &admin, "ai.monthly_budget_micros", json!(100)).await?;
+
+    for _ in 0..2 {
+        app.post("/api/v1/assistant/threads")
+            .acting_as(&admin)
+            .json(json!({}))
+            .await
+            .assert_status(StatusCode::TOO_MANY_REQUESTS);
+    }
+    let lines = app::models::Notification::query()
+        .filter(app::models::Notification::kind.eq(app::models::NotificationKind::AiBudgetReached))
+        .count()
+        .await?;
+    assert_eq!(lines, 1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn asst_b13_the_ai_reads_what_the_member_says_of_themselves(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let other = User::factory().create().await?;
+    enable_assistant_chat_with_provider(&app, &admin).await?;
+    let save = async |text: String| {
+        app.put("/account/preferences")
+            .from("/")
+            .acting_as(&admin)
+            .json(json!({ "key": "user.about_me", "value": text }))
+            .await
+    };
+    let told = async |user: &User, about: &str| -> laravel::Result<bool> {
+        let provider = client::fake().with("api.openai.com/*", 500);
+        let thread = assistant_actions::create_thread(user, None, None).await?;
+        ask(&app, user, thread.id, "What is late?").await?;
+        let found = std::cell::Cell::new(false);
+        provider.assert_sent(|request| {
+            found.set(found.get() || String::from_utf8_lossy(request.body()).contains(about));
+            true
+        });
+        Ok(found.get())
+    };
+
+    save("م".repeat(301)).await.assert_invalid(&["value"]);
+    save("م".repeat(300)).await.assert_redirect_back_without_errors();
+    save("I run operations.".to_owned())
+        .await
+        .assert_redirect_back_without_errors();
+    app.get("/admin/assistant")
+        .acting_as(&admin)
+        .await
+        .assert_inertia()
+        .equals("about_me", "I run operations.")
+        .equals("my_name", admin.name.as_str());
+    assert!(told(&admin, "I run operations.").await?);
+    assert!(!told(&other, "I run operations.").await?);
+
+    // No longer an administrator, they could not see or change it, so it is not sent.
+    let role = async |role| {
+        User::query().filter(User::id.eq(admin.id)).update().role(role).await?;
+        User::find_or_fail(admin.id).await
+    };
+    let demoted = role(app::models::Role::Member).await?;
+    assert!(!told(&demoted, "I run operations.").await?);
+    role(app::models::Role::Admin).await?;
+
+    // Emptied, it is gone from the next message on.
+    save(" ".to_owned()).await.assert_redirect_back_without_errors();
+    assert!(!told(&admin, "say about themselves").await?);
 
     Ok(())
 }

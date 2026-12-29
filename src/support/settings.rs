@@ -17,6 +17,9 @@ pub const TASKS_VIEW: &str = "tasks.default_view";
 pub const ARABIC_NUMERALS: &str = "workspace.arabic_numerals";
 pub const THEME: &str = "user.theme";
 pub const USER_NUMERALS: &str = "user.numerals";
+/// ASST-B13: what an administrator tells the Assistant about themselves.
+pub const ABOUT_ME: &str = "user.about_me";
+const MAX_ABOUT_ME: usize = 300;
 pub const AI_ENABLED: &str = "ai.enabled";
 pub const AI_ACCESS: &str = "ai.access";
 pub const AI_ACCESS_MEMBERS: &str = "ai.access_members";
@@ -73,7 +76,7 @@ pub const WORKSPACE_KEYS: &[&str] = &[
 ];
 
 /// ACCT-B04: a member's own preferences. With no value saved, the workspace's applies (ACCT-I03).
-pub const USER_KEYS: &[&str] = &["user.locale", "user.theme", "user.numerals"];
+pub const USER_KEYS: &[&str] = &["user.locale", "user.theme", "user.numerals", ABOUT_ME];
 
 pub const WALLPAPERS: &[&str] = &["ribbon", "copper", "jade", "neon", "folds", "stone", "arc", "sky"];
 /// ADMIN-B80: the colours of the dark theme.
@@ -152,6 +155,7 @@ pub fn default_of(key: &str) -> Option<Value> {
         ),
         "user.theme" => json!("dark"),
         "user.numerals" => json!("western"),
+        ABOUT_ME => Value::Null,
         _ => return None,
     })
 }
@@ -216,6 +220,9 @@ pub fn accept(key: &str, value: &Value) -> Option<Value> {
         "notifications.channels" => is_channels(value),
         "user.theme" => one_of(value, &["dark", "light"]),
         "user.numerals" => one_of(value, &["western", "arabic"]),
+        ABOUT_ME => value
+            .as_str()
+            .is_some_and(|text| !text.trim().is_empty() && text.chars().count() <= MAX_ABOUT_ME),
         _ => false,
     };
 
