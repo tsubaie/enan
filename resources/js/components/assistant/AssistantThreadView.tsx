@@ -10,6 +10,7 @@ import { AssistantAvatar, type AssistantAvatarStyle } from './AssistantAvatar';
 import { AssistantMarkdown } from './AssistantMarkdown';
 import { AssistantProposalCard } from './AssistantProposalCard';
 import { AssistantVisualCards } from './AssistantVisualCards';
+import { CopyMessage } from './CopyMessage';
 import { ToolActivityPill } from './ToolActivityPill';
 import { detectTextDirection } from './direction';
 import type { AssistantProposalView, CitationRef, ContextPillView, ToolActivityStep, TurnView } from './types';
@@ -295,18 +296,21 @@ export function AssistantThreadView({
                                 <div
                                     key={turn.id}
                                     data-role={turn.role}
-                                    className="flex items-start justify-start gap-3.5"
+                                    className="group/turn flex items-start justify-start gap-3.5"
                                 >
                                     {isUser ? (
                                         <>
                                             <div className="flex h-11 shrink-0 items-center">
                                                 <Avatar name={userName || t('title')} size="sm" />
                                             </div>
-                                            <div
-                                                dir={msgDir}
-                                                className="min-h-11 max-w-[85%] rounded-2xl border border-accent/25 bg-accent/[0.11] px-4 py-2.5 text-[15px] leading-6 text-text dark:border-accent/25 dark:bg-accent/[0.14]"
-                                            >
-                                                <p className="whitespace-pre-wrap">{turn.content}</p>
+                                            <div className="flex max-w-[85%] min-w-0 items-center gap-1.5">
+                                                <div
+                                                    dir={msgDir}
+                                                    className="min-h-11 min-w-0 rounded-2xl border border-accent/25 bg-accent/[0.11] px-4 py-2.5 text-[15px] leading-6 text-text dark:border-accent/25 dark:bg-accent/[0.14]"
+                                                >
+                                                    <p className="whitespace-pre-wrap">{turn.content}</p>
+                                                </div>
+                                                <CopyMessage turn={turn} />
                                             </div>
                                         </>
                                     ) : (
@@ -351,10 +355,13 @@ export function AssistantThreadView({
                                                         {t('stoppedNotice')}
                                                     </p>
                                                 )}
-                                                <ToolActivityPill
-                                                    steps={turn.tool_activity}
-                                                    onOpenCitation={onOpenCitation}
-                                                />
+                                                <div className="-ms-2 mt-2 flex items-start gap-2">
+                                                    <CopyMessage turn={turn} />
+                                                    <ToolActivityPill
+                                                        steps={turn.tool_activity}
+                                                        onOpenCitation={onOpenCitation}
+                                                    />
+                                                </div>
                                             </div>
                                         </>
                                     )}

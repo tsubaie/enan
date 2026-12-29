@@ -50,12 +50,12 @@ export function ToolActivityPill({ steps, onOpenCitation, active = false }: Prop
             : t('toolPillAreasOnly', { areas: areasText });
 
     return (
-        <div className={active ? 'mb-1.5' : 'mt-3'}>
+        <div className={active ? 'mb-1.5' : 'min-w-0 flex-1'}>
             <button
                 type="button"
                 aria-expanded={expanded}
                 onClick={() => setExpanded((prev) => !prev)}
-                className="inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-md py-0.5 text-xs text-text-muted/70 transition-colors hover:text-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                className="inline-flex min-h-8 max-w-full cursor-pointer items-center gap-1.5 rounded-md text-xs text-text-muted transition-colors pointer-coarse:min-h-11 hover:text-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
             >
                 {active && (
                     <span aria-hidden={true} className="size-1.5 shrink-0 animate-pulse rounded-full bg-accent" />

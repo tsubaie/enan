@@ -1914,6 +1914,10 @@
     },
     "assistant": {
         "aboutMe": "About me",
+        "copyQuestion": "Copy question",
+        "copyAnswer": "Copy answer",
+        "messageCopied": "Copied",
+        "messageCopyFailed": "Copying failed. Select the text and copy it.",
         "aboutMeOwn": "This is about you only. The rest of this page applies to the whole workspace.",
         "aboutMeStart": "I am {name}.",
         "aboutMeHint": "The Assistant reads this with every message, so keep it brief: your role, and what matters most to you. Don't include anything confidential. For example: “I'm the operations director. I follow budgets and overdue tasks. Show me risks first.”",

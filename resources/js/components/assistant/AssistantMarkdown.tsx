@@ -3,6 +3,7 @@ import { Fragment, type ReactNode } from 'react';
 import { cn } from '@/lib/cn';
 
 import { CitationChip } from './CitationChip';
+import { withoutRepeatedNames } from './citations';
 import type { CitationRef } from './types';
 
 type Props = {
@@ -34,19 +35,6 @@ function isSafeUrl(url: string): boolean {
 function splitTableRow(line: string): string[] {
     const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '');
     return trimmed.split('|').map((cell) => cell.trim());
-}
-
-/** ASST-B07: a chip already shows its record's name, so the same name written just before it is dropped. */
-function withoutRepeatedNames(content: string, citations: CitationRef[]): string {
-    return citations.reduce((text, { entity_type, id, title }) => {
-        const marker = `[[cite:${entity_type}:${id}]]`;
-        if (!title || !text.includes(marker)) return text;
-        const name = title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        const cite = marker.replace(/[[\]]/g, '\\$&');
-        const repeated = new RegExp(`(?<![\\p{L}\\p{N}*_])(\\*\\*|__)?${name}\\1[ \\t]*(?=${cite})`, 'gu');
-
-        return text.replace(repeated, '');
-    }, content);
 }
 
 const SHORT_CELL = 16;
