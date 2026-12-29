@@ -72,6 +72,38 @@ async fn asst_b01_threads_are_private_persisted_renamed_and_archived(app: Applic
     listed.assert_ok();
     assert_eq!(listed.json()["threads"][0]["title"], "Q4 Committee Prep");
 
+    // Add a turn so we verify searching matches BOTH title and message content, and stays private.
+    let thread_uuid = laravel::str::Uuid::parse_str(&thread_id).expect("uuid");
+    create!(AssistantTurn {
+        thread_id: thread_uuid,
+        role: app::models::AssistantTurnRole::Assistant,
+        content: "Operating margin reached 16.8% in Q4 review.".to_owned(),
+        status: app::models::AssistantTurnStatus::Completed,
+        tool_activity: laravel::db::Json(Vec::new()),
+        citations: laravel::db::Json(Vec::new()),
+        meta: laravel::db::Json(json!({})),
+    })
+    .await?;
+
+    let by_title = app.get("/api/v1/assistant/threads?q=Committee").acting_as(&owner).await;
+    by_title.assert_ok();
+    assert_eq!(by_title.json()["threads"].as_array().expect("array").len(), 1);
+
+    let by_content = app.get("/api/v1/assistant/threads?q=16.8%").acting_as(&owner).await;
+    by_content.assert_ok();
+    assert_eq!(by_content.json()["threads"].as_array().expect("array").len(), 1);
+    assert!(
+        by_content.json()["threads"][0]["snippet"]
+            .as_str()
+            .expect("snippet")
+            .contains("16.8%")
+    );
+
+    // Another member searching the same phrase never sees owner's private thread.
+    let other_search = app.get("/api/v1/assistant/threads?q=16.8%").acting_as(&other).await;
+    other_search.assert_ok();
+    assert_eq!(other_search.json()["threads"].as_array().expect("array").len(), 0);
+
     app.post(format!("/api/v1/assistant/threads/{thread_id}/archive"))
         .acting_as(&owner)
         .await
@@ -96,6 +128,43 @@ async fn asst_b01_threads_are_private_persisted_renamed_and_archived(app: Applic
         .await
         .assert_ok();
 
+    // Owner can move a thread to Trash, undo/restore it, and permanently delete it from Trash.
+    app.delete(format!("/api/v1/assistant/threads/{thread_id}"))
+        .acting_as(&owner)
+        .await
+        .assert_ok();
+
+    let after_trash = app
+        .get("/api/v1/assistant/threads?archived=true")
+        .acting_as(&owner)
+        .await;
+    after_trash.assert_ok();
+    assert_eq!(after_trash.json()["threads"].as_array().expect("array").len(), 0);
+
+    // Another user cannot trash, restore, or force-delete owner's thread (always 404).
+    app.delete(format!("/api/v1/assistant/threads/{thread_id}"))
+        .acting_as(&other)
+        .await
+        .assert_not_found();
+    app.post(format!("/api/v1/assistant/threads/{thread_id}/restore"))
+        .acting_as(&other)
+        .await
+        .assert_not_found();
+    app.delete(format!("/api/v1/assistant/threads/{thread_id}/trash"))
+        .acting_as(&other)
+        .await
+        .assert_not_found();
+
+    // Undo / restore brings the thread back into the active list.
+    app.post(format!("/api/v1/assistant/threads/{thread_id}/restore"))
+        .acting_as(&owner)
+        .await
+        .assert_ok();
+
+    let after_restore = app.get("/api/v1/assistant/threads").acting_as(&owner).await;
+    after_restore.assert_ok();
+    assert_eq!(after_restore.json()["threads"].as_array().expect("array").len(), 1);
+
     // Another user cannot view, open, rename, archive, or message owner's thread (always 404).
     app.get(format!("/assistant/{thread_id}"))
         .acting_as(&other)
@@ -119,6 +188,13 @@ async fn asst_b01_threads_are_private_persisted_renamed_and_archived(app: Applic
         .json(json!({ "message": "Leak it" }))
         .await
         .assert_not_found();
+
+    // Permanent delete removes the thread completely.
+    app.delete(format!("/api/v1/assistant/threads/{thread_id}/trash"))
+        .acting_as(&owner)
+        .await
+        .assert_no_content();
+    assert_eq!(AssistantThread::query().count().await?, 0);
 
     Ok(())
 }
@@ -605,6 +681,74 @@ async fn asst_b04_streaming_sse_persists_turns_tool_activity_and_citations(app: 
         .first_or_fail()
         .await?;
     assert_eq!(run.status, AiRun::STATUS_COMPLETED);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn asst_b08_temporary_chat_streams_without_persisting_threads_or_turns(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    enable_assistant_chat_with_provider(&app, &admin).await?;
+
+    let admin_id = admin.id;
+    let committee = Committee::factory()
+        .named("لجنة التحول الرقمي")
+        .state(move |row, _| row.created_by(Some(admin_id)))
+        .create()
+        .await?;
+
+    let fake = ExecutiveAssistantAgent::fake()
+        .script([
+            Reply::call("committees_get", json!({ "id": committee.id })),
+            Reply::text(format!("وضع [[cite:committee:{}]] مستقر.", committee.id)),
+        ])
+        .prevent_stray_prompts();
+
+    let response = app
+        .post("/api/v1/assistant/temporary/messages")
+        .acting_as(&admin)
+        .json(json!({
+            "message": "ما وضع اللجنة؟",
+            "history": [
+                { "role": "user", "content": "مرحباً" },
+                { "role": "assistant", "content": "أهلاً بك." }
+            ]
+        }))
+        .await;
+
+    response.assert_ok();
+    response.assert_header("content-type", "text/event-stream");
+    let body = response.text();
+    assert!(body.contains("event: turn_start"));
+    assert!(body.contains("event: tool_activity"));
+    assert!(body.contains("event: text_delta"));
+    assert!(body.contains("event: done"));
+    assert!(body.contains(&committee.id.to_string()));
+    fake.assert_tool_called("committees_get");
+
+    // Zero rows persisted in assistant tables or laravel::ai conversation tables.
+    assert_eq!(AssistantThread::query().count().await?, 0);
+    assert_eq!(AssistantTurn::query().count().await?, 0);
+
+    let conv_count: i64 = laravel::db::query!("SELECT COUNT(*) FROM agent_conversations")
+        .scalar()
+        .await?
+        .unwrap_or_default();
+    let msg_count: i64 = laravel::db::query!("SELECT COUNT(*) FROM agent_conversation_messages")
+        .scalar()
+        .await?
+        .unwrap_or_default();
+    assert_eq!(conv_count, 0);
+    assert_eq!(msg_count, 0);
+
+    // Budget accounting still meters the temporary call under `assistant_chat`.
+    let run = AiRun::query()
+        .filter(AiRun::capability.eq("assistant_chat"))
+        .first_or_fail()
+        .await?;
+    assert_eq!(run.status, AiRun::STATUS_COMPLETED);
+    assert_eq!(run.source_type.as_deref(), Some("assistant_temporary"));
+    assert!(run.source_id.is_none());
 
     Ok(())
 }

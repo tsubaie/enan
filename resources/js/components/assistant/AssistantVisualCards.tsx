@@ -93,9 +93,13 @@ export function AssistantVisualCards({ cards, onOpenCitation }: Props) {
                                 >
                                     {card.title}
                                 </span>
-                                <span className="kpi-dial relative grid size-12 shrink-0 place-items-center">
-                                    <MeterArc ratio={card.achievement} tone={tone} className="absolute inset-0" />
-                                    <span className="relative text-[11px] leading-none font-semibold tabular-nums text-text">
+                                <span className="kpi-dial relative grid size-[52px] shrink-0 place-items-center">
+                                    <MeterArc
+                                        ratio={card.achievement}
+                                        tone={tone}
+                                        className="absolute inset-0 translate-y-[3px]"
+                                    />
+                                    <span className="relative translate-y-[5px] text-[11px] leading-none font-semibold tabular-nums text-text">
                                         {achievementPercent}
                                     </span>
                                 </span>

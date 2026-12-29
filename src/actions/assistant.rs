@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
-use laravel::ai::{Agent, Event as AiEvent};
+use laravel::ai::{Agent, Event as AiEvent, Message as AiMessage};
 use laravel::db::Json as DbJson;
 use laravel::http::Json as HttpJson;
 use laravel::http::sse::{Event as SseEvent, EventStream};
@@ -49,8 +49,11 @@ pub struct ThreadSummary {
     pub title: String,
     pub context: Option<ContextPillView>,
     pub archived_at: Option<Timestamp>,
+    pub deleted_at: Option<Timestamp>,
     pub last_activity_at: Timestamp,
     pub created_at: Timestamp,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub snippet: Option<String>,
 }
 
 /// Scannable visual glance card hydrated live from a cited record (`ASST-B07`).
@@ -117,12 +120,23 @@ pub struct TurnView {
     pub created_at: Timestamp,
 }
 
+/// Prior turn sent in-memory for an ephemeral temporary chat (never persisted to the database).
+#[laravel::input]
+#[derive(Clone)]
+pub struct TemporaryHistoryMessage {
+    #[validate(required, max_length(16))]
+    pub role: String,
+    #[validate(required, max_length(8000))]
+    pub content: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ThreadDetail {
     pub id: Uuid,
     pub title: String,
     pub context: Option<ContextPillView>,
     pub archived_at: Option<Timestamp>,
+    pub deleted_at: Option<Timestamp>,
     pub last_activity_at: Timestamp,
     pub created_at: Timestamp,
     pub turns: Vec<TurnView>,
@@ -183,10 +197,12 @@ pub async fn voice_enabled_for(user: &User) -> laravel::Result<bool> {
         .unwrap_or(false))
 }
 
-/// ASST-B01: list threads owned by `user`, ordered by recent activity.
+/// ASST-B01: list live (non-trashed) threads owned by `user`, ordered by recent activity.
 pub async fn list_threads(user: &User, include_archived: bool) -> laravel::Result<Vec<ThreadSummary>> {
     let viewer = user.viewer_scope().await?;
-    let mut query = AssistantThread::query().filter(AssistantThread::owned_by(user.id));
+    let mut query = AssistantThread::query()
+        .filter(AssistantThread::owned_by(user.id))
+        .filter(AssistantThread::live());
     if !include_archived {
         query = query.filter(AssistantThread::active());
     }
@@ -198,6 +214,144 @@ pub async fn list_threads(user: &User, include_archived: bool) -> laravel::Resul
         .get()
         .await?;
 
+    hydrate_thread_summaries(viewer, threads).await
+}
+
+/// ASST-B01: list trashed threads owned by `user`, ordered most recently trashed first.
+pub async fn list_trashed_threads(user: &User) -> laravel::Result<Vec<ThreadSummary>> {
+    let viewer = user.viewer_scope().await?;
+    let threads = AssistantThread::query()
+        .filter(AssistantThread::owned_by(user.id))
+        .filter(AssistantThread::trashed())
+        .order_by(AssistantThread::deleted_at.desc())
+        .order_by(AssistantThread::id.desc())
+        .limit(100)
+        .get()
+        .await?;
+
+    hydrate_thread_summaries(viewer, threads).await
+}
+
+/// ASST-B01: search a member's own live threads (active & archived) by title or turn content.
+pub async fn search_threads(user: &User, raw_query: &str) -> laravel::Result<Vec<ThreadSummary>> {
+    let trimmed = raw_query.trim();
+    if trimmed.is_empty() {
+        return list_threads(user, true).await;
+    }
+
+    #[derive(laravel::db::FromRow)]
+    struct ThreadSearchMatch {
+        id: Uuid,
+        matched_content: Option<String>,
+    }
+
+    let escaped = trimmed.replace('!', "!!").replace('%', "!%").replace('_', "!_");
+    let pattern = format!("%{escaped}%");
+    let user_id = user.id;
+
+    let matches: Vec<ThreadSearchMatch> = laravel::db::query!(
+        r#"
+        SELECT
+            at.id,
+            (
+                SELECT t.content
+                FROM assistant_turns t
+                WHERE t.thread_id = at.id AND t.content ILIKE {pattern} ESCAPE '!'
+                ORDER BY t.created_at DESC
+                LIMIT 1
+            ) AS matched_content
+        FROM assistant_threads at
+        WHERE at.user_id = {user_id}
+          AND at.deleted_at IS NULL
+          AND (
+              at.title ILIKE {pattern} ESCAPE '!'
+              OR EXISTS (
+                  SELECT 1 FROM assistant_turns t
+                  WHERE t.thread_id = at.id AND t.content ILIKE {pattern} ESCAPE '!'
+              )
+          )
+        ORDER BY at.last_activity_at DESC, at.id DESC
+        LIMIT 50
+        "#
+    )
+    .select_as::<ThreadSearchMatch>()
+    .await?;
+
+    if matches.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let ids: Vec<Uuid> = matches.iter().map(|m| m.id).collect();
+    let snippet_by_id: HashMap<Uuid, String> = matches
+        .into_iter()
+        .filter_map(|m| {
+            let content = m.matched_content?;
+            build_search_snippet(&content, trimmed).map(|s| (m.id, s))
+        })
+        .collect();
+
+    let viewer = user.viewer_scope().await?;
+    let threads = AssistantThread::query()
+        .filter(AssistantThread::owned_by(user.id))
+        .filter(AssistantThread::live())
+        .filter(AssistantThread::id.is_in(ids))
+        .order_by(AssistantThread::last_activity_at.desc())
+        .order_by(AssistantThread::id.desc())
+        .get()
+        .await?;
+
+    let mut summaries = hydrate_thread_summaries(viewer, threads).await?;
+    for summary in &mut summaries {
+        summary.snippet = snippet_by_id.get(&summary.id).cloned();
+    }
+
+    Ok(summaries)
+}
+
+fn build_search_snippet(content: &str, needle: &str) -> Option<String> {
+    // Strip internal `[[cite:...]]` markers so raw tokens never appear in search previews.
+    let mut cleaned = String::with_capacity(content.len());
+    let mut rest = content;
+    while let Some(start) = rest.find("[[cite:") {
+        cleaned.push_str(&rest[..start]);
+        let after = &rest[start + 7..];
+        let Some(end) = after.find("]]") else {
+            break;
+        };
+        rest = &after[end + 2..];
+    }
+    cleaned.push_str(rest);
+
+    let collapsed: String = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    if collapsed.is_empty() {
+        return None;
+    }
+
+    let chars: Vec<char> = collapsed.chars().collect();
+    let lower_haystack: String = chars.iter().flat_map(|c| c.to_lowercase()).collect();
+    let lower_needle = needle.to_lowercase();
+    let match_char_idx = lower_haystack
+        .find(&lower_needle)
+        .map(|byte_idx| lower_haystack[..byte_idx].chars().count())
+        .unwrap_or(0)
+        .min(chars.len());
+
+    let start = match_char_idx.saturating_sub(28);
+    let end = (start + 96).min(chars.len());
+    let mut excerpt: String = chars[start..end].iter().collect();
+    if start > 0 {
+        excerpt = format!("…{}", excerpt.trim_start());
+    }
+    if end < chars.len() {
+        excerpt = format!("{}…", excerpt.trim_end());
+    }
+    Some(excerpt)
+}
+
+async fn hydrate_thread_summaries(
+    viewer: Option<ViewerScope>,
+    threads: Vec<AssistantThread>,
+) -> laravel::Result<Vec<ThreadSummary>> {
     let context_refs: Vec<AssistantCitationRef> = threads
         .iter()
         .filter_map(|t| {
@@ -220,8 +374,10 @@ pub async fn list_threads(user: &User, include_archived: bool) -> laravel::Resul
                 title: thread.title,
                 context,
                 archived_at: thread.archived_at,
+                deleted_at: thread.deleted_at,
                 last_activity_at: thread.last_activity_at,
                 created_at: thread.created_at,
+                snippet: None,
             }
         })
         .collect())
@@ -244,6 +400,7 @@ pub async fn create_thread(
         context_entity_type: ctx_type,
         context_entity_id: ctx_id,
         archived_at: None,
+        deleted_at: None,
         last_activity_at: now,
     })
     .await?;
@@ -253,8 +410,10 @@ pub async fn create_thread(
         title: thread.title,
         context,
         archived_at: thread.archived_at,
+        deleted_at: thread.deleted_at,
         last_activity_at: thread.last_activity_at,
         created_at: thread.created_at,
+        snippet: None,
     })
 }
 
@@ -299,6 +458,7 @@ pub async fn open_thread(user: &User, thread: &AssistantThread) -> laravel::Resu
         title: thread.title.clone(),
         context,
         archived_at: thread.archived_at,
+        deleted_at: thread.deleted_at,
         last_activity_at: thread.last_activity_at,
         created_at: thread.created_at,
         turns: turn_views,
@@ -349,8 +509,10 @@ pub async fn update_thread(
         title: thread.title,
         context,
         archived_at: thread.archived_at,
+        deleted_at: thread.deleted_at,
         last_activity_at: thread.last_activity_at,
         created_at: thread.created_at,
+        snippet: None,
     })
 }
 
@@ -366,6 +528,41 @@ pub async fn set_archived(
     update!(thread { archived_at }).await?;
 
     Ok(thread)
+}
+
+/// ASST-B01: move a private Assistant thread to Trash (soft-delete, undoable).
+pub async fn trash_thread(user: &User, mut thread: AssistantThread) -> laravel::Result<AssistantThread> {
+    user.authorize(AssistantThreadPolicy::delete, &thread).await?;
+
+    let deleted_at: Option<Timestamp> = Some(laravel::now().into());
+    update!(thread { deleted_at }).await?;
+
+    Ok(thread)
+}
+
+/// ASST-B01: restore a trashed Assistant thread owned by `user`.
+pub async fn restore_thread(user: &User, mut thread: AssistantThread) -> laravel::Result<ThreadSummary> {
+    user.authorize(AssistantThreadPolicy::delete, &thread).await?;
+
+    update!(thread { deleted_at: None }).await?;
+
+    let viewer = user.viewer_scope().await?;
+    let mut summaries = hydrate_thread_summaries(viewer, vec![thread]).await?;
+    Ok(summaries.pop().expect("restored thread summary"))
+}
+
+/// ASST-B01: permanently delete a trashed Assistant thread and its underlying AI conversation history.
+pub async fn force_delete_thread(user: &User, thread: AssistantThread) -> laravel::Result<()> {
+    user.authorize(AssistantThreadPolicy::delete, &thread).await?;
+
+    if let Some(conv_id) = thread.conversation_id.as_deref() {
+        let _ = laravel::db::query!("DELETE FROM agent_conversations WHERE id = {conv_id}")
+            .delete()
+            .await;
+    }
+
+    thread.delete().await?;
+    Ok(())
 }
 
 /// Maps an incoming citation/panel entity type onto the native Enan module detail component that renders it.
@@ -852,6 +1049,321 @@ pub async fn stream_reply(
 
         // Stream ended unexpectedly without Finished.
         persist_stopped_turn(&thread, viewer, &partial_text, &collector, reservation.run_id, primary.pricing).await;
+        Ok(())
+    })
+    .without_end_event();
+
+    Ok(Ok(stream))
+}
+
+/// ASST-B08: stream an ephemeral private reply over SSE with zero database persistence.
+/// Nothing is written to `assistant_threads`, `assistant_turns`, `agent_conversations`, or
+/// `agent_conversation_messages`; conversation history lives strictly in the caller's browser memory.
+pub async fn stream_temporary_reply(
+    user: User,
+    message: String,
+    history: Vec<TemporaryHistoryMessage>,
+    locale: Locale,
+) -> laravel::Result<Result<EventStream, AssistantError>> {
+    if !chat_enabled_for(&user).await? {
+        return Ok(Err(AssistantError::Disabled));
+    }
+
+    let attempts = match providers::plan_attempts(AiModality::Text, Some(&user), None).await? {
+        Ok(attempts) => attempts,
+        Err(PolicyRefusal::Disabled | PolicyRefusal::ActorInactive | PolicyRefusal::ActorNotAllowed) => {
+            return Ok(Err(AssistantError::Disabled));
+        }
+        Err(PolicyRefusal::NotConfigured | PolicyRefusal::CredentialsUnreadable | PolicyRefusal::MissingApiKey) => {
+            return Ok(Err(AssistantError::NotConfigured));
+        }
+        Err(PolicyRefusal::DestinationBlocked(reason)) => return Ok(Err(AssistantError::DestinationBlocked(reason))),
+        Err(PolicyRefusal::DestinationChanged) => {
+            return Ok(Err(AssistantError::DestinationBlocked("destination_changed")));
+        }
+    };
+
+    let primary = attempts[0].clone();
+    let fallback = attempts.get(1).map(|attempt| attempt.target.clone());
+
+    let max_cost_micros = attempts.iter().try_fold(0_u64, |acc, attempt| {
+        capabilities::text_cost_micros(
+            attempt.pricing,
+            MAX_CHAT_INPUT_TOKENS_RESERVE,
+            MAX_CHAT_OUTPUT_TOKENS_RESERVE,
+        )
+        .map(|cost| acc.saturating_add(cost))
+    });
+
+    let reservation = match budget::reserve(ReservationRequest {
+        actor_id: Some(user.id),
+        capability: ASSISTANT_CHAT_CAPABILITY.to_owned(),
+        source_type: Some("assistant_temporary".to_owned()),
+        source_id: None,
+        source_revision: None,
+        generation: 1,
+        provider: primary.provider.as_str().to_owned(),
+        model: primary.model.clone(),
+        destination_kind: primary.endpoint.destination_kind().to_owned(),
+        destination_label: primary.endpoint.destination_label.clone(),
+        max_cost_micros,
+    })
+    .await?
+    {
+        Ok(res) => res,
+        Err(
+            BudgetRefusal::AssistantChatLimitExceeded { .. }
+            | BudgetRefusal::MonthlyLimitExceeded { .. }
+            | BudgetRefusal::BackfillLimitExceeded { .. }
+            | BudgetRefusal::AssistantVoiceLimitExceeded { .. }
+            | BudgetRefusal::UnpricedUnderHardCap,
+        ) => return Ok(Err(AssistantError::BudgetReached)),
+    };
+
+    let trimmed_message = message.trim().to_owned();
+    let viewer = user.viewer_scope().await?;
+    let workspace_name = settings::text("workspace.name").await?;
+    let assistant_name = settings::get("ai.assistant_name")
+        .await?
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    let personality = settings::get("ai.assistant_personality")
+        .await?
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    let today_str = today()?.to_string();
+    let tz = timezone();
+    let collector: SharedCollector = Arc::new(Mutex::new(ToolRunCollector::default()));
+
+    // Keep the most recent 30 in-memory turns, bounded in length.
+    let prior_messages: Vec<AiMessage> = history
+        .into_iter()
+        .rev()
+        .take(30)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .filter_map(|item| {
+            let trimmed: String = item.content.trim().chars().take(8_000).collect();
+            if trimmed.is_empty() {
+                return None;
+            }
+            match item.role.as_str() {
+                "user" => Some(AiMessage::user(trimmed)),
+                "assistant" => Some(AiMessage::assistant(trimmed)),
+                _ => None,
+            }
+        })
+        .collect();
+
+    let user_turn_view = TurnView {
+        id: Uuid::new_v4(),
+        role: AssistantTurnRole::User,
+        content: trimmed_message.clone(),
+        status: AssistantTurnStatus::Completed,
+        tool_activity: Vec::new(),
+        citations: Vec::new(),
+        visuals: Vec::new(),
+        created_at: laravel::now().into(),
+    };
+
+    let stream = EventStream::channel(async move |sender| {
+        let _ = sender
+            .send(SseEvent::new(
+                "turn_start",
+                HttpJson(json!({
+                    "user_turn": user_turn_view,
+                    "thread_title": "",
+                })),
+            ))
+            .await;
+
+        let agent = ExecutiveAssistantAgent {
+            user_id: user.id,
+            locale,
+            workspace_name,
+            assistant_name,
+            personality,
+            today: today_str,
+            timezone: tz,
+            context: None,
+            collector: Arc::clone(&collector),
+            provider: primary.target.clone(),
+            model: primary.model.clone(),
+            fallback,
+        };
+
+        let mut ai_stream = agent.prompt(&trimmed_message).messages(prior_messages).stream();
+
+        let mut partial_text = String::new();
+        let mut emitted_steps = 0usize;
+        let mut delta_filter = LiveCitationFilter::default();
+
+        loop {
+            tokio::select! {
+                biased;
+                _ = sender.closed() => {
+                    let settlement = if partial_text.trim().is_empty() {
+                        Settlement::Failed {
+                            actual_micros: 0,
+                            input_tokens: 0,
+                            output_tokens: 0,
+                            audio_seconds: 0,
+                            attempts: 1,
+                            error_code: "stopped",
+                        }
+                    } else {
+                        let est_output = (partial_text.chars().count() as u64 / 4).max(1);
+                        let actual_micros =
+                            capabilities::text_cost_micros(primary.pricing, 0, est_output).unwrap_or(0);
+                        Settlement::Completed {
+                            actual_micros,
+                            input_tokens: 0,
+                            output_tokens: est_output,
+                            audio_seconds: 0,
+                            attempts: 1,
+                        }
+                    };
+                    let _ = budget::settle(reservation.run_id, settlement).await;
+                    return Ok(());
+                }
+                next_item = ai_stream.next() => {
+                    let Some(event_result) = next_item else {
+                        break;
+                    };
+                    match event_result {
+                        Ok(AiEvent::TextDelta { delta, .. }) => {
+                            if !delta.is_empty() {
+                                partial_text.push_str(&delta);
+                                let allowed = collector_citation_keys(&collector);
+                                let safe_chunk = delta_filter.push(&delta, &allowed);
+                                if !safe_chunk.is_empty()
+                                    && sender
+                                        .send(SseEvent::new("text_delta", HttpJson(json!({ "delta": safe_chunk }))))
+                                        .await
+                                        .is_err()
+                                {
+                                    let _ = budget::settle(
+                                        reservation.run_id,
+                                        Settlement::Failed {
+                                            actual_micros: 0,
+                                            input_tokens: 0,
+                                            output_tokens: 0,
+                                            audio_seconds: 0,
+                                            attempts: 1,
+                                            error_code: "stopped",
+                                        },
+                                    )
+                                    .await;
+                                    return Ok(());
+                                }
+                            }
+                        }
+                        Ok(AiEvent::ToolResult { .. }) => {
+                            let (raw_steps, _) = snapshot_collector(&collector);
+                            if raw_steps.len() > emitted_steps {
+                                emitted_steps = raw_steps.len();
+                                let hydrated = hydrate_steps(viewer, &raw_steps).await?;
+                                if sender
+                                    .send(SseEvent::new("tool_activity", HttpJson(json!({ "steps": hydrated }))))
+                                    .await
+                                    .is_err()
+                                {
+                                    return Ok(());
+                                }
+                            }
+                        }
+                        Ok(AiEvent::Finished(response)) => {
+                            let final_text = if response.output.is_empty() {
+                                partial_text.clone()
+                            } else {
+                                response.output.clone()
+                            };
+                            let (raw_steps, raw_citations) = snapshot_collector(&collector);
+                            let cleaned = sanitize_and_filter_citations(viewer, &final_text, &raw_citations).await?;
+
+                            let input_tokens = response.usage.input_tokens;
+                            let output_tokens = response.usage.output_tokens;
+                            let actual_micros =
+                                capabilities::text_cost_micros(primary.pricing, input_tokens, output_tokens)
+                                    .unwrap_or(0);
+                            let _ = budget::settle(
+                                reservation.run_id,
+                                Settlement::Completed {
+                                    actual_micros,
+                                    input_tokens,
+                                    output_tokens,
+                                    audio_seconds: 0,
+                                    attempts: 1,
+                                },
+                            )
+                            .await;
+
+                            let hydrated_steps = hydrate_steps(viewer, &raw_steps).await?;
+                            let visuals = build_visual_cards(&user, &cleaned.citations).await?;
+                            let turn_view = TurnView {
+                                id: Uuid::new_v4(),
+                                role: AssistantTurnRole::Assistant,
+                                content: cleaned.content,
+                                status: AssistantTurnStatus::Completed,
+                                tool_activity: hydrated_steps,
+                                citations: cleaned.citations,
+                                visuals,
+                                created_at: laravel::now().into(),
+                            };
+
+                            let _ = sender
+                                .send(SseEvent::new("done", HttpJson(json!({ "turn": turn_view }))))
+                                .await;
+                            return Ok(());
+                        }
+                        Ok(_) => {}
+                        Err(error) => {
+                            let reason = providers::classify_provider_error(&error);
+                            let settlement = if reason == "timeout" {
+                                Settlement::Uncertain {
+                                    held_micros: reservation.reserved_micros,
+                                    attempts: 1,
+                                    error_code: reason,
+                                }
+                            } else {
+                                Settlement::Failed {
+                                    actual_micros: 0,
+                                    input_tokens: 0,
+                                    output_tokens: 0,
+                                    audio_seconds: 0,
+                                    attempts: 1,
+                                    error_code: reason,
+                                }
+                            };
+                            let _ = budget::settle(reservation.run_id, settlement).await;
+
+                            let _ = sender
+                                .send(SseEvent::new("error", HttpJson(json!({ "code": reason }))))
+                                .await;
+                            return Ok(());
+                        }
+                    }
+                }
+            }
+        }
+
+        let _ = budget::settle(
+            reservation.run_id,
+            Settlement::Failed {
+                actual_micros: 0,
+                input_tokens: 0,
+                output_tokens: 0,
+                audio_seconds: 0,
+                attempts: 1,
+                error_code: "stopped",
+            },
+        )
+        .await;
         Ok(())
     })
     .without_end_event();

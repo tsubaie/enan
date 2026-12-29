@@ -321,3 +321,70 @@ test('ASST-B04: aligns both user and assistant bubbles to inline-start with user
     expect(userRow?.textContent).toContain('TA');
     expect(assistantRow?.querySelector('svg')).toBeTruthy();
 });
+
+test('ASST-B08: renders temporary chat banner and empty state with exit action', () => {
+    const onExitTemporary = vi.fn();
+
+    renderWithMessages(
+        <AssistantThreadView
+            dir="ltr"
+            turns={[]}
+            context={null}
+            draft=""
+            onDraftChange={vi.fn()}
+            streaming={false}
+            streamingText=""
+            streamingSteps={[]}
+            errorMessage={null}
+            canRetry={false}
+            onSend={vi.fn()}
+            onStop={vi.fn()}
+            onRetry={vi.fn()}
+            onOpenCitation={vi.fn()}
+            temporary={true}
+            onExitTemporary={onExitTemporary}
+        />,
+    );
+
+    expect(screen.getByText('Temporary chat — not saved and cleared automatically when you leave.')).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: 'Temporary chat' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Exit' }));
+    expect(onExitTemporary).toHaveBeenCalledTimes(1);
+});
+
+test('ASST-B01: renders Archive and Delete actions in open thread header and triggers callbacks', () => {
+    const onToggleArchive = vi.fn();
+    const onTrash = vi.fn();
+
+    renderWithMessages(
+        <AssistantThreadView
+            dir="rtl"
+            turns={[]}
+            context={null}
+            draft=""
+            onDraftChange={vi.fn()}
+            streaming={false}
+            streamingText=""
+            streamingSteps={[]}
+            errorMessage={null}
+            canRetry={false}
+            onSend={vi.fn()}
+            onStop={vi.fn()}
+            onRetry={vi.fn()}
+            onOpenCitation={vi.fn()}
+            threadTitle="مراجعة الربع الرابع"
+            isArchived={false}
+            isTrashed={false}
+            onToggleArchive={onToggleArchive}
+            onTrash={onTrash}
+        />,
+    );
+
+    expect(screen.getByRole('heading', { level: 2, name: 'مراجعة الربع الرابع' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+
+    expect(onToggleArchive).toHaveBeenCalledTimes(1);
+    expect(onTrash).toHaveBeenCalledTimes(1);
+});

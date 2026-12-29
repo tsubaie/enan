@@ -75,6 +75,7 @@ pub struct AssistantThread {
     pub context_entity_type: Option<String>,
     pub context_entity_id: Option<Uuid>,
     pub archived_at: Option<Timestamp>,
+    pub deleted_at: Option<Timestamp>,
     pub last_activity_at: Timestamp,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
@@ -90,12 +91,20 @@ impl AssistantThread {
         AssistantThread::user_id.eq(user_id)
     }
 
+    pub fn live() -> Condition {
+        AssistantThread::deleted_at.is_null()
+    }
+
+    pub fn trashed() -> Condition {
+        AssistantThread::deleted_at.is_not_null()
+    }
+
     pub fn active() -> Condition {
-        AssistantThread::archived_at.is_null()
+        AssistantThread::deleted_at.is_null() & AssistantThread::archived_at.is_null()
     }
 
     pub fn archived() -> Condition {
-        AssistantThread::archived_at.is_not_null()
+        AssistantThread::deleted_at.is_null() & AssistantThread::archived_at.is_not_null()
     }
 }
 

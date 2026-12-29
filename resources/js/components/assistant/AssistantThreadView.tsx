@@ -1,4 +1,4 @@
-import { ArrowUp, RotateCcw, Square, X } from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowUp, EyeOff, RotateCcw, Square, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, type FormEvent, type KeyboardEvent } from 'react';
 import { useTranslations } from 'use-intl';
 
@@ -32,6 +32,15 @@ type Props = {
     onDismissContext?: () => void;
     onOpenCitation: (citation: CitationRef, trigger: HTMLElement) => void;
     scrollContainerRef?: React.RefObject<HTMLDivElement | null>;
+    temporary?: boolean | undefined;
+    onExitTemporary?: (() => void) | undefined;
+    threadTitle?: string | null | undefined;
+    isArchived?: boolean | undefined;
+    isTrashed?: boolean | undefined;
+    onToggleArchive?: (() => void) | undefined;
+    onTrash?: (() => void) | undefined;
+    onRestore?: (() => void) | undefined;
+    onForceDelete?: (() => void) | undefined;
 };
 
 const STARTER_KEYS = ['starterBriefing', 'starterKpis', 'starterOverdue'] as const;
@@ -57,6 +66,15 @@ export function AssistantThreadView({
     onDismissContext,
     onOpenCitation,
     scrollContainerRef,
+    temporary = false,
+    onExitTemporary,
+    threadTitle,
+    isArchived = false,
+    isTrashed = false,
+    onToggleArchive,
+    onTrash,
+    onRestore,
+    onForceDelete,
 }: Props) {
     const t = useTranslations('assistant');
     const internalScrollRef = useRef<HTMLDivElement | null>(null);
@@ -88,9 +106,117 @@ export function AssistantThreadView({
         ? t('composerPlaceholderNamed', { name: assistantName })
         : t('composerPlaceholder');
 
+    const hasThreadActions = !temporary && Boolean(onToggleArchive || onTrash || onRestore || onForceDelete);
+
     return (
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            {context && (
+            {hasThreadActions && (
+                <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border/40 px-5 py-2.5 sm:px-8">
+                    <div className="flex min-w-0 items-center gap-2">
+                        <h2 className="truncate text-sm font-medium text-text">{threadTitle || t('untitledThread')}</h2>
+                        {isArchived && !isTrashed && (
+                            <span className="shrink-0 rounded-full bg-text/[0.06] px-2 py-0.5 text-[11px] font-medium text-text-muted">
+                                {t('archivedBadge')}
+                            </span>
+                        )}
+                        {isTrashed && (
+                            <span className="shrink-0 rounded-full bg-danger/10 px-2 py-0.5 text-[11px] font-medium text-danger">
+                                {t('trashedBadge')}
+                            </span>
+                        )}
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                        {isTrashed ? (
+                            <>
+                                {onRestore && (
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="sm"
+                                        onClick={onRestore}
+                                        className="h-8 gap-1.5 px-2.5 text-xs text-text-muted hover:text-text"
+                                    >
+                                        <RotateCcw className="size-3.5" aria-hidden={true} />
+                                        <span>{t('restore')}</span>
+                                    </Button>
+                                )}
+                                {onForceDelete && (
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="sm"
+                                        onClick={onForceDelete}
+                                        className="h-8 gap-1.5 px-2.5 text-xs text-danger hover:bg-danger/10 hover:text-danger"
+                                    >
+                                        <Trash2 className="size-3.5" aria-hidden={true} />
+                                        <span>{t('deleteForever')}</span>
+                                    </Button>
+                                )}
+                            </>
+                        ) : (
+                            <>
+                                {onToggleArchive && (
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="sm"
+                                        aria-label={isArchived ? t('unarchive') : t('archive')}
+                                        onClick={onToggleArchive}
+                                        className="h-8 gap-1.5 px-2.5 text-xs text-text-muted hover:text-text"
+                                    >
+                                        {isArchived ? (
+                                            <ArchiveRestore className="size-3.5" aria-hidden={true} />
+                                        ) : (
+                                            <Archive className="size-3.5" aria-hidden={true} />
+                                        )}
+                                        <span className="hidden sm:inline">
+                                            {isArchived ? t('unarchive') : t('archive')}
+                                        </span>
+                                    </Button>
+                                )}
+                                {onTrash && (
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="sm"
+                                        aria-label={t('deleteConversation')}
+                                        onClick={onTrash}
+                                        className="h-8 gap-1.5 px-2.5 text-xs text-text-muted hover:bg-danger/10 hover:text-danger"
+                                    >
+                                        <Trash2 className="size-3.5" aria-hidden={true} />
+                                        <span className="hidden sm:inline">{t('deleteConversation')}</span>
+                                    </Button>
+                                )}
+                            </>
+                        )}
+                    </div>
+                </header>
+            )}
+
+            {temporary && (
+                <div
+                    role="status"
+                    className="flex shrink-0 items-center justify-center border-b border-border/40 bg-text/[0.025] px-5 py-2.5 sm:px-8"
+                >
+                    <div className="flex w-full max-w-2xl items-center justify-between gap-3 text-xs text-text-muted">
+                        <span className="flex min-w-0 items-center gap-2">
+                            <EyeOff className="size-3.5 shrink-0 text-text-faint" aria-hidden={true} />
+                            <span className="truncate">{t('temporaryBanner')}</span>
+                        </span>
+                        {onExitTemporary && (
+                            <button
+                                type="button"
+                                onClick={onExitTemporary}
+                                className="shrink-0 cursor-pointer rounded-lg px-2 py-1 text-xs font-medium text-text-muted transition-colors hover:bg-text/[0.06] hover:text-text focus-visible:outline-2 focus-visible:outline-accent"
+                            >
+                                {t('temporaryExit')}
+                            </button>
+                        )}
+                    </div>
+                </div>
+            )}
+
+            {context && !temporary && (
                 <div className="flex shrink-0 items-center justify-center border-b border-border/40 px-6 py-2.5">
                     <div className="flex w-full max-w-2xl items-center">
                         <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-accent/25 bg-accent/10 px-3 py-1 text-xs font-medium text-accent">
@@ -113,11 +239,19 @@ export function AssistantThreadView({
             <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto px-5 py-7 sm:px-8">
                 {turns.length === 0 && !streaming && !errorMessage ? (
                     <div className="mx-auto flex h-full max-w-xl flex-col items-center justify-center py-10 text-center">
-                        <AssistantAvatar variant={assistantAvatar} size="lg" className="mb-4 rounded-full" />
+                        {temporary ? (
+                            <div className="mb-4 flex size-14 items-center justify-center rounded-full border border-border/60 bg-surface/80 text-text-muted">
+                                <EyeOff className="size-6" strokeWidth={1.75} aria-hidden={true} />
+                            </div>
+                        ) : (
+                            <AssistantAvatar variant={assistantAvatar} size="lg" className="mb-4 rounded-full" />
+                        )}
                         <h2 className="text-lg font-semibold tracking-tight text-text">
-                            {assistantName || t('emptyWelcomeTitle')}
+                            {temporary ? t('temporaryWelcomeTitle') : assistantName || t('emptyWelcomeTitle')}
                         </h2>
-                        <p className="mt-2 max-w-md text-sm leading-relaxed text-text-muted">{t('emptyWelcomeBody')}</p>
+                        <p className="mt-2 max-w-md text-sm leading-relaxed text-text-muted">
+                            {temporary ? t('temporaryWelcomeBody') : t('emptyWelcomeBody')}
+                        </p>
                         <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
                             {STARTER_KEYS.map((key) => {
                                 const prompt = t(key);
@@ -236,44 +370,50 @@ export function AssistantThreadView({
                 )}
             </div>
 
-            <form
-                onSubmit={handleSubmit}
-                className="shrink-0 px-4 pt-2 pb-[max(14px,env(safe-area-inset-bottom))] sm:px-8 lg:pb-5"
-            >
-                <div className="mx-auto flex w-full max-w-2xl items-end gap-2 rounded-2xl border border-border/70 bg-surface/90 p-2 ps-4 shadow-xs transition-colors focus-within:border-accent/55 focus-within:ring-2 focus-within:ring-accent/15 dark:bg-surface/80">
-                    <textarea
-                        rows={1}
-                        value={draft}
-                        onChange={(e) => onDraftChange(e.target.value)}
-                        onKeyDown={handleKeyDown}
-                        placeholder={composerPlaceholder}
-                        aria-label={composerPlaceholder}
-                        disabled={streaming}
-                        className="min-h-[38px] max-h-36 flex-1 resize-none bg-transparent py-2 text-[15px] leading-6 text-text placeholder:text-text-muted/80 focus:outline-none disabled:opacity-60"
-                    />
-                    {streaming ? (
-                        <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={onStop}
-                            className="h-9 shrink-0 rounded-xl px-3"
-                        >
-                            <Square className="size-3.5 fill-current" aria-hidden={true} />
-                            {t('stop')}
-                        </Button>
-                    ) : (
-                        <Button
-                            type="submit"
-                            disabled={!draft.trim()}
-                            aria-label={t('send')}
-                            className="size-9 shrink-0 rounded-xl bg-accent p-0 text-on-accent hover:bg-accent/90 disabled:opacity-35"
-                        >
-                            <ArrowUp className="size-4" strokeWidth={2.2} aria-hidden={true} />
-                        </Button>
-                    )}
+            {isTrashed ? (
+                <div className="shrink-0 border-t border-border/40 px-5 py-3.5 text-center text-xs text-text-muted sm:px-8">
+                    {t('trashedReadOnlyHint')}
                 </div>
-            </form>
+            ) : (
+                <form
+                    onSubmit={handleSubmit}
+                    className="shrink-0 px-4 pt-2 pb-[max(14px,env(safe-area-inset-bottom))] sm:px-8 lg:pb-5"
+                >
+                    <div className="mx-auto flex w-full max-w-2xl items-end gap-2 rounded-2xl border border-border/70 bg-surface/90 p-2 ps-4 shadow-xs transition-colors focus-within:border-accent/55 focus-within:ring-2 focus-within:ring-accent/15 dark:bg-surface/80">
+                        <textarea
+                            rows={1}
+                            value={draft}
+                            onChange={(e) => onDraftChange(e.target.value)}
+                            onKeyDown={handleKeyDown}
+                            placeholder={composerPlaceholder}
+                            aria-label={composerPlaceholder}
+                            disabled={streaming}
+                            className="min-h-[38px] max-h-36 flex-1 resize-none bg-transparent py-2 text-[15px] leading-6 text-text placeholder:text-text-muted/80 focus:outline-none disabled:opacity-60"
+                        />
+                        {streaming ? (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={onStop}
+                                className="h-9 shrink-0 rounded-xl px-3"
+                            >
+                                <Square className="size-3.5 fill-current" aria-hidden={true} />
+                                {t('stop')}
+                            </Button>
+                        ) : (
+                            <Button
+                                type="submit"
+                                disabled={!draft.trim()}
+                                aria-label={t('send')}
+                                className="size-9 shrink-0 rounded-xl bg-accent p-0 text-on-accent hover:bg-accent/90 disabled:opacity-35"
+                            >
+                                <ArrowUp className="size-4" strokeWidth={2.2} aria-hidden={true} />
+                            </Button>
+                        )}
+                    </div>
+                </form>
+            )}
         </div>
     );
 }

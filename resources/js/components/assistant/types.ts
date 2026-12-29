@@ -22,8 +22,10 @@ export type ThreadSummary = {
     title: string;
     context: ContextPillView | null;
     archived_at: string | null;
+    deleted_at: string | null;
     last_activity_at: string;
     created_at: string;
+    snippet?: string | null;
 };
 
 export type TurnRole = 'user' | 'assistant' | 'call_summary';

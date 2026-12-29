@@ -10,6 +10,7 @@ use crate::support::locale::Locale;
 #[laravel::query]
 pub struct ThreadListQuery {
     pub archived: Option<bool>,
+    pub q: Option<String>,
 }
 
 #[laravel::input]
@@ -52,7 +53,11 @@ pub async fn index(
         return Ok(disabled(locale));
     }
 
-    let threads = assistant::list_threads(&user, query.archived.unwrap_or(false)).await?;
+    let threads = if let Some(q) = query.q.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        assistant::search_threads(&user, q).await?
+    } else {
+        assistant::list_threads(&user, query.archived.unwrap_or(false)).await?
+    };
     Ok(Json(json!({ "threads": threads })).into_response())
 }
 
@@ -105,4 +110,19 @@ pub async fn update(
     .await?;
 
     Ok(Json(json!({ "thread": updated })).into_response())
+}
+
+/// Move a private Assistant thread to Trash (soft-delete, undoable).
+pub async fn destroy(
+    Authenticated(user): Authenticated<User>,
+    thread: AssistantThread,
+    request: Request,
+) -> laravel::Result<Response> {
+    let locale = Locale::of(&request);
+    if !assistant::chat_enabled_for(&user).await? {
+        return Ok(disabled(locale));
+    }
+
+    let trashed = assistant::trash_thread(&user, thread).await?;
+    Ok(Json(json!({ "deleted_at": trashed.deleted_at })).into_response())
 }

@@ -26,20 +26,12 @@ export type StreamCallbacks = {
     onError?: (error: { code: string; message?: string }) => void;
 };
 
-/** Send one message to an Assistant thread and stream SSE frames until done or aborted (`ASST-B04`). */
-export async function streamAssistantMessage(
-    threadId: string,
-    message: string,
-    callbacks: StreamCallbacks,
-    signal?: AbortSignal,
-): Promise<void> {
-    const response = await fetch(`/api/v1/assistant/threads/${threadId}/messages`, {
-        method: 'POST',
-        headers: assistantFetchHeaders({ Accept: 'text/event-stream' }),
-        body: JSON.stringify({ message }),
-        signal,
-    });
+export type TemporaryHistoryItem = {
+    role: 'user' | 'assistant';
+    content: string;
+};
 
+async function consumeAssistantStream(response: Response, callbacks: StreamCallbacks): Promise<void> {
     if (!response.ok) {
         let code = 'request_failed';
         let errorMessage: string | undefined;
@@ -136,4 +128,38 @@ export async function streamAssistantMessage(
     } finally {
         reader.releaseLock();
     }
+}
+
+/** Send one message to an Assistant thread and stream SSE frames until done or aborted (`ASST-B04`). */
+export async function streamAssistantMessage(
+    threadId: string,
+    message: string,
+    callbacks: StreamCallbacks,
+    signal?: AbortSignal,
+): Promise<void> {
+    const response = await fetch(`/api/v1/assistant/threads/${threadId}/messages`, {
+        method: 'POST',
+        headers: assistantFetchHeaders({ Accept: 'text/event-stream' }),
+        body: JSON.stringify({ message }),
+        signal,
+    });
+
+    await consumeAssistantStream(response, callbacks);
+}
+
+/** Send one ephemeral message to the temporary Assistant endpoint with zero database persistence (`ASST-B08`). */
+export async function streamTemporaryAssistantMessage(
+    message: string,
+    history: TemporaryHistoryItem[],
+    callbacks: StreamCallbacks,
+    signal?: AbortSignal,
+): Promise<void> {
+    const response = await fetch('/api/v1/assistant/temporary/messages', {
+        method: 'POST',
+        headers: assistantFetchHeaders({ Accept: 'text/event-stream' }),
+        body: JSON.stringify({ message, history }),
+        signal,
+    });
+
+    await consumeAssistantStream(response, callbacks);
 }
