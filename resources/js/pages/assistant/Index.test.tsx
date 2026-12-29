@@ -10,6 +10,7 @@ import en from '../../../lang/en.json';
 import AssistantIndex from './Index';
 
 const inertia = vi.hoisted(() => ({
+    desktop: true,
     reload: vi.fn(),
     navigated: undefined as ((event: { detail: { type: string } }) => void) | undefined,
 }));
@@ -31,13 +32,14 @@ vi.mock('@/layouts/AppShell', () => ({
     AppShell: ({ children }: { children: ReactNode }) => <div>{children}</div>,
     ShellTitle: () => null,
 }));
-vi.mock('@/entity/adapter/useBreakpoint', () => ({ useBreakpoint: () => true }));
+vi.mock('@/entity/adapter/useBreakpoint', () => ({ useBreakpoint: () => inertia.desktop }));
 vi.mock('./AssistantRecordPanel', () => ({ AssistantRecordPanel: () => null }));
 
 const request = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
 
 beforeEach(() => {
     request.mockReset();
+    inertia.desktop = true;
     inertia.reload.mockReset();
     window.history.replaceState(null, '', '/assistant');
     vi.stubGlobal('fetch', request);
@@ -310,4 +312,47 @@ test('ASST-B08: a long temporary answer is cut to what the server takes back', a
 
     const sent = JSON.parse(request.mock.calls[1][1]?.body as string) as { history: { content: string }[] };
     expect(sent.history.map((item) => item.content.length)).toEqual([5, 7999]);
+});
+
+test('ASST-B17: on a phone a new chat greets the reader, offers what to ask, and does not zoom when typed in', async () => {
+    inertia.desktop = false;
+    request.mockImplementation((url) =>
+        url.endsWith('/threads')
+            ? Promise.resolve(Response.json({ thread: thread('a', []) }))
+            : new Promise<Response>(() => {}),
+    );
+    render(page(null));
+
+    expect(screen.getByText('How can I help today?')).toBeTruthy();
+    expect(composer().className).toContain('pointer-coarse:text-base');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Summarize overdue tasks' })[0]);
+    await waitFor(() => expect(request.mock.calls.at(-1)?.[0]).toMatch(/\/messages$/));
+    expect(request.mock.calls.at(-1)?.[1]?.body).toContain('Summarize overdue tasks');
+});
+
+test('ASST-B17: a phone renames, archives and deletes the chat from its title', async () => {
+    inertia.desktop = false;
+    request.mockImplementation(() => Promise.resolve(Response.json({ archived_at: at, deleted_at: at })));
+    render(page(thread('a', [turn('r1', 'assistant', 'Very well.')])));
+    const choose = async (title: string, action: string) => {
+        fireEvent.click(screen.getByRole('button', { name: `Options for ${title}` }));
+        fireEvent.click(await screen.findByRole('menuitem', { name: action }));
+    };
+
+    await choose('Chat a', 'Rename');
+    fireEvent.change(await screen.findByLabelText('Conversation title'), { target: { value: 'Budget' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await screen.findByRole('button', { name: 'Options for Budget' });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Rename' })).toBeNull());
+
+    await choose('Budget', 'Archive');
+    await waitFor(() => expect(screen.getAllByText('Archived', { selector: 'header span' }).length).toBeGreaterThan(0));
+
+    await choose('Budget', 'Move to trash');
+    await waitFor(() => expect(screen.queryByText('Very well.')).toBeNull());
+    expect(request.mock.calls.map(([url, init]) => `${init?.method} ${url}`)).toEqual([
+        'PATCH /api/v1/assistant/threads/a',
+        'POST /api/v1/assistant/threads/a/archive',
+        'DELETE /api/v1/assistant/threads/a',
+    ]);
 });

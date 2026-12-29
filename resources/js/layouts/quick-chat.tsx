@@ -4,6 +4,7 @@ import { createContext, use, useEffect, useRef, useState, type ReactNode } from 
 import { useTranslations } from 'use-intl';
 
 import { Button } from '@/components/Button';
+import { useBreakpoint } from '@/entity/adapter/useBreakpoint';
 
 type QuickChat = {
     /** The chat the panel shows, or a new one. */
@@ -14,6 +15,8 @@ type QuickChat = {
     opened: () => void;
     /** Goes back to the page the reader came from, with this chat in the panel over it. */
     popOut: (threadId: string | null) => void;
+    /** Goes back to the page the reader came from. */
+    leave: () => void;
 };
 
 const QuickChatContext = createContext<QuickChat | null>(null);
@@ -37,19 +40,22 @@ export function QuickChatProvider({ children }: { children: ReactNode }) {
     const [threadId, setThreadId] = useState<string | null>(null);
     const [opening, setOpening] = useState(false);
     const cameFrom = useRef('/');
+    const desktop = useBreakpoint();
 
     useEffect(() => {
         if (!onFullPage(url)) cameFrom.current = url;
     }, [url]);
 
+    const leave = () => router.visit(cameFrom.current);
     const popOut = (id: string | null) => {
         setThreadId(id);
-        setOpening(true);
-        router.visit(cameFrom.current);
+        // On a phone the chat is always the full page, so there is no panel to go back to.
+        setOpening(desktop);
+        leave();
     };
 
     return (
-        <QuickChatContext value={{ threadId, setThreadId, opening, opened: () => setOpening(false), popOut }}>
+        <QuickChatContext value={{ threadId, setThreadId, opening, opened: () => setOpening(false), popOut, leave }}>
             {children}
         </QuickChatContext>
     );

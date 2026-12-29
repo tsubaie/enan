@@ -105,12 +105,21 @@ test('ASST-B16: a drag moves it and opens nothing; a press opens the chat and Es
     await waitFor(() => expect(document.activeElement).toBe(button()));
 });
 
-test('ASST-B16: on a phone the chat has its own way out, and tapping its text box does not zoom the page', async () => {
+test('ASST-B17: on a phone the button goes to the full page, and Back to where the reader was', () => {
     page.desktop = false;
-    render(<App />);
+    page.url = '/tasks';
+    const view = render(<App />);
     fireEvent.click(button());
-    expect((await screen.findByRole('textbox')).className).toContain('pointer-coarse:text-base');
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(page.visit).toHaveBeenLastCalledWith('/assistant');
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    page.url = '/assistant/chat-1';
+    view.rerender(<App />);
+    fireEvent.keyDown(window, { key: 'j', code: 'KeyJ', ctrlKey: true });
+    expect(page.visit).toHaveBeenLastCalledWith('/tasks');
+
+    page.url = '/tasks';
+    view.rerender(<App />);
     expect(screen.queryByRole('dialog')).toBeNull();
 });
 
