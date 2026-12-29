@@ -3,8 +3,8 @@ use app::ai::agents::ExecutiveAssistantAgent;
 use app::ai::budget::{self, BudgetRefusal, ReservationRequest};
 use app::http::handlers::{ai_connections, ai_settings as ai_handler, settings};
 use app::models::{
-    AiRun, AssistantThread, AssistantTurn, Committee, CommitteeDecision, Kpi, Note, Person, Task, User, VoiceCapture,
-    VoiceCaptureStatus,
+    AiRun, AssistantProposal, AssistantThread, AssistantTurn, AuditEntry, Comment, Committee, CommitteeDecision, Kpi,
+    KpiReading, Note, Person, Task, TaskStatus, User, VoiceCapture, VoiceCaptureStatus,
 };
 use laravel::ai::{Agent, Reply};
 use laravel::http::client;
@@ -523,6 +523,7 @@ async fn asst_b03_separate_governance_toggles_and_independent_monthly_budgets(ap
         today: "2026-12-29".to_owned(),
         timezone: "UTC".to_owned(),
         context: None,
+        temporary_mode: false,
         collector: std::sync::Arc::new(std::sync::Mutex::new(
             app::ai::tools::assistant::ToolRunCollector::default(),
         )),
@@ -749,6 +750,519 @@ async fn asst_b08_temporary_chat_streams_without_persisting_threads_or_turns(app
     assert_eq!(run.status, AiRun::STATUS_COMPLETED);
     assert_eq!(run.source_type.as_deref(), Some("assistant_temporary"));
     assert!(run.source_id.is_none());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn asst_w01_eight_write_tools_stage_proposals_apply_and_undo(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    enable_assistant_chat_with_provider(&app, &admin).await?;
+
+    let admin_id = admin.id;
+    let sara = Person::factory().named("سارة العتيبي").assignable().create().await?;
+    let existing_task = Task::factory()
+        .titled("مراجعة الميزانية")
+        .state(move |row, _| row.created_by(Some(admin_id)))
+        .create()
+        .await?;
+    let completed_task = Task::factory()
+        .titled("إغلاق العقد السنوي")
+        .completed()
+        .state(move |row, _| row.created_by(Some(admin_id)))
+        .create()
+        .await?;
+    let existing_note = Note::factory()
+        .titled("محضر اللجنة التنفيذية")
+        .state(move |row, _| row.created_by(Some(admin_id)).content(Some("بند أول".to_owned())))
+        .create()
+        .await?;
+    let kpi = Kpi::factory()
+        .named("هامش الربح التشغيلي")
+        .state(move |row, _| row.created_by(Some(admin_id)))
+        .create()
+        .await?;
+
+    let thread = assistant_actions::create_thread(&admin, None, None).await?;
+
+    let fake = ExecutiveAssistantAgent::fake()
+        .script([
+            Reply::calls(vec![
+                (
+                    "propose_create_task".to_owned(),
+                    json!({
+                        "title": "متابعة توصيات التحول الرقمي",
+                        "owner_name": "سارة العتيبي",
+                        "due_date": "2026-12-31",
+                        "due_date_source": "قبل نهاية الأسبوع",
+                        "priority": "high"
+                    }),
+                ),
+                (
+                    "propose_update_task".to_owned(),
+                    json!({
+                        "task_id": existing_task.id,
+                        "title": "مراجعة الميزانية المحدثة",
+                        "priority": "urgent"
+                    }),
+                ),
+                (
+                    "propose_complete_task".to_owned(),
+                    json!({ "task_id": existing_task.id }),
+                ),
+                (
+                    "propose_reopen_task".to_owned(),
+                    json!({ "task_id": completed_task.id }),
+                ),
+                (
+                    "propose_draft_note".to_owned(),
+                    json!({
+                        "title": "مسودة توصيات الربع الرابع",
+                        "content": "- اعتماد الخطة"
+                    }),
+                ),
+                (
+                    "propose_update_note".to_owned(),
+                    json!({
+                        "note_id": existing_note.id,
+                        "mode": "append",
+                        "content": "بند ثانٍ مضاف"
+                    }),
+                ),
+                (
+                    "propose_add_kpi_reading".to_owned(),
+                    json!({
+                        "kpi_id": kpi.id,
+                        "value": "17.5",
+                        "reading_date": "2026-12-29",
+                        "note": "قراءة الربع الرابع"
+                    }),
+                ),
+                (
+                    "propose_add_comment".to_owned(),
+                    json!({
+                        "entity_type": "task",
+                        "entity_id": existing_task.id,
+                        "body": "يرجى التحديث قبل الخميس."
+                    }),
+                ),
+            ]),
+            Reply::text("جهّزت لك 8 مقترحات للمراجعة والتطبيق."),
+        ])
+        .prevent_stray_prompts();
+
+    let res = app
+        .post(format!("/api/v1/assistant/threads/{}/messages", thread.id))
+        .acting_as(&admin)
+        .json(json!({ "message": "جهز جميع التعديلات المطلوبة" }))
+        .await;
+    res.assert_ok();
+    assert!(res.text().contains("event: done"));
+
+    for tool_name in [
+        "propose_create_task",
+        "propose_update_task",
+        "propose_complete_task",
+        "propose_reopen_task",
+        "propose_draft_note",
+        "propose_update_note",
+        "propose_add_kpi_reading",
+        "propose_add_comment",
+    ] {
+        fake.assert_tool_called(tool_name);
+    }
+
+    // ZERO writes happened before explicit Apply!
+    assert_eq!(Task::query().filter(Task::live()).count().await?, 2);
+    assert_eq!(Note::query().filter(Note::live()).count().await?, 1);
+    assert_eq!(KpiReading::query().filter(KpiReading::live()).count().await?, 0);
+    assert_eq!(Comment::query().count().await?, 0);
+
+    let proposals = AssistantProposal::query()
+        .filter(AssistantProposal::thread_id.eq(thread.id))
+        .order_by(AssistantProposal::position.asc())
+        .get()
+        .await?;
+    assert_eq!(proposals.len(), 8);
+
+    // 1. Apply create_task with an inline edit to title, then Undo.
+    let create_p = &proposals[0];
+    let applied = app
+        .post(format!("/api/v1/assistant/proposals/{}/apply", create_p.id))
+        .acting_as(&admin)
+        .json(json!({ "edits": { "title": "متابعة توصيات التحول الرقمي (معدّل)" } }))
+        .await;
+    applied.assert_ok();
+    assert_eq!(applied.json()["proposal"]["status"], "applied");
+    let created_task_id =
+        laravel::str::Uuid::parse_str(applied.json()["proposal"]["result"]["id"].as_str().expect("result id"))
+            .expect("uuid");
+    let created_task = Task::find_or_fail(created_task_id).await?;
+    assert_eq!(created_task.title, "متابعة توصيات التحول الرقمي (معدّل)");
+    assert_eq!(created_task.owner_id, Some(sara.id));
+
+    let undone = app
+        .post(format!("/api/v1/assistant/proposals/{}/undo", create_p.id))
+        .acting_as(&admin)
+        .await;
+    undone.assert_ok();
+    assert_eq!(undone.json()["proposal"]["status"], "undone");
+    assert!(Task::find_or_fail(created_task_id).await?.deleted_at.is_some());
+
+    // 2. Apply update_task, verify updated, then Undo back to original title.
+    let update_p = &proposals[1];
+    app.post(format!("/api/v1/assistant/proposals/{}/apply", update_p.id))
+        .acting_as(&admin)
+        .json(json!({}))
+        .await
+        .assert_ok();
+    assert_eq!(
+        Task::find_or_fail(existing_task.id).await?.title,
+        "مراجعة الميزانية المحدثة"
+    );
+    app.post(format!("/api/v1/assistant/proposals/{}/undo", update_p.id))
+        .acting_as(&admin)
+        .await
+        .assert_ok();
+    assert_eq!(Task::find_or_fail(existing_task.id).await?.title, "مراجعة الميزانية");
+
+    // 4. Apply reopen_task on completed_task, then Undo back to completed.
+    let reopen_p = &proposals[3];
+    app.post(format!("/api/v1/assistant/proposals/{}/apply", reopen_p.id))
+        .acting_as(&admin)
+        .json(json!({}))
+        .await
+        .assert_ok();
+    assert_ne!(
+        Task::find_or_fail(completed_task.id).await?.status,
+        TaskStatus::Completed
+    );
+    app.post(format!("/api/v1/assistant/proposals/{}/undo", reopen_p.id))
+        .acting_as(&admin)
+        .await
+        .assert_ok();
+    assert_eq!(
+        Task::find_or_fail(completed_task.id).await?.status,
+        TaskStatus::Completed
+    );
+
+    // 5. Apply draft_note, then Undo (soft-deleted).
+    let draft_note_p = &proposals[4];
+    let note_applied = app
+        .post(format!("/api/v1/assistant/proposals/{}/apply", draft_note_p.id))
+        .acting_as(&admin)
+        .json(json!({}))
+        .await;
+    note_applied.assert_ok();
+    let created_note_id = laravel::str::Uuid::parse_str(
+        note_applied.json()["proposal"]["result"]["id"]
+            .as_str()
+            .expect("note id"),
+    )
+    .expect("uuid");
+    app.post(format!("/api/v1/assistant/proposals/{}/undo", draft_note_p.id))
+        .acting_as(&admin)
+        .await
+        .assert_ok();
+    assert!(Note::find_or_fail(created_note_id).await?.deleted_at.is_some());
+
+    // 6. Apply update_note, verify appended content, then Undo back to original content.
+    let update_note_p = &proposals[5];
+    app.post(format!("/api/v1/assistant/proposals/{}/apply", update_note_p.id))
+        .acting_as(&admin)
+        .json(json!({}))
+        .await
+        .assert_ok();
+    assert!(
+        Note::find_or_fail(existing_note.id)
+            .await?
+            .content
+            .unwrap_or_default()
+            .contains("بند ثانٍ مضاف")
+    );
+    app.post(format!("/api/v1/assistant/proposals/{}/undo", update_note_p.id))
+        .acting_as(&admin)
+        .await
+        .assert_ok();
+    assert_eq!(
+        Note::find_or_fail(existing_note.id).await?.content.as_deref(),
+        Some("بند أول")
+    );
+
+    // 7. Apply add_kpi_reading, then Undo removes the reading.
+    let kpi_p = &proposals[6];
+    app.post(format!("/api/v1/assistant/proposals/{}/apply", kpi_p.id))
+        .acting_as(&admin)
+        .json(json!({}))
+        .await
+        .assert_ok();
+    assert_eq!(KpiReading::query().filter(KpiReading::live()).count().await?, 1);
+    app.post(format!("/api/v1/assistant/proposals/{}/undo", kpi_p.id))
+        .acting_as(&admin)
+        .await
+        .assert_ok();
+    assert_eq!(KpiReading::query().filter(KpiReading::live()).count().await?, 0);
+
+    // 8. Apply add_comment, then Undo removes the comment.
+    let comment_p = &proposals[7];
+    app.post(format!("/api/v1/assistant/proposals/{}/apply", comment_p.id))
+        .acting_as(&admin)
+        .json(json!({}))
+        .await
+        .assert_ok();
+    assert_eq!(Comment::query().count().await?, 1);
+    app.post(format!("/api/v1/assistant/proposals/{}/undo", comment_p.id))
+        .acting_as(&admin)
+        .await
+        .assert_ok();
+    assert_eq!(Comment::query().count().await?, 0);
+
+    // Audit entries recorded for both applied and undone proposals (`ASST-W05`).
+    let applied_audits = AuditEntry::query()
+        .filter(AuditEntry::action.eq("assistant_proposal.applied"))
+        .count()
+        .await?;
+    let undone_audits = AuditEntry::query()
+        .filter(AuditEntry::action.eq("assistant_proposal.undone"))
+        .count()
+        .await?;
+    assert!(applied_audits >= 7);
+    assert!(undone_audits >= 7);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn asst_w03_ambiguity_duplicate_stale_permission_replay_and_group_apply(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let scoped = User::factory().scoped().create().await?;
+    enable_assistant_chat_with_provider(&app, &admin).await?;
+
+    let admin_id = admin.id;
+    let scoped_id = scoped.id;
+
+    // Two people named "سارة" to trigger ambiguous_owner blocking warning.
+    let sara_one = Person::factory().named("سارة العتيبي").assignable().create().await?;
+    let _sara_two = Person::factory().named("سارة القحطاني").assignable().create().await?;
+    let scoped_person = Person::factory()
+        .named("خالد الحربي")
+        .assignable()
+        .state(move |row, _| row.user_id(Some(scoped_id)))
+        .create()
+        .await?;
+
+    // Existing open task to trigger possible_duplicate warning.
+    let dup_task = Task::factory()
+        .titled("متابعة توصيات لجنة التحول الرقمي")
+        .state(move |row, _| row.created_by(Some(admin_id)))
+        .create()
+        .await?;
+
+    // Task for optimistic stale check.
+    let stale_task = Task::factory()
+        .titled("مراجعة العرض الأولي")
+        .state(move |row, _| row.created_by(Some(admin_id)))
+        .create()
+        .await?;
+
+    // Task owned by scoped_person (so scoped can view it) but created by admin (so scoped CANNOT update metadata).
+    let admin_only_edit_task = Task::factory()
+        .titled("تقرير مجلس الإدارة")
+        .owned_by(&scoped_person)
+        .state(move |row, _| row.created_by(Some(admin_id)))
+        .create()
+        .await?;
+
+    let thread = assistant_actions::create_thread(&admin, None, None).await?;
+    let _fake = ExecutiveAssistantAgent::fake()
+        .script([
+            Reply::calls(vec![
+                (
+                    "propose_create_task".to_owned(),
+                    json!({
+                        "title": "متابعة توصيات لجنة التحول الرقمي",
+                        "owner_name": "سارة",
+                        "due_date": "2026-12-31",
+                        "due_date_source": "نهاية الأسبوع"
+                    }),
+                ),
+                (
+                    "propose_update_task".to_owned(),
+                    json!({
+                        "task_id": stale_task.id,
+                        "title": "مراجعة العرض النهائي"
+                    }),
+                ),
+                (
+                    "propose_create_task".to_owned(),
+                    json!({ "title": "مهمة سيتم تجاهلها" }),
+                ),
+                (
+                    "propose_create_task".to_owned(),
+                    json!({ "title": "مهمة ضمن المجموعة" }),
+                ),
+            ]),
+            Reply::text("جهّزت المقترحات."),
+        ])
+        .prevent_stray_prompts();
+
+    app.post(format!("/api/v1/assistant/threads/{}/messages", thread.id))
+        .acting_as(&admin)
+        .json(json!({ "message": "أضف المهام وعدّل العرض" }))
+        .await
+        .assert_ok();
+
+    let proposals = AssistantProposal::query()
+        .filter(AssistantProposal::thread_id.eq(thread.id))
+        .order_by(AssistantProposal::position.asc())
+        .get()
+        .await?;
+    assert_eq!(proposals.len(), 4);
+
+    // 1. Ambiguous owner blocks Apply (422) until candidate is chosen; also has resolved_date + possible_duplicate.
+    let ambig_p = &proposals[0];
+    let warning_codes: Vec<&str> = ambig_p.warnings.0.iter().map(|w| w.code.as_str()).collect();
+    assert!(warning_codes.contains(&"ambiguous_owner"));
+    assert!(warning_codes.contains(&"resolved_date"));
+    assert!(warning_codes.contains(&"possible_duplicate"));
+    assert_eq!(
+        ambig_p
+            .warnings
+            .0
+            .iter()
+            .find(|w| w.code == "possible_duplicate")
+            .unwrap()
+            .duplicates[0]
+            .id,
+        dup_task.id
+    );
+
+    // Cannot apply without resolving ambiguous owner.
+    app.post(format!("/api/v1/assistant/proposals/{}/apply", ambig_p.id))
+        .acting_as(&admin)
+        .json(json!({}))
+        .await
+        .assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Cross-user cannot apply or discard (404).
+    app.post(format!("/api/v1/assistant/proposals/{}/apply", ambig_p.id))
+        .acting_as(&scoped)
+        .json(json!({ "edits": { "owner_id": sara_one.id } }))
+        .await
+        .assert_not_found();
+    app.post(format!("/api/v1/assistant/proposals/{}/discard", ambig_p.id))
+        .acting_as(&scoped)
+        .await
+        .assert_not_found();
+
+    // 2. Stale proposal check: mutate stale_task before applying.
+    Task::query()
+        .filter(Task::id.eq(stale_task.id))
+        .update()
+        .title("تغيّر من مكان آخر")
+        .increment(Task::revision, 1)
+        .await?;
+
+    let stale_res = app
+        .post(format!("/api/v1/assistant/proposals/{}/apply", proposals[1].id))
+        .acting_as(&admin)
+        .json(json!({}))
+        .await;
+    stale_res.assert_status(StatusCode::CONFLICT);
+    assert_eq!(stale_res.json()["code"], "stale");
+    assert_eq!(stale_res.json()["proposal"]["status"], "stale");
+    assert_eq!(
+        stale_res.json()["proposal"]["before_snapshot"]["title"],
+        "تغيّر من مكان آخر"
+    );
+
+    // 3. Discard proposal[2] individually and confirm it cannot be applied afterward.
+    let discard_res = app
+        .post(format!("/api/v1/assistant/proposals/{}/discard", proposals[2].id))
+        .acting_as(&admin)
+        .await;
+    discard_res.assert_ok();
+    assert_eq!(discard_res.json()["proposal"]["status"], "discarded");
+
+    app.post(format!("/api/v1/assistant/proposals/{}/apply", proposals[2].id))
+        .acting_as(&admin)
+        .json(json!({}))
+        .await
+        .assert_status(StatusCode::CONFLICT);
+
+    // 4. Grouped Apply-All applies remaining pending rows (with owner chosen for proposal[0]).
+    let apply_all = app
+        .post(format!(
+            "/api/v1/assistant/turns/{}/proposals/apply-all",
+            proposals[0].turn_id
+        ))
+        .acting_as(&admin)
+        .json(json!({
+            "edits_by_id": {
+                proposals[0].id.to_string(): { "owner_id": sara_one.id }
+            }
+        }))
+        .await;
+    apply_all.assert_ok();
+    let returned = apply_all.json()["proposals"].as_array().expect("array").clone();
+    assert_eq!(returned[0]["status"], "applied");
+    assert_eq!(returned[1]["status"], "stale");
+    assert_eq!(returned[2]["status"], "discarded");
+    assert_eq!(returned[3]["status"], "applied");
+
+    // Cannot replay already-applied proposal.
+    app.post(format!("/api/v1/assistant/proposals/{}/apply", proposals[3].id))
+        .acting_as(&admin)
+        .json(json!({}))
+        .await
+        .assert_status(StatusCode::CONFLICT);
+
+    // 5. Permission re-check server-side: scoped user proposing an update on admin-created task fails with 403.
+    let scoped_thread = assistant_actions::create_thread(&scoped, None, None).await?;
+    let _fake2 = ExecutiveAssistantAgent::fake()
+        .script([
+            Reply::call(
+                "propose_update_task",
+                json!({ "task_id": admin_only_edit_task.id, "title": "تعديل غير مصرح" }),
+            ),
+            Reply::text("مقترح التعديل."),
+        ])
+        .prevent_stray_prompts();
+
+    app.post(format!("/api/v1/assistant/threads/{}/messages", scoped_thread.id))
+        .acting_as(&scoped)
+        .json(json!({ "message": "غيّر عنوان المهمة" }))
+        .await
+        .assert_ok();
+
+    let scoped_proposal = AssistantProposal::query()
+        .filter(AssistantProposal::thread_id.eq(scoped_thread.id))
+        .first_or_fail()
+        .await?;
+    let forbidden = app
+        .post(format!("/api/v1/assistant/proposals/{}/apply", scoped_proposal.id))
+        .acting_as(&scoped)
+        .json(json!({}))
+        .await;
+    forbidden.assert_forbidden();
+    assert_eq!(forbidden.json()["code"], "permission_denied");
+    assert_eq!(forbidden.json()["proposal"]["status"], "failed");
+
+    // Audit entries recorded for discarded and failed outcomes too (`ASST-W05`).
+    assert!(
+        AuditEntry::query()
+            .filter(AuditEntry::action.eq("assistant_proposal.discarded"))
+            .count()
+            .await?
+            >= 1
+    );
+    assert!(
+        AuditEntry::query()
+            .filter(AuditEntry::action.eq("assistant_proposal.failed"))
+            .count()
+            .await?
+            >= 2
+    );
 
     Ok(())
 }

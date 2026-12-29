@@ -44,6 +44,7 @@ fn disabled_response(locale: Locale, request: &Request) -> Response {
             threads => Vec::<assistant::ThreadSummary>::new(),
             archived_threads => Vec::<assistant::ThreadSummary>::new(),
             trashed_threads => Vec::<assistant::ThreadSummary>::new(),
+            assignees => Vec::<actions::people::Assignee>::new(),
             active_thread => Option::<assistant::ThreadDetail>::None,
             detail => Option::<serde_json::Value>::None,
             detail_type => Option::<String>::None,
@@ -69,6 +70,7 @@ pub async fn index(
     let all_threads = assistant::list_threads(&user, true).await?;
     let (archived_threads, threads): (Vec<_>, Vec<_>) = all_threads.into_iter().partition(|t| t.archived_at.is_some());
     let trashed_threads = assistant::list_trashed_threads(&user).await?;
+    let assignees = actions::people::assignable().await?;
     let voice_enabled = assistant::voice_enabled_for(&user).await?;
     let viewer = user.viewer_scope().await?;
     let detail_type = panel_query
@@ -90,6 +92,7 @@ pub async fn index(
             threads => threads,
             archived_threads => archived_threads,
             trashed_threads => trashed_threads,
+            assignees => assignees,
             active_thread => Option::<assistant::ThreadDetail>::None,
             detail => inertia::lazy(async move || {
                 assistant::open_panel_detail(&user_for_detail, panel_type_for_detail.as_deref(), panel_id).await
@@ -125,6 +128,7 @@ pub async fn show(
     let all_threads = assistant::list_threads(&user, true).await?;
     let (archived_threads, threads): (Vec<_>, Vec<_>) = all_threads.into_iter().partition(|t| t.archived_at.is_some());
     let trashed_threads = assistant::list_trashed_threads(&user).await?;
+    let assignees = actions::people::assignable().await?;
     let voice_enabled = assistant::voice_enabled_for(&user).await?;
     let viewer = user.viewer_scope().await?;
     let detail_type = panel_query
@@ -146,6 +150,7 @@ pub async fn show(
             threads => threads,
             archived_threads => archived_threads,
             trashed_threads => trashed_threads,
+            assignees => assignees,
             active_thread => Some(active_thread),
             detail => inertia::lazy(async move || {
                 assistant::open_panel_detail(&user_for_detail, panel_type_for_detail.as_deref(), panel_id).await

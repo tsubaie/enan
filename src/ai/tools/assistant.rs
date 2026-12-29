@@ -17,9 +17,9 @@ use crate::actions::tasks::TaskFilters;
 use crate::actions::{committees, home, kpis, notes, people, tasks};
 use crate::ai::agents::ExecutiveAssistantAgent;
 use crate::models::{
-    AssistantCitationRef, Committee, CommitteeDecision, CommitteePolicy, CommitteeScope, DecisionStatus, KpiPolicy,
-    Note, NotePolicy, NoteType, PersonPolicy, TaskPolicy, TaskPriority, ToolActivityStep, User, ViewerScope,
-    VoiceCapture, VoiceCaptureStatus,
+    AssistantCitationRef, AssistantProposalKind, AssistantProposalWarning, Committee, CommitteeDecision,
+    CommitteePolicy, CommitteeScope, DecisionStatus, KpiPolicy, Note, NotePolicy, NoteType, PersonPolicy, TaskPolicy,
+    TaskPriority, ToolActivityStep, User, ViewerScope, VoiceCapture, VoiceCaptureStatus,
 };
 use crate::support::committees::{CommitteeSort, CommitteeView};
 use crate::support::kpis::{Compare, KpiSort, KpiView};
@@ -48,13 +48,27 @@ const PAGE_ONLY: [&str; 17] = [
     "sort_order",
 ];
 
-/// Collects plain-language tool steps and verified visible record references during one Assistant turn
-/// (`ASST-B06`, `ASST-B07`). Never exposes raw JSON payloads or hidden records.
+/// One write proposal staged by an Assistant write tool during a turn (`ASST-W01`).
+/// Persisted into `assistant_proposals` only when the turn finishes — never auto-applied.
+#[derive(Clone, Debug)]
+pub struct DraftProposal {
+    pub kind: AssistantProposalKind,
+    pub target_entity_type: Option<String>,
+    pub target_entity_id: Option<Uuid>,
+    pub expected_revision: Option<i64>,
+    pub before_snapshot: Value,
+    pub payload: Value,
+    pub warnings: Vec<AssistantProposalWarning>,
+}
+
+/// Collects plain-language tool steps, verified visible record references, and staged write proposals
+/// during one Assistant turn (`ASST-B06`, `ASST-B07`, `ASST-W01`). Never exposes raw JSON payloads or hidden records.
 #[derive(Debug, Default)]
 pub struct ToolRunCollector {
     steps: Vec<ToolActivityStep>,
     seen_citations: HashSet<(String, Uuid)>,
     citations: Vec<AssistantCitationRef>,
+    proposals: Vec<DraftProposal>,
 }
 
 impl ToolRunCollector {
@@ -78,14 +92,22 @@ impl ToolRunCollector {
         });
     }
 
+    pub fn record_proposal(&mut self, proposal: DraftProposal) {
+        self.proposals.push(proposal);
+    }
+
     pub fn snapshot(&self) -> (Vec<ToolActivityStep>, Vec<AssistantCitationRef>) {
         (self.steps.clone(), self.citations.clone())
+    }
+
+    pub fn snapshot_proposals(&self) -> Vec<DraftProposal> {
+        self.proposals.clone()
     }
 }
 
 pub type SharedCollector = Arc<Mutex<ToolRunCollector>>;
 
-async fn live_caller(user_id: Uuid) -> laravel::Result<Option<(User, Option<ViewerScope>)>> {
+pub(crate) async fn live_caller(user_id: Uuid) -> laravel::Result<Option<(User, Option<ViewerScope>)>> {
     let Some(user) = User::find(user_id).await? else {
         return Ok(None);
     };
@@ -96,9 +118,15 @@ async fn live_caller(user_id: Uuid) -> laravel::Result<Option<(User, Option<View
     Ok(Some((user, viewer)))
 }
 
-fn record_activity(collector: &SharedCollector, area: &str, records: Vec<AssistantCitationRef>) {
+pub(crate) fn record_activity(collector: &SharedCollector, area: &str, records: Vec<AssistantCitationRef>) {
     if let Ok(mut guard) = collector.lock() {
         guard.record_step(area, records);
+    }
+}
+
+pub(crate) fn record_draft_proposal(collector: &SharedCollector, proposal: DraftProposal) {
+    if let Ok(mut guard) = collector.lock() {
+        guard.record_proposal(proposal);
     }
 }
 

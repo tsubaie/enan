@@ -67,11 +67,17 @@ pub async fn commentable(user: &User, kind: &str, id: Uuid) -> laravel::Result<(
 
 /// Authorized comment creation shared by the web handler and the MCP connector (MCP-B18).
 pub async fn add(user: &User, input: NewComment) -> laravel::Result<()> {
+    let _ = create_comment(user, input).await?;
+    Ok(())
+}
+
+/// Authorized comment creation returning the created [`Comment`] (used by Assistant proposals for Undo).
+pub async fn create_comment(user: &User, input: NewComment) -> laravel::Result<Comment> {
     commentable(user, &input.entity_type, input.entity_id).await?;
 
     let mentions = mentions(&input.entity_type, &input.body).await?;
 
-    create!(Comment {
+    let comment = create!(Comment {
         entity_type: input.entity_type,
         entity_id: input.entity_id,
         body: input.body,
@@ -90,7 +96,7 @@ pub async fn add(user: &User, input: NewComment) -> laravel::Result<()> {
         .await?;
     }
 
-    Ok(())
+    Ok(comment)
 }
 
 /// EP-B54: the people a comment names, read the way a note's mentions are (NOTES-B08).

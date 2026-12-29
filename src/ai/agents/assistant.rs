@@ -6,6 +6,10 @@ use crate::ai::tools::assistant::{
     SharedCollector, committees_get, committees_list, decisions_list, home_briefing, hybrid_search, kpis_get,
     kpis_list, notes_get, notes_list, pending_recordings, people_get, people_list, tasks_get, tasks_list,
 };
+use crate::ai::tools::assistant_writes::{
+    propose_add_comment, propose_add_kpi_reading, propose_complete_task, propose_create_task, propose_draft_note,
+    propose_reopen_task, propose_update_note, propose_update_task,
+};
 use crate::support::locale::Locale;
 
 /// Live record context attached to an Assistant thread (`ASST-B01`).
@@ -26,6 +30,7 @@ pub struct ExecutiveAssistantAgent {
     pub today: String,
     pub timezone: String,
     pub context: Option<AssistantContext>,
+    pub temporary_mode: bool,
     pub collector: SharedCollector,
     pub provider: ProviderTarget,
     pub model: String,
@@ -103,7 +108,11 @@ impl Agent for ExecutiveAssistantAgent {
                 - Structure the body with short labeled bullets (1 concise line per item, bold lead-in like `- **الأولوية:** ...` or `- **Risk:** ...`) or a compact Markdown table when comparing 3+ records, dates, or figures.\n\
                 - Avoid dense multi-sentence paragraphs; keep prose tight and scannable.\n\
                 - For cited KPIs, tasks, and committees, the UI shows minimal clickable glance tiles below your reply (opening the full record slide-over on tap), so keep each item to the key figure, status, or action needed—never dump raw JSON or internal tool names.\n\
-             5. You are read-only right now; do not claim to have modified or deleted any record.{personality_block}",
+             5. Safe write proposals (explicit confirmation only):\n\
+                - You have 8 safe write proposal tools: propose_create_task, propose_update_task, propose_complete_task, propose_reopen_task, propose_draft_note, propose_update_note, propose_add_kpi_reading, propose_add_comment.\n\
+                - When the user asks to create, update, complete, reopen, record a KPI reading, or add a comment, look up the target record first if needed, then call the matching propose_* tool(s). A single request may stage multiple proposals.\n\
+                - NEVER claim a change has already been saved or applied; explain briefly that you prepared the proposal card below for their review and confirmation.\n\
+                - ZERO DELETES & NO ADMIN CHANGES: You have NO delete tool and NO admin/permission tools. If the user asks to delete any record, refuse clearly with \"لا يمكن للمساعد حذف السجلات. يمكنك فتح السجل وتنفيذ الحذف يدويًا.\" (Arabic) or \"The Assistant can't delete records. Open the record to delete it manually.\" (English) and include the clickable [[cite:ENTITY_TYPE:UUID]] citation to the record when found.{personality_block}",
             today = self.today,
             timezone = self.timezone,
         )
@@ -125,6 +134,14 @@ impl Agent for ExecutiveAssistantAgent {
             people_list,
             people_get,
             pending_recordings,
+            propose_create_task,
+            propose_update_task,
+            propose_complete_task,
+            propose_reopen_task,
+            propose_draft_note,
+            propose_update_note,
+            propose_add_kpi_reading,
+            propose_add_comment,
         ]
     }
 

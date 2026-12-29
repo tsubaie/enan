@@ -76,6 +76,7 @@ pub mod ai_status;
 pub mod ai_tests;
 pub mod assistant;
 pub mod assistant_messages;
+pub mod assistant_proposals;
 pub mod assistant_settings;
 pub mod assistant_temporary_messages;
 pub mod assistant_thread_archives;

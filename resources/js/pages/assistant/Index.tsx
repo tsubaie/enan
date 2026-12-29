@@ -29,7 +29,7 @@ import { Button } from '@/components/Button';
 import { CountCircle } from '@/components/CountCircle';
 import { Dialog, DialogContent, DialogTitle } from '@/components/Dialog';
 import { Input } from '@/components/Input';
-import { useUndoToast } from '@/components/Toast';
+import { useNotice, useUndoToast } from '@/components/Toast';
 import { AssistantThreadView } from '@/components/assistant/AssistantThreadView';
 import {
     assistantFetchHeaders,
@@ -38,7 +38,9 @@ import {
     type TemporaryHistoryItem,
 } from '@/components/assistant/stream';
 import type {
+    AssistantProposalView,
     CitationRef,
+    ProposalAssigneeOption,
     ThreadDetail,
     ThreadSummary,
     ToolActivityStep,
@@ -60,6 +62,7 @@ type Props = {
     threads: ThreadSummary[];
     archived_threads: ThreadSummary[];
     trashed_threads: ThreadSummary[];
+    assignees?: ProposalAssigneeOption[] | undefined;
     active_thread: ThreadDetail | null;
     detail: Record<string, unknown> | null;
     detail_type: AssistantPanelKind | null;
@@ -102,6 +105,7 @@ export default function AssistantIndex({
     threads: initialThreads,
     archived_threads: initialArchived,
     trashed_threads: initialTrashed,
+    assignees = [],
     active_thread: initialActive,
     detail,
     detail_type,
@@ -115,6 +119,7 @@ export default function AssistantIndex({
     const count = useCount();
     const desktop = useBreakpoint();
     const undoToast = useUndoToast();
+    const notice = useNotice();
     const page = usePage<SharedProps>();
     const { dir, assistant_avatar, assistant_name } = page.props;
     const displayName = assistant_name || t('title');
@@ -206,6 +211,8 @@ export default function AssistantIndex({
     const [renameValue, setRenameValue] = useState('');
 
     const [panelLoading, setPanelLoading] = useState(false);
+    const [busyProposalIds, setBusyProposalIds] = useState<Set<string>>(() => new Set());
+    const [busyApplyAllTurnId, setBusyApplyAllTurnId] = useState<string | null>(null);
 
     const abortRef = useRef<AbortController | null>(null);
     const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -902,6 +909,158 @@ export default function AssistantIndex({
         [findHoveredDropTarget, handleToggleArchive, handleTrashThread, renamingId],
     );
 
+    const replaceProposalsInActiveThread = useCallback((updatedList: AssistantProposalView[]) => {
+        if (updatedList.length === 0) return;
+        const byId = new Map(updatedList.map((item) => [item.id, item]));
+        setActiveThread((prev) => {
+            if (!prev) return prev;
+            return {
+                ...prev,
+                turns: prev.turns.map((turn) =>
+                    turn.proposals && turn.proposals.some((p) => byId.has(p.id))
+                        ? { ...turn, proposals: turn.proposals.map((p) => byId.get(p.id) ?? p) }
+                        : turn,
+                ),
+            };
+        });
+    }, []);
+
+    const handleApplyProposal = useCallback(
+        async (proposal: AssistantProposalView, edits?: Record<string, unknown>) => {
+            setBusyProposalIds((prev) => new Set(prev).add(proposal.id));
+            try {
+                const res = await fetch(`/api/v1/assistant/proposals/${proposal.id}/apply`, {
+                    method: 'POST',
+                    headers: assistantFetchHeaders(),
+                    body: JSON.stringify({ edits: edits ?? null }),
+                });
+                const payload = (await res.json().catch(() => ({}))) as {
+                    proposal?: AssistantProposalView;
+                    message?: string;
+                };
+                if (payload.proposal) {
+                    replaceProposalsInActiveThread([payload.proposal]);
+                }
+                if (!res.ok) {
+                    if (payload.message) notice(payload.message);
+                    return;
+                }
+
+                const applied = payload.proposal;
+                if (applied) {
+                    undoToast({
+                        message: t('proposalAppliedToast'),
+                        completion: true,
+                        labels: { undo: c('undo'), failed: t('proposalUndoConflict') },
+                        undo: async () => {
+                            const undoRes = await fetch(`/api/v1/assistant/proposals/${applied.id}/undo`, {
+                                method: 'POST',
+                                headers: assistantFetchHeaders(),
+                            });
+                            const undoPayload = (await undoRes.json().catch(() => ({}))) as {
+                                proposal?: AssistantProposalView;
+                                message?: string;
+                            };
+                            if (!undoRes.ok) {
+                                throw new Error(undoPayload.message ?? 'undo_failed');
+                            }
+                            if (undoPayload.proposal) {
+                                replaceProposalsInActiveThread([undoPayload.proposal]);
+                            }
+                        },
+                    });
+                }
+            } finally {
+                setBusyProposalIds((prev) => {
+                    const next = new Set(prev);
+                    next.delete(proposal.id);
+                    return next;
+                });
+            }
+        },
+        [c, notice, replaceProposalsInActiveThread, t, undoToast],
+    );
+
+    const handleDiscardProposal = useCallback(
+        async (proposal: AssistantProposalView) => {
+            setBusyProposalIds((prev) => new Set(prev).add(proposal.id));
+            try {
+                const res = await fetch(`/api/v1/assistant/proposals/${proposal.id}/discard`, {
+                    method: 'POST',
+                    headers: assistantFetchHeaders(),
+                });
+                const payload = (await res.json().catch(() => ({}))) as { proposal?: AssistantProposalView };
+                if (res.ok && payload.proposal) {
+                    replaceProposalsInActiveThread([payload.proposal]);
+                }
+            } finally {
+                setBusyProposalIds((prev) => {
+                    const next = new Set(prev);
+                    next.delete(proposal.id);
+                    return next;
+                });
+            }
+        },
+        [replaceProposalsInActiveThread],
+    );
+
+    const handleApplyAllProposals = useCallback(
+        async (turnId: string, editsById: Record<string, Record<string, unknown>>) => {
+            setBusyApplyAllTurnId(turnId);
+            try {
+                const res = await fetch(`/api/v1/assistant/turns/${turnId}/proposals/apply-all`, {
+                    method: 'POST',
+                    headers: assistantFetchHeaders(),
+                    body: JSON.stringify({ edits_by_id: editsById }),
+                });
+                const payload = (await res.json().catch(() => ({}))) as {
+                    proposals?: AssistantProposalView[];
+                    message?: string;
+                };
+                if (!res.ok) {
+                    if (payload.message) notice(payload.message);
+                    return;
+                }
+                const updated = payload.proposals ?? [];
+                replaceProposalsInActiveThread(updated);
+
+                const newlyApplied = updated.filter((p) => p.status === 'applied');
+                if (newlyApplied.length > 0) {
+                    undoToast({
+                        message: t('proposalAppliedToast'),
+                        completion: true,
+                        labels: { undo: c('undo'), failed: t('proposalUndoConflict') },
+                        undo: async () => {
+                            const reversed: AssistantProposalView[] = [];
+                            let hadError = false;
+                            for (const item of [...newlyApplied].reverse()) {
+                                const undoRes = await fetch(`/api/v1/assistant/proposals/${item.id}/undo`, {
+                                    method: 'POST',
+                                    headers: assistantFetchHeaders(),
+                                });
+                                const undoPayload = (await undoRes.json().catch(() => ({}))) as {
+                                    proposal?: AssistantProposalView;
+                                };
+                                if (undoRes.ok && undoPayload.proposal) {
+                                    reversed.push(undoPayload.proposal);
+                                } else {
+                                    hadError = true;
+                                }
+                            }
+                            if (reversed.length > 0) {
+                                replaceProposalsInActiveThread(reversed);
+                            }
+                            if (hadError) throw new Error('undo_failed');
+                        },
+                    });
+                }
+            } finally {
+                setBusyApplyAllTurnId(null);
+            }
+        },
+        [c, notice, replaceProposalsInActiveThread, t, undoToast],
+    );
+
     const handleOpenCitation = useCallback((citation: CitationRef, trigger: HTMLElement) => {
         savedScrollTopRef.current = scrollRef.current?.scrollTop ?? 0;
         panelTriggerRef.current = trigger;
@@ -1501,6 +1660,12 @@ export default function AssistantIndex({
                                     ? () => void handleForceDeleteThread(activeThread)
                                     : undefined
                             }
+                            assignees={assignees}
+                            busyProposalIds={busyProposalIds}
+                            busyApplyAllTurnId={busyApplyAllTurnId}
+                            onApplyProposal={(proposal, edits) => void handleApplyProposal(proposal, edits)}
+                            onDiscardProposal={(proposal) => void handleDiscardProposal(proposal)}
+                            onApplyAllProposals={(turnId, editsById) => void handleApplyAllProposals(turnId, editsById)}
                         />
                     </section>
 

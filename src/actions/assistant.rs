@@ -13,6 +13,7 @@ use laravel::time::Timestamp;
 use serde::Serialize;
 use serde_json::json;
 
+use crate::actions::assistant_proposals::{self, AssistantProposalView};
 use crate::actions::{ai_settings, committees, kpis, notes, objectives, people, settings, tasks};
 use crate::ai::agents::{AssistantContext, ExecutiveAssistantAgent};
 use crate::ai::budget::{self, BudgetRefusal, ReservationRequest, Settlement};
@@ -117,6 +118,8 @@ pub struct TurnView {
     pub tool_activity: Vec<ToolActivityStep>,
     pub citations: Vec<AssistantCitationRef>,
     pub visuals: Vec<VisualCard>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub proposals: Vec<AssistantProposalView>,
     pub created_at: Timestamp,
 }
 
@@ -444,11 +447,19 @@ pub async fn open_thread(user: &User, thread: &AssistantThread) -> laravel::Resu
     let titles = resolve_live_titles(viewer, &all_refs).await?;
     let context = resolve_context_from_map(thread.context_entity_type.as_deref(), thread.context_entity_id, &titles);
 
+    let turn_ids: Vec<Uuid> = turns.iter().map(|t| t.id).collect();
+    let mut proposals_by_turn = assistant_proposals::load_proposals_by_turn(user, &turn_ids).await?;
+
     let mut turn_views = Vec::with_capacity(turns.len());
     for turn in turns {
         let mut view = hydrate_turn(turn, &titles);
-        if view.role == AssistantTurnRole::Assistant && !view.citations.is_empty() {
-            view.visuals = build_visual_cards(user, &view.citations).await?;
+        if view.role == AssistantTurnRole::Assistant {
+            if !view.citations.is_empty() {
+                view.visuals = build_visual_cards(user, &view.citations).await?;
+            }
+            if let Some(proposals) = proposals_by_turn.remove(&view.id) {
+                view.proposals = proposals;
+            }
         }
         turn_views.push(view);
     }
@@ -815,6 +826,7 @@ pub async fn stream_reply(
         tool_activity: Vec::new(),
         citations: Vec::new(),
         visuals: Vec::new(),
+        proposals: Vec::new(),
         created_at: user_turn.created_at,
     };
 
@@ -838,6 +850,7 @@ pub async fn stream_reply(
             today: today_str,
             timezone: tz,
             context: live_context,
+            temporary_mode: false,
             collector: Arc::clone(&collector),
             provider: primary.target.clone(),
             model: primary.model.clone(),
@@ -983,6 +996,17 @@ pub async fn stream_reply(
 
                             let hydrated_steps = hydrate_steps(viewer, &raw_steps).await?;
                             let visuals = build_visual_cards(&user, &cleaned.citations).await?;
+                            let staged_proposals = collector
+                                .lock()
+                                .map(|guard| guard.snapshot_proposals())
+                                .unwrap_or_default();
+                            let proposals = assistant_proposals::persist_draft_proposals(
+                                &user,
+                                thread.id,
+                                saved_turn.id,
+                                staged_proposals,
+                            )
+                            .await?;
                             let turn_view = TurnView {
                                 id: saved_turn.id,
                                 role: saved_turn.role,
@@ -991,6 +1015,7 @@ pub async fn stream_reply(
                                 tool_activity: hydrated_steps,
                                 citations: cleaned.citations,
                                 visuals,
+                                proposals,
                                 created_at: saved_turn.created_at,
                             };
 
@@ -1168,6 +1193,7 @@ pub async fn stream_temporary_reply(
         tool_activity: Vec::new(),
         citations: Vec::new(),
         visuals: Vec::new(),
+        proposals: Vec::new(),
         created_at: laravel::now().into(),
     };
 
@@ -1191,6 +1217,7 @@ pub async fn stream_temporary_reply(
             today: today_str,
             timezone: tz,
             context: None,
+            temporary_mode: true,
             collector: Arc::clone(&collector),
             provider: primary.target.clone(),
             model: primary.model.clone(),
@@ -1313,6 +1340,7 @@ pub async fn stream_temporary_reply(
                                 tool_activity: hydrated_steps,
                                 citations: cleaned.citations,
                                 visuals,
+                                proposals: Vec::new(),
                                 created_at: laravel::now().into(),
                             };
 
@@ -1707,6 +1735,7 @@ fn hydrate_turn(turn: AssistantTurn, titles: &HashMap<(String, Uuid), (String, O
         tool_activity,
         citations,
         visuals: Vec::new(),
+        proposals: Vec::new(),
         created_at: turn.created_at,
     }
 }
@@ -1817,7 +1846,7 @@ async fn build_visual_cards(user: &User, citations: &[AssistantCitationRef]) -> 
 
 /// Batch-resolve live titles for `(entity_type, id)` strictly scoped to `viewer`.
 /// Any record that was deleted or is inaccessible to `viewer` is omitted (`ASST-B02`).
-async fn resolve_live_titles(
+pub(crate) async fn resolve_live_titles(
     viewer: Option<ViewerScope>,
     refs: &[AssistantCitationRef],
 ) -> laravel::Result<HashMap<(String, Uuid), (String, Option<Uuid>)>> {

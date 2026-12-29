@@ -7,10 +7,18 @@ import { Button } from '@/components/Button';
 
 import { AssistantAvatar, type AssistantAvatarStyle } from './AssistantAvatar';
 import { AssistantMarkdown } from './AssistantMarkdown';
+import { AssistantProposalCard } from './AssistantProposalCard';
 import { AssistantVisualCards } from './AssistantVisualCards';
 import { ToolActivityPill } from './ToolActivityPill';
 import { detectTextDirection } from './direction';
-import type { CitationRef, ContextPillView, ToolActivityStep, TurnView } from './types';
+import type {
+    AssistantProposalView,
+    CitationRef,
+    ContextPillView,
+    ProposalAssigneeOption,
+    ToolActivityStep,
+    TurnView,
+} from './types';
 
 type Props = {
     dir: 'rtl' | 'ltr';
@@ -41,6 +49,12 @@ type Props = {
     onTrash?: (() => void) | undefined;
     onRestore?: (() => void) | undefined;
     onForceDelete?: (() => void) | undefined;
+    assignees?: ProposalAssigneeOption[] | undefined;
+    busyProposalIds?: ReadonlySet<string> | undefined;
+    busyApplyAllTurnId?: string | null | undefined;
+    onApplyProposal?: ((proposal: AssistantProposalView, edits?: Record<string, unknown>) => void) | undefined;
+    onDiscardProposal?: ((proposal: AssistantProposalView) => void) | undefined;
+    onApplyAllProposals?: ((turnId: string, editsById: Record<string, Record<string, unknown>>) => void) | undefined;
 };
 
 const STARTER_KEYS = ['starterBriefing', 'starterKpis', 'starterOverdue'] as const;
@@ -75,6 +89,12 @@ export function AssistantThreadView({
     onTrash,
     onRestore,
     onForceDelete,
+    assignees,
+    busyProposalIds,
+    busyApplyAllTurnId,
+    onApplyProposal,
+    onDiscardProposal,
+    onApplyAllProposals,
 }: Props) {
     const t = useTranslations('assistant');
     const internalScrollRef = useRef<HTMLDivElement | null>(null);
@@ -309,6 +329,23 @@ export function AssistantThreadView({
                                                         onOpenCitation={onOpenCitation}
                                                     />
                                                 )}
+                                                {turn.proposals &&
+                                                    turn.proposals.length > 0 &&
+                                                    onApplyProposal &&
+                                                    onDiscardProposal &&
+                                                    onApplyAllProposals && (
+                                                        <AssistantProposalCard
+                                                            turnId={turn.id}
+                                                            proposals={turn.proposals}
+                                                            assignees={assignees}
+                                                            busyIds={busyProposalIds}
+                                                            busyAll={busyApplyAllTurnId === turn.id}
+                                                            onApply={onApplyProposal}
+                                                            onDiscard={onDiscardProposal}
+                                                            onApplyAll={onApplyAllProposals}
+                                                            onOpenCitation={onOpenCitation}
+                                                        />
+                                                    )}
                                                 {turn.status === 'stopped' && (
                                                     <p className="mt-2.5 text-xs text-text-muted">
                                                         {t('stoppedNotice')}

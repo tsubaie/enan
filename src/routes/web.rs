@@ -7,13 +7,13 @@ use crate::http::handlers::{
     account_sessions, account_two_factor, account_two_factor_confirmations, account_two_factor_recovery_code_reveals,
     account_two_factor_recovery_codes, admin_overview, ai_connections, ai_proposal_commits, ai_proposals,
     ai_run_reconciliations, ai_semantic_search, ai_settings, ai_status, ai_tests, assistant, assistant_messages,
-    assistant_settings, assistant_temporary_messages, assistant_thread_archives, assistant_thread_trash,
-    assistant_threads, audit_entries, backup_downloads, backups, connector_settings, exports, fonts, google_settings,
-    google_sign_ins, health, job_retries, jobs, mail_settings, mail_tests, note_settings, oauth_consents,
-    password_confirmations, recovery, settings, sign_in_methods, task_settings, two_factor_challenges, update_checks,
-    update_statuses, updates, user_password_resets, user_people, users, voice_capture_audio, voice_capture_plans,
-    voice_capture_retries, voice_captures, voice_inbox, voice_upload_chunks, voice_upload_commits, voice_upload_limits,
-    voice_uploads, workspace_setup,
+    assistant_proposals, assistant_settings, assistant_temporary_messages, assistant_thread_archives,
+    assistant_thread_trash, assistant_threads, audit_entries, backup_downloads, backups, connector_settings, exports,
+    fonts, google_settings, google_sign_ins, health, job_retries, jobs, mail_settings, mail_tests, note_settings,
+    oauth_consents, password_confirmations, recovery, settings, sign_in_methods, task_settings, two_factor_challenges,
+    update_checks, update_statuses, updates, user_password_resets, user_people, users, voice_capture_audio,
+    voice_capture_plans, voice_capture_retries, voice_captures, voice_inbox, voice_upload_chunks, voice_upload_commits,
+    voice_upload_limits, voice_uploads, workspace_setup,
 };
 use crate::http::handlers::{
     code_logins, comment_likes, comment_pins, comments, committee_decision_tasks, committee_decisions,
@@ -239,6 +239,22 @@ pub fn routes(route: &mut Router) {
                 assistant_temporary_messages::store,
             )
             .middleware(Throttle::per_minute(30).bucket("assistant-chat"));
+        route.post(
+            "/api/v1/assistant/proposals/{assistant_proposal}/apply",
+            assistant_proposals::apply,
+        );
+        route.post(
+            "/api/v1/assistant/proposals/{assistant_proposal}/discard",
+            assistant_proposals::discard,
+        );
+        route.post(
+            "/api/v1/assistant/proposals/{assistant_proposal}/undo",
+            assistant_proposals::undo,
+        );
+        route.post(
+            "/api/v1/assistant/turns/{assistant_turn}/proposals/apply-all",
+            assistant_proposals::apply_all,
+        );
 
         route.middleware(ensure_ai_enabled).group(|route| {
             route.get("/ai/status", ai_status::show);
