@@ -501,7 +501,7 @@ async fn asst_b03_chat_toggle_and_monthly_budget(app: Application) -> laravel::R
         .assert_inertia()
         .component("admin/Assistant");
 
-    set_setting(&app, &admin, "ai.assistant_avatar", json!("female")).await?;
+    set_setting(&app, &admin, "ai.assistant_avatar", json!("arch")).await?;
     set_setting(&app, &admin, "ai.assistant_name", json!("نورة")).await?;
     set_setting(
         &app,
@@ -514,7 +514,7 @@ async fn asst_b03_chat_toggle_and_monthly_budget(app: Application) -> laravel::R
         .acting_as(&member)
         .await
         .assert_inertia()
-        .equals("assistant_avatar", "female")
+        .equals("assistant_avatar", "arch")
         .equals("assistant_name", "نورة");
 
     let custom_agent = ExecutiveAssistantAgent {
@@ -546,6 +546,10 @@ async fn asst_b03_chat_toggle_and_monthly_budget(app: Application) -> laravel::R
     assert!(custom_instructions.contains("Every reply is short and to the point"));
     assert!(custom_instructions.contains("unless they ask for the full list"));
     assert!(custom_instructions.contains("citation, and answer format rule above"));
+    // ASST-B18: a summary of the day has its own shape.
+    assert!(custom_instructions.contains("A summary of their day"));
+    // ASST-B17: the wording of Arabic holds under any personality.
+    assert!(custom_instructions.contains("فصحى سعودية بسيطة"));
     // ASST-B12: only an administrator answers for everyone's work.
     let everyones = "responsible for all of it";
     assert!(!custom_instructions.contains(everyones));

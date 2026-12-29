@@ -78,7 +78,7 @@ export default function AssistantPanel({ open, onClose, ...chat }: Props) {
             className="assistant-panel"
         >
             <header className="flex shrink-0 items-center gap-2.5 border-b border-border/50 py-2 ps-4 pe-2">
-                <AssistantAvatar variant={assistant_avatar} size="sm" />
+                <AssistantAvatar variant={assistant_avatar} size="sm" alive={true} />
                 <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">{assistant_name || c('assistant')}</h2>
                 {chat.threadId && (
                     <Button

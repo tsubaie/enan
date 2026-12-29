@@ -336,7 +336,7 @@ test('ASST-B08: renders temporary chat banner and empty state with exit action',
     expect(onExitTemporary).toHaveBeenCalledTimes(1);
 });
 
-test('ASST-B01: renders Archive and Delete actions in open thread header and triggers callbacks', () => {
+test('ASST-B01: renders Archive and Delete actions in open thread header and triggers callbacks', async () => {
     const onToggleArchive = vi.fn();
     const onTrash = vi.fn();
 
@@ -366,8 +366,10 @@ test('ASST-B01: renders Archive and Delete actions in open thread header and tri
     );
 
     expect(screen.getByRole('heading', { level: 2, name: 'مراجعة الربع الرابع' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    for (const name of ['Archive', 'Delete']) {
+        fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+        fireEvent.click(await screen.findByRole('menuitem', { name }));
+    }
 
     expect(onToggleArchive).toHaveBeenCalledTimes(1);
     expect(onTrash).toHaveBeenCalledTimes(1);

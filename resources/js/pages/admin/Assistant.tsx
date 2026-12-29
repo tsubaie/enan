@@ -3,7 +3,7 @@ import { Check, ChevronDown, ChevronRight, RotateCcw } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslations } from 'use-intl';
 
-import { AssistantAvatar, type AssistantAvatarStyle } from '@/components/assistant/AssistantAvatar';
+import { ASSISTANT_FACES, AssistantAvatar } from '@/components/assistant/AssistantAvatar';
 import { Button } from '@/components/Button';
 import { Checkbox } from '@/components/Checkbox';
 import { Field } from '@/components/Field';
@@ -42,7 +42,6 @@ type Props = {
     };
 };
 
-const AVATAR_OPTIONS: AssistantAvatarStyle[] = ['neutral', 'male', 'female'];
 const MAX_NAME_CHARS = 80;
 const MAX_PERSONALITY_CHARS = 2000;
 
@@ -60,7 +59,7 @@ export default function Assistant({ settings, about_me, my_name = '', reply_cost
     const aiEnabled = settingOf(settings, 'ai.enabled').value === true;
     const chatEnabled = settingOf(settings, 'ai.assistant_chat_enabled').value === true;
     const avatarRaw = settingOf(settings, 'ai.assistant_avatar').value;
-    const selectedAvatar: AssistantAvatarStyle = avatarRaw === 'male' || avatarRaw === 'female' ? avatarRaw : 'neutral';
+    const selectedAvatar = ASSISTANT_FACES.find((face) => face === avatarRaw) ?? 'classic';
 
     const defaultPersonality = t('assistantPersonalityDefault');
     const savedName =
@@ -247,9 +246,9 @@ export default function Assistant({ settings, about_me, my_name = '', reply_cost
                         <div
                             role="radiogroup"
                             aria-label={t('assistantAvatarTitle')}
-                            className="grid gap-3 sm:grid-cols-3"
+                            className="grid grid-cols-2 gap-3 sm:grid-cols-4"
                         >
-                            {AVATAR_OPTIONS.map((variant) => {
+                            {ASSISTANT_FACES.map((variant) => {
                                 const active = selectedAvatar === variant;
                                 return (
                                     <button
@@ -274,15 +273,10 @@ export default function Assistant({ settings, about_me, my_name = '', reply_cost
                                                 <Check className="size-3" strokeWidth={2.5} />
                                             </span>
                                         )}
-                                        <AssistantAvatar variant={variant} size="lg" className="rounded-full" />
-                                        <div className="grid gap-0.5">
-                                            <span className="text-sm font-semibold text-text">
-                                                {t(`assistantAvatar_${variant}` as never)}
-                                            </span>
-                                            <span className="text-xs leading-relaxed text-text-muted">
-                                                {t(`assistantAvatar_${variant}_hint` as never)}
-                                            </span>
-                                        </div>
+                                        <AssistantAvatar variant={variant} size="lg" />
+                                        <span className="text-sm font-semibold text-text">
+                                            {t(`assistantAvatar_${variant}`)}
+                                        </span>
                                     </button>
                                 );
                             })}

@@ -1,147 +1,148 @@
-import { Bot } from 'lucide-react';
+import { useId } from 'react';
 
 import { cn } from '@/lib/cn';
 
-export type AssistantAvatarStyle = 'neutral' | 'male' | 'female';
+export const ASSISTANT_FACES = ['classic', 'visor', 'arch', 'bubble'] as const;
+export type AssistantAvatarStyle = (typeof ASSISTANT_FACES)[number];
 
-const containerSizes = {
-    sm: 'size-8',
-    md: 'size-10',
-    lg: 'size-12',
+const sizes = { sm: 'size-8', md: 'size-9', lg: 'size-12' } as const;
+
+const INK = '#141a33';
+const GLOW = '#a6e6ff';
+const heads = {
+    classic: ['#f4f6fb', '#c3d3ff'],
+    visor: ['#a9c8ff', '#5377c9'],
+    arch: ['#a9c8ff', '#5377c9'],
+    bubble: ['#a5acff', '#5cc6fb'],
 } as const;
 
-const iconSizes = {
-    sm: 'size-4',
-    md: 'size-5',
-    lg: 'size-6',
+/** On a face 120 wide: the eyes' middle, how far each is from the face's, and half their size. */
+const eyes = {
+    classic: { y: 60, apart: 16, rx: 6.9, ry: 13.8 },
+    visor: { y: 56, apart: 17, rx: 7.5, ry: 10 },
+    arch: { y: 64, apart: 15, rx: 7, ry: 9.5 },
+    bubble: { y: 48, apart: 18, rx: 7.5, ry: 9.5 },
 } as const;
 
-const radiusBySize = {
-    sm: 'rounded-full',
-    md: 'rounded-full',
-    lg: 'rounded-2xl',
-} as const;
+const mouths = { classic: null, visor: 'M51 75q9 8 18 0', arch: 'M52 84q8 6 16 0', bubble: 'M48 70q12 10 24 0' };
 
 type Props = {
     variant?: AssistantAvatarStyle | undefined;
-    size?: keyof typeof containerSizes;
+    size?: keyof typeof sizes;
+    /** Its eyes go from side to side. A bubble shows the dots of someone typing. */
+    searching?: boolean;
+    /** It blinks now and then, waiting for the reader. */
+    alive?: boolean;
     className?: string;
 };
 
 /**
- * Pure Executive Assistant avatar supporting three workspace-selectable styles:
- * `neutral` (Robot emblem), `male` (executive portrait), and `female` (executive portrait).
+ * The Assistant's face, one of the four the mobile app has, drawn from the same shapes (`AssistantFace` there).
+ * In a chat only the newest one moves, so a long chat is not full of blinking.
  */
-export function AssistantAvatar({ variant = 'neutral', size = 'sm', className }: Props) {
-    const base = cn(
-        'relative flex shrink-0 items-center justify-center overflow-hidden ring-1 ring-inset',
-        containerSizes[size],
-        radiusBySize[size],
-        className,
-    );
-
-    if (variant === 'male') {
-        return (
-            <span
-                aria-hidden={true}
-                data-avatar-variant="male"
-                className={cn(
-                    base,
-                    'bg-gradient-to-br from-sky-500/20 via-indigo-500/25 to-slate-700/30 ring-sky-400/35',
-                )}
-            >
-                <svg viewBox="0 0 40 40" className="size-full" fill="none" aria-hidden={true}>
-                    {/* Suit shoulders */}
-                    <path
-                        d="M7 40C7.8 31.8 13.1 27.5 20 27.5C26.9 27.5 32.2 31.8 33 40H7Z"
-                        fill="currentColor"
-                        className="text-slate-600 dark:text-slate-300/90"
-                    />
-                    {/* Crisp shirt V + tie accent */}
-                    <path d="M16.5 27.8L20 34.5L23.5 27.8H16.5Z" fill="#E2E8F0" fillOpacity="0.92" />
-                    <path d="M19.1 29.2L20 35.8L20.9 29.2L20 28.2L19.1 29.2Z" fill="#38BDF8" />
-                    {/* Neck */}
-                    <rect x="17.5" y="23.5" width="5" height="5" rx="2" fill="#E2B99B" />
-                    {/* Head */}
-                    <circle cx="20" cy="17.5" r="7.2" fill="#F1C9AB" />
-                    {/* Short executive hair */}
-                    <path
-                        d="M12.6 16.5C12.6 11.8 15.8 8.8 20.1 8.8C24.5 8.8 27.5 11.6 27.5 16.3C26.5 14 24.4 12.7 20.5 12.7C16.8 12.7 14.3 14.1 12.6 16.5Z"
-                        fill="#1E293B"
-                    />
-                    {/* Subtle eyes */}
-                    <circle cx="17.5" cy="17.8" r="0.9" fill="#1E293B" />
-                    <circle cx="22.5" cy="17.8" r="0.9" fill="#1E293B" />
-                    {/* Warm composed smile */}
-                    <path
-                        d="M17.8 21.1C18.5 21.8 21.5 21.8 22.2 21.1"
-                        stroke="#8C5A3C"
-                        strokeWidth="1.15"
-                        strokeLinecap="round"
-                    />
-                </svg>
-            </span>
-        );
-    }
-
-    if (variant === 'female') {
-        return (
-            <span
-                aria-hidden={true}
-                data-avatar-variant="female"
-                className={cn(
-                    base,
-                    'bg-gradient-to-br from-violet-500/20 via-indigo-500/20 to-rose-400/25 ring-violet-400/35',
-                )}
-            >
-                <svg viewBox="0 0 40 40" className="size-full" fill="none" aria-hidden={true}>
-                    {/* Back hair silhouette */}
-                    <path
-                        d="M11 18.5C11 11.8 14.7 8.4 20 8.4C25.3 8.4 29 11.8 29 18.5V27.5C29 29.5 27.4 31 25.5 31H14.5C12.6 31 11 29.5 11 27.5V18.5Z"
-                        fill="#1E1B4B"
-                    />
-                    {/* Blazer shoulders */}
-                    <path
-                        d="M7.5 40C8.4 32 13.4 27.8 20 27.8C26.6 27.8 31.6 32 32.5 40H7.5Z"
-                        fill="currentColor"
-                        className="text-indigo-500/85 dark:text-violet-300/90"
-                    />
-                    {/* Inner blouse */}
-                    <path d="M16.6 28.2L20 34.5L23.4 28.2H16.6Z" fill="#F8FAFC" fillOpacity="0.92" />
-                    {/* Neck */}
-                    <rect x="17.7" y="23.5" width="4.6" height="5" rx="2" fill="#E6BE9F" />
-                    {/* Face */}
-                    <circle cx="20" cy="17.8" r="6.8" fill="#F4CEB2" />
-                    {/* Side-swept fringe */}
-                    <path
-                        d="M13 17C13.3 12.2 16.3 9.2 20 9.2C23.9 9.2 26.8 12.2 27 17C25.3 14.6 23 13.3 19.6 13.2C16.8 13.1 14.6 14.5 13 17Z"
-                        fill="#1E1B4B"
-                    />
-                    {/* Subtle eyes */}
-                    <circle cx="17.6" cy="18.1" r="0.9" fill="#1E1B4B" />
-                    <circle cx="22.4" cy="18.1" r="0.9" fill="#1E1B4B" />
-                    {/* Warm composed smile */}
-                    <path
-                        d="M17.8 21.3C18.6 22 21.4 22 22.2 21.3"
-                        stroke="#9A5B47"
-                        strokeWidth="1.15"
-                        strokeLinecap="round"
-                    />
-                </svg>
-            </span>
-        );
-    }
+export function AssistantAvatar({
+    variant = 'classic',
+    size = 'sm',
+    searching = false,
+    alive = size !== 'sm',
+    className,
+}: Props) {
+    const head = `face${useId().replace(/\W/g, '')}`;
+    const { y, apart, rx, ry } = eyes[variant];
+    const typing = variant === 'bubble' && searching;
+    const glows = variant === 'visor' || variant === 'arch';
+    const paint = glows ? GLOW : INK;
+    const mouth = mouths[variant];
 
     return (
-        <span
+        <svg
+            viewBox="0 0 120 120"
             aria-hidden={true}
-            data-avatar-variant="neutral"
-            className={cn(
-                base,
-                'bg-gradient-to-br from-indigo-500/25 via-sky-500/20 to-cyan-400/25 ring-indigo-400/35',
-            )}
+            data-avatar-variant={variant}
+            className={cn('assistant-face shrink-0', searching && 'face-searching', sizes[size], className)}
         >
-            <Bot className={cn(iconSizes[size], 'text-sky-300')} strokeWidth={1.8} aria-hidden={true} />
-        </span>
+            <defs>
+                <linearGradient id={head} x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0" stopColor={heads[variant][0]} />
+                    <stop offset="1" stopColor={heads[variant][1]} />
+                </linearGradient>
+            </defs>
+            {variant === 'classic' && (
+                <circle
+                    cx={60}
+                    cy={60}
+                    r={59}
+                    fill={`url(#${head})`}
+                    stroke={INK}
+                    strokeOpacity={0.12}
+                    strokeWidth={2}
+                />
+            )}
+            {variant === 'visor' && (
+                <>
+                    <rect x={2} y={46} width={18} height={34} rx={9} fill={heads.visor[1]} />
+                    <rect x={100} y={46} width={18} height={34} rx={9} fill={heads.visor[1]} />
+                    <rect x={9} y={14} width={102} height={94} rx={42} fill={`url(#${head})`} />
+                    <rect x={20} y={31} width={80} height={60} rx={27} fill={INK} />
+                </>
+            )}
+            {variant === 'arch' && (
+                <>
+                    <path
+                        d="M60 6C76 22 106 32 106 64V98a14 14 0 0 1-14 14H28a14 14 0 0 1-14-14V64C14 32 44 22 60 6Z"
+                        fill={`url(#${head})`}
+                    />
+                    <path
+                        d="M60 19.7C72.6 32.4 96.3 40.3 96.3 65.6V92.4a11 11 0 0 1-11 11H34.7a11 11 0 0 1-11-11V65.6C23.7 40.3 47.4 32.4 60 19.7Z"
+                        fill={INK}
+                    />
+                </>
+            )}
+            {variant === 'bubble' && (
+                <path
+                    d="M60 8c31 0 52 19 52 46s-21 46-52 46c-6 0-12-1-17-2-7 7-16 12-27 13 5-6 8-13 8-21C14 81 8 69 8 54 8 27 29 8 60 8Z"
+                    fill={`url(#${head})`}
+                />
+            )}
+            {mouth && !typing && (
+                <path
+                    d={mouth}
+                    fill="none"
+                    stroke={variant === 'bubble' ? INK : GLOW}
+                    strokeWidth={5}
+                    strokeLinecap="round"
+                />
+            )}
+            {typing ? (
+                [36, 60, 84].map((x) => <circle key={x} className="face-dot" cx={x} cy={54.5} r={7.5} fill={INK} />)
+            ) : (
+                <g className={searching ? 'face-look' : undefined}>
+                    {[60 - apart, 60 + apart].map((x) => (
+                        <g key={x}>
+                            {glows && (
+                                <rect
+                                    x={x - rx - 4}
+                                    y={y - ry - 4}
+                                    width={(rx + 4) * 2}
+                                    height={(ry + 4) * 2}
+                                    rx={rx + 4}
+                                    fill={GLOW}
+                                    opacity={0.22}
+                                />
+                            )}
+                            <rect
+                                className={alive || searching ? 'face-eye' : undefined}
+                                x={x - rx}
+                                y={y - ry}
+                                width={rx * 2}
+                                height={ry * 2}
+                                rx={rx}
+                                fill={paint}
+                            />
+                        </g>
+                    ))}
+                </g>
+            )}
+        </svg>
     );
 }

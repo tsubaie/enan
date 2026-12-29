@@ -88,7 +88,8 @@ pub const ACCENTS: &[&str] = &["blue", "teal", "green", "gold", "rose", "violet"
 /// ADMIN-B80: percent of the designed strength; 0 is no glow.
 const MAX_GLOW: u64 = 150;
 pub const SIGN_IN_METHODS: &[&str] = &["password", "code", "google", "passkey"];
-pub const ASSISTANT_AVATARS: &[&str] = &["neutral", "male", "female"];
+/// ASST-B03: the faces the mobile app has too, by the same names.
+pub const ASSISTANT_AVATARS: &[&str] = &["classic", "visor", "arch", "bubble"];
 /// NOTIF-B30: with nothing saved, these kinds are also emailed; every kind shows in the app.
 const EMAILED_BY_DEFAULT: [NotificationKind; 3] = [
     NotificationKind::TaskAssigned,
@@ -109,7 +110,7 @@ pub fn default_of(key: &str) -> Option<Value> {
         "workspace.palette" => json!("graphite"),
         "workspace.glow" => json!(100_u64),
         "workspace.accent" => json!("blue"),
-        "ai.assistant_avatar" => json!("neutral"),
+        "ai.assistant_avatar" => json!("classic"),
         "retention.trash_days" => json!(30),
         "retention.backup_count" => json!(14),
         // MCP-B22: until an administrator saves one, the server's own variables say.

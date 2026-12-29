@@ -25,7 +25,7 @@ vi.mock('@inertiajs/react', () => ({
             return () => {};
         },
     },
-    usePage: () => ({ url: '/assistant', props: { dir: 'ltr', assistant_avatar: 'neutral', assistant_name: null } }),
+    usePage: () => ({ url: '/assistant', props: { dir: 'ltr', assistant_avatar: 'classic', assistant_name: null } }),
 }));
 vi.mock('@/layouts/AppShell', () => ({
     AppShell: ({ children }: { children: ReactNode }) => <div>{children}</div>,
@@ -249,7 +249,8 @@ test('ASST-B09: a chat that could not be moved to the trash stays, and the reade
     request.mockRejectedValue(new TypeError('Failed to fetch'));
     render(page(thread('a', [turn('r1', 'assistant', 'Very well.')])));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
 
     await waitFor(() => expect(notices()).toHaveLength(1));
     expect(screen.getByText('Very well.')).toBeTruthy();
@@ -265,7 +266,8 @@ test.each(['Archive', 'Delete'])('ASST-B01: Undo after %s brings the chat back w
         [...document.querySelectorAll('a[href^="/assistant/"]')].map((link) => link.getAttribute('href'));
     expect(listed()).toEqual(['/assistant/b', '/assistant/a']);
 
-    fireEvent.click(screen.getByRole('button', { name: action }));
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: action }));
     fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
 
     await waitFor(() => expect(listed()).toEqual(['/assistant/b', '/assistant/a']));

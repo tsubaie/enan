@@ -46,6 +46,7 @@ import type { AiBudget, SharedProps } from '@/types/shared';
 
 import { AssistantButton } from './AssistantButton';
 import { PageSkeleton, useArriving } from './PageSkeleton';
+import { QuickChatProvider } from './quick-chat';
 import { SearchPaletteProvider, useGlobalSearch } from './search-palette';
 import { VoiceCaptureProvider, useVoiceCapture } from './voice-capture';
 
@@ -157,26 +158,28 @@ export function AppShell({ children }: { children: ReactNode }) {
                     <div className="app-shell flex h-dvh flex-col overflow-hidden lg:flex-row">
                         <DesktopNavigation />
                         <Toasts>
-                            <div className="app-canvas flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-                                <Header title={setTitle} />
-                                <main
-                                    id="content"
-                                    onScroll={(event) =>
-                                        event.currentTarget.toggleAttribute(
-                                            'data-scrolled',
-                                            event.currentTarget.scrollTop > 8,
-                                        )
-                                    }
-                                    className="min-h-0 min-w-0 flex-1 overflow-y-auto pb-[var(--mobile-nav-clear)] lg:pb-0"
-                                >
-                                    <PollSlot value={pagePoll}>
-                                        <TitleSlot value={title}>
-                                            <Arriving>{children}</Arriving>
-                                        </TitleSlot>
-                                    </PollSlot>
-                                </main>
-                                <AssistantButton />
-                            </div>
+                            <QuickChatProvider>
+                                <div className="app-canvas flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+                                    <Header title={setTitle} />
+                                    <main
+                                        id="content"
+                                        onScroll={(event) =>
+                                            event.currentTarget.toggleAttribute(
+                                                'data-scrolled',
+                                                event.currentTarget.scrollTop > 8,
+                                            )
+                                        }
+                                        className="min-h-0 min-w-0 flex-1 overflow-y-auto pb-[var(--mobile-nav-clear)] lg:pb-0"
+                                    >
+                                        <PollSlot value={pagePoll}>
+                                            <TitleSlot value={title}>
+                                                <Arriving>{children}</Arriving>
+                                            </TitleSlot>
+                                        </PollSlot>
+                                    </main>
+                                    <AssistantButton />
+                                </div>
+                            </QuickChatProvider>
                         </Toasts>
                         <MobileNav />
                     </div>

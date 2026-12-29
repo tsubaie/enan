@@ -23,6 +23,7 @@ import { useWrite } from '@/pages/admin/write';
 import type { SharedProps } from '@/types/shared';
 
 import { cornerByKey, nearestCorner, readCorner, rememberCorner, type Corner } from './corner';
+import { dialogOpen, isChatShortcut, onFullPage, useQuickChat } from './quick-chat';
 
 const AssistantPanel = lazy(() => import('./AssistantPanel'));
 
@@ -53,20 +54,33 @@ function openRecord(url: string, detail: unknown): ContextPillView | null {
 /** ASST-B16: the Assistant from any page: a button that rests in a corner, and the chat it opens there. */
 export function AssistantButton() {
     const { url, props } = usePage<SharedProps & { detail?: unknown }>();
-    const [threadId, setThreadId] = useState<string | null>(null);
-    const path = url.split('?')[0] ?? '/';
+    const chat = useQuickChat();
 
     // The full page is the same chat with more room, so it takes the panel's place.
-    if (!props.user || !props.assistant_chat_enabled || path === '/assistant' || path.startsWith('/assistant/')) {
+    if (!props.user || !props.assistant_chat_enabled || !chat || onFullPage(url)) {
         return null;
     }
 
-    return <QuickChat about={openRecord(url, props.detail)} threadId={threadId} onThread={setThreadId} />;
+    return (
+        <QuickChat
+            about={openRecord(url, props.detail)}
+            threadId={chat.threadId}
+            onThread={chat.setThreadId}
+            opening={chat.opening}
+            onOpened={chat.opened}
+        />
+    );
 }
 
-type Props = { about: ContextPillView | null; threadId: string | null; onThread: (id: string | null) => void };
+type Props = {
+    about: ContextPillView | null;
+    threadId: string | null;
+    onThread: (id: string | null) => void;
+    opening: boolean;
+    onOpened: () => void;
+};
 
-function QuickChat({ about, threadId, onThread }: Props) {
+function QuickChat({ about, threadId, onThread, opening, onOpened }: Props) {
     const t = useTranslations('common');
     const { dir, assistant_avatar, assistant_button } = usePage<SharedProps>().props;
     const rtl = dir === 'rtl';
@@ -74,15 +88,19 @@ function QuickChat({ about, threadId, onThread }: Props) {
     const notice = useNotice();
     const { send } = useWrite();
     const [corner, setCorner] = useState(readCorner);
-    const [open, setOpen] = useState(false);
+    const [open, setOpen] = useState(opening);
     // The panel stays once opened, so closing it keeps the draft and the answer being written.
-    const [used, setUsed] = useState(false);
+    const [used, setUsed] = useState(opening);
     const [menu, setMenu] = useState(false);
     // Let go of near its own corner it still has to glide back, so every drop draws again.
     const [, setDrops] = useState(0);
     const button = useRef<HTMLButtonElement | null>(null);
     const droppedAt = useRef<DOMRect | null>(null);
     const pressed = useRef(false);
+
+    useEffect(() => {
+        if (opening) onOpened();
+    }, [opening, onOpened]);
 
     const show = () => {
         setUsed(true);
@@ -111,15 +129,13 @@ function QuickChat({ about, threadId, onThread }: Props) {
         );
     });
 
-    // ⌘J / Ctrl+J, by the key's place too, so it works on an Arabic keyboard.
     useEffect(() => {
         const onKeyDown = (event: KeyboardEvent) => {
-            if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
-            if (event.code !== 'KeyJ' && event.key.toLowerCase() !== 'j') return;
+            if (!isChatShortcut(event)) return;
             event.preventDefault();
             if (event.repeat) return;
             if (open) close();
-            else if (!document.querySelector('[role=dialog], [role=alertdialog]')) show();
+            else if (!dialogOpen()) show();
         };
         window.addEventListener('keydown', onKeyDown);
 
@@ -231,7 +247,7 @@ function QuickChat({ about, threadId, onThread }: Props) {
                         }}
                         className="assistant-button"
                     >
-                        <AssistantAvatar variant={assistant_avatar} size="lg" className="rounded-full" />
+                        <AssistantAvatar variant={assistant_avatar} size="md" />
                     </button>
                     <Menu open={menu} onOpenChange={setMenu}>
                         <MenuContent

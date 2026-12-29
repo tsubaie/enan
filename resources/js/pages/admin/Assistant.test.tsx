@@ -39,8 +39,8 @@ const baseSettings = (overrides: Record<string, unknown> = {}): Setting[] => [
     { key: 'ai.assistant_chat_monthly_budget_micros', value: null, default: null },
     {
         key: 'ai.assistant_avatar',
-        value: overrides['ai.assistant_avatar'] ?? 'neutral',
-        default: 'neutral',
+        value: overrides['ai.assistant_avatar'] ?? 'classic',
+        default: 'classic',
     },
     {
         key: 'ai.assistant_name',
@@ -64,23 +64,23 @@ const usage = {
     },
 };
 
-test('ASST-B03: admin Assistant page toggles chat, sets its monthly cap, resets default personality, and saves robot, male, and female avatars', () => {
+test('ASST-B03: admin Assistant page toggles chat, sets its monthly cap, resets default personality, and saves a face', () => {
     renderWithMessages(<Assistant settings={baseSettings()} ai={{ usage }} />);
 
-    expect(screen.getByRole('radio', { name: /Robot/i }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('radio', { name: 'Default' }).getAttribute('aria-checked')).toBe('true');
 
-    fireEvent.click(screen.getByRole('radio', { name: /^Male/i }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Robot' }));
     expect(writeSpy).toHaveBeenCalledWith({
         url: '/admin/settings',
         method: 'patch',
-        data: { key: 'ai.assistant_avatar', value: 'male' },
+        data: { key: 'ai.assistant_avatar', value: 'visor' },
     });
 
-    fireEvent.click(screen.getByRole('radio', { name: /Female/i }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Bubble' }));
     expect(writeSpy).toHaveBeenCalledWith({
         url: '/admin/settings',
         method: 'patch',
-        data: { key: 'ai.assistant_avatar', value: 'female' },
+        data: { key: 'ai.assistant_avatar', value: 'bubble' },
     });
 
     fireEvent.click(screen.getByRole('checkbox', { name: /Assistant — Text Chat/i }));
@@ -149,4 +149,9 @@ test('ASST-B03: beside the monthly limit stands what one reply sets aside, round
 
     fireEvent.click(screen.getByRole('button', { name: /Set monthly limit/i }));
     expect(screen.getByText(/can set aside up to \$1\.17 /)).toBeTruthy();
+});
+
+test('ASST-B03: a face saved before the present ones reads as the default', () => {
+    renderWithMessages(<Assistant settings={baseSettings({ 'ai.assistant_avatar': 'female' })} ai={{ usage }} />);
+    expect(screen.getByRole('radio', { name: 'Default' }).getAttribute('aria-checked')).toBe('true');
 });

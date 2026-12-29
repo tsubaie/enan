@@ -42,6 +42,7 @@ import { useChat } from '@/components/assistant/use-chat';
 import { useBreakpoint } from '@/entity/adapter/useBreakpoint';
 import { still } from '@/entity/core/use-slide';
 import { AppShell, ShellTitle } from '@/layouts/AppShell';
+import { PopOutChat } from '@/layouts/quick-chat';
 import { cn } from '@/lib/cn';
 import { useCount } from '@/lib/format';
 import type { SharedProps } from '@/types/shared';
@@ -1013,6 +1014,11 @@ export default function AssistantIndex({
         </div>
     );
 
+    // A temporary chat lives on this page only, so it cannot be taken along.
+    const popOut = !temporaryMode && (
+        <PopOutChat threadId={activeThread?.deleted_at ? null : (activeThread?.id ?? null)} />
+    );
+
     return (
         <>
             <Head title={displayName} />
@@ -1091,6 +1097,7 @@ export default function AssistantIndex({
                             composerRef={composerRef}
                             temporary={temporaryMode}
                             onExitTemporary={handleExitTemporaryChat}
+                            headerAction={popOut}
                             threadTitle={!temporaryMode ? activeThread?.title : null}
                             isArchived={Boolean(!temporaryMode && activeThread?.archived_at)}
                             isTrashed={Boolean(!temporaryMode && activeThread?.deleted_at)}

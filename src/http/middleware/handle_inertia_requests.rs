@@ -113,7 +113,7 @@ impl inertia::Middleware for HandleInertiaRequests {
             assistant_chat_enabled => assistant_chat_enabled,
             // ASST-B16: each member may put the floating button away.
             assistant_button => setting(ASSISTANT_BUTTON, "shown") == "shown",
-            assistant_avatar => setting(AI_ASSISTANT_AVATAR, "neutral"),
+            assistant_avatar => setting(AI_ASSISTANT_AVATAR, "classic"),
             assistant_name => context::get_hidden::<String>(AI_ASSISTANT_NAME)
                 .map(|value| value.trim().to_owned())
                 .filter(|value| !value.is_empty()),

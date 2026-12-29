@@ -11,7 +11,7 @@ export type AiBudget = {
     limit_reached: boolean;
 };
 
-export type AssistantAvatarVariant = 'neutral' | 'male' | 'female';
+export type AssistantAvatarVariant = 'classic' | 'visor' | 'arch' | 'bubble';
 
 /** The props HandleInertiaRequests::share sends with every page. */
 export type SharedProps = {

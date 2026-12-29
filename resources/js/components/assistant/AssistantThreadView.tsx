@@ -1,9 +1,10 @@
-import { Archive, ArchiveRestore, ArrowUp, EyeOff, RotateCcw, Square, Trash2, X } from 'lucide-react';
-import { useEffect, useRef, type FormEvent, type KeyboardEvent } from 'react';
+import { Archive, ArchiveRestore, ArrowUp, Ellipsis, EyeOff, RotateCcw, Square, Trash2, X } from 'lucide-react';
+import { useEffect, useRef, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { Avatar } from '@/components/Avatar';
 import { Button } from '@/components/Button';
+import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/Menu';
 import type { Assignee } from '@/pages/tasks/types';
 
 import { AssistantAvatar, type AssistantAvatarStyle } from './AssistantAvatar';
@@ -41,6 +42,8 @@ type Props = {
     threadTitle?: string | null | undefined;
     isArchived?: boolean | undefined;
     isTrashed?: boolean | undefined;
+    /** Stands before the thread's own actions, and in a new conversation too. */
+    headerAction?: ReactNode;
     onToggleArchive?: (() => void) | undefined;
     onTrash?: (() => void) | undefined;
     onRestore?: (() => void) | undefined;
@@ -60,7 +63,7 @@ const STARTER_KEYS = ['starterBriefing', 'starterKpis', 'starterOverdue'] as con
 export function AssistantThreadView({
     dir,
     userName,
-    assistantAvatar = 'neutral',
+    assistantAvatar = 'classic',
     assistantName,
     turns,
     context,
@@ -83,6 +86,7 @@ export function AssistantThreadView({
     threadTitle,
     isArchived = false,
     isTrashed = false,
+    headerAction,
     onToggleArchive,
     onTrash,
     onRestore,
@@ -96,6 +100,7 @@ export function AssistantThreadView({
     onApplyAllProposals,
 }: Props) {
     const t = useTranslations('assistant');
+    const c = useTranslations('common');
     const internalScrollRef = useRef<HTMLDivElement | null>(null);
     const listRef = scrollContainerRef ?? internalScrollRef;
     const placed = useRef<number | null>(null);
@@ -141,10 +146,12 @@ export function AssistantThreadView({
 
     return (
         <div className="@container flex min-h-0 flex-1 flex-col overflow-hidden">
-            {hasThreadActions && (
+            {(hasThreadActions || headerAction) && (
                 <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border/40 px-5 py-2.5 @xl:px-8">
                     <div className="flex min-w-0 items-center gap-2">
-                        <h2 className="truncate text-sm font-medium text-text">{threadTitle || t('untitledThread')}</h2>
+                        <h2 className="truncate text-sm font-medium text-text">
+                            {hasThreadActions ? threadTitle || t('untitledThread') : t('newConversation')}
+                        </h2>
                         {isArchived && !isTrashed && (
                             <span className="shrink-0 rounded-full bg-text/[0.06] px-2 py-0.5 text-[11px] font-medium text-text-muted">
                                 {t('archivedBadge')}
@@ -157,6 +164,7 @@ export function AssistantThreadView({
                         )}
                     </div>
                     <div className="flex shrink-0 items-center gap-1">
+                        {headerAction}
                         {isTrashed ? (
                             <>
                                 {onRestore && (
@@ -185,40 +193,40 @@ export function AssistantThreadView({
                                 )}
                             </>
                         ) : (
-                            <>
-                                {onToggleArchive && (
-                                    <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="sm"
-                                        aria-label={isArchived ? t('unarchive') : t('archive')}
-                                        onClick={onToggleArchive}
-                                        className="h-8 gap-1.5 px-2.5 text-xs text-text-muted hover:text-text"
+                            (onToggleArchive || onTrash) && (
+                                <Menu>
+                                    <MenuTrigger
+                                        render={
+                                            <Button
+                                                variant="ghost"
+                                                size="icon-sm"
+                                                className="rounded-full pointer-coarse:size-11"
+                                                aria-label={c('moreActions')}
+                                            />
+                                        }
                                     >
-                                        {isArchived ? (
-                                            <ArchiveRestore className="size-3.5" aria-hidden={true} />
-                                        ) : (
-                                            <Archive className="size-3.5" aria-hidden={true} />
+                                        <Ellipsis className="size-4" />
+                                    </MenuTrigger>
+                                    <MenuContent>
+                                        {onToggleArchive && (
+                                            <MenuItem onClick={onToggleArchive}>
+                                                {isArchived ? (
+                                                    <ArchiveRestore aria-hidden={true} />
+                                                ) : (
+                                                    <Archive aria-hidden={true} />
+                                                )}
+                                                {isArchived ? t('unarchive') : t('archive')}
+                                            </MenuItem>
                                         )}
-                                        <span className="hidden sm:inline">
-                                            {isArchived ? t('unarchive') : t('archive')}
-                                        </span>
-                                    </Button>
-                                )}
-                                {onTrash && (
-                                    <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="sm"
-                                        aria-label={t('deleteConversation')}
-                                        onClick={onTrash}
-                                        className="h-8 gap-1.5 px-2.5 text-xs text-text-muted hover:bg-danger/10 hover:text-danger"
-                                    >
-                                        <Trash2 className="size-3.5" aria-hidden={true} />
-                                        <span className="hidden sm:inline">{t('deleteConversation')}</span>
-                                    </Button>
-                                )}
-                            </>
+                                        {onTrash && (
+                                            <MenuItem tone="danger" onClick={onTrash}>
+                                                <Trash2 aria-hidden={true} />
+                                                {t('deleteConversation')}
+                                            </MenuItem>
+                                        )}
+                                    </MenuContent>
+                                </Menu>
+                            )
                         )}
                     </div>
                 </header>
@@ -275,7 +283,7 @@ export function AssistantThreadView({
                                 <EyeOff className="size-6" strokeWidth={1.75} aria-hidden={true} />
                             </div>
                         ) : (
-                            <AssistantAvatar variant={assistantAvatar} size="lg" className="mb-4 rounded-full" />
+                            <AssistantAvatar variant={assistantAvatar} size="lg" className="mb-4 size-16" />
                         )}
                         <h2 className="text-lg font-semibold tracking-tight text-text">
                             {temporary ? t('temporaryWelcomeTitle') : assistantName || t('emptyWelcomeTitle')}
@@ -328,7 +336,11 @@ export function AssistantThreadView({
                                     ) : (
                                         <>
                                             <div className="flex h-8 shrink-0 items-center">
-                                                <AssistantAvatar variant={assistantAvatar} size="sm" />
+                                                <AssistantAvatar
+                                                    variant={assistantAvatar}
+                                                    size="sm"
+                                                    alive={turn.id === lastTurn && !streaming}
+                                                />
                                             </div>
                                             <div className="min-w-0 flex-1 pt-0.5 text-[15px] leading-[1.75] text-text/95">
                                                 <AssistantMarkdown
@@ -384,7 +396,12 @@ export function AssistantThreadView({
                         {streaming && (
                             <div data-role="assistant" className="flex items-start justify-start gap-3.5">
                                 <div className="flex h-8 shrink-0 items-center">
-                                    <AssistantAvatar variant={assistantAvatar} size="sm" />
+                                    <AssistantAvatar
+                                        variant={assistantAvatar}
+                                        size="sm"
+                                        alive={true}
+                                        searching={!streamingText}
+                                    />
                                 </div>
                                 <div className="min-w-0 flex-1 pt-0.5 text-[15px] leading-[1.75] text-text/95">
                                     <ToolActivityPill

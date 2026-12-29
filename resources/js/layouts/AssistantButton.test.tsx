@@ -1,12 +1,13 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ComponentPropsWithRef } from 'react';
 import { IntlProvider } from 'use-intl';
-import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test';
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vite-plus/test';
 
 import { ToastHost } from '@/components/Toast';
 
 import en from '../../lang/en.json';
 import { AssistantButton } from './AssistantButton';
+import { QuickChatProvider, PopOutChat } from './quick-chat';
 
 const page = vi.hoisted(() => ({
     url: '/',
@@ -36,6 +37,8 @@ const request = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
 const answer = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status }));
 const summary = { id: 'chat-1', title: 'Budget', context: null, archived_at: null, deleted_at: null };
 
+// The panel is loaded when it is first opened, which on a busy machine outlasts a test's patience.
+beforeAll(() => import('./AssistantPanel'));
 beforeEach(() => {
     page.url = '/';
     page.desktop = true;
@@ -60,7 +63,10 @@ const App = () => (
     <IntlProvider locale="en" messages={en} timeZone="UTC">
         <ToastHost label="Notices" closeLabel="Close">
             <div className="app-canvas">
-                <AssistantButton />
+                <QuickChatProvider>
+                    {page.url.startsWith('/assistant') && <PopOutChat threadId="chat-1" />}
+                    <AssistantButton />
+                </QuickChatProvider>
             </div>
         </ToastHost>
     </IntlProvider>
@@ -70,7 +76,7 @@ const button = () => screen.getByRole('button', { name: 'Open the Assistant' });
 test('ASST-B16: it is not shown on the full page, with chat off, or once put away', () => {
     page.url = '/assistant/chat-1';
     const view = render(<App />);
-    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open the Assistant' })).toBeNull();
 
     page.url = '/';
     page.props = { assistant_chat_enabled: false };
@@ -148,5 +154,21 @@ test('ASST-B16: press and hold offers to hide it', async () => {
     expect(page.visit).toHaveBeenCalledWith(
         '/account/preferences',
         expect.objectContaining({ data: { key: 'user.assistant_button', value: 'hidden' } }),
+    );
+});
+
+test('ASST-B16: the full page goes back to where the reader was, with the same chat open over it', async () => {
+    page.url = '/tasks?view=today';
+    const view = render(<App />);
+    page.url = '/assistant/chat-1';
+    view.rerender(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Minimize' }));
+    expect(page.visit).toHaveBeenCalledWith('/tasks?view=today');
+
+    page.url = '/tasks?view=today';
+    view.rerender(<App />);
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+    await waitFor(() =>
+        expect(request.mock.calls.some(([url]) => url === '/api/v1/assistant/threads/chat-1')).toBe(true),
     );
 });

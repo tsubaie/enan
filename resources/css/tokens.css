@@ -2639,12 +2639,75 @@ html .home-day.home-day[aria-current='date'] .home-bar {
         inset-inline-end: calc(clamp(480px, 46vw, 880px) + 1rem);
     }
 }
+/* The Assistant's face: it blinks now and then, and while it thinks its eyes go from side to side and it
+   breathes, as in the mobile app. */
+.assistant-face :is(.face-eye, .face-dot) {
+    transform-box: fill-box;
+    transform-origin: center;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .face-searching {
+        animation: face-breathe 800ms ease-in-out infinite alternate;
+    }
+    .face-eye {
+        animation: face-blink 4.6s infinite;
+    }
+    .face-look {
+        animation: face-look 900ms ease-in-out infinite alternate;
+    }
+    .face-dot {
+        animation: face-type 1.2s infinite;
+    }
+    .face-dot:nth-of-type(2) {
+        animation-delay: 150ms;
+    }
+    .face-dot:nth-of-type(3) {
+        animation-delay: 300ms;
+    }
+}
+@keyframes face-breathe {
+    to {
+        opacity: 0.4;
+    }
+}
+@keyframes face-blink {
+    0%,
+    94%,
+    100% {
+        transform: scaleY(1);
+    }
+    97% {
+        transform: scaleY(0.1);
+    }
+}
+@keyframes face-look {
+    from {
+        transform: translateX(-7px);
+    }
+    to {
+        transform: translateX(7px);
+    }
+}
+@keyframes face-type {
+    0%,
+    60%,
+    100% {
+        transform: translateY(0);
+    }
+    30% {
+        transform: translateY(-9px);
+    }
+}
 /* ASST-B16: the Assistant's button rests in a corner of the page's column, so it is clear of the side menu
    and the header by itself. The chat opens in the same corner; on a phone it takes most of the screen. */
 .assistant-button {
     position: absolute;
     z-index: 31;
     display: grid;
+    width: 3rem;
+    height: 3rem;
+    place-items: center;
+    border: 1px solid var(--color-border);
     border-radius: 999px;
     background: var(--elevated);
     box-shadow: 0 10px 28px -8px rgb(0 0 0 / 0.45);
@@ -2727,9 +2790,28 @@ html .home-day.home-day[aria-current='date'] .home-bar {
     animation: none;
 }
 @media (min-width: 1024px) {
-    /* Beside an open record, by the record's own measure (EP-B07). */
-    .app-canvas:has(.entity-page-open) :is(.assistant-button, .assistant-panel) {
-        --corner-end: min(clamp(480px, 46vw, 880px) + 1.75rem, 100% - 26rem);
+    /* Over an open record the button keeps its corner, just inside the record's edge. The chat opens beside
+       the record, by the record's own measure (EP-B07), so both can be read. */
+    .app-canvas:has(.entity-page-open) {
+        .assistant-panel {
+            --corner-end: min(clamp(480px, 46vw, 880px) + 1.75rem, 100% - 26rem);
+        }
+        .assistant-button[data-corner$='end'] {
+            --corner-end: 1.75rem;
+        }
+        .assistant-button[data-corner='bottom-end'] {
+            bottom: 1.75rem;
+        }
+        /* A record with buttons fixed at its foot keeps them in reach. */
+        &:has(.panel-scroll + div) .assistant-button[data-corner='bottom-end'] {
+            bottom: 6rem;
+        }
+        /* The record's last row can be scrolled clear of it. */
+        &:has(.assistant-button[data-corner='bottom-end']) .panel-scroll::after {
+            content: '';
+            flex-shrink: 0;
+            height: 4.5rem;
+        }
     }
 }
 @media (max-width: 1023.98px) {
