@@ -50,7 +50,7 @@ import { VoiceCaptureProvider, useVoiceCapture } from './voice-capture';
 
 type Destination = {
     href: string;
-    key: 'home' | 'tasks' | 'people' | 'notes' | 'committees' | 'kpis' | 'kpisShort' | 'voiceInbox';
+    key: 'home' | 'tasks' | 'people' | 'notes' | 'committees' | 'kpis' | 'kpisShort' | 'voiceInbox' | 'assistant';
     icon: LucideIcon;
 };
 
@@ -67,11 +67,12 @@ const secondary: Destination[] = [
 ];
 
 const recordings: Destination = { href: '/voice', key: 'voiceInbox', icon: Mic };
+const assistantNav: Destination = { href: '/assistant', key: 'assistant', icon: Sparkles };
 const [home, tasks, notes, kpis] = primary as [Destination, Destination, Destination, Destination];
 
 // HOME-B15: the wide sidebar's two short groups: the reader's own day, then what the office keeps.
 const groups = [
-    { label: 'navDay', items: [home, tasks, notes, recordings] },
+    { label: 'navDay', items: [home, tasks, notes, recordings, assistantNav] },
     { label: 'navOffice', items: [kpis, ...secondary] },
 ] as const;
 
@@ -320,7 +321,11 @@ function DesktopNavigation() {
                             </p>
                         )}
                         {items
-                            .filter(({ key }) => key !== 'voiceInbox' || props.ai_enabled)
+                            .filter(
+                                ({ key }) =>
+                                    (key !== 'voiceInbox' || props.ai_enabled) &&
+                                    (key !== 'assistant' || props.assistant_chat_enabled),
+                            )
                             .map((item) => (
                                 <SidebarLink
                                     key={item.href}
@@ -467,6 +472,7 @@ function MobileNav() {
     const path = url.split('?')[0] ?? '/';
     const inOverflow =
         secondary.some(({ href }) => isPathActive(path, href)) ||
+        (props.assistant_chat_enabled === true && isPathActive(path, '/assistant')) ||
         (props.ai_enabled === true && isPathActive(path, '/voice')) ||
         isPathActive(path, '/notifications') ||
         isPathActive(path, '/admin') ||
@@ -521,6 +527,21 @@ function MobileNav() {
                     <DialogTitle>{t('moreNav')}</DialogTitle>
                     <DialogDescription>{t('moreNavDescription')}</DialogDescription>
                     <nav className="grid gap-1">
+                        {props.assistant_chat_enabled && (
+                            <Link
+                                href="/assistant"
+                                aria-current={isPathActive(path, '/assistant') ? 'page' : undefined}
+                                className={sheetLinkClass}
+                                onClick={() => setMoreOpen(false)}
+                            >
+                                <Sparkles
+                                    className="size-[19px] shrink-0 group-aria-[current=page]/nav:text-accent"
+                                    strokeWidth={1.75}
+                                    aria-hidden={true}
+                                />
+                                <span className="min-w-0 flex-1 truncate">{t('assistant')}</span>
+                            </Link>
+                        )}
                         {secondary.map(({ href, key, icon: Icon }) => (
                             <Link
                                 key={href}

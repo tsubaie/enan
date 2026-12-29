@@ -1,0 +1,279 @@
+import { ArrowUp, RotateCcw, Square, X } from 'lucide-react';
+import { useEffect, useRef, type FormEvent, type KeyboardEvent } from 'react';
+import { useTranslations } from 'use-intl';
+
+import { Avatar } from '@/components/Avatar';
+import { Button } from '@/components/Button';
+
+import { AssistantAvatar, type AssistantAvatarStyle } from './AssistantAvatar';
+import { AssistantMarkdown } from './AssistantMarkdown';
+import { AssistantVisualCards } from './AssistantVisualCards';
+import { ToolActivityPill } from './ToolActivityPill';
+import { detectTextDirection } from './direction';
+import type { CitationRef, ContextPillView, ToolActivityStep, TurnView } from './types';
+
+type Props = {
+    dir: 'rtl' | 'ltr';
+    userName?: string | undefined;
+    assistantAvatar?: AssistantAvatarStyle | undefined;
+    assistantName?: string | null | undefined;
+    turns: TurnView[];
+    context: ContextPillView | null;
+    draft: string;
+    onDraftChange: (value: string) => void;
+    streaming: boolean;
+    streamingText: string;
+    streamingSteps: ToolActivityStep[];
+    errorMessage: string | null;
+    canRetry: boolean;
+    onSend: (message: string) => void;
+    onStop: () => void;
+    onRetry: () => void;
+    onDismissContext?: () => void;
+    onOpenCitation: (citation: CitationRef, trigger: HTMLElement) => void;
+    scrollContainerRef?: React.RefObject<HTMLDivElement | null>;
+};
+
+const STARTER_KEYS = ['starterBriefing', 'starterKpis', 'starterOverdue'] as const;
+
+/** ASST-B04, ASST-B06, ASST-B07: calm, uncluttered Executive Assistant thread viewport + composer (ADR 0085). */
+export function AssistantThreadView({
+    dir,
+    userName,
+    assistantAvatar = 'neutral',
+    assistantName,
+    turns,
+    context,
+    draft,
+    onDraftChange,
+    streaming,
+    streamingText,
+    streamingSteps,
+    errorMessage,
+    canRetry,
+    onSend,
+    onStop,
+    onRetry,
+    onDismissContext,
+    onOpenCitation,
+    scrollContainerRef,
+}: Props) {
+    const t = useTranslations('assistant');
+    const internalScrollRef = useRef<HTMLDivElement | null>(null);
+    const listRef = scrollContainerRef ?? internalScrollRef;
+    const endRef = useRef<HTMLDivElement | null>(null);
+
+    useEffect(() => {
+        endRef.current?.scrollIntoView?.({ block: 'end' });
+    }, [turns.length, streamingText, streamingSteps.length]);
+
+    const handleSubmit = (event: FormEvent) => {
+        event.preventDefault();
+        const trimmed = draft.trim();
+        if (!trimmed || streaming) return;
+        onSend(trimmed);
+    };
+
+    const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+        if (event.key === 'Enter' && !event.shiftKey) {
+            event.preventDefault();
+            const trimmed = draft.trim();
+            if (!trimmed || streaming) return;
+            onSend(trimmed);
+        }
+    };
+
+    const streamingCitations = streamingSteps.flatMap((step) => step.records);
+    const composerPlaceholder = assistantName
+        ? t('composerPlaceholderNamed', { name: assistantName })
+        : t('composerPlaceholder');
+
+    return (
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            {context && (
+                <div className="flex shrink-0 items-center justify-center border-b border-border/40 px-6 py-2.5">
+                    <div className="flex w-full max-w-2xl items-center">
+                        <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-accent/25 bg-accent/10 px-3 py-1 text-xs font-medium text-accent">
+                            <span className="truncate">{t('contextPrefix', { label: context.title })}</span>
+                            {onDismissContext && (
+                                <button
+                                    type="button"
+                                    aria-label={t('removeContext')}
+                                    onClick={onDismissContext}
+                                    className="rounded-full p-0.5 opacity-80 transition-colors hover:bg-accent/20 hover:opacity-100 focus-visible:outline-2 focus-visible:outline-accent"
+                                >
+                                    <X className="size-3" aria-hidden={true} />
+                                </button>
+                            )}
+                        </span>
+                    </div>
+                </div>
+            )}
+
+            <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto px-5 py-7 sm:px-8">
+                {turns.length === 0 && !streaming && !errorMessage ? (
+                    <div className="mx-auto flex h-full max-w-xl flex-col items-center justify-center py-10 text-center">
+                        <AssistantAvatar variant={assistantAvatar} size="lg" className="mb-4 rounded-full" />
+                        <h2 className="text-lg font-semibold tracking-tight text-text">
+                            {assistantName || t('emptyWelcomeTitle')}
+                        </h2>
+                        <p className="mt-2 max-w-md text-sm leading-relaxed text-text-muted">{t('emptyWelcomeBody')}</p>
+                        <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
+                            {STARTER_KEYS.map((key) => {
+                                const prompt = t(key);
+                                return (
+                                    <button
+                                        key={key}
+                                        type="button"
+                                        onClick={() => onSend(prompt)}
+                                        className="cursor-pointer rounded-full border border-border/60 bg-surface/60 px-3.5 py-2 text-xs font-medium text-text-muted transition-colors hover:border-border hover:bg-surface hover:text-text focus-visible:outline-2 focus-visible:outline-accent"
+                                    >
+                                        {prompt}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
+                ) : (
+                    <div dir={dir} className="mx-auto flex w-full max-w-2xl flex-col gap-8">
+                        {turns.map((turn) => {
+                            const isUser = turn.role === 'user';
+                            const msgDir = detectTextDirection(turn.content, dir);
+                            return (
+                                <div
+                                    key={turn.id}
+                                    data-role={turn.role}
+                                    className="flex items-start justify-start gap-3.5"
+                                >
+                                    {isUser ? (
+                                        <>
+                                            <div className="flex h-11 shrink-0 items-center">
+                                                <Avatar name={userName || t('title')} size="sm" />
+                                            </div>
+                                            <div
+                                                dir={msgDir}
+                                                className="min-h-11 max-w-[85%] rounded-2xl border border-accent/25 bg-accent/[0.11] px-4 py-2.5 text-[15px] leading-6 text-text dark:border-accent/25 dark:bg-accent/[0.14]"
+                                            >
+                                                <p className="whitespace-pre-wrap">{turn.content}</p>
+                                            </div>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <div className="flex h-8 shrink-0 items-center">
+                                                <AssistantAvatar variant={assistantAvatar} size="sm" />
+                                            </div>
+                                            <div className="min-w-0 flex-1 pt-0.5 text-[15px] leading-[1.75] text-text/95">
+                                                <AssistantMarkdown
+                                                    content={turn.content}
+                                                    citations={turn.citations}
+                                                    dir={msgDir}
+                                                    onOpenCitation={onOpenCitation}
+                                                />
+                                                {turn.visuals && turn.visuals.length > 0 && (
+                                                    <AssistantVisualCards
+                                                        cards={turn.visuals}
+                                                        onOpenCitation={onOpenCitation}
+                                                    />
+                                                )}
+                                                {turn.status === 'stopped' && (
+                                                    <p className="mt-2.5 text-xs text-text-muted">
+                                                        {t('stoppedNotice')}
+                                                    </p>
+                                                )}
+                                                <ToolActivityPill
+                                                    steps={turn.tool_activity}
+                                                    onOpenCitation={onOpenCitation}
+                                                />
+                                            </div>
+                                        </>
+                                    )}
+                                </div>
+                            );
+                        })}
+
+                        {streaming && (
+                            <div data-role="assistant" className="flex items-start justify-start gap-3.5">
+                                <div className="flex h-8 shrink-0 items-center">
+                                    <AssistantAvatar variant={assistantAvatar} size="sm" />
+                                </div>
+                                <div className="min-w-0 flex-1 pt-0.5 text-[15px] leading-[1.75] text-text/95">
+                                    <ToolActivityPill
+                                        steps={streamingSteps}
+                                        onOpenCitation={onOpenCitation}
+                                        active={true}
+                                    />
+                                    {streamingText ? (
+                                        <AssistantMarkdown
+                                            content={streamingText}
+                                            citations={streamingCitations}
+                                            dir={detectTextDirection(streamingText, dir)}
+                                            onOpenCitation={onOpenCitation}
+                                        />
+                                    ) : (
+                                        <p className="text-sm text-text-muted">{t('thinking')}</p>
+                                    )}
+                                </div>
+                            </div>
+                        )}
+
+                        {errorMessage && (
+                            <div
+                                role="alert"
+                                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger"
+                            >
+                                <span>{errorMessage}</span>
+                                {canRetry && (
+                                    <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+                                        <RotateCcw className="size-3.5" aria-hidden={true} />
+                                        {t('retry')}
+                                    </Button>
+                                )}
+                            </div>
+                        )}
+
+                        <div ref={endRef} />
+                    </div>
+                )}
+            </div>
+
+            <form
+                onSubmit={handleSubmit}
+                className="shrink-0 px-4 pt-2 pb-[max(14px,env(safe-area-inset-bottom))] sm:px-8 lg:pb-5"
+            >
+                <div className="mx-auto flex w-full max-w-2xl items-end gap-2 rounded-2xl border border-border/70 bg-surface/90 p-2 ps-4 shadow-xs transition-colors focus-within:border-accent/55 focus-within:ring-2 focus-within:ring-accent/15 dark:bg-surface/80">
+                    <textarea
+                        rows={1}
+                        value={draft}
+                        onChange={(e) => onDraftChange(e.target.value)}
+                        onKeyDown={handleKeyDown}
+                        placeholder={composerPlaceholder}
+                        aria-label={composerPlaceholder}
+                        disabled={streaming}
+                        className="min-h-[38px] max-h-36 flex-1 resize-none bg-transparent py-2 text-[15px] leading-6 text-text placeholder:text-text-muted/80 focus:outline-none disabled:opacity-60"
+                    />
+                    {streaming ? (
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={onStop}
+                            className="h-9 shrink-0 rounded-xl px-3"
+                        >
+                            <Square className="size-3.5 fill-current" aria-hidden={true} />
+                            {t('stop')}
+                        </Button>
+                    ) : (
+                        <Button
+                            type="submit"
+                            disabled={!draft.trim()}
+                            aria-label={t('send')}
+                            className="size-9 shrink-0 rounded-xl bg-accent p-0 text-on-accent hover:bg-accent/90 disabled:opacity-35"
+                        >
+                            <ArrowUp className="size-4" strokeWidth={2.2} aria-hidden={true} />
+                        </Button>
+                    )}
+                </div>
+            </form>
+        </div>
+    );
+}

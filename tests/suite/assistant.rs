@@ -1,0 +1,610 @@
+use app::actions::assistant as assistant_actions;
+use app::ai::agents::ExecutiveAssistantAgent;
+use app::ai::budget::{self, BudgetRefusal, ReservationRequest};
+use app::http::handlers::{ai_connections, ai_settings as ai_handler, settings};
+use app::models::{
+    AiRun, AssistantThread, AssistantTurn, Committee, CommitteeDecision, Kpi, Note, Person, Task, User, VoiceCapture,
+    VoiceCaptureStatus,
+};
+use laravel::ai::{Agent, Reply};
+use laravel::http::client;
+use laravel::model::create;
+use laravel::testing::prelude::*;
+use serde_json::{Value, json};
+
+async fn set_setting(app: &Application, admin: &User, key: &str, value: Value) -> laravel::Result<()> {
+    app.patch(route!(settings::update)?)
+        .from("/")
+        .acting_as(admin)
+        .json(json!({ "key": key, "value": value }))
+        .await
+        .assert_redirect_back_without_errors();
+
+    Ok(())
+}
+
+async fn enable_assistant_chat_with_provider(app: &Application, admin: &User) -> laravel::Result<()> {
+    let _lists = client::fake();
+
+    app.put(route!(ai_connections::update, "openai")?)
+        .from("/")
+        .acting_as(admin)
+        .form([("api_key", "sk-test-assistant-key")])
+        .await
+        .assert_redirect_back_without_errors();
+
+    app.put(route!(ai_handler::update, "text_primary")?)
+        .from("/")
+        .acting_as(admin)
+        .form([("provider", "openai"), ("model", "gpt-4o-mini")])
+        .await
+        .assert_redirect_back_without_errors();
+
+    set_setting(app, admin, "ai.enabled", json!(true)).await?;
+    set_setting(app, admin, "ai.assistant_chat_enabled", json!(true)).await?;
+    Ok(())
+}
+
+#[laravel::test]
+async fn asst_b01_threads_are_private_persisted_renamed_and_archived(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let owner = User::factory().create().await?;
+    let other = User::factory().create().await?;
+    enable_assistant_chat_with_provider(&app, &admin).await?;
+
+    // Owner creates a thread.
+    let created = app
+        .post("/api/v1/assistant/threads")
+        .acting_as(&owner)
+        .json(json!({}))
+        .await;
+    created.assert_created();
+    let thread_id = created.json()["thread"]["id"].as_str().expect("thread id").to_owned();
+
+    // Owner can rename and archive/unarchive.
+    app.patch(format!("/api/v1/assistant/threads/{thread_id}"))
+        .acting_as(&owner)
+        .json(json!({ "title": "Q4 Committee Prep" }))
+        .await
+        .assert_ok();
+
+    let listed = app.get("/api/v1/assistant/threads").acting_as(&owner).await;
+    listed.assert_ok();
+    assert_eq!(listed.json()["threads"][0]["title"], "Q4 Committee Prep");
+
+    app.post(format!("/api/v1/assistant/threads/{thread_id}/archive"))
+        .acting_as(&owner)
+        .await
+        .assert_ok();
+
+    let active_after_archive = app.get("/api/v1/assistant/threads").acting_as(&owner).await;
+    active_after_archive.assert_ok();
+    assert_eq!(
+        active_after_archive.json()["threads"].as_array().expect("array").len(),
+        0
+    );
+
+    let with_archived = app
+        .get("/api/v1/assistant/threads?archived=true")
+        .acting_as(&owner)
+        .await;
+    with_archived.assert_ok();
+    assert_eq!(with_archived.json()["threads"].as_array().expect("array").len(), 1);
+
+    app.delete(format!("/api/v1/assistant/threads/{thread_id}/archive"))
+        .acting_as(&owner)
+        .await
+        .assert_ok();
+
+    // Another user cannot view, open, rename, archive, or message owner's thread (always 404).
+    app.get(format!("/assistant/{thread_id}"))
+        .acting_as(&other)
+        .await
+        .assert_not_found();
+    app.get(format!("/api/v1/assistant/threads/{thread_id}"))
+        .acting_as(&other)
+        .await
+        .assert_not_found();
+    app.patch(format!("/api/v1/assistant/threads/{thread_id}"))
+        .acting_as(&other)
+        .json(json!({ "title": "Hijacked" }))
+        .await
+        .assert_not_found();
+    app.post(format!("/api/v1/assistant/threads/{thread_id}/archive"))
+        .acting_as(&other)
+        .await
+        .assert_not_found();
+    app.post(format!("/api/v1/assistant/threads/{thread_id}/messages"))
+        .acting_as(&other)
+        .json(json!({ "message": "Leak it" }))
+        .await
+        .assert_not_found();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn asst_b01_context_pill_is_persisted_and_dismissible(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let restricted = User::factory().scoped().create().await?;
+    enable_assistant_chat_with_provider(&app, &admin).await?;
+
+    let restricted_id = restricted.id;
+    let admin_id = admin.id;
+    let own_committee = Committee::factory()
+        .named("لجنة التحول الرقمي")
+        .state(move |row, _| row.created_by(Some(restricted_id)))
+        .create()
+        .await?;
+    let hidden_committee = Committee::factory()
+        .named("Secret Board")
+        .state(move |row, _| row.created_by(Some(admin_id)))
+        .create()
+        .await?;
+
+    // Visible context is stored and hydrated.
+    let created = app
+        .post("/api/v1/assistant/threads")
+        .acting_as(&restricted)
+        .json(json!({
+            "context_entity_type": "committee",
+            "context_entity_id": own_committee.id,
+        }))
+        .await;
+    created.assert_created();
+    let body = created.json();
+    let thread_id = body["thread"]["id"].as_str().expect("id").to_owned();
+    assert_eq!(body["thread"]["context"]["title"], "لجنة التحول الرقمي");
+
+    // Dismissing context clears it.
+    let cleared = app
+        .patch(format!("/api/v1/assistant/threads/{thread_id}"))
+        .acting_as(&restricted)
+        .json(json!({ "clear_context": true }))
+        .await;
+    cleared.assert_ok();
+    assert!(cleared.json()["thread"]["context"].is_null());
+
+    // Inaccessible context record is silently ignored (never leaks title or existence).
+    let hidden_attempt = app
+        .post("/api/v1/assistant/threads")
+        .acting_as(&restricted)
+        .json(json!({
+            "context_entity_type": "committee",
+            "context_entity_id": hidden_committee.id,
+        }))
+        .await;
+    hidden_attempt.assert_created();
+    assert!(hidden_attempt.json()["thread"]["context"].is_null());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn asst_b02_read_tools_enforce_visibility_and_redact_hidden_sources(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let restricted = User::factory().scoped().create().await?;
+    let restricted_id = restricted.id;
+    let admin_id = admin.id;
+    let member_person = Person::factory()
+        .named("سارة العتيبي")
+        .assignable()
+        .state(move |row, _| row.user_id(Some(restricted_id)))
+        .create()
+        .await?;
+    enable_assistant_chat_with_provider(&app, &admin).await?;
+
+    // Visible records for `restricted`.
+    let visible_committee = Committee::factory()
+        .named("لجنة التحول الرقمي")
+        .state(move |row, _| row.created_by(Some(restricted_id)))
+        .create()
+        .await?;
+    let visible_note = Note::factory()
+        .titled("محضر اللجنة")
+        .of_committee(&visible_committee)
+        .state(move |row, _| row.created_by(Some(restricted_id)))
+        .create()
+        .await?;
+    let visible_kpi = Kpi::factory()
+        .named("مؤشر رضا المستفيدين")
+        .state(move |row, _| row.created_by(Some(restricted_id)))
+        .create()
+        .await?;
+    let visible_decision = create!(CommitteeDecision {
+        committee_id: visible_committee.id,
+        reference_code: "DEC-001",
+        title: "اعتماد خطة الترحيل",
+        decision_date: laravel::now().date(),
+        created_by: Some(restricted.id),
+    })
+    .await?;
+
+    // Hidden records belonging to `admin` that `restricted` may NOT see.
+    let hidden_committee = Committee::factory()
+        .named("Confidential Executive Committee")
+        .state(move |row, _| row.created_by(Some(admin_id)))
+        .create()
+        .await?;
+    let hidden_note = Note::factory()
+        .titled("Top Secret Salary Review")
+        .state(move |row, _| row.created_by(Some(admin_id)))
+        .create()
+        .await?;
+    let hidden_task = Task::factory()
+        .titled("Secret Acquisition Follow-up")
+        .state(move |row, _| row.created_by(Some(admin_id)))
+        .create()
+        .await?;
+    let hidden_kpi = Kpi::factory()
+        .named("Private Margin KPI")
+        .state(move |row, _| row.created_by(Some(admin_id)))
+        .create()
+        .await?;
+    let hidden_capture = VoiceCapture::factory()
+        .state(move |row, _| {
+            row.owner_id(admin_id)
+                .status(VoiceCaptureStatus::Ready)
+                .transcript(Some("Admin secret voice memo".to_owned()))
+        })
+        .create()
+        .await?;
+
+    // A task visible to `restricted` whose source note is HIDDEN (`hidden_note`).
+    let visible_task_with_hidden_source = Task::factory()
+        .titled("متابعة بوابة الخدمات")
+        .owned_by(&member_person)
+        .of_committee(&visible_committee)
+        .from_note(&hidden_note)
+        .state(move |row, _| row.created_by(Some(admin_id)))
+        .create()
+        .await?;
+
+    let own_capture = VoiceCapture::factory()
+        .state(move |row, _| {
+            row.owner_id(restricted_id)
+                .status(VoiceCaptureStatus::Ready)
+                .transcript(Some("Member own pending recording".to_owned()))
+        })
+        .create()
+        .await?;
+
+    // Create thread and run all 12 read capability areas via scripted fake.
+    let thread = assistant_actions::create_thread(&restricted, None, None).await?;
+    let fake = ExecutiveAssistantAgent::fake()
+        .script([
+            Reply::calls(vec![
+                ("home_briefing".to_owned(), json!({})),
+                ("hybrid_search".to_owned(), json!({ "query": "Secret" })),
+                ("tasks_list".to_owned(), json!({})),
+                (
+                    "tasks_get".to_owned(),
+                    json!({ "id": visible_task_with_hidden_source.id }),
+                ),
+                ("tasks_get".to_owned(), json!({ "id": hidden_task.id })),
+                ("notes_list".to_owned(), json!({})),
+                ("notes_get".to_owned(), json!({ "id": visible_note.id })),
+                ("notes_get".to_owned(), json!({ "id": hidden_note.id })),
+                ("committees_list".to_owned(), json!({})),
+                ("committees_get".to_owned(), json!({ "id": visible_committee.id })),
+                ("committees_get".to_owned(), json!({ "id": hidden_committee.id })),
+                ("decisions_list".to_owned(), json!({})),
+                ("kpis_list".to_owned(), json!({})),
+                ("kpis_get".to_owned(), json!({ "id": visible_kpi.id })),
+                ("kpis_get".to_owned(), json!({ "id": hidden_kpi.id })),
+                ("people_list".to_owned(), json!({})),
+                ("people_get".to_owned(), json!({ "id": member_person.id })),
+                ("pending_recordings".to_owned(), json!({})),
+            ]),
+            // Attempt to cite BOTH visible and hidden records to prove server-side sanitization strips hidden ones.
+            Reply::text(format!(
+                "تمت مراجعة [[cite:committee:{}]] و[[cite:decision:{}]] وملاحظة مخفية [[cite:note:{}]].",
+                visible_committee.id, visible_decision.id, hidden_note.id
+            )),
+        ])
+        .prevent_stray_prompts();
+
+    let response = app
+        .post(format!("/api/v1/assistant/threads/{}/messages", thread.id))
+        .acting_as(&restricted)
+        .json(json!({ "message": "لخص المهام واللجان والقرارات والمؤشرات" }))
+        .await;
+    response.assert_ok();
+    let sse_body = response.text();
+    assert!(sse_body.contains("event: done"));
+    assert!(!sse_body.contains("Top Secret Salary Review"));
+    assert!(!sse_body.contains("Confidential Executive Committee"));
+    assert!(!sse_body.contains("Secret Acquisition Follow-up"));
+    assert!(!sse_body.contains("Private Margin KPI"));
+    assert!(!sse_body.contains("Admin secret voice memo"));
+    assert!(!sse_body.contains(&hidden_note.id.to_string()));
+    assert!(!sse_body.contains(&hidden_capture.id.to_string()));
+    assert!(sse_body.contains(&visible_committee.id.to_string()));
+    assert!(sse_body.contains(&visible_decision.id.to_string()));
+
+    // Verify all 12 capability areas were actually called.
+    for tool_name in [
+        "home_briefing",
+        "hybrid_search",
+        "tasks_list",
+        "tasks_get",
+        "notes_list",
+        "notes_get",
+        "committees_list",
+        "committees_get",
+        "decisions_list",
+        "kpis_list",
+        "kpis_get",
+        "people_list",
+        "people_get",
+        "pending_recordings",
+    ] {
+        fake.assert_tool_called(tool_name);
+    }
+
+    // Verify native slide-over detail loading on `/assistant` enforces per-user permissions.
+    app.get(format!(
+        "/assistant?panel_type=committee&panel={}",
+        visible_committee.id
+    ))
+    .acting_as(&restricted)
+    .await
+    .assert_ok()
+    .assert_inertia()
+    .component("assistant/Index")
+    .equals("detail_type", "committee")
+    .equals("detail.id", visible_committee.id.to_string());
+    app.get(format!("/assistant?panel_type=committee&panel={}", hidden_committee.id))
+        .acting_as(&restricted)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("assistant/Index")
+        .equals("detail", serde_json::Value::Null);
+    app.get(format!("/assistant?panel_type=note&panel={}", hidden_note.id))
+        .acting_as(&restricted)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("assistant/Index")
+        .equals("detail", serde_json::Value::Null);
+
+    let _ = own_capture;
+    Ok(())
+}
+
+#[laravel::test]
+async fn asst_b03_separate_governance_toggles_and_independent_monthly_budgets(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let member = User::factory().create().await?;
+    enable_assistant_chat_with_provider(&app, &admin).await?;
+
+    // Turn off Assistant Chat while keeping global AI on.
+    set_setting(&app, &admin, "ai.assistant_chat_enabled", json!(false)).await?;
+
+    // Shared props hide Assistant entry points.
+    app.get("/")
+        .acting_as(&member)
+        .await
+        .assert_inertia()
+        .equals("assistant_chat_enabled", false);
+
+    // Direct API requests return 403 with clear localized message (EN & AR).
+    let en_disabled = app
+        .post("/api/v1/assistant/threads")
+        .acting_as(&member)
+        .json(json!({}))
+        .await;
+    en_disabled.assert_forbidden();
+    assert_eq!(
+        en_disabled.json()["message"],
+        "The Assistant is currently disabled. Contact your administrator."
+    );
+
+    let ar_disabled = app
+        .post("/api/v1/assistant/threads")
+        .acting_as(&member)
+        .cookie("locale", "ar")
+        .json(json!({}))
+        .await;
+    ar_disabled.assert_forbidden();
+    assert_eq!(
+        ar_disabled.json()["message"],
+        "المساعد غير مفعّل حاليًا. تواصل مع مسؤول النظام."
+    );
+
+    // Dedicated `/admin/assistant` page is admin-only and `ai.assistant_avatar` persists and shares cleanly.
+    app.get("/admin/assistant").acting_as(&member).await.assert_forbidden();
+    app.get("/admin/assistant")
+        .acting_as(&admin)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("admin/Assistant");
+
+    set_setting(&app, &admin, "ai.assistant_avatar", json!("female")).await?;
+    set_setting(&app, &admin, "ai.assistant_name", json!("نورة")).await?;
+    set_setting(
+        &app,
+        &admin,
+        "ai.assistant_personality",
+        json!("Lead with risks first and keep replies crisp."),
+    )
+    .await?;
+    app.get("/")
+        .acting_as(&member)
+        .await
+        .assert_inertia()
+        .equals("assistant_avatar", "female")
+        .equals("assistant_name", "نورة");
+
+    let custom_agent = ExecutiveAssistantAgent {
+        user_id: member.id,
+        locale: app::support::locale::Locale::Ar,
+        workspace_name: "Enan".to_owned(),
+        assistant_name: Some("نورة".to_owned()),
+        personality: Some("Lead with risks first and keep replies crisp.".to_owned()),
+        today: "2026-12-29".to_owned(),
+        timezone: "UTC".to_owned(),
+        context: None,
+        collector: std::sync::Arc::new(std::sync::Mutex::new(
+            app::ai::tools::assistant::ToolRunCollector::default(),
+        )),
+        provider: laravel::ai::ProviderTarget::from(laravel::config::ai::OpenAi::with_api_key("test-key")),
+        model: "gpt-5.4".to_owned(),
+        fallback: None,
+    };
+    let custom_instructions = laravel::ai::Agent::instructions(&custom_agent);
+    assert!(custom_instructions.contains("نورة"));
+    assert!(custom_instructions.contains("Lead with risks first and keep replies crisp."));
+
+    // Re-enable chat and set a tiny monthly cap on Assistant Chat while leaving Voice cap roomy.
+    set_setting(&app, &admin, "ai.assistant_chat_enabled", json!(true)).await?;
+    set_setting(&app, &admin, "ai.assistant_voice_enabled", json!(true)).await?;
+    set_setting(&app, &admin, "ai.assistant_chat_monthly_budget_micros", json!(100)).await?;
+    set_setting(
+        &app,
+        &admin,
+        "ai.assistant_voice_monthly_budget_micros",
+        json!(10_000_000),
+    )
+    .await?;
+
+    let thread = assistant_actions::create_thread(&member, None, None).await?;
+    let fake = ExecutiveAssistantAgent::fake().prevent_stray_prompts();
+
+    // Chat request hits the chat cap and stops with localized 429 message without calling provider.
+    let limited = app
+        .post(format!("/api/v1/assistant/threads/{}/messages", thread.id))
+        .acting_as(&member)
+        .json(json!({ "message": "What is overdue?" }))
+        .await;
+    limited.assert_status(StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(
+        limited.json()["message"],
+        "The monthly Assistant usage limit has been reached."
+    );
+    fake.assert_not_prompted();
+
+    // Reaching the chat budget does NOT affect Live Voice Calls budget reservations!
+    let voice_reservation = budget::reserve(ReservationRequest {
+        actor_id: Some(member.id),
+        capability: "assistant_voice".to_owned(),
+        source_type: Some("assistant_thread".to_owned()),
+        source_id: Some(thread.id),
+        source_revision: None,
+        generation: 1,
+        provider: "openai".to_owned(),
+        model: "gpt-4o-mini".to_owned(),
+        destination_kind: "external".to_owned(),
+        destination_label: "api.openai.com".to_owned(),
+        max_cost_micros: Some(500_000),
+    })
+    .await?;
+    assert!(
+        voice_reservation.is_ok(),
+        "voice budget must stay independent of chat cap"
+    );
+
+    // And a direct chat reservation still refuses with AssistantChatLimitExceeded.
+    let chat_refusal = budget::reserve(ReservationRequest {
+        actor_id: Some(member.id),
+        capability: "assistant_chat".to_owned(),
+        source_type: Some("assistant_thread".to_owned()),
+        source_id: Some(thread.id),
+        source_revision: None,
+        generation: 1,
+        provider: "openai".to_owned(),
+        model: "gpt-4o-mini".to_owned(),
+        destination_kind: "external".to_owned(),
+        destination_label: "api.openai.com".to_owned(),
+        max_cost_micros: Some(500),
+    })
+    .await?;
+    assert!(matches!(
+        chat_refusal,
+        Err(BudgetRefusal::AssistantChatLimitExceeded { .. })
+    ));
+
+    // Local-only mode blocks external destinations cleanly.
+    set_setting(&app, &admin, "ai.assistant_chat_monthly_budget_micros", Value::Null).await?;
+    set_setting(&app, &admin, "ai.local_only", json!(true)).await?;
+    let blocked = app
+        .post(format!("/api/v1/assistant/threads/{}/messages", thread.id))
+        .acting_as(&member)
+        .json(json!({ "message": "Hello?" }))
+        .await;
+    blocked.assert_status(StatusCode::SERVICE_UNAVAILABLE);
+    fake.assert_not_prompted();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn asst_b04_streaming_sse_persists_turns_tool_activity_and_citations(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    enable_assistant_chat_with_provider(&app, &admin).await?;
+
+    let admin_id = admin.id;
+    let committee = Committee::factory()
+        .named("لجنة التحول الرقمي")
+        .state(move |row, _| row.created_by(Some(admin_id)))
+        .create()
+        .await?;
+
+    let thread = assistant_actions::create_thread(&admin, Some("committee"), Some(committee.id)).await?;
+
+    let fake = ExecutiveAssistantAgent::fake()
+        .script([
+            Reply::call("committees_get", json!({ "id": committee.id })),
+            Reply::text(format!("تمت مراجعة [[cite:committee:{}]] بنجاح.", committee.id)),
+        ])
+        .prevent_stray_prompts();
+
+    let response = app
+        .post(format!("/api/v1/assistant/threads/{}/messages", thread.id))
+        .acting_as(&admin)
+        .json(json!({ "message": "ما وضع لجنة التحول الرقمي؟" }))
+        .await;
+
+    response.assert_ok();
+    response.assert_header("content-type", "text/event-stream");
+    let body = response.text();
+    assert!(body.contains("event: turn_start"));
+    assert!(body.contains("event: tool_activity"));
+    assert!(body.contains("event: text_delta"));
+    assert!(body.contains("event: done"));
+
+    fake.assert_tool_called("committees_get");
+
+    // Thread title derived from first message, and both turns persisted across reloads.
+    let reloaded = AssistantThread::find_or_fail(thread.id).await?;
+    assert_eq!(reloaded.title, "ما وضع لجنة التحول الرقمي؟");
+
+    let turns = AssistantTurn::query()
+        .filter(AssistantTurn::thread_id.eq(thread.id))
+        .order_by(AssistantTurn::created_at.asc())
+        .get()
+        .await?;
+    assert_eq!(turns.len(), 2);
+    assert_eq!(turns[0].content, "ما وضع لجنة التحول الرقمي؟");
+    assert_eq!(turns[1].tool_activity.0.len(), 1);
+    assert_eq!(turns[1].tool_activity.0[0].area, "committees");
+    assert_eq!(turns[1].citations.0.len(), 1);
+    assert_eq!(turns[1].citations.0[0].id, committee.id);
+    // Stored citations never persist cached titles (re-resolved live on read).
+    assert!(turns[1].citations.0[0].title.is_empty());
+
+    // Opening the thread hydrates live titles.
+    let detail = assistant_actions::open_thread(&admin, &reloaded).await?;
+    assert_eq!(detail.turns[1].citations[0].title, "لجنة التحول الرقمي");
+
+    // Metered AI run settled under `assistant_chat`.
+    let run = AiRun::query()
+        .filter(AiRun::capability.eq("assistant_chat"))
+        .first_or_fail()
+        .await?;
+    assert_eq!(run.status, AiRun::STATUS_COMPLETED);
+
+    Ok(())
+}

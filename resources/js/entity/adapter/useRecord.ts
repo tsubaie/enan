@@ -47,7 +47,9 @@ export function useRecord<D extends Revised, P extends object>(record: D, option
 
                 // The row behind the panel shows the same record, so it takes the same values.
                 router.replaceProp(`${listProp}.data`, (rows: unknown) =>
-                    (rows as D[]).map((row) => (row.id === id ? { ...row, ...next } : row)),
+                    Array.isArray(rows)
+                        ? (rows as D[]).map((row) => (row.id === id ? { ...row, ...next } : row))
+                        : rows,
                 );
                 markListStale();
 

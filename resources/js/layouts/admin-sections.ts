@@ -1,5 +1,6 @@
 import {
     Bell,
+    Bot,
     DatabaseBackup,
     History,
     KeyRound,
@@ -24,6 +25,7 @@ export type AdminPage =
     | 'notifications'
     | 'connector'
     | 'ai'
+    | 'assistant'
     | 'tasks'
     | 'notes'
     | 'objectives'
@@ -46,6 +48,7 @@ export const adminSections: { group: AdminGroup; pages: { page: AdminPage; icon:
             { page: 'notifications', icon: Bell },
             { page: 'connector', icon: Plug },
             { page: 'ai', icon: Sparkles },
+            { page: 'assistant', icon: Bot },
         ],
     },
     {

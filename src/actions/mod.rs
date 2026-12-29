@@ -16,6 +16,7 @@ pub mod tasks;
 pub mod account;
 pub mod admin;
 pub mod ai_settings;
+pub mod assistant;
 pub mod backups;
 pub mod embeddings;
 pub mod exports;

@@ -11,6 +11,8 @@ export type AiBudget = {
     limit_reached: boolean;
 };
 
+export type AssistantAvatarVariant = 'neutral' | 'male' | 'female';
+
 /** The props HandleInertiaRequests::share sends with every page. */
 export type SharedProps = {
     name: string;
@@ -27,6 +29,14 @@ export type SharedProps = {
     ai_enabled?: boolean;
     /** AI-B15, SEARCH-B14: true when both AI and semantic search are active for this member. */
     semantic_search_enabled?: boolean;
+    /** ASST-B03: true when AI and Assistant Text Chat are active for this member. */
+    assistant_chat_enabled?: boolean;
+    /** ASST-B03: true when AI and Assistant Live Voice Calls are active for this member. */
+    assistant_voice_enabled?: boolean;
+    /** Workspace-configured avatar style for the Executive Assistant. */
+    assistant_avatar?: AssistantAvatarVariant;
+    /** Optional workspace-configured display name for the Executive Assistant. */
+    assistant_name?: string | null;
     /** ADMIN-B07 / ACCT-B04: whether numbers render as Western (123) or Arabic-Indic (١٢٣). */
     numerals?: 'western' | 'arabic';
     locale: Language;

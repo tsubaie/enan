@@ -21,6 +21,11 @@ pub const AI_ENABLED: &str = "ai.enabled";
 pub const AI_ACCESS: &str = "ai.access";
 pub const AI_ACCESS_MEMBERS: &str = "ai.access_members";
 pub const AI_SEMANTIC_SEARCH_ENABLED: &str = "ai.semantic_search_enabled";
+pub const AI_ASSISTANT_CHAT_ENABLED: &str = "ai.assistant_chat_enabled";
+pub const AI_ASSISTANT_VOICE_ENABLED: &str = "ai.assistant_voice_enabled";
+pub const AI_ASSISTANT_AVATAR: &str = "ai.assistant_avatar";
+pub const AI_ASSISTANT_NAME: &str = "ai.assistant_name";
+pub const AI_ASSISTANT_PERSONALITY: &str = "ai.assistant_personality";
 
 /// ADMIN-B07: the settings registry. Keys are the contract: each has a default and a rule for what
 /// it accepts, and a key that is not here cannot be read or written.
@@ -61,6 +66,13 @@ pub const WORKSPACE_KEYS: &[&str] = &[
     "ai.search_text_approval",
     "ai.search_alias_approval",
     "ai.semantic_backfill_budget_micros",
+    "ai.assistant_chat_enabled",
+    "ai.assistant_voice_enabled",
+    "ai.assistant_chat_monthly_budget_micros",
+    "ai.assistant_voice_monthly_budget_micros",
+    "ai.assistant_avatar",
+    "ai.assistant_name",
+    "ai.assistant_personality",
 ];
 
 /// ACCT-B04: a member's own preferences. With no value saved, the workspace's applies (ACCT-I03).
@@ -74,6 +86,7 @@ pub const ACCENTS: &[&str] = &["blue", "teal", "green", "gold", "rose", "violet"
 /// ADMIN-B80: percent of the designed strength; 0 is no glow.
 const MAX_GLOW: u64 = 150;
 pub const SIGN_IN_METHODS: &[&str] = &["password", "code", "google", "passkey"];
+pub const ASSISTANT_AVATARS: &[&str] = &["neutral", "male", "female"];
 /// NOTIF-B30: with nothing saved, these kinds are also emailed; every kind shows in the app.
 const EMAILED_BY_DEFAULT: [NotificationKind; 3] = [
     NotificationKind::TaskAssigned,
@@ -94,6 +107,7 @@ pub fn default_of(key: &str) -> Option<Value> {
         "workspace.palette" => json!("graphite"),
         "workspace.glow" => json!(100_u64),
         "workspace.accent" => json!("blue"),
+        "ai.assistant_avatar" => json!("neutral"),
         "retention.trash_days" => json!(30),
         "retention.backup_count" => json!(14),
         // MCP-B22: until an administrator saves one, the server's own variables say.
@@ -106,8 +120,16 @@ pub fn default_of(key: &str) -> Option<Value> {
         | "ai.local_only"
         | "ai.failover_enabled"
         | "ai.semantic_search_enabled"
-        | "ai.semantic_indexing_paused" => json!(false),
-        "ai.search_alias_approval" | "ai.search_text_approval" | "ai.semantic_approved_destination" => Value::Null,
+        | "ai.semantic_indexing_paused"
+        | "ai.assistant_chat_enabled"
+        | "ai.assistant_voice_enabled" => json!(false),
+        "ai.search_alias_approval"
+        | "ai.search_text_approval"
+        | "ai.semantic_approved_destination"
+        | "ai.assistant_chat_monthly_budget_micros"
+        | "ai.assistant_voice_monthly_budget_micros"
+        | "ai.assistant_name"
+        | "ai.assistant_personality" => Value::Null,
         "ai.semantic_backfill_budget_micros" => json!(5_000_000_u64),
         // AI-B14: who may use AI while it is on; the list counts only when it is `selected`.
         "ai.access" => json!("everyone"),
@@ -157,14 +179,23 @@ pub fn accept(key: &str, value: &Value) -> Option<Value> {
         | "ai.local_only"
         | "ai.failover_enabled"
         | "ai.semantic_search_enabled"
-        | "ai.semantic_indexing_paused" => value.is_boolean(),
+        | "ai.semantic_indexing_paused"
+        | "ai.assistant_chat_enabled"
+        | "ai.assistant_voice_enabled" => value.is_boolean(),
         "ai.search_alias_approval" | "ai.search_text_approval" | "ai.semantic_approved_destination" => {
             value.is_null()
                 || value
                     .as_str()
                     .is_some_and(|target| !target.is_empty() && target.len() <= 512)
         }
-        "ai.semantic_backfill_budget_micros" => value.is_null() || whole_within(value, 10_000_000_000),
+        "ai.semantic_backfill_budget_micros"
+        | "ai.assistant_chat_monthly_budget_micros"
+        | "ai.assistant_voice_monthly_budget_micros" => value.is_null() || whole_within(value, 10_000_000_000),
+        "ai.assistant_avatar" => one_of(value, ASSISTANT_AVATARS),
+        "ai.assistant_name" => value.is_null() || value.as_str().is_some_and(|text| text.trim().chars().count() <= 80),
+        "ai.assistant_personality" => {
+            value.is_null() || value.as_str().is_some_and(|text| text.trim().chars().count() <= 2_000)
+        }
         "ai.access" => one_of(value, &["everyone", "admins", "selected"]),
         "ai.access_members" => list(value)?.iter().all(|id| id.as_str().is_some_and(is_uuid)),
         "ai.monthly_budget_micros" => value.is_null() || whole_within(value, 10_000_000_000),

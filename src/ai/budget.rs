@@ -53,6 +53,20 @@ pub enum BudgetRefusal {
         committed_micros: u64,
         requested_micros: u64,
     },
+    /// Separate Assistant Text Chat monthly spending cap would be exceeded by this reservation.
+    AssistantChatLimitExceeded {
+        month: String,
+        limit_micros: u64,
+        committed_micros: u64,
+        requested_micros: u64,
+    },
+    /// Separate Assistant Live Voice Calls monthly spending cap would be exceeded by this reservation.
+    AssistantVoiceLimitExceeded {
+        month: String,
+        limit_micros: u64,
+        committed_micros: u64,
+        requested_micros: u64,
+    },
     /// Model has no known pricing while a hard monthly cap is configured.
     UnpricedUnderHardCap,
 }
@@ -62,6 +76,8 @@ impl BudgetRefusal {
         match self {
             Self::MonthlyLimitExceeded { .. } => "budget_exceeded",
             Self::BackfillLimitExceeded { .. } => "backfill_budget_exceeded",
+            Self::AssistantChatLimitExceeded { .. } => "assistant_chat_budget_exceeded",
+            Self::AssistantVoiceLimitExceeded { .. } => "assistant_voice_budget_exceeded",
             Self::UnpricedUnderHardCap => "unpriced_model",
         }
     }
@@ -97,6 +113,17 @@ pub enum Settlement {
     },
 }
 
+/// Per-feature monthly usage and cap breakdown shown on `/admin/ai` (`ASST-B03`).
+#[derive(Debug, Clone, Serialize)]
+pub struct FeatureBudgetUsage {
+    pub limit_micros: Option<u64>,
+    pub spent_micros: u64,
+    pub reserved_micros: u64,
+    pub remaining_micros: Option<u64>,
+    pub limit_reached: bool,
+    pub run_count: u64,
+}
+
 /// Workspace monthly budget & usage summary shown on `/admin/ai` (AI-B04).
 #[derive(Debug, Clone, Serialize)]
 pub struct MonthlyUsageSummary {
@@ -112,6 +139,8 @@ pub struct MonthlyUsageSummary {
     pub uncertain_run_count: u64,
     pub uncertain_runs: Vec<UncertainRunSummary>,
     pub by_capability: Vec<CapabilityUsageRow>,
+    pub assistant_chat: FeatureBudgetUsage,
+    pub assistant_voice: FeatureBudgetUsage,
 }
 
 #[derive(Debug, Clone, Serialize, db::FromRow)]
@@ -171,6 +200,18 @@ async fn configured_backfill_limit_micros() -> laravel::Result<Option<u64>> {
     Ok(value.as_u64())
 }
 
+async fn configured_assistant_chat_limit_micros() -> laravel::Result<Option<u64>> {
+    let value = settings::get("ai.assistant_chat_monthly_budget_micros").await?;
+
+    Ok(value.as_u64())
+}
+
+async fn configured_assistant_voice_limit_micros() -> laravel::Result<Option<u64>> {
+    let value = settings::get("ai.assistant_voice_monthly_budget_micros").await?;
+
+    Ok(value.as_u64())
+}
+
 async fn configured_warning_percent() -> laravel::Result<u64> {
     Ok(settings::whole("ai.budget_warning_percent").await?.clamp(1, 99))
 }
@@ -185,11 +226,26 @@ pub async fn reserve(request: ReservationRequest) -> laravel::Result<Result<Budg
     } else {
         None
     };
+    let assistant_chat_limit = if request.capability == "assistant_chat" {
+        configured_assistant_chat_limit_micros().await?
+    } else {
+        None
+    };
+    let assistant_voice_limit = if request.capability == "assistant_voice" {
+        configured_assistant_voice_limit_micros().await?
+    } else {
+        None
+    };
     let warning_percent = configured_warning_percent().await?;
+
+    let any_cap = limit.is_some()
+        || backfill_limit.is_some()
+        || assistant_chat_limit.is_some()
+        || assistant_voice_limit.is_some();
 
     let reserved_micros = match request.max_cost_micros {
         Some(cost) => cost,
-        None if limit.is_some() || backfill_limit.is_some() => return Ok(Err(BudgetRefusal::UnpricedUnderHardCap)),
+        None if any_cap => return Ok(Err(BudgetRefusal::UnpricedUnderHardCap)),
         None => 0,
     };
 
@@ -251,6 +307,30 @@ pub async fn reserve(request: ReservationRequest) -> laravel::Result<Result<Budg
                     month: month.clone(),
                     limit_micros: cap,
                     committed_micros: backfill_committed,
+                    requested_micros: reserved_micros,
+                }));
+            }
+        }
+
+        if let Some(cap) = assistant_chat_limit {
+            let chat_committed = capability_committed_in_tx(tx, &month, "assistant_chat").await?;
+            if chat_committed.saturating_add(reserved_micros) > cap {
+                return Ok(Err(BudgetRefusal::AssistantChatLimitExceeded {
+                    month: month.clone(),
+                    limit_micros: cap,
+                    committed_micros: chat_committed,
+                    requested_micros: reserved_micros,
+                }));
+            }
+        }
+
+        if let Some(cap) = assistant_voice_limit {
+            let voice_committed = capability_committed_in_tx(tx, &month, "assistant_voice").await?;
+            if voice_committed.saturating_add(reserved_micros) > cap {
+                return Ok(Err(BudgetRefusal::AssistantVoiceLimitExceeded {
+                    month: month.clone(),
+                    limit_micros: cap,
+                    committed_micros: voice_committed,
                     requested_micros: reserved_micros,
                 }));
             }
@@ -660,6 +740,19 @@ pub async fn monthly_summary() -> laravel::Result<MonthlyUsageSummary> {
     let remaining_micros = limit_micros.map(|cap| cap.saturating_sub(committed));
     let standing = Standing::of(committed, limit_micros, warning_percent);
 
+    let assistant_chat = feature_usage(
+        &month,
+        "assistant_chat",
+        configured_assistant_chat_limit_micros().await?,
+    )
+    .await?;
+    let assistant_voice = feature_usage(
+        &month,
+        "assistant_voice",
+        configured_assistant_voice_limit_micros().await?,
+    )
+    .await?;
+
     Ok(MonthlyUsageSummary {
         month,
         limit_micros,
@@ -673,5 +766,74 @@ pub async fn monthly_summary() -> laravel::Result<MonthlyUsageSummary> {
         uncertain_run_count: u64::try_from(uncertain_run_count.max(0)).unwrap_or(0),
         uncertain_runs,
         by_capability,
+        assistant_chat,
+        assistant_voice,
+    })
+}
+
+async fn capability_committed_in_tx(
+    tx: &mut db::Transaction<'_>,
+    month: &str,
+    capability: &str,
+) -> laravel::Result<u64> {
+    let committed: i64 = db::query!(
+        tx,
+        "SELECT COALESCE(SUM(
+            CASE
+                WHEN status = 'reserved' THEN reserved_micros
+                WHEN status = 'uncertain' THEN uncertain_micros
+                ELSE actual_micros
+            END
+        ), 0)::BIGINT
+         FROM ai_runs
+         WHERE budget_month = {month} AND capability = {capability}"
+    )
+    .scalar()
+    .await?
+    .unwrap_or(0);
+
+    Ok(u64::try_from(committed.max(0)).unwrap_or(0))
+}
+
+#[derive(Debug, Default, db::FromRow)]
+struct FeatureTotalsRow {
+    run_count: i64,
+    spent_micros: i64,
+    reserved_micros: i64,
+}
+
+async fn feature_usage(
+    month: &str,
+    capability: &str,
+    limit_micros: Option<u64>,
+) -> laravel::Result<FeatureBudgetUsage> {
+    let row = db::query!(
+        "SELECT COUNT(*)::BIGINT AS run_count,
+                COALESCE(SUM(actual_micros), 0)::BIGINT AS spent_micros,
+                COALESCE(SUM(
+                    CASE
+                        WHEN status = 'reserved' THEN reserved_micros
+                        WHEN status = 'uncertain' THEN uncertain_micros
+                        ELSE 0
+                    END
+                ), 0)::BIGINT AS reserved_micros
+         FROM ai_runs
+         WHERE budget_month = {month} AND capability = {capability}"
+    )
+    .select_one_as::<FeatureTotalsRow>()
+    .await?
+    .unwrap_or_default();
+
+    let spent_micros = u64::try_from(row.spent_micros.max(0)).unwrap_or(0);
+    let reserved_micros = u64::try_from(row.reserved_micros.max(0)).unwrap_or(0);
+    let committed = spent_micros.saturating_add(reserved_micros);
+
+    Ok(FeatureBudgetUsage {
+        limit_micros,
+        spent_micros,
+        reserved_micros,
+        remaining_micros: limit_micros.map(|cap| cap.saturating_sub(committed)),
+        limit_reached: limit_micros.is_some_and(|cap| committed >= cap),
+        run_count: u64::try_from(row.run_count.max(0)).unwrap_or(0),
     })
 }

@@ -46,6 +46,10 @@ function makeSettings(overrides: Partial<Record<string, unknown>> = {}): Setting
         'ai.semantic_indexing_paused': false,
         'ai.semantic_approved_destination': null,
         'ai.semantic_backfill_budget_micros': 5_000_000,
+        'ai.assistant_chat_enabled': false,
+        'ai.assistant_voice_enabled': false,
+        'ai.assistant_chat_monthly_budget_micros': null,
+        'ai.assistant_voice_monthly_budget_micros': null,
         ...overrides,
     };
 
@@ -257,6 +261,22 @@ function makeOverview(overrides: Partial<AiOverview> = {}): AiOverview {
                     audio_seconds: 0,
                 },
             ],
+            assistant_chat: {
+                limit_micros: null,
+                spent_micros: 0,
+                reserved_micros: 0,
+                remaining_micros: null,
+                limit_reached: false,
+                run_count: 0,
+            },
+            assistant_voice: {
+                limit_micros: null,
+                spent_micros: 0,
+                reserved_micros: 0,
+                remaining_micros: null,
+                limit_reached: false,
+                run_count: 0,
+            },
         },
         catalog: [
             {
