@@ -1,8 +1,10 @@
-import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { IntlProvider } from 'use-intl';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import { renderWithMessages } from '@/testing/render';
 
+import en from '../../../lang/en.json';
 import { AssistantMarkdown } from './AssistantMarkdown';
 import { AssistantThreadView } from './AssistantThreadView';
 import { AssistantVisualCards } from './AssistantVisualCards';
@@ -409,6 +411,8 @@ test('ASST-B10: a table centres its columns of short values and leaves names and
 
     const centred = screen.getAllByRole('columnheader').map((header) => header.hasAttribute('data-short'));
     expect(centred).toEqual([false, true, false]);
+    // On a narrow screen each value is read after its column's name.
+    expect(screen.getByRole('cell', { name: '18 December' }).dataset.label).toBe('Due');
 });
 
 test('ASST-B07: a name written just before its own link is shown once', () => {
@@ -461,4 +465,51 @@ test('ASST-B11: a card keeps its result, dates it, and says what the KPI reads n
     expect(screen.getByText('Now 102%')).toBeTruthy();
     expect(screen.getByText('Now No target')).toBeTruthy();
     expect(screen.getAllByText(/^Now /)).toHaveLength(2);
+});
+
+test('ASST-B04: an answer is shown from its first line, and the question alone from the end', () => {
+    const say = (id: string, role: 'user' | 'assistant'): TurnView => ({
+        id,
+        role,
+        content: id,
+        status: 'completed',
+        tool_activity: [],
+        citations: [],
+        created_at: '2026-12-29T10:00:00Z',
+    });
+    const list = { current: null as HTMLDivElement | null };
+    // The thread is 2000 px tall in a 500 px window, and its newest message starts at 900 px.
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(2000);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(500);
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        return new DOMRect(0, this.dataset.role ? 900 - (list.current?.scrollTop ?? 0) : 0, 0, 0);
+    });
+    const shown = (turns: TurnView[]) => (
+        <IntlProvider locale="en" messages={en}>
+            <AssistantThreadView
+                today="2026-12-29"
+                dir="ltr"
+                turns={turns}
+                context={null}
+                draft=""
+                onDraftChange={vi.fn()}
+                streaming={false}
+                streamingText=""
+                streamingSteps={[]}
+                errorMessage={null}
+                canRetry={false}
+                onSend={vi.fn()}
+                onStop={vi.fn()}
+                onRetry={vi.fn()}
+                onOpenCitation={vi.fn()}
+                scrollContainerRef={list}
+            />
+        </IntlProvider>
+    );
+
+    const view = render(shown([say('question', 'user')]));
+    expect(list.current?.scrollTop).toBe(1500);
+    view.rerender(shown([say('question', 'user'), say('answer', 'assistant')]));
+    expect(list.current?.scrollTop).toBe(884);
+    vi.restoreAllMocks();
 });

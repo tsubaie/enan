@@ -1017,6 +1017,7 @@ mark.mention-typed button:hover {
 /* ASST-B10: a table in an Assistant's answer is read across a desk, so it takes the whole column, with
    tall rows, a tinted header and lines between rows only. */
 .answer-table {
+    container-type: inline-size;
     overflow-x: auto;
     border: 1px solid color-mix(in oklch, var(--color-text), transparent 88%);
     border-radius: 1rem;
@@ -1065,8 +1066,50 @@ mark.mention-typed button:hover {
     .answer-table :is(th, td) {
         padding: 0.75rem 0.875rem;
     }
-    .answer-table td:first-child {
-        min-width: 11rem;
+}
+/* Three columns or more do not fit a phone or the chat panel, so each row becomes a block: the item, then
+   every other value on a line of its own after its column's name. */
+@container (max-width: 36rem) {
+    .answer-table table:has(th:nth-child(3)) {
+        :is(&, tbody, tr, td) {
+            display: block;
+        }
+        thead {
+            display: none;
+        }
+        tr {
+            padding: 0.75rem 0.875rem;
+        }
+        tr:first-child {
+            border-top: 0;
+        }
+        td {
+            padding: 0.125rem 0;
+            text-align: start;
+            white-space: normal;
+            font-size: 0.9375rem;
+        }
+        td:first-child {
+            padding-bottom: 0.25rem;
+            font-weight: 600;
+        }
+        td:not(:first-child)::before {
+            content: attr(data-label);
+            margin-inline-end: 0.5rem;
+            color: var(--color-text-muted);
+            font-size: 0.8125rem;
+        }
+        td:empty {
+            display: none;
+        }
+        /* A record's whole name is read, on two lines if it takes them. */
+        td button {
+            border-radius: 0.75rem;
+            text-align: start;
+        }
+        td button span {
+            white-space: normal;
+        }
     }
 }
 
@@ -2594,6 +2637,146 @@ html .home-day.home-day[aria-current='date'] .home-bar {
      toolbar already steps aside by (EP-B07), and it is logical, so RTL needs no second rule. */
     body:has(.entity-page-open) [data-slot='toast-viewport'] {
         inset-inline-end: calc(clamp(480px, 46vw, 880px) + 1rem);
+    }
+}
+/* ASST-B16: the Assistant's button rests in a corner of the page's column, so it is clear of the side menu
+   and the header by itself. The chat opens in the same corner; on a phone it takes most of the screen. */
+.assistant-button {
+    position: absolute;
+    z-index: 31;
+    display: grid;
+    border-radius: 999px;
+    background: var(--elevated);
+    box-shadow: 0 10px 28px -8px rgb(0 0 0 / 0.45);
+    cursor: pointer;
+    touch-action: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    transition:
+        opacity 200ms ease-out,
+        scale 200ms ease-out,
+        translate 200ms ease-out;
+}
+.assistant-button[hidden] {
+    display: none;
+}
+.assistant-button:hover {
+    scale: 1.05;
+}
+.assistant-button:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 3px;
+}
+.assistant-button[data-quiet]:not(:hover, :focus-visible) {
+    opacity: 0.35;
+}
+.assistant-button[data-dragging] {
+    cursor: grabbing;
+    opacity: 1;
+    scale: 1.08;
+}
+.assistant-button,
+.assistant-panel {
+    --corner-end: 1rem;
+}
+[data-corner$='start'] {
+    &.assistant-button,
+    .assistant-panel {
+        inset-inline-start: 1rem;
+    }
+}
+[data-corner$='end'] {
+    &.assistant-button,
+    .assistant-panel {
+        inset-inline-end: var(--corner-end);
+    }
+}
+[data-corner^='top'] {
+    &.assistant-button,
+    .assistant-panel {
+        top: calc(var(--app-header) + 0.5rem);
+    }
+}
+[data-corner^='bottom'] {
+    &.assistant-button,
+    .assistant-panel {
+        bottom: 1.25rem;
+    }
+}
+/* A list's search and buttons stay in reach under the header. */
+.app-canvas:has([data-entity-list]) .assistant-button[data-corner^='top'] {
+    top: calc(var(--app-header) + 4.25rem);
+}
+.assistant-panel {
+    position: absolute;
+    z-index: 31;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    width: 25rem;
+    height: min(42rem, calc(100% - var(--app-header) - 1.75rem));
+    border: 1px solid var(--color-border);
+    border-radius: 22px;
+    background: var(--elevated);
+    box-shadow: var(--shadow-slideover);
+    animation: backdrop-in 160ms ease-out;
+}
+/* Closed it keeps its measure, so an answer that ends out of sight is still placed at its first line. */
+.assistant-panel[hidden] {
+    visibility: hidden;
+    animation: none;
+}
+@media (min-width: 1024px) {
+    /* Beside an open record, by the record's own measure (EP-B07). */
+    .app-canvas:has(.entity-page-open) :is(.assistant-button, .assistant-panel) {
+        --corner-end: min(clamp(480px, 46vw, 880px) + 1.75rem, 100% - 26rem);
+    }
+}
+@media (max-width: 1023.98px) {
+    .assistant-button[data-corner^='bottom'] {
+        bottom: var(--mobile-nav-clear);
+    }
+    /* A record or a form fills the screen, and its own buttons are at its foot. */
+    .app-canvas:has(.entity-page-open) .assistant-button {
+        display: none;
+    }
+    body:has([data-slot='toast']) .assistant-button[data-corner^='bottom'] {
+        translate: 0 -4.5rem;
+    }
+    .assistant-place {
+        position: fixed;
+        z-index: 41;
+        inset: 0;
+    }
+    .assistant-scrim {
+        position: absolute;
+        inset: 0;
+        background: var(--color-scrim);
+    }
+    .assistant-place .assistant-panel {
+        inset: calc(var(--visible-top, 0px) + max(3rem, env(safe-area-inset-top) + 0.5rem)) 0.5rem auto;
+        width: auto;
+        height: calc(
+            var(--visible-height, 100dvh) - max(3rem, env(safe-area-inset-top) + 0.5rem) - 0.5rem -
+                env(safe-area-inset-bottom)
+        );
+    }
+    body:has(.assistant-panel:not([hidden])) .mobile-navigation {
+        display: none;
+    }
+}
+/* The last row of a page can always be scrolled clear of the button. */
+.app-canvas:has(.assistant-button[data-corner^='bottom'])
+    :is([data-entity-list], .admin-page > section, #content:not(:has(.entity-page, .admin-page, .h-full)))::after {
+    content: '';
+    display: block;
+    height: 4.5rem;
+}
+@media (prefers-reduced-motion: reduce) {
+    .assistant-button,
+    .assistant-panel {
+        transition: none;
+        animation: none;
     }
 }
 /* The stack grows upwards from the newest toast, which is the one at index 0 and the one in front.

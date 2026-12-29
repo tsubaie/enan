@@ -23,7 +23,7 @@ No table of its own. The account is the member's row in `users`; a preference is
 - ACCT-B01 **Name and email.** The name saves with the member's revision. A new email is lowercased, must be free, and needs the current password.
 - ACCT-B02 **Password.** Changing it needs the current password and a new one of 12 characters or more, keeps this session and signs every other one out, and says how many. Five wrong current passwords in 15 minutes close the check.
 - ACCT-B03 **Sessions.** The member sees where they are signed in, with the device, the last-seen time and which one is this device; they can sign one other device out, or all of them. The list needs `SESSION_DRIVER=database`.
-- ACCT-B04 **Preferences.** Theme, language and numerals, each with "Use the workspace default". Clearing one removes its row. The theme and the language reload the page.
+- ACCT-B04 **Preferences.** Theme, language and numerals, each with "Use the workspace default". Clearing one removes its row. The theme and the language reload the page. While the Assistant's chat is on, its floating button is shown or hidden here (ASST-B16).
 - ACCT-B05 **The linked person** is shown, not edited, with a link to the directory; without one the page says so and links to People (ACCT-A05).
 - ACCT-B07 An account cannot delete or deactivate itself: there is no such control here, and `/admin/users` refuses an administrator's own deactivation (`tests/suite/admin_users.rs`).
 - ACCT-B08 The page is at `/account`, reached from the avatar menu: at the sidebar's foot from 1024 px, and at the top bar's end below that.

@@ -570,6 +570,7 @@ const INHERIT = 'inherit';
 function Preferences({ preferences }: { preferences: Preference[] }) {
     const t = useTranslations('account');
     const errors = useTranslations('errors');
+    const { assistant_chat_enabled } = usePage<SharedProps>().props;
     const { send, pending, errors: failed } = useWrite();
     const valueOf = (key: string) => preferences.find((one) => one.key === key)?.value ?? INHERIT;
     // The theme and the language are drawn by the server into the page's own tag, so they need a full load.
@@ -628,6 +629,23 @@ function Preferences({ preferences }: { preferences: Preference[] }) {
                         ['arabic', t('arabicNumerals')],
                     ],
                     false,
+                )}
+                {assistant_chat_enabled && (
+                    <div className={rowClass}>
+                        <span className={labelClass}>{t('assistantButton')}</span>
+                        <div className={pending ? 'pointer-events-none opacity-60' : undefined}>
+                            <Segmented
+                                label={t('assistantButton')}
+                                value={valueOf('user.assistant_button') === 'hidden' ? 'hidden' : 'shown'}
+                                options={[
+                                    { value: 'shown', label: t('assistantButtonShown') },
+                                    { value: 'hidden', label: t('assistantButtonHidden') },
+                                ]}
+                                className="grid w-full max-w-md grid-cols-2 [&_label]:h-7 [&_label]:justify-center [&_label]:px-2 [&_label]:text-xs"
+                                onChange={(value) => set('user.assistant_button', value, false)}
+                            />
+                        </div>
+                    </div>
                 )}
             </div>
             {Object.keys(failed).length > 0 && <ErrorPanel>{errors('validation_failed')}</ErrorPanel>}

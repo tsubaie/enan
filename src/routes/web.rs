@@ -7,7 +7,7 @@ use crate::http::handlers::{
     account_sessions, account_two_factor, account_two_factor_confirmations, account_two_factor_recovery_code_reveals,
     account_two_factor_recovery_codes, admin_overview, ai_connections, ai_proposal_commits, ai_proposals,
     ai_run_reconciliations, ai_semantic_search, ai_settings, ai_status, ai_tests, assistant, assistant_messages,
-    assistant_proposals, assistant_settings, assistant_temporary_messages, assistant_thread_archives,
+    assistant_panel, assistant_proposals, assistant_settings, assistant_temporary_messages, assistant_thread_archives,
     assistant_thread_trash, assistant_threads, audit_entries, backup_downloads, backups, connector_settings, exports,
     fonts, google_settings, google_sign_ins, health, job_retries, jobs, mail_settings, mail_tests, note_settings,
     oauth_consents, password_confirmations, recovery, settings, sign_in_methods, task_settings, two_factor_challenges,
@@ -198,6 +198,7 @@ pub fn routes(route: &mut Router) {
         // Kept outside `ensure_ai_enabled` so direct requests while disabled receive the localized disabled message.
         route.get("/assistant", assistant::index);
         route.get("/assistant/{assistant_thread}", assistant::show);
+        route.get("/api/v1/assistant/panel", assistant_panel::show);
         route.get("/api/v1/assistant/threads", assistant_threads::index);
         route
             .post("/api/v1/assistant/threads", assistant_threads::store)

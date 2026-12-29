@@ -389,7 +389,11 @@ export function AssistantMarkdown({ content, citations, dir, onOpenCitation, cla
                             {rows.map((row, rIdx) => (
                                 <tr key={rIdx}>
                                     {row.map((cell, cIdx) => (
-                                        <td key={cIdx} data-short={short[cIdx] || undefined}>
+                                        <td
+                                            key={cIdx}
+                                            data-short={short[cIdx] || undefined}
+                                            data-label={headers[cIdx]?.replace(/[*~`]/g, '')}
+                                        >
                                             {renderInline(
                                                 cell,
                                                 citationMap,

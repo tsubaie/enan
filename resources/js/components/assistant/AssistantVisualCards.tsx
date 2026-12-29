@@ -73,7 +73,7 @@ export function AssistantVisualCards({ cards, note, onOpenCitation }: Props) {
                           })}
                 </p>
             )}
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2.5 @xl:grid-cols-2">
                 {visible.map((card) => {
                     const tone = kpiTone(card.status);
                     const achievementPercent = card.achievement === null ? '—' : percent(card.achievement);

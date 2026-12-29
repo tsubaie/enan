@@ -98,11 +98,23 @@ export function AssistantThreadView({
     const t = useTranslations('assistant');
     const internalScrollRef = useRef<HTMLDivElement | null>(null);
     const listRef = scrollContainerRef ?? internalScrollRef;
-    const endRef = useRef<HTMLDivElement | null>(null);
+    const placed = useRef<number | null>(null);
+    const lastTurn = turns.at(-1)?.id;
 
+    // ASST-B04: the newest message is followed down until an answer's first line reaches the top. It is read from
+    // there, so the rest is written below, and a reader who scrolls on is left alone.
     useEffect(() => {
-        endRef.current?.scrollIntoView?.({ block: 'end' });
-    }, [turns.length, streamingText, streamingSteps.length]);
+        const list = listRef.current;
+        const newest = [...(list?.querySelectorAll<HTMLElement>('[data-role]') ?? [])].at(-1);
+        if (!list || !newest) return;
+
+        const end = list.scrollHeight - list.clientHeight;
+        const start = newest.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop - 16;
+        const place = newest.dataset.role === 'assistant' && !errorMessage ? Math.min(start, end) : end;
+        if (placed.current !== null && Math.abs(placed.current - place) < 2) return;
+        placed.current = place;
+        list.scrollTop = place;
+    }, [listRef, lastTurn, streaming, streamingText, streamingSteps.length, errorMessage]);
 
     const handleSubmit = (event: FormEvent) => {
         event.preventDefault();
@@ -128,9 +140,9 @@ export function AssistantThreadView({
     const hasThreadActions = !temporary && Boolean(onToggleArchive || onTrash || onRestore || onForceDelete);
 
     return (
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div className="@container flex min-h-0 flex-1 flex-col overflow-hidden">
             {hasThreadActions && (
-                <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border/40 px-5 py-2.5 sm:px-8">
+                <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border/40 px-5 py-2.5 @xl:px-8">
                     <div className="flex min-w-0 items-center gap-2">
                         <h2 className="truncate text-sm font-medium text-text">{threadTitle || t('untitledThread')}</h2>
                         {isArchived && !isTrashed && (
@@ -215,7 +227,7 @@ export function AssistantThreadView({
             {temporary && (
                 <div
                     role="status"
-                    className="flex shrink-0 items-center justify-center border-b border-border/40 bg-text/[0.025] px-5 py-2.5 sm:px-8"
+                    className="flex shrink-0 items-center justify-center border-b border-border/40 bg-text/[0.025] px-5 py-2.5 @xl:px-8"
                 >
                     <div className="flex w-full max-w-3xl items-center justify-between gap-3 text-xs text-text-muted">
                         <span className="flex min-w-0 items-center gap-2">
@@ -255,7 +267,7 @@ export function AssistantThreadView({
                 </div>
             )}
 
-            <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto px-5 py-7 sm:px-8">
+            <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto px-5 py-7 @xl:px-8">
                 {turns.length === 0 && !streaming && !errorMessage ? (
                     <div className="mx-auto flex h-full max-w-xl flex-col items-center justify-center py-10 text-center">
                         {temporary ? (
@@ -408,20 +420,18 @@ export function AssistantThreadView({
                                 )}
                             </div>
                         )}
-
-                        <div ref={endRef} />
                     </div>
                 )}
             </div>
 
             {isTrashed ? (
-                <div className="shrink-0 border-t border-border/40 px-5 py-3.5 text-center text-xs text-text-muted sm:px-8">
+                <div className="shrink-0 border-t border-border/40 px-5 py-3.5 text-center text-xs text-text-muted @xl:px-8">
                     {t('trashedReadOnlyHint')}
                 </div>
             ) : (
                 <form
                     onSubmit={handleSubmit}
-                    className="shrink-0 px-4 pt-2 pb-[max(14px,env(safe-area-inset-bottom))] sm:px-8 lg:pb-5"
+                    className="shrink-0 px-4 pt-2 pb-[max(14px,env(safe-area-inset-bottom))] @xl:px-8 lg:pb-5"
                 >
                     <div className="mx-auto flex w-full max-w-3xl items-end gap-2 rounded-2xl border border-border/70 bg-surface/90 p-2 ps-4 shadow-xs transition-colors focus-within:border-accent/55 focus-within:ring-2 focus-within:ring-accent/15 dark:bg-surface/80">
                         <textarea

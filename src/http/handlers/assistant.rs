@@ -9,7 +9,7 @@ use crate::models::{AssistantThread, User};
 use crate::support::locale::Locale;
 use crate::support::tasks::today;
 
-const ASSISTANT_MESSAGES: &[&str] = &[
+pub(super) const ASSISTANT_MESSAGES: &[&str] = &[
     "common",
     "assistant",
     "kpis",

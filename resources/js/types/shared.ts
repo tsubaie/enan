@@ -31,6 +31,8 @@ export type SharedProps = {
     semantic_search_enabled?: boolean;
     /** ASST-B03: true when AI and Assistant Text Chat are active for this member. */
     assistant_chat_enabled?: boolean;
+    /** ASST-B16: false once the member put the floating button away. */
+    assistant_button?: boolean;
     /** Workspace-configured avatar style for the Executive Assistant. */
     assistant_avatar?: AssistantAvatarVariant;
     /** Optional workspace-configured display name for the Executive Assistant. */

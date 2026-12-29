@@ -2632,3 +2632,49 @@ async fn asst_b13_the_ai_reads_what_the_member_says_of_themselves(app: Applicati
 
     Ok(())
 }
+
+#[laravel::test]
+async fn asst_b16_the_floating_button_is_each_members_own_choice(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let member = User::factory().create().await?;
+
+    app.get("/api/v1/assistant/panel")
+        .acting_as(&member)
+        .await
+        .assert_forbidden();
+    enable_assistant_chat_with_provider(&app, &admin).await?;
+
+    let panel: Value = app
+        .get("/api/v1/assistant/panel")
+        .acting_as(&member)
+        .await
+        .assert_ok()
+        .json();
+    assert!(panel["messages"]["assistant"]["composerPlaceholder"].is_string());
+    assert!(panel["assignees"].is_array() && panel["today"].is_string());
+
+    let shown = async |user: &User, expected: bool| {
+        app.get("/")
+            .acting_as(user)
+            .await
+            .assert_inertia()
+            .equals("assistant_button", expected);
+    };
+    let choose = async |value: &str| {
+        app.put("/account/preferences")
+            .from("/")
+            .acting_as(&member)
+            .json(json!({ "key": "user.assistant_button", "value": value }))
+            .await
+    };
+
+    shown(&member, true).await;
+    choose("sometimes").await.assert_invalid(&["value"]);
+    choose("hidden").await.assert_redirect_back_without_errors();
+    shown(&member, false).await;
+    shown(&admin, true).await;
+    choose("shown").await.assert_redirect_back_without_errors();
+    shown(&member, true).await;
+
+    Ok(())
+}

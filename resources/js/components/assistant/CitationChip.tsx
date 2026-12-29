@@ -19,7 +19,7 @@ export function CitationChip({ citation, onOpen }: Props) {
             type="button"
             aria-label={t('openCitation', { title: citation.title })}
             onClick={(event) => onOpen(citation, event.currentTarget)}
-            className="mx-0.5 inline-flex max-w-[20rem] cursor-pointer items-center rounded-full bg-text/[0.08] px-2 py-0.5 align-baseline text-[0.8125rem] leading-snug font-medium text-text/90 transition-colors hover:bg-accent/18 hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+            className="mx-0.5 inline-flex max-w-[20rem] @max-xl:max-w-[calc(100%-0.25rem)] cursor-pointer items-center rounded-full bg-text/[0.08] px-2 py-0.5 align-baseline text-[0.8125rem] leading-snug font-medium text-text/90 transition-colors hover:bg-accent/18 hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
             <span className="truncate">{citation.title}</span>
         </button>
