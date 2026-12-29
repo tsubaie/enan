@@ -33,12 +33,12 @@ pub use ai_proposal::{
 pub use ai_run::AiRun;
 pub use ai_settings::{AiConnection, AiModality, AiProviderKind, AiSettings, AiSettingsPolicy, AiSlot};
 pub use assistant_proposal::{
-    AssistantProposal, AssistantProposalFactory, AssistantProposalKind, AssistantProposalPolicy,
-    AssistantProposalStatus, AssistantProposalWarning, ProposalCandidate, ProposalDuplicateRef,
+    AssistantProposal, AssistantProposalKind, AssistantProposalPolicy, AssistantProposalStatus,
+    AssistantProposalWarning, ProposalCandidate, ProposalDuplicateRef,
 };
 pub use assistant_thread::{
-    AssistantCitationRef, AssistantThread, AssistantThreadFactory, AssistantThreadPolicy, AssistantTurn,
-    AssistantTurnFactory, AssistantTurnRole, AssistantTurnStatus, ToolActivityStep,
+    AssistantCitationRef, AssistantThread, AssistantThreadPolicy, AssistantTurn, AssistantTurnRole,
+    AssistantTurnStatus, ToolActivityStep,
 };
 pub use audit::{AuditEntry, AuditEntryPolicy};
 pub use comment::{Comment, CommentLike, CommentPolicy};

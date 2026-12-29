@@ -3,7 +3,8 @@ use laravel::prelude::*;
 use laravel::str::Uuid;
 use serde_json::json;
 
-use crate::actions::{self, assistant};
+use crate::actions;
+use crate::actions::assistant::{self, AssistantError};
 use crate::models::{AssistantThread, User};
 use crate::support::locale::Locale;
 use crate::support::tasks::today;
@@ -25,22 +26,32 @@ pub struct AssistantPanelQuery {
     pub panel: Option<Uuid>,
 }
 
+/// Why the Assistant did not answer, in the reader's language.
+pub(super) fn refused(locale: Locale, error: AssistantError) -> Response {
+    let (status, key) = match error {
+        AssistantError::Disabled => (StatusCode::FORBIDDEN, "featureDisabled"),
+        AssistantError::BudgetReached => (StatusCode::TOO_MANY_REQUESTS, "budgetReached"),
+        AssistantError::NotConfigured => (StatusCode::SERVICE_UNAVAILABLE, "notConfigured"),
+        AssistantError::DestinationBlocked(_) => (StatusCode::SERVICE_UNAVAILABLE, "destinationBlocked"),
+    };
+
+    (
+        status,
+        Json(json!({ "code": error.code(), "message": locale.message("assistant", key) })),
+    )
+        .into_response()
+}
+
 fn disabled_response(locale: Locale, request: &Request) -> Response {
-    let message = locale.message("assistant", "featureDisabled");
     if request.wants_json() {
-        return (
-            StatusCode::FORBIDDEN,
-            Json(json!({ "code": "assistant_disabled", "message": message })),
-        )
-            .into_response();
+        return refused(locale, AssistantError::Disabled);
     }
 
     inertia::render(
         "assistant/Index",
         props! {
             chat_enabled => false,
-            voice_enabled => false,
-            disabled_message => message,
+            disabled_message => locale.message("assistant", "featureDisabled"),
             threads => Vec::<assistant::ThreadSummary>::new(),
             archived_threads => Vec::<assistant::ThreadSummary>::new(),
             trashed_threads => Vec::<assistant::ThreadSummary>::new(),
@@ -56,6 +67,52 @@ fn disabled_response(locale: Locale, request: &Request) -> Response {
     .into_response()
 }
 
+async fn page(
+    user: User,
+    active_thread: Option<assistant::ThreadDetail>,
+    panel_query: AssistantPanelQuery,
+    locale: Locale,
+) -> laravel::Result<Response> {
+    let AssistantPanelQuery { panel_type, panel } = panel_query;
+    let threads = assistant::list_threads(&user, false).await?;
+    let archived_threads = assistant::list_threads(&user, true).await?;
+    let trashed_threads = assistant::list_trashed_threads(&user).await?;
+    let assignees = actions::people::assignable().await?;
+    let viewer = user.viewer_scope().await?;
+    let detail_type = panel
+        .and_then(|_| assistant::canonical_panel_type(panel_type.as_deref()))
+        .map(str::to_owned);
+    let detail_user = user.clone();
+    let detail_panel_type = panel_type.clone();
+
+    Ok(inertia::render(
+        "assistant/Index",
+        props! {
+            chat_enabled => true,
+            disabled_message => Option::<String>::None,
+            threads => threads,
+            archived_threads => archived_threads,
+            trashed_threads => trashed_threads,
+            assignees => assignees,
+            active_thread => active_thread,
+            detail => inertia::lazy(async move || {
+                assistant::open_panel_detail(&detail_user, detail_panel_type.as_deref(), panel).await
+            }),
+            detail_type => detail_type,
+            detail_context => inertia::lazy(async move || {
+                if panel.is_none() {
+                    return Ok(None);
+                }
+                assistant::load_panel_context(&user, panel_type.as_deref()).await
+            }),
+            attachable_tasks => inertia::optional(async move || actions::notes::tasks::attachable(viewer).await),
+            today => today()?.to_string(),
+            messages => locale.messages(ASSISTANT_MESSAGES),
+        },
+    )
+    .into_response())
+}
+
 /// ASST-B01, ASST-B03: `/assistant` full view with thread history and native entity slide-over support.
 pub async fn index(
     Authenticated(user): Authenticated<User>,
@@ -67,49 +124,7 @@ pub async fn index(
         return Ok(disabled_response(locale, &request));
     }
 
-    let all_threads = assistant::list_threads(&user, true).await?;
-    let (archived_threads, threads): (Vec<_>, Vec<_>) = all_threads.into_iter().partition(|t| t.archived_at.is_some());
-    let trashed_threads = assistant::list_trashed_threads(&user).await?;
-    let assignees = actions::people::assignable().await?;
-    let voice_enabled = assistant::voice_enabled_for(&user).await?;
-    let viewer = user.viewer_scope().await?;
-    let detail_type = panel_query
-        .panel
-        .and_then(|_| assistant::canonical_panel_type(panel_query.panel_type.as_deref()))
-        .map(str::to_owned);
-    let panel_type_for_detail = panel_query.panel_type.clone();
-    let panel_id = panel_query.panel;
-    let user_for_detail = user.clone();
-    let panel_type_for_ctx = panel_query.panel_type.clone();
-    let has_panel = panel_id.is_some();
-
-    Ok(inertia::render(
-        "assistant/Index",
-        props! {
-            chat_enabled => true,
-            voice_enabled => voice_enabled,
-            disabled_message => Option::<String>::None,
-            threads => threads,
-            archived_threads => archived_threads,
-            trashed_threads => trashed_threads,
-            assignees => assignees,
-            active_thread => Option::<assistant::ThreadDetail>::None,
-            detail => inertia::lazy(async move || {
-                assistant::open_panel_detail(&user_for_detail, panel_type_for_detail.as_deref(), panel_id).await
-            }),
-            detail_type => detail_type,
-            detail_context => inertia::lazy(async move || {
-                if !has_panel {
-                    return Ok(None);
-                }
-                assistant::load_panel_context(&user, panel_type_for_ctx.as_deref()).await
-            }),
-            attachable_tasks => inertia::optional(async move || actions::notes::tasks::attachable(viewer).await),
-            today => today()?.to_string(),
-            messages => locale.messages(ASSISTANT_MESSAGES),
-        },
-    )
-    .into_response())
+    page(user, None, panel_query, locale).await
 }
 
 /// ASST-B01, ASST-B03: `/assistant/{assistant_thread}` linkable full view for one private thread.
@@ -125,47 +140,5 @@ pub async fn show(
     }
 
     let active_thread = assistant::open_thread(&user, &thread).await?;
-    let all_threads = assistant::list_threads(&user, true).await?;
-    let (archived_threads, threads): (Vec<_>, Vec<_>) = all_threads.into_iter().partition(|t| t.archived_at.is_some());
-    let trashed_threads = assistant::list_trashed_threads(&user).await?;
-    let assignees = actions::people::assignable().await?;
-    let voice_enabled = assistant::voice_enabled_for(&user).await?;
-    let viewer = user.viewer_scope().await?;
-    let detail_type = panel_query
-        .panel
-        .and_then(|_| assistant::canonical_panel_type(panel_query.panel_type.as_deref()))
-        .map(str::to_owned);
-    let panel_type_for_detail = panel_query.panel_type.clone();
-    let panel_id = panel_query.panel;
-    let user_for_detail = user.clone();
-    let panel_type_for_ctx = panel_query.panel_type.clone();
-    let has_panel = panel_id.is_some();
-
-    Ok(inertia::render(
-        "assistant/Index",
-        props! {
-            chat_enabled => true,
-            voice_enabled => voice_enabled,
-            disabled_message => Option::<String>::None,
-            threads => threads,
-            archived_threads => archived_threads,
-            trashed_threads => trashed_threads,
-            assignees => assignees,
-            active_thread => Some(active_thread),
-            detail => inertia::lazy(async move || {
-                assistant::open_panel_detail(&user_for_detail, panel_type_for_detail.as_deref(), panel_id).await
-            }),
-            detail_type => detail_type,
-            detail_context => inertia::lazy(async move || {
-                if !has_panel {
-                    return Ok(None);
-                }
-                assistant::load_panel_context(&user, panel_type_for_ctx.as_deref()).await
-            }),
-            attachable_tasks => inertia::optional(async move || actions::notes::tasks::attachable(viewer).await),
-            today => today()?.to_string(),
-            messages => locale.messages(ASSISTANT_MESSAGES),
-        },
-    )
-    .into_response())
+    page(user, Some(active_thread), panel_query, locale).await
 }

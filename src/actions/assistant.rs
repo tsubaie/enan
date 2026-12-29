@@ -1,30 +1,31 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
-use laravel::ai::{Agent, Event as AiEvent, Message as AiMessage};
+use laravel::ai::{Agent, Event as AiEvent, Message as AiMessage, Step};
 use laravel::db::Json as DbJson;
 use laravel::http::Json as HttpJson;
-use laravel::http::sse::{Event as SseEvent, EventStream};
+use laravel::http::sse::{Event as SseEvent, EventStream, Sender as SseSender};
 use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::stream::StreamExt;
+use laravel::task;
 use laravel::time::Timestamp;
-use serde::Serialize;
-use serde_json::json;
+use laravel::time::civil::Date;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
 use crate::actions::assistant_proposals::{self, AssistantProposalView};
 use crate::actions::{ai_settings, committees, kpis, notes, objectives, people, settings, tasks};
 use crate::ai::agents::{AssistantContext, ExecutiveAssistantAgent};
-use crate::ai::budget::{self, BudgetRefusal, ReservationRequest, Settlement};
+use crate::ai::budget::{self, ReservationRequest, Settlement, StreamHold};
 use crate::ai::capabilities;
-use crate::ai::providers::{self, PolicyRefusal};
+use crate::ai::providers::{self, PolicyRefusal, ResolvedAttempt};
 use crate::ai::tools::assistant::{SharedCollector, ToolRunCollector};
 use crate::models::{
     AiModality, AssistantCitationRef, AssistantThread, AssistantThreadPolicy, AssistantTurn, AssistantTurnRole,
-    AssistantTurnStatus, Committee, CommitteeDecision, CommitteePolicy, CommitteeStatus, DecisionStatus, Direction,
-    Kpi, KpiPolicy, Note, NotePolicy, Person, PersonPolicy, Task, TaskPolicy, TaskPriority, TaskStatus,
-    ToolActivityStep, Unit, User, ViewerScope,
+    AssistantTurnStatus, Committee, CommitteeDecision, CommitteePolicy, Kpi, KpiPolicy, Note, NotePolicy, Person,
+    PersonPolicy, Task, TaskPolicy, ToolActivityStep, User, ViewerScope,
 };
 use crate::support::kpis::Status as KpiStatus;
 use crate::support::locale::Locale;
@@ -57,56 +58,53 @@ pub struct ThreadSummary {
     pub snippet: Option<String>,
 }
 
-/// Scannable visual glance card hydrated live from a cited record (`ASST-B07`).
-/// Never persisted in the database so live values and per-user visibility stay authoritative.
+/// How a KPI stood at one moment: all a glance card draws besides the name.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct KpiStanding {
+    pub status: KpiStatus,
+    pub achievement: Option<f64>,
+}
+
+impl KpiStanding {
+    /// Whether the two read the same on a card, which shows whole percents.
+    fn reads_as(self, other: Self) -> bool {
+        let percent = |standing: Self| standing.achievement.map(|ratio| (ratio * 100.0).round());
+
+        percent(self) == percent(other)
+    }
+}
+
+/// A KPI's standing as an answer saved it (`ASST-B11`). It names the KPI by its id alone, so the card still depends
+/// on what the reader may see today.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+struct SavedKpi {
+    id: Uuid,
+    #[serde(flatten)]
+    standing: KpiStanding,
+}
+
+/// Glance card for a cited KPI (`ASST-B07`), as it stood when the answer was given (`ASST-B11`).
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum VisualCard {
     Kpi {
         id: Uuid,
         title: String,
-        category: Option<String>,
-        unit: Unit,
-        direction: Direction,
-        status: KpiStatus,
-        value: Option<f64>,
-        current: Option<f64>,
-        current_date: Option<String>,
-        target: Option<f64>,
-        achievement: Option<f64>,
-        percent_change: Option<f64>,
-        owner: Option<String>,
-        trend: Vec<f64>,
+        #[serde(flatten)]
+        standing: KpiStanding,
+        /// Present only when the KPI reads differently today.
+        now: Option<KpiStanding>,
     },
-    Task {
-        id: Uuid,
-        title: String,
-        status: TaskStatus,
-        priority: Option<TaskPriority>,
-        due_date: Option<String>,
-        overdue: bool,
-        owner: Option<String>,
-        committee: Option<String>,
-    },
-    Committee {
-        id: Uuid,
-        title: String,
-        status: CommitteeStatus,
-        open_tasks: u64,
-        overdue_tasks: u64,
-        completed_tasks: u64,
-        pending_decisions: u64,
-    },
-    Person {
-        id: Uuid,
-        title: String,
-        role_title: Option<String>,
-        organization: Option<String>,
-        email: Option<String>,
-        color_hue: Option<i64>,
-        initials: Option<String>,
-        open_tasks: u64,
-    },
+}
+
+/// What the reader is told about the age of an answer's cards (`ASST-B11`).
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ResultsNote {
+    /// The answer is from an earlier day, and so are its figures.
+    Captured { day: Date },
+    /// The answer was saved before figures were kept, so its cards show today's.
+    Current,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -118,6 +116,7 @@ pub struct TurnView {
     pub tool_activity: Vec<ToolActivityStep>,
     pub citations: Vec<AssistantCitationRef>,
     pub visuals: Vec<VisualCard>,
+    pub results_note: Option<ResultsNote>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub proposals: Vec<AssistantProposalView>,
     pub created_at: Timestamp,
@@ -176,6 +175,19 @@ impl AssistantError {
     }
 }
 
+impl From<PolicyRefusal> for AssistantError {
+    fn from(refusal: PolicyRefusal) -> Self {
+        match refusal {
+            PolicyRefusal::Disabled | PolicyRefusal::ActorInactive | PolicyRefusal::ActorNotAllowed => Self::Disabled,
+            PolicyRefusal::NotConfigured | PolicyRefusal::CredentialsUnreadable | PolicyRefusal::MissingApiKey => {
+                Self::NotConfigured
+            }
+            PolicyRefusal::DestinationBlocked(reason) => Self::DestinationBlocked(reason),
+            PolicyRefusal::DestinationChanged => Self::DestinationBlocked("destination_changed"),
+        }
+    }
+}
+
 /// ASST-B03: Assistant Text Chat is available only when global AI is on, member is allowed, and chat toggle is on.
 pub async fn chat_enabled_for(user: &User) -> laravel::Result<bool> {
     if !ai_settings::enabled().await? || !providers::allows(user).await? {
@@ -188,29 +200,17 @@ pub async fn chat_enabled_for(user: &User) -> laravel::Result<bool> {
         .unwrap_or(false))
 }
 
-/// ASST-B03: Assistant Live Voice Calls are gated independently of Text Chat.
-pub async fn voice_enabled_for(user: &User) -> laravel::Result<bool> {
-    if !ai_settings::enabled().await? || !providers::allows(user).await? {
-        return Ok(false);
-    }
-
-    Ok(settings::get("ai.assistant_voice_enabled")
-        .await?
-        .as_bool()
-        .unwrap_or(false))
-}
-
-/// ASST-B01: list live (non-trashed) threads owned by `user`, ordered by recent activity.
-pub async fn list_threads(user: &User, include_archived: bool) -> laravel::Result<Vec<ThreadSummary>> {
+/// ASST-B01: a member's 100 most recent active threads, or their 100 most recent archived ones.
+pub async fn list_threads(user: &User, archived: bool) -> laravel::Result<Vec<ThreadSummary>> {
     let viewer = user.viewer_scope().await?;
-    let mut query = AssistantThread::query()
-        .filter(AssistantThread::owned_by(user.id))
-        .filter(AssistantThread::live());
-    if !include_archived {
-        query = query.filter(AssistantThread::active());
-    }
+    let kept = if archived {
+        AssistantThread::archived()
+    } else {
+        AssistantThread::active()
+    };
 
-    let threads = query
+    let threads = AssistantThread::query()
+        .filter(AssistantThread::owned_by(user.id) & kept)
         .order_by(AssistantThread::last_activity_at.desc())
         .order_by(AssistantThread::id.desc())
         .limit(100)
@@ -239,7 +239,7 @@ pub async fn list_trashed_threads(user: &User) -> laravel::Result<Vec<ThreadSumm
 pub async fn search_threads(user: &User, raw_query: &str) -> laravel::Result<Vec<ThreadSummary>> {
     let trimmed = raw_query.trim();
     if trimmed.is_empty() {
-        return list_threads(user, true).await;
+        return Ok(Vec::new());
     }
 
     #[derive(laravel::db::FromRow)]
@@ -254,25 +254,23 @@ pub async fn search_threads(user: &User, raw_query: &str) -> laravel::Result<Vec
 
     let matches: Vec<ThreadSearchMatch> = laravel::db::query!(
         r#"
-        SELECT
-            at.id,
-            (
-                SELECT t.content
-                FROM assistant_turns t
-                WHERE t.thread_id = at.id AND t.content ILIKE {pattern} ESCAPE '!'
-                ORDER BY t.created_at DESC
-                LIMIT 1
-            ) AS matched_content
+        SELECT at.id, matched.content AS matched_content
         FROM assistant_threads at
+        LEFT JOIN LATERAL (
+            -- The reader sees a citation as a link, so the text searched is the text without its markers.
+            SELECT shown.content
+            FROM (
+                SELECT regexp_replace(t.content, '\[\[cite:[^]]*\]\]', '', 'g') AS content, t.created_at
+                FROM assistant_turns t
+                WHERE t.thread_id = at.id
+            ) shown
+            WHERE shown.content ILIKE {pattern} ESCAPE '!'
+            ORDER BY shown.created_at DESC
+            LIMIT 1
+        ) matched ON TRUE
         WHERE at.user_id = {user_id}
           AND at.deleted_at IS NULL
-          AND (
-              at.title ILIKE {pattern} ESCAPE '!'
-              OR EXISTS (
-                  SELECT 1 FROM assistant_turns t
-                  WHERE t.thread_id = at.id AND t.content ILIKE {pattern} ESCAPE '!'
-              )
-          )
+          AND (at.title ILIKE {pattern} ESCAPE '!' OR matched.content IS NOT NULL)
         ORDER BY at.last_activity_at DESC, at.id DESC
         LIMIT 50
         "#
@@ -312,20 +310,7 @@ pub async fn search_threads(user: &User, raw_query: &str) -> laravel::Result<Vec
 }
 
 fn build_search_snippet(content: &str, needle: &str) -> Option<String> {
-    // Strip internal `[[cite:...]]` markers so raw tokens never appear in search previews.
-    let mut cleaned = String::with_capacity(content.len());
-    let mut rest = content;
-    while let Some(start) = rest.find("[[cite:") {
-        cleaned.push_str(&rest[..start]);
-        let after = &rest[start + 7..];
-        let Some(end) = after.find("]]") else {
-            break;
-        };
-        rest = &after[end + 2..];
-    }
-    cleaned.push_str(rest);
-
-    let collapsed: String = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    let collapsed: String = content.split_whitespace().collect::<Vec<_>>().join(" ");
     if collapsed.is_empty() {
         return None;
     }
@@ -425,13 +410,15 @@ pub async fn open_thread(user: &User, thread: &AssistantThread) -> laravel::Resu
     user.authorize(AssistantThreadPolicy::view, thread).await?;
     let viewer = user.viewer_scope().await?;
 
-    let turns = AssistantTurn::query()
+    // The newest 200, read from the end and shown in the order they were written.
+    let mut turns = AssistantTurn::query()
         .filter(AssistantTurn::thread_id.eq(thread.id))
-        .order_by(AssistantTurn::created_at.asc())
-        .order_by(AssistantTurn::id.asc())
+        .order_by(AssistantTurn::created_at.desc())
+        .order_by(AssistantTurn::id.desc())
         .limit(200)
         .get()
         .await?;
+    turns.reverse();
 
     let mut all_refs = Vec::new();
     if let (Some(kind), Some(id)) = (thread.context_entity_type.as_deref(), thread.context_entity_id) {
@@ -451,11 +438,26 @@ pub async fn open_thread(user: &User, thread: &AssistantThread) -> laravel::Resu
     let mut proposals_by_turn = assistant_proposals::load_proposals_by_turn(user, &turn_ids).await?;
 
     let mut turn_views = Vec::with_capacity(turns.len());
+    let today = today()?;
+    let mut live = HashMap::new();
     for turn in turns {
+        let saved: Option<Vec<SavedKpi>> = turn
+            .meta
+            .0
+            .get("kpis")
+            .and_then(|kpis| Deserialize::deserialize(kpis).ok());
         let mut view = hydrate_turn(turn, &titles);
         if view.role == AssistantTurnRole::Assistant {
             if !view.citations.is_empty() {
-                view.visuals = build_visual_cards(user, &view.citations).await?;
+                view.visuals = kpi_cards(user, &view.citations, saved.as_deref(), &mut live).await?;
+                if !view.visuals.is_empty() {
+                    let day = view.created_at.in_tz(&timezone())?.date();
+                    view.results_note = match saved {
+                        None => Some(ResultsNote::Current),
+                        Some(_) if day < today => Some(ResultsNote::Captured { day }),
+                        Some(_) => None,
+                    };
+                }
             }
             if let Some(proposals) = proposals_by_turn.remove(&view.id) {
                 view.proposals = proposals;
@@ -562,18 +564,75 @@ pub async fn restore_thread(user: &User, mut thread: AssistantThread) -> laravel
     Ok(summaries.pop().expect("restored thread summary"))
 }
 
-/// ASST-B01: permanently delete a trashed Assistant thread and its underlying AI conversation history.
+/// ASST-B01: permanently delete a trashed Assistant thread and the AI's own copy of it.
 pub async fn force_delete_thread(user: &User, thread: AssistantThread) -> laravel::Result<()> {
     user.authorize(AssistantThreadPolicy::delete, &thread).await?;
 
-    if let Some(conv_id) = thread.conversation_id.as_deref() {
-        let _ = laravel::db::query!("DELETE FROM agent_conversations WHERE id = {conv_id}")
-            .delete()
-            .await;
+    erase_thread(thread).await
+}
+
+/// ADMIN-B48: erase the threads trashed before `before`, for the nightly trash purge.
+pub async fn purge_trashed_threads(before: Timestamp) -> laravel::Result<u64> {
+    let threads = AssistantThread::query()
+        .filter(AssistantThread::deleted_at.lt(before))
+        .get()
+        .await?;
+    let purged = threads.len() as u64;
+
+    for thread in threads {
+        erase_thread(thread).await?;
     }
 
-    thread.delete().await?;
-    Ok(())
+    Ok(purged)
+}
+
+/// The AI keeps its own copy of the messages, in tables that nothing deletes for us.
+async fn erase_thread(thread: AssistantThread) -> laravel::Result<()> {
+    let conversation_id = thread.conversation_id.clone();
+    let participant = thread.user_id.to_string();
+    let tag = thread.id.to_string();
+
+    laravel::db::transaction(async |_| {
+        laravel::db::query!(
+            "DELETE FROM agent_conversation_messages WHERE conversation_id IN (
+                 SELECT id FROM agent_conversations
+                 WHERE id = {conversation_id}
+                    OR (participant_id = {participant} AND meta::jsonb ->> 'assistant_thread_id' = {tag})
+             )"
+        )
+        .delete()
+        .await?;
+        laravel::db::query!(
+            "DELETE FROM agent_conversations
+             WHERE id = {conversation_id}
+                OR (participant_id = {participant} AND meta::jsonb ->> 'assistant_thread_id' = {tag})"
+        )
+        .delete()
+        .await?;
+
+        thread.delete().await?;
+        Ok(())
+    })
+    .await
+}
+
+/// The AI's copy of this thread. A first answer that was stopped or failed left a copy whose id the thread never
+/// learned, so the copy is found by the tag it carries.
+async fn ai_conversation(thread: &AssistantThread) -> laravel::Result<Option<String>> {
+    if thread.conversation_id.is_some() {
+        return Ok(thread.conversation_id.clone());
+    }
+
+    let participant = thread.user_id.to_string();
+    let tag = thread.id.to_string();
+
+    laravel::db::query!(
+        "SELECT id FROM agent_conversations
+         WHERE participant_id = {participant} AND meta::jsonb ->> 'assistant_thread_id' = {tag}
+         ORDER BY created_at DESC LIMIT 1"
+    )
+    .scalar()
+    .await
 }
 
 /// Maps an incoming citation/panel entity type onto the native Enan module detail component that renders it.
@@ -698,14 +757,21 @@ pub async fn load_panel_context(
     Ok(Some(ctx))
 }
 
-/// ASST-B03, ASST-B04: check live governance & budget, persist the user turn, and stream the Assistant reply over SSE.
+/// ASST-B03, ASST-B04, ASST-B08: check live governance and budget, then stream the Assistant's reply over SSE.
+///
+/// With a `thread` both turns are saved in it. Without one the chat is temporary: nothing is written to
+/// `assistant_threads`, `assistant_turns` or the AI's conversation tables, and what was said before comes from
+/// `history`, which lives only in the browser.
 pub async fn stream_reply(
     user: User,
-    mut thread: AssistantThread,
+    mut thread: Option<AssistantThread>,
     message: String,
+    history: Vec<TemporaryHistoryMessage>,
     locale: Locale,
 ) -> laravel::Result<Result<EventStream, AssistantError>> {
-    user.authorize(AssistantThreadPolicy::update, &thread).await?;
+    if let Some(thread) = &thread {
+        user.authorize(AssistantThreadPolicy::update, thread).await?;
+    }
 
     if !chat_enabled_for(&user).await? {
         return Ok(Err(AssistantError::Disabled));
@@ -713,20 +779,9 @@ pub async fn stream_reply(
 
     let attempts = match providers::plan_attempts(AiModality::Text, Some(&user), None).await? {
         Ok(attempts) => attempts,
-        Err(PolicyRefusal::Disabled | PolicyRefusal::ActorInactive | PolicyRefusal::ActorNotAllowed) => {
-            return Ok(Err(AssistantError::Disabled));
-        }
-        Err(PolicyRefusal::NotConfigured | PolicyRefusal::CredentialsUnreadable | PolicyRefusal::MissingApiKey) => {
-            return Ok(Err(AssistantError::NotConfigured));
-        }
-        Err(PolicyRefusal::DestinationBlocked(reason)) => return Ok(Err(AssistantError::DestinationBlocked(reason))),
-        Err(PolicyRefusal::DestinationChanged) => {
-            return Ok(Err(AssistantError::DestinationBlocked("destination_changed")));
-        }
+        Err(refusal) => return Ok(Err(refusal.into())),
     };
-
     let primary = attempts[0].clone();
-    let fallback = attempts.get(1).map(|attempt| attempt.target.clone());
 
     let max_cost_micros = attempts.iter().try_fold(0_u64, |acc, attempt| {
         capabilities::text_cost_micros(
@@ -736,12 +791,17 @@ pub async fn stream_reply(
         )
         .map(|cost| acc.saturating_add(cost))
     });
+    let source_type = if thread.is_some() {
+        "assistant_thread"
+    } else {
+        "assistant_temporary"
+    };
 
-    let reservation = match budget::reserve(ReservationRequest {
+    let reservation = budget::reserve(ReservationRequest {
         actor_id: Some(user.id),
         capability: ASSISTANT_CHAT_CAPABILITY.to_owned(),
-        source_type: Some("assistant_thread".to_owned()),
-        source_id: Some(thread.id),
+        source_type: Some(source_type.to_owned()),
+        source_id: thread.as_ref().map(|thread| thread.id),
         source_revision: None,
         generation: 1,
         provider: primary.provider.as_str().to_owned(),
@@ -750,36 +810,135 @@ pub async fn stream_reply(
         destination_label: primary.endpoint.destination_label.clone(),
         max_cost_micros,
     })
-    .await?
-    {
-        Ok(reservation) => reservation,
-        Err(
-            BudgetRefusal::AssistantChatLimitExceeded { .. }
-            | BudgetRefusal::MonthlyLimitExceeded { .. }
-            | BudgetRefusal::BackfillLimitExceeded { .. }
-            | BudgetRefusal::AssistantVoiceLimitExceeded { .. },
-        ) => return Ok(Err(AssistantError::BudgetReached)),
-        Err(BudgetRefusal::UnpricedUnderHardCap) => return Ok(Err(AssistantError::BudgetReached)),
+    .await?;
+    let Ok(reservation) = reservation else {
+        return Ok(Err(AssistantError::BudgetReached));
+    };
+    // From here on every way out, an error included, lets go of the reservation.
+    let hold = StreamHold::new(&reservation);
+
+    let message = message.trim().to_owned();
+    let viewer = user.viewer_scope().await?;
+    let context = match &thread {
+        Some(thread) => live_context(viewer, thread).await?,
+        None => None,
+    };
+    let collector: SharedCollector = Arc::new(Mutex::new(ToolRunCollector::default()));
+
+    let agent = ExecutiveAssistantAgent {
+        user_id: user.id,
+        locale,
+        workspace_name: settings::text("workspace.name").await?,
+        assistant_name: optional_text("ai.assistant_name").await?,
+        personality: optional_text("ai.assistant_personality").await?,
+        today: today()?.to_string(),
+        timezone: timezone(),
+        context,
+        temporary_mode: thread.is_none(),
+        collector: Arc::clone(&collector),
+        provider: primary.target,
+        model: primary.model,
+        fallback: attempts.get(1).map(|attempt| attempt.target.clone()),
     };
 
-    let trimmed_message = message.trim().to_owned();
-    let now = laravel::now();
-    let next_title = if thread.title.trim().is_empty() {
-        derive_title(&trimmed_message)
+    let user_turn = match &mut thread {
+        Some(thread) => save_user_turn(thread, &message).await?,
+        None => fleeting_turn(AssistantTurnRole::User, message.clone()),
+    };
+    let start = json!({
+        "user_turn": user_turn,
+        "thread_title": thread.as_ref().map_or("", |thread| thread.title.as_str()),
+    });
+
+    let reply = Reply {
+        user,
+        thread,
+        viewer,
+        collector,
+        pricing: primary.pricing,
+        attempts,
+        hold,
+        text: String::new(),
+        spent: Spent::default(),
+    };
+
+    let stream = EventStream::channel(async move |sender| {
+        // The framework drops this closure the moment the reader stops or leaves. The reply runs beside it, so it
+        // can still save what was said and settle what was spent.
+        task::background(async move {
+            let _ = sender.send(SseEvent::new("turn_start", HttpJson(start))).await;
+            let outcome = reply.run(agent, message, history, &sender).await;
+            if outcome.is_err() {
+                let _ = sender
+                    .send(SseEvent::new("error", HttpJson(json!({ "code": "request_failed" }))))
+                    .await;
+            }
+            outcome
+        })
+    })
+    .without_end_event();
+
+    Ok(Ok(stream))
+}
+
+async fn optional_text(key: &str) -> laravel::Result<Option<String>> {
+    Ok(settings::get(key)
+        .await?
+        .as_str()
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(str::to_owned))
+}
+
+async fn live_context(
+    viewer: Option<ViewerScope>,
+    thread: &AssistantThread,
+) -> laravel::Result<Option<AssistantContext>> {
+    let (Some(kind), Some(id)) = (thread.context_entity_type.as_deref(), thread.context_entity_id) else {
+        return Ok(None);
+    };
+    let titles = resolve_live_titles(viewer, &[AssistantCitationRef::stored(kind, id, None)]).await?;
+
+    Ok(
+        resolve_context_from_map(Some(kind), Some(id), &titles).map(|pill| AssistantContext {
+            entity_type: pill.entity_type,
+            id: pill.id,
+            title: pill.title,
+        }),
+    )
+}
+
+/// Save what the reader sent. The first message names the thread.
+async fn save_user_turn(thread: &mut AssistantThread, message: &str) -> laravel::Result<TurnView> {
+    let title = if thread.title.trim().is_empty() {
+        derive_title(message)
     } else {
         thread.title.clone()
     };
-
     update!(thread {
-        title: next_title.clone(),
-        last_activity_at: now,
+        title: title,
+        last_activity_at: laravel::now(),
     })
     .await?;
 
-    let user_turn = create!(AssistantTurn {
+    // Asked again before it was answered: the question already there stands for both.
+    let last = AssistantTurn::query()
+        .filter(AssistantTurn::thread_id.eq(thread.id))
+        .order_by(AssistantTurn::created_at.desc())
+        .order_by(AssistantTurn::id.desc())
+        .first()
+        .await?;
+    if let Some(last) = last
+        && last.role == AssistantTurnRole::User
+        && last.content == message
+    {
+        return Ok(hydrate_turn(last, &HashMap::new()));
+    }
+
+    let turn = create!(AssistantTurn {
         thread_id: thread.id,
         role: AssistantTurnRole::User,
-        content: trimmed_message.clone(),
+        content: message.to_owned(),
         status: AssistantTurnStatus::Completed,
         tool_activity: DbJson(Vec::new()),
         citations: DbJson(Vec::new()),
@@ -787,655 +946,293 @@ pub async fn stream_reply(
     })
     .await?;
 
-    let viewer = user.viewer_scope().await?;
-    let live_context = match (thread.context_entity_type.as_deref(), thread.context_entity_id) {
-        (Some(kind), Some(id)) => {
-            let titles = resolve_live_titles(viewer, &[AssistantCitationRef::stored(kind, id, None)]).await?;
-            resolve_context_from_map(Some(kind), Some(id), &titles).map(|pill| AssistantContext {
-                entity_type: pill.entity_type,
-                id: pill.id,
-                title: pill.title,
-            })
-        }
-        _ => None,
-    };
-
-    let workspace_name = settings::text("workspace.name").await?;
-    let assistant_name = settings::get("ai.assistant_name")
-        .await?
-        .as_str()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned);
-    let personality = settings::get("ai.assistant_personality")
-        .await?
-        .as_str()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned);
-    let today_str = today()?.to_string();
-    let tz = timezone();
-    let collector: SharedCollector = Arc::new(Mutex::new(ToolRunCollector::default()));
-    let conversation_id = thread.conversation_id.clone();
-
-    let user_turn_view = TurnView {
-        id: user_turn.id,
-        role: user_turn.role,
-        content: user_turn.content,
-        status: user_turn.status,
-        tool_activity: Vec::new(),
-        citations: Vec::new(),
-        visuals: Vec::new(),
-        proposals: Vec::new(),
-        created_at: user_turn.created_at,
-    };
-
-    let stream = EventStream::channel(async move |sender| {
-        let _ = sender
-            .send(SseEvent::new(
-                "turn_start",
-                HttpJson(json!({
-                    "user_turn": user_turn_view,
-                    "thread_title": next_title,
-                })),
-            ))
-            .await;
-
-        let agent = ExecutiveAssistantAgent {
-            user_id: user.id,
-            locale,
-            workspace_name,
-            assistant_name,
-            personality,
-            today: today_str,
-            timezone: tz,
-            context: live_context,
-            temporary_mode: false,
-            collector: Arc::clone(&collector),
-            provider: primary.target.clone(),
-            model: primary.model.clone(),
-            fallback,
-        };
-
-        let mut ai_stream = agent
-            .for_user(&user)
-            .conversation(conversation_id)
-            .prompt(&trimmed_message)
-            .stream();
-
-        let mut partial_text = String::new();
-        let mut delta_filter = LiveCitationFilter::default();
-        let mut emitted_steps = 0_usize;
-
-        loop {
-            tokio::select! {
-                _ = sender.closed() => {
-                    // ASST-B04: client clicked Stop or disconnected; persist partial text & settle budget cleanly.
-                    let (raw_steps, raw_citations) = snapshot_collector(&collector);
-                    let cleaned = sanitize_and_filter_citations(viewer, &partial_text, &raw_citations).await?;
-                    if !cleaned.content.trim().is_empty() || !raw_steps.is_empty() {
-                        let stored_steps = strip_step_titles(&raw_steps);
-                        let stored_citations = strip_citation_titles(&cleaned.citations);
-                        let _ = create!(AssistantTurn {
-                            thread_id: thread.id,
-                            role: AssistantTurnRole::Assistant,
-                            content: cleaned.content,
-                            status: AssistantTurnStatus::Stopped,
-                            tool_activity: DbJson(stored_steps),
-                            citations: DbJson(stored_citations),
-                            meta: DbJson(json!({ "stopped": true })),
-                        })
-                        .await;
-                    }
-                    let settlement = if partial_text.is_empty() {
-                        Settlement::Cancelled { attempts: 1 }
-                    } else {
-                        let est_out = u64::try_from(partial_text.len() / 4).unwrap_or(1).max(1);
-                        let actual_micros = capabilities::text_cost_micros(primary.pricing, 256, est_out).unwrap_or(0);
-                        Settlement::Completed {
-                            actual_micros,
-                            input_tokens: 256,
-                            output_tokens: est_out,
-                            audio_seconds: 0,
-                            attempts: 1,
-                        }
-                    };
-                    let _ = budget::settle(reservation.run_id, settlement).await;
-                    return Ok(());
-                }
-                next_item = ai_stream.next() => {
-                    let Some(event_result) = next_item else {
-                        break;
-                    };
-                    match event_result {
-                        Ok(AiEvent::TextDelta { delta, .. }) => {
-                            if !delta.is_empty() {
-                                partial_text.push_str(&delta);
-                                let allowed = collector_citation_keys(&collector);
-                                let safe_chunk = delta_filter.push(&delta, &allowed);
-                                if !safe_chunk.is_empty()
-                                    && sender
-                                        .send(SseEvent::new("text_delta", HttpJson(json!({ "delta": safe_chunk }))))
-                                        .await
-                                        .is_err()
-                                {
-                                    // Will trigger cleanup if closed on next iteration; handle immediately here too.
-                                    persist_stopped_turn(&thread, viewer, &partial_text, &collector, reservation.run_id, primary.pricing).await;
-                                    return Ok(());
-                                }
-                            }
-                        }
-                        Ok(AiEvent::ToolResult { .. }) => {
-                            let (raw_steps, _) = snapshot_collector(&collector);
-                            if raw_steps.len() > emitted_steps {
-                                emitted_steps = raw_steps.len();
-                                let hydrated = hydrate_steps(viewer, &raw_steps).await?;
-                                if sender
-                                    .send(SseEvent::new("tool_activity", HttpJson(json!({ "steps": hydrated }))))
-                                    .await
-                                    .is_err()
-                                {
-                                    persist_stopped_turn(&thread, viewer, &partial_text, &collector, reservation.run_id, primary.pricing).await;
-                                    return Ok(());
-                                }
-                            }
-                        }
-                        Ok(AiEvent::Finished(response)) => {
-                            if let Some(conv_id) = response.conversation_id.clone()
-                                && thread.conversation_id.as_deref() != Some(conv_id.as_str())
-                            {
-                                let _ = update!(thread {
-                                    conversation_id: Some(conv_id),
-                                    last_activity_at: laravel::now(),
-                                })
-                                .await;
-                            } else {
-                                let _ = update!(thread {
-                                    last_activity_at: laravel::now(),
-                                })
-                                .await;
-                            }
-
-                            let final_text = if response.output.is_empty() {
-                                partial_text.clone()
-                            } else {
-                                response.output.clone()
-                            };
-                            let (raw_steps, raw_citations) = snapshot_collector(&collector);
-                            let cleaned = sanitize_and_filter_citations(viewer, &final_text, &raw_citations).await?;
-
-                            let stored_steps = strip_step_titles(&raw_steps);
-                            let stored_citations = strip_citation_titles(&cleaned.citations);
-                            let saved_turn = create!(AssistantTurn {
-                                thread_id: thread.id,
-                                role: AssistantTurnRole::Assistant,
-                                content: cleaned.content.clone(),
-                                status: AssistantTurnStatus::Completed,
-                                tool_activity: DbJson(stored_steps),
-                                citations: DbJson(stored_citations),
-                                meta: DbJson(json!({ "model": response.model })),
-                            })
-                            .await?;
-
-                            let input_tokens = response.usage.input_tokens;
-                            let output_tokens = response.usage.output_tokens;
-                            let actual_micros =
-                                capabilities::text_cost_micros(primary.pricing, input_tokens, output_tokens)
-                                    .unwrap_or(0);
-                            let _ = budget::settle(
-                                reservation.run_id,
-                                Settlement::Completed {
-                                    actual_micros,
-                                    input_tokens,
-                                    output_tokens,
-                                    audio_seconds: 0,
-                                    attempts: 1,
-                                },
-                            )
-                            .await;
-
-                            let hydrated_steps = hydrate_steps(viewer, &raw_steps).await?;
-                            let visuals = build_visual_cards(&user, &cleaned.citations).await?;
-                            let staged_proposals = collector
-                                .lock()
-                                .map(|guard| guard.snapshot_proposals())
-                                .unwrap_or_default();
-                            let proposals = assistant_proposals::persist_draft_proposals(
-                                &user,
-                                thread.id,
-                                saved_turn.id,
-                                staged_proposals,
-                            )
-                            .await?;
-                            let turn_view = TurnView {
-                                id: saved_turn.id,
-                                role: saved_turn.role,
-                                content: cleaned.content,
-                                status: saved_turn.status,
-                                tool_activity: hydrated_steps,
-                                citations: cleaned.citations,
-                                visuals,
-                                proposals,
-                                created_at: saved_turn.created_at,
-                            };
-
-                            let _ = sender
-                                .send(SseEvent::new("done", HttpJson(json!({ "turn": turn_view }))))
-                                .await;
-                            return Ok(());
-                        }
-                        Ok(_) => {}
-                        Err(error) => {
-                            let reason = providers::classify_provider_error(&error);
-                            let settlement = if reason == "timeout" {
-                                Settlement::Uncertain {
-                                    held_micros: reservation.reserved_micros,
-                                    attempts: 1,
-                                    error_code: reason,
-                                }
-                            } else {
-                                Settlement::Failed {
-                                    actual_micros: 0,
-                                    input_tokens: 0,
-                                    output_tokens: 0,
-                                    audio_seconds: 0,
-                                    attempts: 1,
-                                    error_code: reason,
-                                }
-                            };
-                            let _ = budget::settle(reservation.run_id, settlement).await;
-
-                            // Persist any partial text streamed before the transport drop.
-                            if !partial_text.trim().is_empty() {
-                                let (raw_steps, raw_citations) = snapshot_collector(&collector);
-                                if let Ok(cleaned) = sanitize_and_filter_citations(viewer, &partial_text, &raw_citations).await {
-                                    let _ = create!(AssistantTurn {
-                                        thread_id: thread.id,
-                                        role: AssistantTurnRole::Assistant,
-                                        content: cleaned.content,
-                                        status: AssistantTurnStatus::Failed,
-                                        tool_activity: DbJson(strip_step_titles(&raw_steps)),
-                                        citations: DbJson(strip_citation_titles(&cleaned.citations)),
-                                        meta: DbJson(json!({ "error_code": reason })),
-                                    })
-                                    .await;
-                                }
-                            }
-
-                            let _ = sender
-                                .send(SseEvent::new("error", HttpJson(json!({ "code": reason }))))
-                                .await;
-                            return Ok(());
-                        }
-                    }
-                }
-            }
-        }
-
-        // Stream ended unexpectedly without Finished.
-        persist_stopped_turn(&thread, viewer, &partial_text, &collector, reservation.run_id, primary.pricing).await;
-        Ok(())
-    })
-    .without_end_event();
-
-    Ok(Ok(stream))
+    Ok(hydrate_turn(turn, &HashMap::new()))
 }
 
-/// ASST-B08: stream an ephemeral private reply over SSE with zero database persistence.
-/// Nothing is written to `assistant_threads`, `assistant_turns`, `agent_conversations`, or
-/// `agent_conversation_messages`; conversation history lives strictly in the caller's browser memory.
-pub async fn stream_temporary_reply(
-    user: User,
-    message: String,
-    history: Vec<TemporaryHistoryMessage>,
-    locale: Locale,
-) -> laravel::Result<Result<EventStream, AssistantError>> {
-    if !chat_enabled_for(&user).await? {
-        return Ok(Err(AssistantError::Disabled));
-    }
-
-    let attempts = match providers::plan_attempts(AiModality::Text, Some(&user), None).await? {
-        Ok(attempts) => attempts,
-        Err(PolicyRefusal::Disabled | PolicyRefusal::ActorInactive | PolicyRefusal::ActorNotAllowed) => {
-            return Ok(Err(AssistantError::Disabled));
-        }
-        Err(PolicyRefusal::NotConfigured | PolicyRefusal::CredentialsUnreadable | PolicyRefusal::MissingApiKey) => {
-            return Ok(Err(AssistantError::NotConfigured));
-        }
-        Err(PolicyRefusal::DestinationBlocked(reason)) => return Ok(Err(AssistantError::DestinationBlocked(reason))),
-        Err(PolicyRefusal::DestinationChanged) => {
-            return Ok(Err(AssistantError::DestinationBlocked("destination_changed")));
-        }
-    };
-
-    let primary = attempts[0].clone();
-    let fallback = attempts.get(1).map(|attempt| attempt.target.clone());
-
-    let max_cost_micros = attempts.iter().try_fold(0_u64, |acc, attempt| {
-        capabilities::text_cost_micros(
-            attempt.pricing,
-            MAX_CHAT_INPUT_TOKENS_RESERVE,
-            MAX_CHAT_OUTPUT_TOKENS_RESERVE,
-        )
-        .map(|cost| acc.saturating_add(cost))
-    });
-
-    let reservation = match budget::reserve(ReservationRequest {
-        actor_id: Some(user.id),
-        capability: ASSISTANT_CHAT_CAPABILITY.to_owned(),
-        source_type: Some("assistant_temporary".to_owned()),
-        source_id: None,
-        source_revision: None,
-        generation: 1,
-        provider: primary.provider.as_str().to_owned(),
-        model: primary.model.clone(),
-        destination_kind: primary.endpoint.destination_kind().to_owned(),
-        destination_label: primary.endpoint.destination_label.clone(),
-        max_cost_micros,
-    })
-    .await?
-    {
-        Ok(res) => res,
-        Err(
-            BudgetRefusal::AssistantChatLimitExceeded { .. }
-            | BudgetRefusal::MonthlyLimitExceeded { .. }
-            | BudgetRefusal::BackfillLimitExceeded { .. }
-            | BudgetRefusal::AssistantVoiceLimitExceeded { .. }
-            | BudgetRefusal::UnpricedUnderHardCap,
-        ) => return Ok(Err(AssistantError::BudgetReached)),
-    };
-
-    let trimmed_message = message.trim().to_owned();
-    let viewer = user.viewer_scope().await?;
-    let workspace_name = settings::text("workspace.name").await?;
-    let assistant_name = settings::get("ai.assistant_name")
-        .await?
-        .as_str()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned);
-    let personality = settings::get("ai.assistant_personality")
-        .await?
-        .as_str()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned);
-    let today_str = today()?.to_string();
-    let tz = timezone();
-    let collector: SharedCollector = Arc::new(Mutex::new(ToolRunCollector::default()));
-
-    // Keep the most recent 30 in-memory turns, bounded in length.
-    let prior_messages: Vec<AiMessage> = history
-        .into_iter()
-        .rev()
-        .take(30)
-        .collect::<Vec<_>>()
-        .into_iter()
-        .rev()
-        .filter_map(|item| {
-            let trimmed: String = item.content.trim().chars().take(8_000).collect();
-            if trimmed.is_empty() {
-                return None;
-            }
-            match item.role.as_str() {
-                "user" => Some(AiMessage::user(trimmed)),
-                "assistant" => Some(AiMessage::assistant(trimmed)),
-                _ => None,
-            }
-        })
-        .collect();
-
-    let user_turn_view = TurnView {
+/// A turn of a temporary chat, which no table ever holds.
+fn fleeting_turn(role: AssistantTurnRole, content: String) -> TurnView {
+    TurnView {
         id: Uuid::new_v4(),
-        role: AssistantTurnRole::User,
-        content: trimmed_message.clone(),
+        role,
+        content,
         status: AssistantTurnStatus::Completed,
         tool_activity: Vec::new(),
         citations: Vec::new(),
         visuals: Vec::new(),
+        results_note: None,
         proposals: Vec::new(),
         created_at: laravel::now().into(),
-    };
-
-    let stream = EventStream::channel(async move |sender| {
-        let _ = sender
-            .send(SseEvent::new(
-                "turn_start",
-                HttpJson(json!({
-                    "user_turn": user_turn_view,
-                    "thread_title": "",
-                })),
-            ))
-            .await;
-
-        let agent = ExecutiveAssistantAgent {
-            user_id: user.id,
-            locale,
-            workspace_name,
-            assistant_name,
-            personality,
-            today: today_str,
-            timezone: tz,
-            context: None,
-            temporary_mode: true,
-            collector: Arc::clone(&collector),
-            provider: primary.target.clone(),
-            model: primary.model.clone(),
-            fallback,
-        };
-
-        let mut ai_stream = agent.prompt(&trimmed_message).messages(prior_messages).stream();
-
-        let mut partial_text = String::new();
-        let mut emitted_steps = 0usize;
-        let mut delta_filter = LiveCitationFilter::default();
-
-        loop {
-            tokio::select! {
-                biased;
-                _ = sender.closed() => {
-                    let settlement = if partial_text.trim().is_empty() {
-                        Settlement::Failed {
-                            actual_micros: 0,
-                            input_tokens: 0,
-                            output_tokens: 0,
-                            audio_seconds: 0,
-                            attempts: 1,
-                            error_code: "stopped",
-                        }
-                    } else {
-                        let est_output = (partial_text.chars().count() as u64 / 4).max(1);
-                        let actual_micros =
-                            capabilities::text_cost_micros(primary.pricing, 0, est_output).unwrap_or(0);
-                        Settlement::Completed {
-                            actual_micros,
-                            input_tokens: 0,
-                            output_tokens: est_output,
-                            audio_seconds: 0,
-                            attempts: 1,
-                        }
-                    };
-                    let _ = budget::settle(reservation.run_id, settlement).await;
-                    return Ok(());
-                }
-                next_item = ai_stream.next() => {
-                    let Some(event_result) = next_item else {
-                        break;
-                    };
-                    match event_result {
-                        Ok(AiEvent::TextDelta { delta, .. }) => {
-                            if !delta.is_empty() {
-                                partial_text.push_str(&delta);
-                                let allowed = collector_citation_keys(&collector);
-                                let safe_chunk = delta_filter.push(&delta, &allowed);
-                                if !safe_chunk.is_empty()
-                                    && sender
-                                        .send(SseEvent::new("text_delta", HttpJson(json!({ "delta": safe_chunk }))))
-                                        .await
-                                        .is_err()
-                                {
-                                    let _ = budget::settle(
-                                        reservation.run_id,
-                                        Settlement::Failed {
-                                            actual_micros: 0,
-                                            input_tokens: 0,
-                                            output_tokens: 0,
-                                            audio_seconds: 0,
-                                            attempts: 1,
-                                            error_code: "stopped",
-                                        },
-                                    )
-                                    .await;
-                                    return Ok(());
-                                }
-                            }
-                        }
-                        Ok(AiEvent::ToolResult { .. }) => {
-                            let (raw_steps, _) = snapshot_collector(&collector);
-                            if raw_steps.len() > emitted_steps {
-                                emitted_steps = raw_steps.len();
-                                let hydrated = hydrate_steps(viewer, &raw_steps).await?;
-                                if sender
-                                    .send(SseEvent::new("tool_activity", HttpJson(json!({ "steps": hydrated }))))
-                                    .await
-                                    .is_err()
-                                {
-                                    return Ok(());
-                                }
-                            }
-                        }
-                        Ok(AiEvent::Finished(response)) => {
-                            let final_text = if response.output.is_empty() {
-                                partial_text.clone()
-                            } else {
-                                response.output.clone()
-                            };
-                            let (raw_steps, raw_citations) = snapshot_collector(&collector);
-                            let cleaned = sanitize_and_filter_citations(viewer, &final_text, &raw_citations).await?;
-
-                            let input_tokens = response.usage.input_tokens;
-                            let output_tokens = response.usage.output_tokens;
-                            let actual_micros =
-                                capabilities::text_cost_micros(primary.pricing, input_tokens, output_tokens)
-                                    .unwrap_or(0);
-                            let _ = budget::settle(
-                                reservation.run_id,
-                                Settlement::Completed {
-                                    actual_micros,
-                                    input_tokens,
-                                    output_tokens,
-                                    audio_seconds: 0,
-                                    attempts: 1,
-                                },
-                            )
-                            .await;
-
-                            let hydrated_steps = hydrate_steps(viewer, &raw_steps).await?;
-                            let visuals = build_visual_cards(&user, &cleaned.citations).await?;
-                            let turn_view = TurnView {
-                                id: Uuid::new_v4(),
-                                role: AssistantTurnRole::Assistant,
-                                content: cleaned.content,
-                                status: AssistantTurnStatus::Completed,
-                                tool_activity: hydrated_steps,
-                                citations: cleaned.citations,
-                                visuals,
-                                proposals: Vec::new(),
-                                created_at: laravel::now().into(),
-                            };
-
-                            let _ = sender
-                                .send(SseEvent::new("done", HttpJson(json!({ "turn": turn_view }))))
-                                .await;
-                            return Ok(());
-                        }
-                        Ok(_) => {}
-                        Err(error) => {
-                            let reason = providers::classify_provider_error(&error);
-                            let settlement = if reason == "timeout" {
-                                Settlement::Uncertain {
-                                    held_micros: reservation.reserved_micros,
-                                    attempts: 1,
-                                    error_code: reason,
-                                }
-                            } else {
-                                Settlement::Failed {
-                                    actual_micros: 0,
-                                    input_tokens: 0,
-                                    output_tokens: 0,
-                                    audio_seconds: 0,
-                                    attempts: 1,
-                                    error_code: reason,
-                                }
-                            };
-                            let _ = budget::settle(reservation.run_id, settlement).await;
-
-                            let _ = sender
-                                .send(SseEvent::new("error", HttpJson(json!({ "code": reason }))))
-                                .await;
-                            return Ok(());
-                        }
-                    }
-                }
-            }
-        }
-
-        let _ = budget::settle(
-            reservation.run_id,
-            Settlement::Failed {
-                actual_micros: 0,
-                input_tokens: 0,
-                output_tokens: 0,
-                audio_seconds: 0,
-                attempts: 1,
-                error_code: "stopped",
-            },
-        )
-        .await;
-        Ok(())
-    })
-    .without_end_event();
-
-    Ok(Ok(stream))
+    }
 }
 
-async fn persist_stopped_turn(
-    thread: &AssistantThread,
+/// The last 30 turns of a temporary chat, each bounded in length.
+fn prior_messages(history: Vec<TemporaryHistoryMessage>) -> Vec<AiMessage> {
+    let skipped = history.len().saturating_sub(30);
+
+    history
+        .into_iter()
+        .skip(skipped)
+        .filter_map(|item| {
+            let text: String = item.content.trim().chars().take(8_000).collect();
+            match item.role.as_str() {
+                _ if text.is_empty() => None,
+                "user" => Some(AiMessage::user(text)),
+                "assistant" => Some(AiMessage::assistant(text)),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+/// One reply on its way to the reader, saved in its thread, or nowhere when the chat is temporary.
+struct Reply {
+    user: User,
+    thread: Option<AssistantThread>,
     viewer: Option<ViewerScope>,
-    partial_text: &str,
-    collector: &SharedCollector,
-    run_id: Uuid,
+    collector: SharedCollector,
+    attempts: Vec<ResolvedAttempt>,
+    /// The price of the model that is answering, which is the fallback's once the primary failed.
     pricing: capabilities::ModelPricing,
-) {
-    let (raw_steps, raw_citations) = snapshot_collector(collector);
-    if let Ok(cleaned) = sanitize_and_filter_citations(viewer, partial_text, &raw_citations).await
-        && (!cleaned.content.trim().is_empty() || !raw_steps.is_empty())
-    {
-        let _ = create!(AssistantTurn {
+    hold: StreamHold,
+    text: String,
+    spent: Spent,
+}
+
+/// What an answer has used so far, kept to charge for one that is stopped.
+#[derive(Default)]
+struct Spent {
+    input_tokens: u64,
+    output_tokens: u64,
+    /// What the next step sends: all the last one read and wrote, and what its tools found.
+    next_input: Option<u64>,
+    /// A step was started and has not reported its usage.
+    running: bool,
+}
+
+impl Spent {
+    fn finished(&mut self, step: &Step) {
+        let found: usize = step
+            .tool_results
+            .iter()
+            .map(|result| json!(result.output).to_string().chars().count())
+            .sum();
+        self.input_tokens += step.usage.input_tokens;
+        self.output_tokens += step.usage.output_tokens;
+        // Two characters count as a token, which is high for Arabic and higher for English.
+        self.next_input = Some(step.usage.input_tokens + step.usage.output_tokens + found.div_ceil(2) as u64);
+        self.running = false;
+    }
+
+    /// Tokens in and out, erring high: a first step counts as the longest input allowed, and any unfinished step as
+    /// the longest output, because providers charge for thinking they do not show.
+    fn estimate(&self) -> (u64, u64) {
+        if !self.running {
+            return (self.input_tokens, self.output_tokens);
+        }
+
+        (
+            self.input_tokens + self.next_input.unwrap_or(MAX_CHAT_INPUT_TOKENS_RESERVE),
+            self.output_tokens + MAX_CHAT_OUTPUT_TOKENS_RESERVE,
+        )
+    }
+}
+
+impl Reply {
+    async fn run(
+        mut self,
+        agent: ExecutiveAssistantAgent,
+        message: String,
+        history: Vec<TemporaryHistoryMessage>,
+        sender: &SseSender,
+    ) -> laravel::Result<()> {
+        let mut events = match &self.thread {
+            Some(thread) => agent
+                .for_user(&self.user)
+                .conversation(ai_conversation(thread).await?)
+                .meta(json!({ "assistant_thread_id": thread.id }))
+                .prompt(&message)
+                .stream(),
+            None => agent.prompt(&message).messages(prior_messages(history)).stream(),
+        };
+        let mut filter = LiveCitationFilter::default();
+        let mut shown_steps = 0_usize;
+
+        loop {
+            let next = tokio::select! {
+                biased;
+                () = sender.closed() => return self.stop().await,
+                next = events.next() => next,
+            };
+            // The provider went quiet without finishing.
+            let Some(event) = next else {
+                self.hold.abandon().await?;
+                return self
+                    .save_partial(AssistantTurnStatus::Stopped, json!({ "stopped": true }))
+                    .await;
+            };
+            let event = match event {
+                Ok(event) => event,
+                Err(error) => {
+                    let reason = providers::classify_provider_error(&error);
+                    self.hold.fail(reason).await?;
+                    self.save_partial(AssistantTurnStatus::Failed, json!({ "error_code": reason }))
+                        .await?;
+                    let _ = sender
+                        .send(SseEvent::new("error", HttpJson(json!({ "code": reason }))))
+                        .await;
+                    return Ok(());
+                }
+            };
+
+            // The first event means the provider has started work that it may charge for.
+            self.hold.saw_output = true;
+
+            // A send that fails is a reader who left, which the next turn of the loop sees.
+            match event {
+                AiEvent::StepStart { model, .. } => {
+                    if let Some(attempt) = self.attempts.iter().find(|attempt| attempt.model == model) {
+                        self.pricing = attempt.pricing;
+                    }
+                    self.spent.running = true;
+                }
+                AiEvent::StepFinish(step) => self.spent.finished(&step),
+                AiEvent::TextDelta { delta, .. } => {
+                    self.text.push_str(&delta);
+                    let safe = filter.push(&delta, &collector_citation_keys(&self.collector));
+                    if !safe.is_empty() {
+                        let _ = sender
+                            .send(SseEvent::new("text_delta", HttpJson(json!({ "delta": safe }))))
+                            .await;
+                    }
+                }
+                AiEvent::ToolResult { .. } => {
+                    let (steps, _) = snapshot_collector(&self.collector);
+                    if steps.len() > shown_steps {
+                        shown_steps = steps.len();
+                        let steps = hydrate_steps(self.viewer, &steps).await?;
+                        let _ = sender
+                            .send(SseEvent::new("tool_activity", HttpJson(json!({ "steps": steps }))))
+                            .await;
+                    }
+                }
+                AiEvent::Finished(response) => {
+                    let actual_micros = capabilities::text_cost_micros(
+                        self.pricing,
+                        response.usage.input_tokens,
+                        response.usage.output_tokens,
+                    )
+                    .unwrap_or(0);
+                    self.hold
+                        .settle(Settlement::Completed {
+                            actual_micros,
+                            input_tokens: response.usage.input_tokens,
+                            output_tokens: response.usage.output_tokens,
+                            audio_seconds: 0,
+                            attempts: 1,
+                        })
+                        .await?;
+
+                    if !response.output.is_empty() {
+                        self.text = response.output;
+                    }
+                    let turn = self.finish(response.conversation_id, &response.model).await?;
+                    let _ = sender
+                        .send(SseEvent::new("done", HttpJson(json!({ "turn": turn }))))
+                        .await;
+                    return Ok(());
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// ASST-B04: the reader stopped or left. Charge what was used and keep what was said.
+    async fn stop(mut self) -> laravel::Result<()> {
+        let (input, output) = self.spent.estimate();
+        let micros = capabilities::text_cost_micros(self.pricing, input, output).unwrap_or(0);
+        self.hold.stop(micros, input, output).await?;
+
+        self.save_partial(AssistantTurnStatus::Stopped, json!({ "stopped": true }))
+            .await
+    }
+
+    /// The finished answer as the reader sees it, saved with its cards when the chat has a thread.
+    async fn finish(mut self, conversation_id: Option<String>, model: &str) -> laravel::Result<TurnView> {
+        let (steps, tool_citations) = snapshot_collector(&self.collector);
+        let cleaned = sanitize_and_filter_citations(self.viewer, &self.text, &tool_citations).await?;
+
+        let (mut view, saved_kpis) = match &mut self.thread {
+            Some(thread) => {
+                update!(thread {
+                    conversation_id: conversation_id.or(thread.conversation_id.clone()),
+                    last_activity_at: laravel::now(),
+                })
+                .await?;
+
+                let saved_kpis = save_kpis(&self.user, &cleaned.citations).await;
+                let turn = create!(AssistantTurn {
+                    thread_id: thread.id,
+                    role: AssistantTurnRole::Assistant,
+                    content: cleaned.content,
+                    status: AssistantTurnStatus::Completed,
+                    tool_activity: DbJson(strip_step_titles(&steps)),
+                    citations: DbJson(strip_citation_titles(&cleaned.citations)),
+                    meta: DbJson(json!({ "model": model, "kpis": saved_kpis })),
+                })
+                .await?;
+                let drafts = self
+                    .collector
+                    .lock()
+                    .map(|guard| guard.snapshot_proposals())
+                    .unwrap_or_default();
+                let proposals =
+                    assistant_proposals::persist_draft_proposals(&self.user, thread.id, turn.id, drafts).await?;
+
+                let mut view = hydrate_turn(turn, &HashMap::new());
+                view.proposals = proposals;
+                (view, saved_kpis)
+            }
+            None => (fleeting_turn(AssistantTurnRole::Assistant, cleaned.content), None),
+        };
+
+        view.tool_activity = hydrate_steps(self.viewer, &steps).await?;
+        view.visuals = kpi_cards(
+            &self.user,
+            &cleaned.citations,
+            saved_kpis.as_deref(),
+            &mut HashMap::new(),
+        )
+        .await?;
+        view.citations = cleaned.citations;
+
+        Ok(view)
+    }
+
+    /// ASST-B04: keep what was said before the answer stopped or broke off.
+    async fn save_partial(&self, status: AssistantTurnStatus, mut meta: Value) -> laravel::Result<()> {
+        let Some(thread) = &self.thread else {
+            return Ok(());
+        };
+        let (steps, tool_citations) = snapshot_collector(&self.collector);
+        let cleaned = sanitize_and_filter_citations(self.viewer, &self.text, &tool_citations).await?;
+        if cleaned.content.trim().is_empty() && (steps.is_empty() || status == AssistantTurnStatus::Failed) {
+            return Ok(());
+        }
+
+        meta["kpis"] = json!(save_kpis(&self.user, &cleaned.citations).await);
+        create!(AssistantTurn {
             thread_id: thread.id,
             role: AssistantTurnRole::Assistant,
             content: cleaned.content,
-            status: AssistantTurnStatus::Stopped,
-            tool_activity: DbJson(strip_step_titles(&raw_steps)),
+            status: status,
+            tool_activity: DbJson(strip_step_titles(&steps)),
             citations: DbJson(strip_citation_titles(&cleaned.citations)),
-            meta: DbJson(json!({ "stopped": true })),
+            meta: DbJson(meta),
         })
-        .await;
+        .await?;
+
+        Ok(())
     }
-    let settlement = if partial_text.is_empty() {
-        Settlement::Cancelled { attempts: 1 }
-    } else {
-        let est_out = u64::try_from(partial_text.len() / 4).unwrap_or(1).max(1);
-        let actual_micros = capabilities::text_cost_micros(pricing, 256, est_out).unwrap_or(0);
-        Settlement::Completed {
-            actual_micros,
-            input_tokens: 256,
-            output_tokens: est_out,
-            audio_seconds: 0,
-            attempts: 1,
-        }
-    };
-    let _ = budget::settle(run_id, settlement).await;
 }
 
 fn snapshot_collector(collector: &SharedCollector) -> (Vec<ToolActivityStep>, Vec<AssistantCitationRef>) {
@@ -1735,6 +1532,7 @@ fn hydrate_turn(turn: AssistantTurn, titles: &HashMap<(String, Uuid), (String, O
         tool_activity,
         citations,
         visuals: Vec::new(),
+        results_note: None,
         proposals: Vec::new(),
         created_at: turn.created_at,
     }
@@ -1742,103 +1540,85 @@ fn hydrate_turn(turn: AssistantTurn, titles: &HashMap<(String, Uuid), (String, O
 
 const MAX_VISUAL_CARDS: usize = 6;
 
-async fn build_visual_cards(user: &User, citations: &[AssistantCitationRef]) -> laravel::Result<Vec<VisualCard>> {
-    let today_date = today()?;
-    let mut cards = Vec::new();
+/// ASST-B07: only a KPI has a card; every other cited record is a link in the text.
+fn cited_kpis(citations: &[AssistantCitationRef]) -> Vec<&AssistantCitationRef> {
     let mut seen = HashSet::new();
 
-    for citation in citations {
-        if cards.len() >= MAX_VISUAL_CARDS {
-            break;
-        }
-        if !seen.insert((citation.entity_type.clone(), citation.id)) {
-            continue;
-        }
-        match citation.entity_type.as_str() {
-            "kpi" => {
-                if let Some(detail) = kpis::open_record(user, Some(citation.id)).await? {
-                    let mut trend: Vec<f64> = detail
-                        .readings
-                        .iter()
-                        .filter(|r| !r.future)
-                        .take(8)
-                        .map(|r| r.value)
-                        .collect();
-                    trend.reverse();
+    citations
+        .iter()
+        .filter(|citation| citation.entity_type == "kpi" && seen.insert(citation.id))
+        .take(MAX_VISUAL_CARDS)
+        .collect()
+}
 
-                    cards.push(VisualCard::Kpi {
-                        id: detail.row.id,
-                        title: detail.row.name,
-                        category: detail.row.category,
-                        unit: detail.row.unit,
-                        direction: detail.row.direction,
-                        status: detail.row.meta.status,
-                        value: detail.row.meta.value,
-                        current: detail.row.meta.current,
-                        current_date: detail.row.meta.current_date.map(|d| d.to_string()),
-                        target: detail.row.meta.effective_target,
-                        achievement: detail.row.meta.achievement,
-                        percent_change: detail.row.meta.percent_change,
-                        owner: detail.row.owner.map(|o| o.name),
-                        trend,
-                    });
-                }
+async fn standing_of(user: &User, id: Uuid) -> laravel::Result<Option<KpiStanding>> {
+    let detail = kpis::open_record(user, Some(id)).await?;
+
+    Ok(detail.map(|detail| KpiStanding {
+        status: detail.row.meta.status,
+        achievement: detail.row.meta.achievement,
+    }))
+}
+
+/// ASST-B11: how the cited KPIs stand now, to be saved with the answer. An answer is never lost for its cards, so a
+/// failure is reported and the answer is saved without them.
+async fn save_kpis(user: &User, citations: &[AssistantCitationRef]) -> Option<Vec<SavedKpi>> {
+    let mut saved = Vec::new();
+
+    for citation in cited_kpis(citations) {
+        match standing_of(user, citation.id).await {
+            Ok(Some(standing)) => saved.push(SavedKpi {
+                id: citation.id,
+                standing,
+            }),
+            Ok(None) => {}
+            Err(error) => {
+                laravel::report(error);
+                return None;
             }
-            "task" => {
-                if let Some(detail) = tasks::open_record(user, Some(citation.id)).await? {
-                    let overdue =
-                        !detail.row.status.is_finished() && detail.row.due_date.is_some_and(|due| due < today_date);
-                    cards.push(VisualCard::Task {
-                        id: detail.row.id,
-                        title: detail.row.title,
-                        status: detail.row.status,
-                        priority: detail.row.priority,
-                        due_date: detail.row.due_date.map(|d| d.to_string()),
-                        overdue,
-                        owner: detail.row.owner.map(|o| o.name),
-                        committee: detail.row.committee.map(|c| c.name),
-                    });
-                }
-            }
-            "committee" => {
-                if let Some(detail) = committees::open_record(user, Some(citation.id)).await? {
-                    let pending_decisions = detail
-                        .decisions
-                        .iter()
-                        .filter(|d| d.status == DecisionStatus::PendingImplementation)
-                        .count() as u64;
-                    cards.push(VisualCard::Committee {
-                        id: detail.row.id,
-                        title: detail.row.name,
-                        status: detail.row.status,
-                        open_tasks: detail.row.stats.open,
-                        overdue_tasks: detail.row.stats.overdue,
-                        completed_tasks: detail.row.stats.completed,
-                        pending_decisions,
-                    });
-                }
-            }
-            "person" => {
-                if let Some(detail) = people::open_record(user, Some(citation.id)).await? {
-                    let title = detail
-                        .row
-                        .display_name
-                        .filter(|name| !name.trim().is_empty())
-                        .unwrap_or(detail.row.full_name);
-                    cards.push(VisualCard::Person {
-                        id: detail.row.id,
-                        title,
-                        role_title: detail.row.role_title,
-                        organization: detail.row.organization,
-                        email: detail.row.email,
-                        color_hue: detail.row.color_hue,
-                        initials: detail.row.initials,
-                        open_tasks: detail.tasks.len() as u64,
-                    });
-                }
-            }
-            _ => {}
         }
+    }
+
+    Some(saved)
+}
+
+/// ASST-B11: the cards as the answer saved them, each saying what it reads now when that differs. Without saved
+/// figures they show today's. `live` keeps each KPI's reading for the next answer that cites it.
+async fn kpi_cards(
+    user: &User,
+    citations: &[AssistantCitationRef],
+    saved: Option<&[SavedKpi]>,
+    live: &mut HashMap<Uuid, Option<KpiStanding>>,
+) -> laravel::Result<Vec<VisualCard>> {
+    let mut cards = Vec::new();
+
+    for citation in cited_kpis(citations) {
+        let current = match live.get(&citation.id) {
+            Some(standing) => *standing,
+            None => {
+                let standing = standing_of(user, citation.id).await?;
+                live.insert(citation.id, standing);
+                standing
+            }
+        };
+        // A KPI the reader can no longer open takes its saved figures with it.
+        let Some(current) = current else {
+            continue;
+        };
+        let standing = match saved {
+            Some(saved) => match saved.iter().find(|kpi| kpi.id == citation.id) {
+                Some(kpi) => kpi.standing,
+                None => continue,
+            },
+            None => current,
+        };
+
+        cards.push(VisualCard::Kpi {
+            id: citation.id,
+            title: citation.title.clone(),
+            standing,
+            now: (!standing.reads_as(current)).then_some(current),
+        });
     }
 
     Ok(cards)
@@ -1948,4 +1728,42 @@ pub(crate) async fn resolve_live_titles(
     }
 
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ai_b04_a_stopped_step_counts_what_the_tools_found_and_the_longest_output() {
+        let mut spent = Spent {
+            running: true,
+            ..Spent::default()
+        };
+        assert_eq!(
+            spent.estimate(),
+            (MAX_CHAT_INPUT_TOKENS_RESERVE, MAX_CHAT_OUTPUT_TOKENS_RESERVE)
+        );
+
+        let step: Step = serde_json::from_value(json!({
+            "number": 0, "provider": "openai", "model": "m", "text": "", "finish_reason": "tool_calls",
+            "usage": { "input_tokens": 1_000, "output_tokens": 50 },
+            "tool_results": [{
+                "id": "1", "name": "tasks_list", "arguments": {},
+                "output": { "kind": "text", "value": "x".repeat(4_000) },
+            }],
+        }))
+        .unwrap();
+        let found = json!(step.tool_results[0].output).to_string().len().div_ceil(2) as u64;
+        assert!(found >= 2_000);
+
+        spent.finished(&step);
+        assert_eq!(spent.estimate(), (1_000, 50));
+
+        spent.running = true;
+        assert_eq!(
+            spent.estimate(),
+            (1_000 + 1_000 + 50 + found, 50 + MAX_CHAT_OUTPUT_TOKENS_RESERVE)
+        );
+    }
 }

@@ -7,8 +7,9 @@ use crate::ai::tools::assistant::{
     kpis_list, notes_get, notes_list, pending_recordings, people_get, people_list, tasks_get, tasks_list,
 };
 use crate::ai::tools::assistant_writes::{
-    propose_add_comment, propose_add_kpi_reading, propose_complete_task, propose_create_task, propose_draft_note,
-    propose_reopen_task, propose_update_note, propose_update_task,
+    propose_add_comment, propose_add_kpi_reading, propose_complete_task, propose_create_subtask, propose_create_task,
+    propose_draft_note, propose_reopen_task, propose_set_kpi_targets, propose_update_kpi_owner, propose_update_note,
+    propose_update_task,
 };
 use crate::support::locale::Locale;
 
@@ -107,10 +108,15 @@ impl Agent for ExecutiveAssistantAgent {
                 - Start with a crisp 1-line takeaway (bottom line, counts, or main risk).\n\
                 - Structure the body with short labeled bullets (1 concise line per item, bold lead-in like `- **الأولوية:** ...` or `- **Risk:** ...`) or a compact Markdown table when comparing 3+ records, dates, or figures.\n\
                 - Avoid dense multi-sentence paragraphs; keep prose tight and scannable.\n\
-                - For cited KPIs, tasks, and committees, the UI shows minimal clickable glance tiles below your reply (opening the full record slide-over on tap), so keep each item to the key figure, status, or action needed—never dump raw JSON or internal tool names.\n\
+                - For cited KPIs, the UI shows minimal clickable glance tiles below your reply (opening the full record slide-over on tap); every other record is a link, so keep each item to the key figure, status, or action needed—never dump raw JSON or internal tool names.\n\
              5. Safe write proposals (explicit confirmation only):\n\
-                - You have 8 safe write proposal tools: propose_create_task, propose_update_task, propose_complete_task, propose_reopen_task, propose_draft_note, propose_update_note, propose_add_kpi_reading, propose_add_comment.\n\
-                - When the user asks to create, update, complete, reopen, record a KPI reading, or add a comment, look up the target record first if needed, then call the matching propose_* tool(s). A single request may stage multiple proposals.\n\
+                - You have 11 safe write proposal tools: propose_create_task, propose_update_task, propose_complete_task, propose_reopen_task, propose_draft_note, propose_update_note, propose_add_kpi_reading, propose_add_comment, propose_create_subtask, propose_update_kpi_owner, propose_set_kpi_targets.\n\
+                - When the user asks to create, update, complete, reopen, record a KPI reading, add a comment, add a subtask, change a KPI's owner, or set KPI targets, look up the target record first if needed, then call the matching propose_* tool(s). A single request may stage multiple proposals.\n\
+                - Subtasks: use propose_create_subtask for each subtask of an existing task. For a new task that comes with subtasks, pass them in `subtasks` of propose_create_task instead. Subtasks go one level deep only.\n\
+                - KPI targets are judged on, so NEVER guess a period. First read the KPI with kpis_get for its `frequency` and current targets. Name every period in the KPI's own cadence: monthly `2027-03`, quarterly `2027-Q1`, annual `2027`. Those codes are for the tool only: to the user, write the period in words (\"الربع الأول 2027\", \"March 2027\"). \
+                Resolve relative periods (\"next quarter\") from today's date and pass the user's words in period_source. \
+                If the year, the period, or the value is not stated or clearly implied, or the user names a period the cadence does not have (one yearly figure for a quarterly KPI, a month for an annual KPI), do NOT stage anything: ask one short question that offers the exact periods. \
+                Never spread, divide, or repeat one figure across periods unless the user says so. You cannot remove a target.\n\
                 - NEVER claim a change has already been saved or applied; explain briefly that you prepared the proposal card below for their review and confirmation.\n\
                 - ZERO DELETES & NO ADMIN CHANGES: You have NO delete tool and NO admin/permission tools. If the user asks to delete any record, refuse clearly with \"لا يمكن للمساعد حذف السجلات. يمكنك فتح السجل وتنفيذ الحذف يدويًا.\" (Arabic) or \"The Assistant can't delete records. Open the record to delete it manually.\" (English) and include the clickable [[cite:ENTITY_TYPE:UUID]] citation to the record when found.{personality_block}",
             today = self.today,
@@ -142,6 +148,9 @@ impl Agent for ExecutiveAssistantAgent {
             propose_update_note,
             propose_add_kpi_reading,
             propose_add_comment,
+            propose_create_subtask,
+            propose_update_kpi_owner,
+            propose_set_kpi_targets,
         ]
     }
 

@@ -27,7 +27,6 @@ type FeatureBudgetUsage = {
 
 type AssistantUsage = {
     assistant_chat: FeatureBudgetUsage;
-    assistant_voice: FeatureBudgetUsage;
 };
 
 type Props = {
@@ -43,7 +42,7 @@ const MAX_PERSONALITY_CHARS = 2000;
 
 /**
  * ASST-B03: Dedicated Administration -> Executive Assistant page.
- * Controls independent Text Chat & Live Voice toggles, monthly spending limits,
+ * Controls the Text Chat toggle, its monthly spending limit,
  * assistant name & personality prompt, and avatar style.
  */
 export default function Assistant({ settings, ai }: Props) {
@@ -53,7 +52,6 @@ export default function Assistant({ settings, ai }: Props) {
 
     const aiEnabled = settingOf(settings, 'ai.enabled').value === true;
     const chatEnabled = settingOf(settings, 'ai.assistant_chat_enabled').value === true;
-    const voiceEnabled = settingOf(settings, 'ai.assistant_voice_enabled').value === true;
     const avatarRaw = settingOf(settings, 'ai.assistant_avatar').value;
     const selectedAvatar: AssistantAvatarStyle = avatarRaw === 'male' || avatarRaw === 'female' ? avatarRaw : 'neutral';
 
@@ -98,34 +96,17 @@ export default function Assistant({ settings, ai }: Props) {
                 <RecordSection title={t('aiAssistantTitle')}>
                     <div className="grid gap-3 rounded-2xl border border-border/60 bg-surface/50 p-4">
                         <p className="text-sm text-text-muted">{t('aiAssistantHelp')}</p>
-                        <div className="grid gap-3 @lg:grid-cols-2">
-                            <CapabilityCard
-                                toggleKey="ai.assistant_chat_enabled"
-                                capKey="ai.assistant_chat_monthly_budget_micros"
-                                label={t('aiAssistantChatToggle')}
-                                hint={t('aiAssistantChatHelp')}
-                                checked={chatEnabled}
-                                capLabel={t('aiAssistantChatCapLabel')}
-                                initialCap={settingOf(settings, 'ai.assistant_chat_monthly_budget_micros').value}
-                                usage={ai.usage.assistant_chat}
-                                save={save}
-                                disabled={pending}
-                                saveLabel={c('save')}
-                            />
-                            <CapabilityCard
-                                toggleKey="ai.assistant_voice_enabled"
-                                capKey="ai.assistant_voice_monthly_budget_micros"
-                                label={t('aiAssistantVoiceToggle')}
-                                hint={t('aiAssistantVoiceHelp')}
-                                checked={voiceEnabled}
-                                capLabel={t('aiAssistantVoiceCapLabel')}
-                                initialCap={settingOf(settings, 'ai.assistant_voice_monthly_budget_micros').value}
-                                usage={ai.usage.assistant_voice}
-                                save={save}
-                                disabled={pending}
-                                saveLabel={c('save')}
-                            />
-                        </div>
+                        <CapabilityCard
+                            label={t('aiAssistantChatToggle')}
+                            hint={t('aiAssistantChatHelp')}
+                            checked={chatEnabled}
+                            capLabel={t('aiAssistantChatCapLabel')}
+                            initialCap={settingOf(settings, 'ai.assistant_chat_monthly_budget_micros').value}
+                            usage={ai.usage.assistant_chat}
+                            save={save}
+                            disabled={pending}
+                            saveLabel={c('save')}
+                        />
                     </div>
                 </RecordSection>
 
@@ -313,8 +294,6 @@ export default function Assistant({ settings, ai }: Props) {
 }
 
 function CapabilityCard({
-    toggleKey,
-    capKey,
     label,
     hint,
     checked,
@@ -325,8 +304,6 @@ function CapabilityCard({
     disabled,
     saveLabel,
 }: {
-    toggleKey: 'ai.assistant_chat_enabled' | 'ai.assistant_voice_enabled';
-    capKey: 'ai.assistant_chat_monthly_budget_micros' | 'ai.assistant_voice_monthly_budget_micros';
     label: string;
     hint: string;
     checked: boolean;
@@ -350,7 +327,7 @@ function CapabilityCard({
         const trimmed = capDollars.trim();
         if (trimmed === '') {
             setCapError(undefined);
-            save({ key: capKey, value: null });
+            save({ key: 'ai.assistant_chat_monthly_budget_micros', value: null });
             return;
         }
         const parsed = Number(trimmed);
@@ -359,7 +336,7 @@ function CapabilityCard({
             return;
         }
         setCapError(undefined);
-        save({ key: capKey, value: Math.round(parsed * 1_000_000) });
+        save({ key: 'ai.assistant_chat_monthly_budget_micros', value: Math.round(parsed * 1_000_000) });
     };
 
     return (
@@ -373,7 +350,7 @@ function CapabilityCard({
                     checked={checked}
                     disabled={disabled}
                     aria-label={label}
-                    onCheckedChange={(value) => save({ key: toggleKey, value: Boolean(value) })}
+                    onCheckedChange={(value) => save({ key: 'ai.assistant_chat_enabled', value: Boolean(value) })}
                 />
             </label>
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-muted">

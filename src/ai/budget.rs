@@ -1,7 +1,8 @@
 use laravel::db;
 use laravel::model::create;
 use laravel::str::Uuid;
-use laravel::time::Timestamp;
+use laravel::task;
+use laravel::time::{Timestamp, ToSpan};
 use serde::Serialize;
 use serde_json::json;
 
@@ -60,13 +61,6 @@ pub enum BudgetRefusal {
         committed_micros: u64,
         requested_micros: u64,
     },
-    /// Separate Assistant Live Voice Calls monthly spending cap would be exceeded by this reservation.
-    AssistantVoiceLimitExceeded {
-        month: String,
-        limit_micros: u64,
-        committed_micros: u64,
-        requested_micros: u64,
-    },
     /// Model has no known pricing while a hard monthly cap is configured.
     UnpricedUnderHardCap,
 }
@@ -77,7 +71,6 @@ impl BudgetRefusal {
             Self::MonthlyLimitExceeded { .. } => "budget_exceeded",
             Self::BackfillLimitExceeded { .. } => "backfill_budget_exceeded",
             Self::AssistantChatLimitExceeded { .. } => "assistant_chat_budget_exceeded",
-            Self::AssistantVoiceLimitExceeded { .. } => "assistant_voice_budget_exceeded",
             Self::UnpricedUnderHardCap => "unpriced_model",
         }
     }
@@ -140,7 +133,6 @@ pub struct MonthlyUsageSummary {
     pub uncertain_runs: Vec<UncertainRunSummary>,
     pub by_capability: Vec<CapabilityUsageRow>,
     pub assistant_chat: FeatureBudgetUsage,
-    pub assistant_voice: FeatureBudgetUsage,
 }
 
 #[derive(Debug, Clone, Serialize, db::FromRow)]
@@ -206,12 +198,6 @@ async fn configured_assistant_chat_limit_micros() -> laravel::Result<Option<u64>
     Ok(value.as_u64())
 }
 
-async fn configured_assistant_voice_limit_micros() -> laravel::Result<Option<u64>> {
-    let value = settings::get("ai.assistant_voice_monthly_budget_micros").await?;
-
-    Ok(value.as_u64())
-}
-
 async fn configured_warning_percent() -> laravel::Result<u64> {
     Ok(settings::whole("ai.budget_warning_percent").await?.clamp(1, 99))
 }
@@ -231,17 +217,9 @@ pub async fn reserve(request: ReservationRequest) -> laravel::Result<Result<Budg
     } else {
         None
     };
-    let assistant_voice_limit = if request.capability == "assistant_voice" {
-        configured_assistant_voice_limit_micros().await?
-    } else {
-        None
-    };
     let warning_percent = configured_warning_percent().await?;
 
-    let any_cap = limit.is_some()
-        || backfill_limit.is_some()
-        || assistant_chat_limit.is_some()
-        || assistant_voice_limit.is_some();
+    let any_cap = limit.is_some() || backfill_limit.is_some() || assistant_chat_limit.is_some();
 
     let reserved_micros = match request.max_cost_micros {
         Some(cost) => cost,
@@ -319,18 +297,6 @@ pub async fn reserve(request: ReservationRequest) -> laravel::Result<Result<Budg
                     month: month.clone(),
                     limit_micros: cap,
                     committed_micros: chat_committed,
-                    requested_micros: reserved_micros,
-                }));
-            }
-        }
-
-        if let Some(cap) = assistant_voice_limit {
-            let voice_committed = capability_committed_in_tx(tx, &month, "assistant_voice").await?;
-            if voice_committed.saturating_add(reserved_micros) > cap {
-                return Ok(Err(BudgetRefusal::AssistantVoiceLimitExceeded {
-                    month: month.clone(),
-                    limit_micros: cap,
-                    committed_micros: voice_committed,
                     requested_micros: reserved_micros,
                 }));
             }
@@ -566,6 +532,132 @@ pub async fn settle(run_id: Uuid, settlement: Settlement) -> laravel::Result<boo
     .await
 }
 
+/// AI-B04: the reservation of one streamed call. One that is dropped before it was settled, because the stream was cut
+/// short or something failed on the way, settles itself.
+pub struct StreamHold {
+    run_id: Uuid,
+    reserved_micros: u64,
+    /// The provider has started answering, so a call that is cut short may still be charged.
+    pub saw_output: bool,
+    pub attempts: i32,
+    settled: bool,
+}
+
+impl StreamHold {
+    pub fn new(reservation: &BudgetReservation) -> Self {
+        Self {
+            run_id: reservation.run_id,
+            reserved_micros: reservation.reserved_micros,
+            saw_output: false,
+            attempts: 1,
+            settled: false,
+        }
+    }
+
+    pub async fn settle(&mut self, settlement: Settlement) -> laravel::Result<()> {
+        settle(self.run_id, settlement).await?;
+        self.settled = true;
+
+        Ok(())
+    }
+
+    /// The provider failed. What it charges is unknown once it started answering, or when it never replied in time.
+    pub async fn fail(&mut self, reason: &'static str) -> laravel::Result<()> {
+        let settlement = if self.saw_output || reason == "timeout" {
+            Settlement::Uncertain {
+                held_micros: self.reserved_micros,
+                attempts: self.attempts,
+                error_code: reason,
+            }
+        } else {
+            Settlement::Failed {
+                actual_micros: 0,
+                input_tokens: 0,
+                output_tokens: 0,
+                audio_seconds: 0,
+                attempts: self.attempts,
+                error_code: reason,
+            }
+        };
+
+        self.settle(settlement).await
+    }
+
+    /// The reader stopped it. Providers report usage only at the end, so the caller's estimate is charged.
+    pub async fn stop(&mut self, estimated_micros: u64, input_tokens: u64, output_tokens: u64) -> laravel::Result<()> {
+        if !self.saw_output {
+            return self.abandon().await;
+        }
+
+        self.settle(Settlement::Failed {
+            actual_micros: estimated_micros.min(self.reserved_micros),
+            input_tokens,
+            output_tokens,
+            audio_seconds: 0,
+            attempts: self.attempts,
+            error_code: "stopped",
+        })
+        .await
+    }
+
+    /// The call ended with no word from the provider.
+    pub async fn abandon(&mut self) -> laravel::Result<()> {
+        self.settle(self.cut_short()).await
+    }
+
+    fn cut_short(&self) -> Settlement {
+        if self.saw_output {
+            Settlement::Uncertain {
+                held_micros: self.reserved_micros,
+                attempts: self.attempts,
+                error_code: "aborted",
+            }
+        } else {
+            Settlement::Cancelled {
+                attempts: self.attempts,
+            }
+        }
+    }
+}
+
+impl Drop for StreamHold {
+    fn drop(&mut self) {
+        if self.settled {
+            return;
+        }
+        let run_id = self.run_id;
+        let settlement = self.cut_short();
+
+        // Refused only while the app shuts down; `settle_abandoned` finds the reservation later.
+        let _ = task::background(async move { settle(run_id, settlement).await.map(|_| ()) });
+    }
+}
+
+/// AI-B04: a crash or a restart leaves a streamed call's reservation open for ever. No stream runs for an hour, so one
+/// that old is held as uncertain for an administrator to reconcile. Queued work, which may wait longer, is left alone.
+pub async fn settle_abandoned() -> laravel::Result<()> {
+    let before = (laravel::now() - 1.hours()).timestamp();
+    let runs = AiRun::query()
+        .filter(AiRun::status.eq(AiRun::STATUS_RESERVED) & AiRun::created_at.lt(before))
+        .filter(AiRun::capability.is_in(["assistant_chat", "note_improve"]))
+        .get()
+        .await?;
+
+    for run in runs {
+        settle(
+            run.id,
+            Settlement::Uncertain {
+                held_micros: u64::try_from(run.reserved_micros).unwrap_or(0),
+                attempts: 1,
+                error_code: "abandoned",
+            },
+        )
+        .await?;
+    }
+
+    Ok(())
+}
+
 /// AI-B04: reconcile an uncertain hold once the final charge (possibly `0`) is confirmed.
 pub async fn reconcile_uncertain(run_id: Uuid, confirmed_micros: u64, actor: Option<&User>) -> laravel::Result<bool> {
     let now = laravel::now();
@@ -746,12 +838,6 @@ pub async fn monthly_summary() -> laravel::Result<MonthlyUsageSummary> {
         configured_assistant_chat_limit_micros().await?,
     )
     .await?;
-    let assistant_voice = feature_usage(
-        &month,
-        "assistant_voice",
-        configured_assistant_voice_limit_micros().await?,
-    )
-    .await?;
 
     Ok(MonthlyUsageSummary {
         month,
@@ -767,7 +853,6 @@ pub async fn monthly_summary() -> laravel::Result<MonthlyUsageSummary> {
         uncertain_runs,
         by_capability,
         assistant_chat,
-        assistant_voice,
     })
 }
 

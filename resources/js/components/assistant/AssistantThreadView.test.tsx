@@ -3,7 +3,9 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import { renderWithMessages } from '@/testing/render';
 
+import { AssistantMarkdown } from './AssistantMarkdown';
 import { AssistantThreadView } from './AssistantThreadView';
+import { AssistantVisualCards } from './AssistantVisualCards';
 import { detectTextDirection, splitInlineCitations } from './direction';
 import type { TurnView } from './types';
 
@@ -76,6 +78,7 @@ test('ASST-B06 & ASST-B07: renders collapsible tool activity pill without raw JS
 
     renderWithMessages(
         <AssistantThreadView
+            today="2026-12-29"
             dir="ltr"
             turns={turns}
             context={{ entity_type: 'committee', id: 'c1', title: 'Digital Transformation Committee' }}
@@ -112,6 +115,7 @@ test('ASST-B04: Stop button interrupts streaming and Retry button retries failed
 
     renderWithMessages(
         <AssistantThreadView
+            today="2026-12-29"
             dir="ltr"
             turns={[]}
             context={null}
@@ -136,6 +140,7 @@ test('ASST-B04: Stop button interrupts streaming and Retry button retries failed
 
     renderWithMessages(
         <AssistantThreadView
+            today="2026-12-29"
             dir="ltr"
             turns={[]}
             context={null}
@@ -185,6 +190,7 @@ test('ASST-B04 & ASST-B07: renders Markdown headings, bold, nested lists, rules,
 
     renderWithMessages(
         <AssistantThreadView
+            today="2026-12-29"
             dir="rtl"
             turns={turns}
             context={null}
@@ -227,18 +233,9 @@ test('ASST-B07: renders scannable visual KPI gauge cards inside assistant replie
                     kind: 'kpi',
                     id: 'kpi-1',
                     title: 'Employee Turnover',
-                    category: 'HR',
-                    unit: 'percent',
-                    direction: 'lower',
                     status: 'stale',
-                    value: 9.5,
-                    current: 9.5,
-                    current_date: '2024-12-20',
-                    target: 8,
                     achievement: 0.842,
-                    percent_change: -1.2,
-                    owner: 'Sara',
-                    trend: [11.0, 10.2, 9.5],
+                    now: null,
                 },
             ],
             created_at: '2026-12-29T10:00:00Z',
@@ -247,6 +244,7 @@ test('ASST-B07: renders scannable visual KPI gauge cards inside assistant replie
 
     renderWithMessages(
         <AssistantThreadView
+            today="2026-12-29"
             dir="ltr"
             turns={turns}
             context={null}
@@ -296,6 +294,7 @@ test('ASST-B04: aligns both user and assistant bubbles to inline-start with user
 
     const { container } = renderWithMessages(
         <AssistantThreadView
+            today="2026-12-29"
             dir="rtl"
             userName="Tariq Al-Subaie"
             turns={turns}
@@ -327,6 +326,7 @@ test('ASST-B08: renders temporary chat banner and empty state with exit action',
 
     renderWithMessages(
         <AssistantThreadView
+            today="2026-12-29"
             dir="ltr"
             turns={[]}
             context={null}
@@ -359,6 +359,7 @@ test('ASST-B01: renders Archive and Delete actions in open thread header and tri
 
     renderWithMessages(
         <AssistantThreadView
+            today="2026-12-29"
             dir="rtl"
             turns={[]}
             context={null}
@@ -387,4 +388,96 @@ test('ASST-B01: renders Archive and Delete actions in open thread header and tri
 
     expect(onToggleArchive).toHaveBeenCalledTimes(1);
     expect(onTrash).toHaveBeenCalledTimes(1);
+});
+
+test('ASST-B10: a table centres its columns of short values and leaves names and sentences alone', () => {
+    const turn: TurnView = {
+        id: 'table',
+        role: 'assistant',
+        content: [
+            '| Task | Due | Status |',
+            '| --- | --- | --- |',
+            '| Send the pack | 18 December | High |',
+            '| Budget | 20 December | High, waiting on three people |',
+        ].join('\n'),
+        status: 'completed',
+        tool_activity: [],
+        citations: [],
+        created_at: '2026-12-29T10:00:00Z',
+    };
+
+    renderWithMessages(
+        <AssistantThreadView
+            today="2026-12-29"
+            dir="ltr"
+            turns={[turn]}
+            context={null}
+            draft=""
+            onDraftChange={vi.fn()}
+            streaming={false}
+            streamingText=""
+            streamingSteps={[]}
+            errorMessage={null}
+            canRetry={false}
+            onSend={vi.fn()}
+            onStop={vi.fn()}
+            onRetry={vi.fn()}
+            onOpenCitation={vi.fn()}
+        />,
+    );
+
+    const centred = screen.getAllByRole('columnheader').map((header) => header.hasAttribute('data-short'));
+    expect(centred).toEqual([false, true, false]);
+});
+
+test('ASST-B07: a name written just before its own link is shown once', () => {
+    const wajd = { entity_type: 'person', id: '0195c200-0000-7000-8000-000000000002', title: 'وجد العمار' };
+    const cite = `[[cite:person:${wajd.id}]]`;
+
+    const { container } = renderWithMessages(
+        <AssistantMarkdown
+            dir="rtl"
+            content={`وجد العمار ${cite} ثم **وجد العمار** ${cite} ومهمة عند وجد العمار`}
+            citations={[wajd]}
+            onOpenCitation={vi.fn()}
+        />,
+    );
+
+    expect(container.textContent?.match(/وجد العمار/g)).toHaveLength(3);
+});
+
+test('ASST-B11: a card keeps its result, dates it, and says what the KPI reads now only when it moved', () => {
+    const cards = [
+        {
+            kind: 'kpi',
+            id: 'a',
+            title: 'Moved',
+            status: 'near_target',
+            achievement: 0.88,
+            now: { status: 'on_target', achievement: 1.02 },
+        },
+        { kind: 'kpi', id: 'b', title: 'Same', status: 'near_target', achievement: 0.97, now: null },
+        {
+            kind: 'kpi',
+            id: 'c',
+            title: 'Unmeasured',
+            status: 'near_target',
+            achievement: 0.93,
+            now: { status: 'no_target', achievement: null },
+        },
+    ] as const;
+
+    renderWithMessages(
+        <AssistantVisualCards
+            cards={[...cards]}
+            note={{ kind: 'captured', day: '2026-12-29' }}
+            onOpenCitation={vi.fn()}
+        />,
+    );
+
+    expect(screen.getByText('Results as of December 29, 2026')).toBeTruthy();
+    expect(screen.getByText('88%')).toBeTruthy();
+    expect(screen.getByText('Now 102%')).toBeTruthy();
+    expect(screen.getByText('Now No target')).toBeTruthy();
+    expect(screen.getAllByText(/^Now /)).toHaveLength(2);
 });

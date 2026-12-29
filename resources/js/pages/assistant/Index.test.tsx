@@ -1,0 +1,274 @@
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { IntlProvider } from 'use-intl';
+import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test';
+
+import { ToastHost } from '@/components/Toast';
+import type { AssistantProposalView, ThreadDetail, TurnView } from '@/components/assistant/types';
+
+import en from '../../../lang/en.json';
+import AssistantIndex from './Index';
+
+const inertia = vi.hoisted(() => ({
+    reload: vi.fn(),
+    navigated: undefined as ((event: { detail: { type: string } }) => void) | undefined,
+}));
+
+vi.mock('@inertiajs/react', () => ({
+    Head: () => null,
+    Link: ({ href, children }: { href: string; children: ReactNode }) => <a href={href}>{children}</a>,
+    router: {
+        visit: vi.fn(),
+        reload: inertia.reload,
+        on: (_: string, listener: typeof inertia.navigated) => {
+            inertia.navigated = listener;
+            return () => {};
+        },
+    },
+    usePage: () => ({ url: '/assistant', props: { dir: 'ltr', assistant_avatar: 'neutral', assistant_name: null } }),
+}));
+vi.mock('@/layouts/AppShell', () => ({
+    AppShell: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+    ShellTitle: () => null,
+}));
+vi.mock('@/entity/adapter/useBreakpoint', () => ({ useBreakpoint: () => true }));
+vi.mock('./AssistantRecordPanel', () => ({ AssistantRecordPanel: () => null }));
+
+const request = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
+
+beforeEach(() => {
+    request.mockReset();
+    inertia.reload.mockReset();
+    window.history.replaceState(null, '', '/assistant');
+    vi.stubGlobal('fetch', request);
+});
+afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+});
+
+const at = '2026-12-29T10:00:00Z';
+
+function turn(id: string, role: 'user' | 'assistant', content: string, proposals?: AssistantProposalView[]): TurnView {
+    return { id, role, content, status: 'completed', tool_activity: [], citations: [], proposals, created_at: at };
+}
+
+function thread(id: string, turns: TurnView[]): ThreadDetail {
+    return {
+        id,
+        title: `Chat ${id}`,
+        context: null,
+        archived_at: null,
+        deleted_at: null,
+        last_activity_at: at,
+        created_at: at,
+        turns,
+    };
+}
+
+function page(active: ThreadDetail | null, threads: ThreadDetail[] = []) {
+    return (
+        <IntlProvider locale="en" messages={en} timeZone="UTC">
+            <ToastHost label="Notifications" closeLabel="Close">
+                {/* Inertia builds the page anew for another chat. */}
+                <AssistantIndex
+                    key={active?.id}
+                    chat_enabled={true}
+                    disabled_message={null}
+                    threads={threads}
+                    archived_threads={[]}
+                    trashed_threads={[]}
+                    active_thread={active}
+                    detail={null}
+                    detail_type={null}
+                    detail_context={null}
+                    today="2026-12-29"
+                    user={null}
+                />
+            </ToastHost>
+        </IntlProvider>
+    );
+}
+
+const notices = () => screen.queryAllByText(/Could not reach the server/, { selector: '[data-slot="toast-title"]' });
+const composer = () => screen.getByPlaceholderText<HTMLTextAreaElement>(/^Ask/);
+
+type Frames = ReadableStreamDefaultController<Uint8Array>;
+
+async function askThenLeave() {
+    let stream!: Frames;
+    request.mockResolvedValue(
+        new Response(new ReadableStream<Uint8Array>({ start: (controller) => void (stream = controller) })),
+    );
+    const { rerender } = render(page(thread('a', [])));
+
+    fireEvent.change(composer(), { target: { value: 'How are we doing?' } });
+    fireEvent.keyDown(composer(), { key: 'Enter' });
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+    rerender(page(thread('b', [])));
+
+    return {
+        comeBack: () => rerender(page(thread('a', [turn('u1', 'user', 'How are we doing?')]))),
+        end: (event: string, payload: object) =>
+            act(async () => {
+                stream.enqueue(new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`));
+                stream.close();
+                await new Promise((resolve) => setTimeout(resolve));
+            }),
+    };
+}
+
+const answer = { turn: turn('r1', 'assistant', 'Very well.') };
+
+test('ASST-B04: coming back to a chat picks up the answer still being written', async () => {
+    const reply = await askThenLeave();
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+
+    reply.comeBack();
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy();
+    fireEvent.change(composer(), { target: { value: 'Again?' } });
+    fireEvent.keyDown(composer(), { key: 'Enter' });
+    expect(request).toHaveBeenCalledTimes(1);
+
+    await reply.end('done', answer);
+    expect(screen.getAllByText('Very well.')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+});
+
+test('ASST-B04: an answer that ended while its chat was closed is there on return', async () => {
+    const reply = await askThenLeave();
+    await reply.end('done', answer);
+    expect(screen.queryByText('Very well.')).toBeNull();
+
+    reply.comeBack();
+    expect(screen.getAllByText('Very well.')).toHaveLength(1);
+});
+
+test('ASST-B04: an answer that failed while its chat was closed says so on return', async () => {
+    const reply = await askThenLeave();
+    await reply.end('error', { code: 'rate_limited', message: 'It failed.' });
+    expect(screen.queryByText('It failed.')).toBeNull();
+
+    reply.comeBack();
+    expect(screen.getByText('It failed.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+});
+
+test('ASST-B04: a second Enter before the first answer starts sends nothing', () => {
+    request.mockReturnValue(new Promise(() => {}));
+    render(page(null));
+
+    fireEvent.change(composer(), { target: { value: 'Hello' } });
+    fireEvent.keyDown(composer(), { key: 'Enter' });
+    fireEvent.keyDown(composer(), { key: 'Enter' });
+
+    expect(request).toHaveBeenCalledTimes(1);
+});
+
+const card = (id: string, status: AssistantProposalView['status']): AssistantProposalView => ({
+    id,
+    turn_id: 'r1',
+    thread_id: 'a',
+    kind: 'create_task',
+    status,
+    position: 0,
+    target: null,
+    result: null,
+    before_snapshot: {},
+    payload: { title: `Task ${id}` },
+    warnings: [],
+    has_blocking_warning: false,
+    error_code: null,
+    applied_at: null,
+    undone_at: null,
+    discarded_at: null,
+});
+
+test('ASST-W07: Undo after Apply all leaves a card applied earlier alone', async () => {
+    request.mockImplementation((url) =>
+        Promise.resolve(
+            Response.json(
+                url.endsWith('/apply-all')
+                    ? { proposals: ['early', 'one', 'two'].map((id) => card(id, 'applied')) }
+                    : { proposal: card(url.split('/').at(-2) ?? '', 'undone') },
+            ),
+        ),
+    );
+    const cards = [card('early', 'applied'), card('one', 'pending'), card('two', 'pending')];
+    render(page(thread('a', [turn('r1', 'assistant', 'Ready.', cards)])));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Apply all' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(3));
+    expect(request.mock.calls.slice(1).map(([url]) => url)).toEqual([
+        '/api/v1/assistant/proposals/two/undo',
+        '/api/v1/assistant/proposals/one/undo',
+    ]);
+    // Read again from the server, so it shows even when another chat was opened since.
+    await waitFor(() => expect(inertia.reload).toHaveBeenCalledTimes(1));
+});
+
+test('ASST-W02: a card says so when the server cannot be reached', async () => {
+    request.mockRejectedValue(new TypeError('Failed to fetch'));
+    render(page(thread('a', [turn('r1', 'assistant', 'Ready.', [card('one', 'pending')])])));
+
+    for (const [index, name] of ['Apply', 'Discard'].entries()) {
+        fireEvent.click(screen.getByRole('button', { name }));
+        await waitFor(() => expect(notices()).toHaveLength(index + 1));
+        await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name }).disabled).toBe(false));
+    }
+});
+
+test('ASST-B04: trying again keeps one copy of the question', async () => {
+    request.mockImplementation(() => Promise.resolve(Response.json({ message: 'It failed.' }, { status: 500 })));
+    render(page(thread('a', [])));
+
+    fireEvent.change(composer(), { target: { value: 'What is late?' } });
+    fireEvent.keyDown(composer(), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+    await screen.findByRole('button', { name: 'Try again' });
+    expect(screen.getAllByText('What is late?')).toHaveLength(1);
+});
+
+test('ASST-B04: going back reads the chat again', () => {
+    const { rerender } = render(page(thread('a', [])));
+
+    inertia.navigated?.({ detail: { type: 'visit' } });
+    expect(inertia.reload).not.toHaveBeenCalled();
+    inertia.navigated?.({ detail: { type: 'history' } });
+    expect(inertia.reload).toHaveBeenCalledTimes(1);
+
+    rerender(page(thread('a', [turn('r1', 'assistant', 'Very well.')])));
+    expect(screen.getByText('Very well.')).toBeTruthy();
+});
+
+test('ASST-B09: a chat that could not be moved to the trash stays, and the reader is told', async () => {
+    request.mockRejectedValue(new TypeError('Failed to fetch'));
+    render(page(thread('a', [turn('r1', 'assistant', 'Very well.')])));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => expect(notices()).toHaveLength(1));
+    expect(screen.getByText('Very well.')).toBeTruthy();
+});
+
+test.each(['Archive', 'Delete'])('ASST-B01: Undo after %s brings the chat back where it was', async (action) => {
+    // The server sends what the page opened with, so Inertia passes on nothing new.
+    inertia.reload.mockImplementation(({ onSuccess }: { onSuccess: () => void }) => onSuccess());
+    request.mockImplementation(() => Promise.resolve(Response.json({ archived_at: at, deleted_at: at })));
+    const open = thread('a', [turn('r1', 'assistant', 'Very well.')]);
+    render(page(open, [thread('b', []), open]));
+    const listed = () =>
+        [...document.querySelectorAll('a[href^="/assistant/"]')].map((link) => link.getAttribute('href'));
+    expect(listed()).toEqual(['/assistant/b', '/assistant/a']);
+
+    fireEvent.click(screen.getByRole('button', { name: action }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+
+    await waitFor(() => expect(listed()).toEqual(['/assistant/b', '/assistant/a']));
+    expect(screen.getByText('Very well.')).toBeTruthy();
+    expect(request).toHaveBeenCalledTimes(2);
+});

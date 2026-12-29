@@ -4,6 +4,7 @@ import { useTranslations } from 'use-intl';
 
 import { Avatar } from '@/components/Avatar';
 import { Button } from '@/components/Button';
+import type { Assignee } from '@/pages/tasks/types';
 
 import { AssistantAvatar, type AssistantAvatarStyle } from './AssistantAvatar';
 import { AssistantMarkdown } from './AssistantMarkdown';
@@ -11,14 +12,7 @@ import { AssistantProposalCard } from './AssistantProposalCard';
 import { AssistantVisualCards } from './AssistantVisualCards';
 import { ToolActivityPill } from './ToolActivityPill';
 import { detectTextDirection } from './direction';
-import type {
-    AssistantProposalView,
-    CitationRef,
-    ContextPillView,
-    ProposalAssigneeOption,
-    ToolActivityStep,
-    TurnView,
-} from './types';
+import type { AssistantProposalView, CitationRef, ContextPillView, ToolActivityStep, TurnView } from './types';
 
 type Props = {
     dir: 'rtl' | 'ltr';
@@ -40,6 +34,7 @@ type Props = {
     onDismissContext?: () => void;
     onOpenCitation: (citation: CitationRef, trigger: HTMLElement) => void;
     scrollContainerRef?: React.RefObject<HTMLDivElement | null>;
+    composerRef?: React.RefObject<HTMLTextAreaElement | null>;
     temporary?: boolean | undefined;
     onExitTemporary?: (() => void) | undefined;
     threadTitle?: string | null | undefined;
@@ -49,7 +44,8 @@ type Props = {
     onTrash?: (() => void) | undefined;
     onRestore?: (() => void) | undefined;
     onForceDelete?: (() => void) | undefined;
-    assignees?: ProposalAssigneeOption[] | undefined;
+    assignees?: Assignee[] | undefined;
+    today: string;
     busyProposalIds?: ReadonlySet<string> | undefined;
     busyApplyAllTurnId?: string | null | undefined;
     onApplyProposal?: ((proposal: AssistantProposalView, edits?: Record<string, unknown>) => void) | undefined;
@@ -80,6 +76,7 @@ export function AssistantThreadView({
     onDismissContext,
     onOpenCitation,
     scrollContainerRef,
+    composerRef,
     temporary = false,
     onExitTemporary,
     threadTitle,
@@ -90,6 +87,7 @@ export function AssistantThreadView({
     onRestore,
     onForceDelete,
     assignees,
+    today,
     busyProposalIds,
     busyApplyAllTurnId,
     onApplyProposal,
@@ -218,7 +216,7 @@ export function AssistantThreadView({
                     role="status"
                     className="flex shrink-0 items-center justify-center border-b border-border/40 bg-text/[0.025] px-5 py-2.5 sm:px-8"
                 >
-                    <div className="flex w-full max-w-2xl items-center justify-between gap-3 text-xs text-text-muted">
+                    <div className="flex w-full max-w-3xl items-center justify-between gap-3 text-xs text-text-muted">
                         <span className="flex min-w-0 items-center gap-2">
                             <EyeOff className="size-3.5 shrink-0 text-text-faint" aria-hidden={true} />
                             <span className="truncate">{t('temporaryBanner')}</span>
@@ -238,7 +236,7 @@ export function AssistantThreadView({
 
             {context && !temporary && (
                 <div className="flex shrink-0 items-center justify-center border-b border-border/40 px-6 py-2.5">
-                    <div className="flex w-full max-w-2xl items-center">
+                    <div className="flex w-full max-w-3xl items-center">
                         <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-accent/25 bg-accent/10 px-3 py-1 text-xs font-medium text-accent">
                             <span className="truncate">{t('contextPrefix', { label: context.title })}</span>
                             {onDismissContext && (
@@ -289,7 +287,7 @@ export function AssistantThreadView({
                         </div>
                     </div>
                 ) : (
-                    <div dir={dir} className="mx-auto flex w-full max-w-2xl flex-col gap-8">
+                    <div dir={dir} className="mx-auto flex w-full max-w-3xl flex-col gap-8">
                         {turns.map((turn) => {
                             const isUser = turn.role === 'user';
                             const msgDir = detectTextDirection(turn.content, dir);
@@ -326,6 +324,7 @@ export function AssistantThreadView({
                                                 {turn.visuals && turn.visuals.length > 0 && (
                                                     <AssistantVisualCards
                                                         cards={turn.visuals}
+                                                        note={turn.results_note}
                                                         onOpenCitation={onOpenCitation}
                                                     />
                                                 )}
@@ -338,6 +337,7 @@ export function AssistantThreadView({
                                                             turnId={turn.id}
                                                             proposals={turn.proposals}
                                                             assignees={assignees}
+                                                            today={today}
                                                             busyIds={busyProposalIds}
                                                             busyAll={busyApplyAllTurnId === turn.id}
                                                             onApply={onApplyProposal}
@@ -416,8 +416,9 @@ export function AssistantThreadView({
                     onSubmit={handleSubmit}
                     className="shrink-0 px-4 pt-2 pb-[max(14px,env(safe-area-inset-bottom))] sm:px-8 lg:pb-5"
                 >
-                    <div className="mx-auto flex w-full max-w-2xl items-end gap-2 rounded-2xl border border-border/70 bg-surface/90 p-2 ps-4 shadow-xs transition-colors focus-within:border-accent/55 focus-within:ring-2 focus-within:ring-accent/15 dark:bg-surface/80">
+                    <div className="mx-auto flex w-full max-w-3xl items-end gap-2 rounded-2xl border border-border/70 bg-surface/90 p-2 ps-4 shadow-xs transition-colors focus-within:border-accent/55 focus-within:ring-2 focus-within:ring-accent/15 dark:bg-surface/80">
                         <textarea
+                            ref={composerRef}
                             rows={1}
                             value={draft}
                             onChange={(e) => onDraftChange(e.target.value)}

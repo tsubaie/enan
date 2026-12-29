@@ -87,7 +87,7 @@ describe('TrendChart', () => {
         expect(figure('1%')?.getAttribute('class')).toContain('fill-text');
     });
 
-    it('KPIS-B05: bars keep their solid performance colors on hover, and a target is written under its period', () => {
+    it('KPIS-B05: bars keep their performance colors on hover, lighter towards the top, and a target is written under its period', () => {
         const { container } = render(
             <TrendChart
                 formatGap={formatGap}
@@ -107,7 +107,18 @@ describe('TrendChart', () => {
             /^Target [56]000000 SAR a quarter$/.test(node.textContent ?? ''),
         );
 
-        expect(bars.map((bar) => bar.getAttribute('class'))).toEqual(['fill-chart-bad', 'fill-chart-warn']);
+        const stops = bars.map((bar) => {
+            const id = bar.getAttribute('fill')?.slice('url(#'.length, -1);
+            const gradient = [...container.querySelectorAll('linearGradient')].find((node) => node.id === id);
+
+            return [...(gradient?.children ?? [])].map((stop) => stop.getAttribute('style'));
+        });
+
+        expect(stops.map(([, bottom]) => bottom)).toEqual([
+            'stop-color: var(--chart-bad);',
+            'stop-color: var(--chart-warn);',
+        ]);
+        expect(stops.every(([top, bottom]) => top && top !== bottom)).toBe(true);
         expect(container.querySelector('g.opacity-40')).toBeNull();
         expect(targets.map((node) => node.getAttribute('text-anchor'))).toEqual(['middle', 'middle']);
     });
@@ -181,8 +192,8 @@ describe('TrendChart', () => {
 
         const bars = [...container.querySelectorAll('svg[viewBox] path[data-bar]')];
         // Past period group (bar + target) is dimmed while current period stays at full brightness.
-        expect(bars[0]?.parentElement?.getAttribute('class')).toContain('opacity-45');
-        expect(bars[1]?.parentElement?.getAttribute('class')).not.toContain('opacity-45');
+        expect(bars[0]?.parentElement?.getAttribute('class')).toContain('opacity-70');
+        expect(bars[1]?.parentElement?.getAttribute('class')).not.toContain('opacity-70');
 
         // Screen-reader table marks the current period row.
         expect(screen.getByRole('rowheader', { name: 'Q4 2026' }).getAttribute('aria-current')).toBe('true');
@@ -347,6 +358,8 @@ describe('Meter', () => {
             </>,
         );
         expect(container.querySelectorAll('.meter-arc.' + stroke)).toHaveLength(2);
+        // Only the tile's arc gives off light; the record's gauge is flat.
+        expect(container.querySelectorAll('.meter-glow')).toHaveLength(1);
         expect(container.querySelector('circle.' + stroke)).toBeTruthy();
     });
 

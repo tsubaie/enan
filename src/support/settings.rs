@@ -22,7 +22,6 @@ pub const AI_ACCESS: &str = "ai.access";
 pub const AI_ACCESS_MEMBERS: &str = "ai.access_members";
 pub const AI_SEMANTIC_SEARCH_ENABLED: &str = "ai.semantic_search_enabled";
 pub const AI_ASSISTANT_CHAT_ENABLED: &str = "ai.assistant_chat_enabled";
-pub const AI_ASSISTANT_VOICE_ENABLED: &str = "ai.assistant_voice_enabled";
 pub const AI_ASSISTANT_AVATAR: &str = "ai.assistant_avatar";
 pub const AI_ASSISTANT_NAME: &str = "ai.assistant_name";
 pub const AI_ASSISTANT_PERSONALITY: &str = "ai.assistant_personality";
@@ -67,9 +66,7 @@ pub const WORKSPACE_KEYS: &[&str] = &[
     "ai.search_alias_approval",
     "ai.semantic_backfill_budget_micros",
     "ai.assistant_chat_enabled",
-    "ai.assistant_voice_enabled",
     "ai.assistant_chat_monthly_budget_micros",
-    "ai.assistant_voice_monthly_budget_micros",
     "ai.assistant_avatar",
     "ai.assistant_name",
     "ai.assistant_personality",
@@ -121,13 +118,11 @@ pub fn default_of(key: &str) -> Option<Value> {
         | "ai.failover_enabled"
         | "ai.semantic_search_enabled"
         | "ai.semantic_indexing_paused"
-        | "ai.assistant_chat_enabled"
-        | "ai.assistant_voice_enabled" => json!(false),
+        | "ai.assistant_chat_enabled" => json!(false),
         "ai.search_alias_approval"
         | "ai.search_text_approval"
         | "ai.semantic_approved_destination"
         | "ai.assistant_chat_monthly_budget_micros"
-        | "ai.assistant_voice_monthly_budget_micros"
         | "ai.assistant_name"
         | "ai.assistant_personality" => Value::Null,
         "ai.semantic_backfill_budget_micros" => json!(5_000_000_u64),
@@ -180,17 +175,16 @@ pub fn accept(key: &str, value: &Value) -> Option<Value> {
         | "ai.failover_enabled"
         | "ai.semantic_search_enabled"
         | "ai.semantic_indexing_paused"
-        | "ai.assistant_chat_enabled"
-        | "ai.assistant_voice_enabled" => value.is_boolean(),
+        | "ai.assistant_chat_enabled" => value.is_boolean(),
         "ai.search_alias_approval" | "ai.search_text_approval" | "ai.semantic_approved_destination" => {
             value.is_null()
                 || value
                     .as_str()
                     .is_some_and(|target| !target.is_empty() && target.len() <= 512)
         }
-        "ai.semantic_backfill_budget_micros"
-        | "ai.assistant_chat_monthly_budget_micros"
-        | "ai.assistant_voice_monthly_budget_micros" => value.is_null() || whole_within(value, 10_000_000_000),
+        "ai.semantic_backfill_budget_micros" | "ai.assistant_chat_monthly_budget_micros" => {
+            value.is_null() || whole_within(value, 10_000_000_000)
+        }
         "ai.assistant_avatar" => one_of(value, ASSISTANT_AVATARS),
         "ai.assistant_name" => value.is_null() || value.as_str().is_some_and(|text| text.trim().chars().count() <= 80),
         "ai.assistant_personality" => {

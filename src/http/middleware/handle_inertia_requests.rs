@@ -8,8 +8,8 @@ use crate::ai::budget::{self, Standing};
 use crate::models::{User, UserPolicy};
 use crate::support::locale::Locale;
 use crate::support::settings::{
-    ACCENT, AI_ASSISTANT_AVATAR, AI_ASSISTANT_CHAT_ENABLED, AI_ASSISTANT_NAME, AI_ASSISTANT_VOICE_ENABLED, AI_ENABLED,
-    AI_SEMANTIC_SEARCH_ENABLED, ARABIC_NUMERALS, GLOW, NAME, PALETTE, THEME, USER_NUMERALS, WALLPAPER,
+    ACCENT, AI_ASSISTANT_AVATAR, AI_ASSISTANT_CHAT_ENABLED, AI_ASSISTANT_NAME, AI_ENABLED, AI_SEMANTIC_SEARCH_ENABLED,
+    ARABIC_NUMERALS, GLOW, NAME, PALETTE, THEME, USER_NUMERALS, WALLPAPER,
 };
 
 pub struct HandleInertiaRequests;
@@ -88,8 +88,6 @@ impl inertia::Middleware for HandleInertiaRequests {
             ai_enabled && context::get_hidden::<bool>(AI_SEMANTIC_SEARCH_ENABLED).unwrap_or(false);
         let assistant_chat_enabled =
             ai_enabled && context::get_hidden::<bool>(AI_ASSISTANT_CHAT_ENABLED).unwrap_or(false);
-        let assistant_voice_enabled =
-            ai_enabled && context::get_hidden::<bool>(AI_ASSISTANT_VOICE_ENABLED).unwrap_or(false);
 
         Ok(props! {
             // ADMIN-B07: the workspace's name is a setting once an administrator saved one.
@@ -111,9 +109,8 @@ impl inertia::Middleware for HandleInertiaRequests {
             ai_enabled => ai_enabled,
             // AI-B15, SEARCH-B14: progressive semantic palette runs only when both AI and semantic search are on.
             semantic_search_enabled => semantic_search_enabled,
-            // ASST-B03: Assistant Text Chat and Live Voice Calls have independent admin toggles, plus persona identity.
+            // ASST-B03: the Assistant has its own admin toggle, plus persona identity.
             assistant_chat_enabled => assistant_chat_enabled,
-            assistant_voice_enabled => assistant_voice_enabled,
             assistant_avatar => setting(AI_ASSISTANT_AVATAR, "neutral"),
             assistant_name => context::get_hidden::<String>(AI_ASSISTANT_NAME)
                 .map(|value| value.trim().to_owned())

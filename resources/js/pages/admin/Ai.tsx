@@ -135,7 +135,6 @@ export type MonthlyUsageSummary = {
     uncertain_runs: UncertainRunSummary[];
     by_capability: CapabilityUsageRow[];
     assistant_chat: FeatureBudgetUsage;
-    assistant_voice: FeatureBudgetUsage;
 };
 
 export type EligibleModuleCount = {

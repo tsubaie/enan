@@ -5,8 +5,9 @@ use laravel::str::Uuid;
 use laravel::validation::ValidRequest;
 use serde_json::{Value, json};
 
-use crate::actions::assistant;
+use crate::actions::assistant::{self, AssistantError};
 use crate::actions::assistant_proposals::{self, ProposalActionError};
+use crate::http::handlers::assistant::refused;
 use crate::models::{AssistantProposal, AssistantTurn, User};
 use crate::support::locale::Locale;
 
@@ -22,17 +23,6 @@ pub struct ApplyProposalInput {
 pub struct ApplyAllInput {
     #[serde(default)]
     pub edits_by_id: Option<Value>,
-}
-
-fn disabled(locale: Locale) -> Response {
-    (
-        StatusCode::FORBIDDEN,
-        Json(json!({
-            "code": "assistant_disabled",
-            "message": locale.message("assistant", "featureDisabled"),
-        })),
-    )
-        .into_response()
 }
 
 fn error_response(locale: Locale, error: ProposalActionError) -> Response {
@@ -73,11 +63,12 @@ fn error_response(locale: Locale, error: ProposalActionError) -> Response {
             })),
         )
             .into_response(),
-        ProposalActionError::NotFound => (
+        ProposalActionError::NotFound(proposal) => (
             StatusCode::NOT_FOUND,
             Json(json!({
                 "code": "not_found",
                 "message": locale.message("assistant", "peekUnavailable"),
+                "proposal": proposal,
             })),
         )
             .into_response(),
@@ -101,7 +92,7 @@ pub async fn apply(
 ) -> laravel::Result<Response> {
     let locale = Locale::of(input.request());
     if !assistant::chat_enabled_for(&user).await? {
-        return Ok(disabled(locale));
+        return Ok(refused(locale, AssistantError::Disabled));
     }
 
     match assistant_proposals::apply_proposal(&user, proposal, input.edits.clone()).await? {
@@ -118,7 +109,7 @@ pub async fn discard(
 ) -> laravel::Result<Response> {
     let locale = Locale::of(&request);
     if !assistant::chat_enabled_for(&user).await? {
-        return Ok(disabled(locale));
+        return Ok(refused(locale, AssistantError::Disabled));
     }
 
     match assistant_proposals::discard_proposal(&user, proposal).await? {
@@ -135,7 +126,7 @@ pub async fn undo(
 ) -> laravel::Result<Response> {
     let locale = Locale::of(&request);
     if !assistant::chat_enabled_for(&user).await? {
-        return Ok(disabled(locale));
+        return Ok(refused(locale, AssistantError::Disabled));
     }
 
     match assistant_proposals::undo_proposal(&user, proposal).await? {
@@ -152,7 +143,7 @@ pub async fn apply_all(
 ) -> laravel::Result<Response> {
     let locale = Locale::of(input.request());
     if !assistant::chat_enabled_for(&user).await? {
-        return Ok(disabled(locale));
+        return Ok(refused(locale, AssistantError::Disabled));
     }
 
     let mut edits_by_id = HashMap::new();

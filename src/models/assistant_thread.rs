@@ -1,11 +1,11 @@
 use laravel::auth::{Access, policy};
 use laravel::db::{Condition, Json};
-use laravel::model::{BelongsTo, Faker, HasMany, IntoCreate, create, factory, model};
+use laravel::model::{BelongsTo, HasMany, model};
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::models::User;
 
@@ -150,39 +150,5 @@ impl AssistantThreadPolicy {
 
     pub fn delete(user: &User, thread: &AssistantThread) -> Access {
         Self::view(user, thread)
-    }
-}
-
-#[factory(AssistantThread)]
-pub struct AssistantThreadFactory;
-
-impl AssistantThreadFactory {
-    fn definition(fake: &mut Faker) -> impl IntoCreate<AssistantThread> {
-        create!(AssistantThread {
-            user_id: laravel::str::uuid7(),
-            title: fake.sentence(),
-            last_activity_at: laravel::now(),
-        })
-    }
-
-    pub fn archived(self) -> Self {
-        self.state(|thread, _| thread.archived_at(laravel::now()))
-    }
-}
-
-#[factory(AssistantTurn)]
-pub struct AssistantTurnFactory;
-
-impl AssistantTurnFactory {
-    fn definition(fake: &mut Faker) -> impl IntoCreate<AssistantTurn> {
-        create!(AssistantTurn {
-            thread_id: laravel::str::uuid7(),
-            role: AssistantTurnRole::User,
-            content: fake.sentence(),
-            status: AssistantTurnStatus::Completed,
-            tool_activity: Json(Vec::new()),
-            citations: Json(Vec::new()),
-            meta: Json(json!({})),
-        })
     }
 }

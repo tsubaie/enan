@@ -1,20 +1,10 @@
 use laravel::prelude::*;
 use serde_json::json;
 
-use crate::actions::assistant;
+use crate::actions::assistant::{self, AssistantError};
+use crate::http::handlers::assistant::refused;
 use crate::models::{AssistantThread, User};
 use crate::support::locale::Locale;
-
-fn disabled(locale: Locale) -> Response {
-    (
-        StatusCode::FORBIDDEN,
-        Json(json!({
-            "code": "assistant_disabled",
-            "message": locale.message("assistant", "featureDisabled"),
-        })),
-    )
-        .into_response()
-}
 
 pub async fn store(
     Authenticated(user): Authenticated<User>,
@@ -23,7 +13,7 @@ pub async fn store(
 ) -> laravel::Result<Response> {
     let locale = Locale::of(&request);
     if !assistant::chat_enabled_for(&user).await? {
-        return Ok(disabled(locale));
+        return Ok(refused(locale, AssistantError::Disabled));
     }
 
     let thread = assistant::set_archived(&user, thread, true).await?;
@@ -37,7 +27,7 @@ pub async fn destroy(
 ) -> laravel::Result<Response> {
     let locale = Locale::of(&request);
     if !assistant::chat_enabled_for(&user).await? {
-        return Ok(disabled(locale));
+        return Ok(refused(locale, AssistantError::Disabled));
     }
 
     let thread = assistant::set_archived(&user, thread, false).await?;

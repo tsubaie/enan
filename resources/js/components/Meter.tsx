@@ -51,7 +51,7 @@ export function MeterArc({ ratio, tone, className }: { ratio: number | null; ton
                     pathLength={1}
                     strokeWidth={ARC.width}
                     strokeLinecap="round"
-                    className={cn('meter-arc', strokes[tone])}
+                    className={cn('meter-arc meter-glow', strokes[tone])}
                 />
             )}
         </svg>

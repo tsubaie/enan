@@ -33,56 +33,19 @@ export type TurnStatus = 'completed' | 'stopped' | 'failed';
 
 export type KpiVisualStatus = 'on_target' | 'near_target' | 'off_target' | 'no_data' | 'stale' | 'no_target';
 
-export type VisualCard =
-    | {
-          kind: 'kpi';
-          id: string;
-          title: string;
-          category: string | null;
-          unit: 'count' | 'percent' | 'sar' | 'usd' | 'points';
-          direction: 'higher' | 'lower';
-          status: KpiVisualStatus;
-          value: number | null;
-          current: number | null;
-          current_date: string | null;
-          target: number | null;
-          achievement: number | null;
-          percent_change: number | null;
-          owner: string | null;
-          trend: number[];
-      }
-    | {
-          kind: 'task';
-          id: string;
-          title: string;
-          status: string;
-          priority: string | null;
-          due_date: string | null;
-          overdue: boolean;
-          owner: string | null;
-          committee: string | null;
-      }
-    | {
-          kind: 'committee';
-          id: string;
-          title: string;
-          status: string;
-          open_tasks: number;
-          overdue_tasks: number;
-          completed_tasks: number;
-          pending_decisions: number;
-      }
-    | {
-          kind: 'person';
-          id: string;
-          title: string;
-          role_title: string | null;
-          organization: string | null;
-          email: string | null;
-          color_hue: number | null;
-          initials: string | null;
-          open_tasks: number;
-      };
+/** How a KPI stood at one moment. */
+export type KpiStanding = { status: KpiVisualStatus; achievement: number | null };
+
+export type VisualCard = KpiStanding & {
+    kind: 'kpi';
+    id: string;
+    title: string;
+    /** ASST-B11: how the KPI stands today, only when it reads differently from the card. */
+    now: KpiStanding | null;
+};
+
+/** ASST-B11: the cards are from an earlier day, or were never saved and show today's figures. */
+export type ResultsNote = { kind: 'captured'; day: string } | { kind: 'current' };
 
 export type AssistantProposalKind =
     | 'create_task'
@@ -92,7 +55,10 @@ export type AssistantProposalKind =
     | 'draft_note'
     | 'update_note'
     | 'add_kpi_reading'
-    | 'add_comment';
+    | 'add_comment'
+    | 'create_subtask'
+    | 'update_kpi_owner'
+    | 'set_kpi_targets';
 
 export type AssistantProposalStatus = 'pending' | 'applied' | 'discarded' | 'undone' | 'failed' | 'stale';
 
@@ -137,11 +103,6 @@ export type AssistantProposalView = {
     discarded_at: string | null;
 };
 
-export type ProposalAssigneeOption = {
-    id: string;
-    name: string;
-};
-
 export type TurnView = {
     id: string;
     role: TurnRole;
@@ -150,6 +111,7 @@ export type TurnView = {
     tool_activity: ToolActivityStep[];
     citations: CitationRef[];
     visuals?: VisualCard[];
+    results_note?: ResultsNote | null;
     proposals?: AssistantProposalView[];
     created_at: string;
 };

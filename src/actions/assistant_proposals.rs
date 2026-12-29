@@ -1,6 +1,7 @@
 use std::collections::HashMap;
+use std::pin::Pin;
 
-use laravel::db::Json as DbJson;
+use laravel::db::{self, Json as DbJson};
 use laravel::model::{create, update};
 use laravel::numeric::Decimal;
 use laravel::prelude::*;
@@ -15,17 +16,16 @@ use crate::actions::assistant::resolve_live_titles;
 use crate::actions::audit;
 use crate::actions::comments::{self, NewComment};
 use crate::actions::committees;
-use crate::actions::kpis::{self, NewReading};
+use crate::actions::kpis::{self, EditKpi, NewReading, TargetChange, TargetsWrite};
 use crate::actions::notes::{self, EditNote, NewNote};
 use crate::actions::tasks::{self, Completion, EditTask, NewTask, Write};
 use crate::ai::tools::assistant::DraftProposal;
 use crate::models::{
     AssistantCitationRef, AssistantProposal, AssistantProposalKind, AssistantProposalPolicy, AssistantProposalStatus,
     AssistantProposalWarning, AssistantThread, AssistantThreadPolicy, AssistantTurn, Comment, Committee, Kpi,
-    KpiPolicy, KpiReading, Note, NotePolicy, NoteType, Person, ProposalDuplicateRef, Task, TaskPolicy, TaskPriority,
-    TaskStatus, User,
+    KpiPolicy, KpiReading, KpiTarget, Note, NotePolicy, NoteType, Person, ProposalDuplicateRef, Task, TaskPolicy,
+    TaskPriority, TaskStatus, User,
 };
-use crate::support::tasks::today;
 
 /// Serialized Action Proposal Card sent to the frontend (`ASST-W02`..`ASST-W07`).
 #[derive(Debug, Clone, Serialize)]
@@ -58,11 +58,14 @@ pub enum ProposalActionError {
         proposal: Box<AssistantProposalView>,
     },
     Stale(Box<AssistantProposalView>),
-    NotFound,
+    NotFound(Box<AssistantProposalView>),
     UndoConflict {
         target: Option<AssistantCitationRef>,
     },
 }
+
+/// The card after an action, or why it was refused. A refusal is saved; an error saves nothing.
+pub type Outcome = laravel::Result<Result<AssistantProposalView, ProposalActionError>>;
 
 fn has_blocking(warnings: &[AssistantProposalWarning]) -> bool {
     warnings.iter().any(|w| w.blocking)
@@ -141,17 +144,6 @@ fn priority_str(priority: Option<TaskPriority>) -> Option<&'static str> {
     }
 }
 
-fn status_str(status: TaskStatus) -> &'static str {
-    match status {
-        TaskStatus::Inbox => "inbox",
-        TaskStatus::NextAction => "next_action",
-        TaskStatus::WaitingOn => "waiting_on",
-        TaskStatus::Someday => "someday",
-        TaskStatus::Completed => "completed",
-        TaskStatus::Closed => "closed",
-    }
-}
-
 fn person_display(person: &Person) -> String {
     person
         .display_name
@@ -203,7 +195,8 @@ pub async fn persist_draft_proposals(
     }
 
     let mut saved = Vec::with_capacity(drafts.len());
-    for (idx, draft) in drafts.into_iter().enumerate() {
+    for (idx, mut draft) in drafts.into_iter().enumerate() {
+        draft.warnings.extend(overlong(draft.kind, &draft.payload));
         let position = i32::try_from(idx).unwrap_or(i32::MAX);
         let proposal = create!(AssistantProposal {
             user_id: user.id,
@@ -346,6 +339,70 @@ async fn hydrate_one(user: &User, proposal: AssistantProposal) -> laravel::Resul
     Ok(list.pop().expect("hydrated single proposal"))
 }
 
+/// The rows a card may still change: each keeps everything the server staged but `field`, and one left out is dropped.
+/// Rows are matched by their key, so an edit can never name another period or person.
+fn merge_rows(current: Option<&Value>, edited: Option<&Value>, field: &str) -> Vec<Value> {
+    let staged = current.and_then(Value::as_array).cloned().unwrap_or_default();
+    let Some(edited) = edited.and_then(Value::as_array) else {
+        return staged;
+    };
+
+    staged
+        .into_iter()
+        .filter_map(|mut row| {
+            let edit = edited.iter().find(|edit| edit.get("key") == row.get("key"))?;
+            let text = edit.get(field).and_then(Value::as_str).unwrap_or("").trim();
+            row[field] = json!(text);
+            Some(row)
+        })
+        .collect()
+}
+
+fn missing(field: &str) -> AssistantProposalWarning {
+    AssistantProposalWarning {
+        code: "missing_required".to_owned(),
+        blocking: true,
+        field: Some(field.to_owned()),
+        resolved_value: None,
+        source_text: None,
+        candidates: Vec::new(),
+        duplicates: Vec::new(),
+    }
+}
+
+/// The longest text each field may hold, as the record's own form allows it.
+fn text_limits(kind: AssistantProposalKind) -> &'static [(&'static str, usize)] {
+    match kind {
+        AssistantProposalKind::CreateTask
+        | AssistantProposalKind::UpdateTask
+        | AssistantProposalKind::CreateSubtask => &[("title", 500), ("description", 50_000)],
+        AssistantProposalKind::DraftNote | AssistantProposalKind::UpdateNote => &[("title", 500), ("content", 50_000)],
+        AssistantProposalKind::AddKpiReading => &[("note", 2000)],
+        AssistantProposalKind::AddComment => &[("body", 1000)],
+        AssistantProposalKind::CompleteTask
+        | AssistantProposalKind::ReopenTask
+        | AssistantProposalKind::UpdateKpiOwner
+        | AssistantProposalKind::SetKpiTargets => &[],
+    }
+}
+
+/// ASST-W03: one blocking warning, carrying the limit, for every text that is longer than its record can hold.
+fn overlong(kind: AssistantProposalKind, payload: &Value) -> Vec<AssistantProposalWarning> {
+    text_limits(kind)
+        .iter()
+        .filter(|(field, limit)| {
+            payload[*field]
+                .as_str()
+                .is_some_and(|text| text.trim().chars().count() > *limit)
+        })
+        .map(|(field, limit)| AssistantProposalWarning {
+            code: "too_long".to_owned(),
+            resolved_value: Some(limit.to_string()),
+            ..missing(field)
+        })
+        .collect()
+}
+
 /// Merge whitelisted user edits from inline "Edit details" into a proposal's payload and re-evaluate warnings.
 async fn merge_edits(
     kind: AssistantProposalKind,
@@ -377,21 +434,43 @@ async fn merge_edits(
             AssistantProposalKind::CompleteTask | AssistantProposalKind::ReopenTask => &[],
             AssistantProposalKind::DraftNote => &["title", "content", "note_type", "note_date", "committee_id"],
             AssistantProposalKind::UpdateNote => &["title", "content"],
-            AssistantProposalKind::AddKpiReading => &["value", "reading_date", "note", "overwrite"],
+            AssistantProposalKind::AddKpiReading => &["value", "reading_date", "note"],
             AssistantProposalKind::AddComment => &["body"],
+            AssistantProposalKind::CreateSubtask => &["title", "description", "owner_id", "due_date", "priority"],
+            AssistantProposalKind::UpdateKpiOwner => &["owner_id"],
+            AssistantProposalKind::SetKpiTargets => &[],
         };
 
         for key in allowed {
             if let Some(val) = edit_map.get(*key) {
                 map.insert((*key).to_owned(), val.clone());
+                // The name goes with the person; one who was picked is named again below.
+                if *key == "owner_id" {
+                    map.insert("owner_name".to_owned(), Value::Null);
+                }
             }
+        }
+
+        let rows = match kind {
+            AssistantProposalKind::CreateTask => Some(("subtasks", "title")),
+            AssistantProposalKind::SetKpiTargets => Some(("targets", "target_value")),
+            _ => None,
+        };
+        if let Some((list, field)) = rows
+            && edit_map.contains_key(list)
+        {
+            let merged = merge_rows(map.get(list), edit_map.get(list), field);
+            map.insert(list.to_owned(), Value::Array(merged));
         }
     }
 
     // Re-resolve owner_name if owner_id was edited/picked.
     if matches!(
         kind,
-        AssistantProposalKind::CreateTask | AssistantProposalKind::UpdateTask
+        AssistantProposalKind::CreateTask
+            | AssistantProposalKind::UpdateTask
+            | AssistantProposalKind::CreateSubtask
+            | AssistantProposalKind::UpdateKpiOwner
     ) && let Some(owner_id) = parse_uuid(map.get("owner_id"))
         && let Some(person) = Person::query()
             .filter(Person::id.eq(owner_id) & Person::assignable())
@@ -414,83 +493,130 @@ async fn merge_edits(
 
     // Re-check required fields.
     match kind {
-        AssistantProposalKind::CreateTask | AssistantProposalKind::DraftNote => {
+        AssistantProposalKind::CreateTask | AssistantProposalKind::CreateSubtask | AssistantProposalKind::DraftNote => {
             let title = map.get("title").and_then(Value::as_str).map(str::trim).unwrap_or("");
             if title.is_empty() {
-                next_warnings.push(AssistantProposalWarning {
-                    code: "missing_required".to_owned(),
-                    blocking: true,
-                    field: Some("title".to_owned()),
-                    resolved_value: None,
-                    source_text: None,
-                    candidates: Vec::new(),
-                    duplicates: Vec::new(),
-                });
+                next_warnings.push(missing("title"));
             }
         }
         AssistantProposalKind::UpdateTask => {
             if let Some(raw_title) = map.get("title").and_then(Value::as_str)
                 && raw_title.trim().is_empty()
             {
-                next_warnings.push(AssistantProposalWarning {
-                    code: "missing_required".to_owned(),
-                    blocking: true,
-                    field: Some("title".to_owned()),
-                    resolved_value: None,
-                    source_text: None,
-                    candidates: Vec::new(),
-                    duplicates: Vec::new(),
-                });
+                next_warnings.push(missing("title"));
             }
         }
         AssistantProposalKind::AddKpiReading => {
             let val = map.get("value").and_then(Value::as_str).map(str::trim).unwrap_or("");
-            if val.is_empty() || val.parse::<Decimal>().is_err() {
-                next_warnings.push(AssistantProposalWarning {
-                    code: "missing_required".to_owned(),
-                    blocking: true,
-                    field: Some("value".to_owned()),
-                    resolved_value: None,
-                    source_text: None,
-                    candidates: Vec::new(),
-                    duplicates: Vec::new(),
-                });
+            if kpis::target_amount(val).is_none() {
+                next_warnings.push(missing("value"));
+            }
+            if parse_date(map.get("reading_date")).is_none() {
+                next_warnings.push(missing("reading_date"));
             }
         }
         AssistantProposalKind::AddComment => {
             let body = map.get("body").and_then(Value::as_str).map(str::trim).unwrap_or("");
             if body.is_empty() {
-                next_warnings.push(AssistantProposalWarning {
-                    code: "missing_required".to_owned(),
-                    blocking: true,
-                    field: Some("body".to_owned()),
-                    resolved_value: None,
-                    source_text: None,
-                    candidates: Vec::new(),
-                    duplicates: Vec::new(),
-                });
+                next_warnings.push(missing("body"));
+            }
+        }
+        AssistantProposalKind::UpdateKpiOwner => {
+            if parse_uuid(map.get("owner_id")).is_none() && !has_blocking(&next_warnings) {
+                next_warnings.push(missing("owner_id"));
+            }
+        }
+        AssistantProposalKind::SetKpiTargets => {
+            let rows = map.get("targets").and_then(Value::as_array);
+            let complete = rows.is_some_and(|rows| {
+                !rows.is_empty()
+                    && rows
+                        .iter()
+                        .all(|row| row["target_value"].as_str().and_then(kpis::target_amount).is_some())
+            });
+            if !complete {
+                next_warnings.push(missing("targets"));
             }
         }
         _ => {}
     }
 
-    Ok((Value::Object(map), next_warnings))
+    if let Some(rows) = map.get("subtasks").and_then(Value::as_array)
+        && rows.iter().any(|row| {
+            let length = row["title"].as_str().map_or(0, |title| title.trim().chars().count());
+            length == 0 || length > 500
+        })
+    {
+        next_warnings.push(missing("subtasks"));
+    }
+
+    let payload = Value::Object(map);
+    next_warnings.extend(overlong(kind, &payload));
+
+    Ok((payload, next_warnings))
+}
+
+/// The card as it stands now, held until the transaction ends, or nothing once it has left `status`. Two clicks on
+/// one card therefore act one after the other, and the second finds it settled.
+async fn hold(
+    proposal: &AssistantProposal,
+    status: AssistantProposalStatus,
+) -> laravel::Result<Option<AssistantProposal>> {
+    AssistantProposal::query()
+        .filter(AssistantProposal::id.eq(proposal.id) & AssistantProposal::status.eq(status))
+        .lock_for_update()
+        .first()
+        .await
 }
 
 /// ASST-W02, ASST-W04, ASST-W05: validate, re-authorize, version-check, and apply one server-stored proposal.
-pub async fn apply_proposal(
-    user: &User,
-    mut proposal: AssistantProposal,
-    edits: Option<Value>,
-) -> laravel::Result<Result<AssistantProposalView, ProposalActionError>> {
+pub async fn apply_proposal(user: &User, proposal: AssistantProposal, edits: Option<Value>) -> Outcome {
     user.authorize(AssistantProposalPolicy::update, &proposal).await?;
 
-    if proposal.status != AssistantProposalStatus::Pending {
-        return Ok(Err(ProposalActionError::AlreadySettled));
-    }
+    // The record's change and the card's new state are saved together, or not at all.
+    db::transaction(async |_| {
+        let Some(proposal) = hold(&proposal, AssistantProposalStatus::Pending).await? else {
+            return Ok(Err(ProposalActionError::AlreadySettled));
+        };
 
-    let (merged_payload, next_warnings) =
+        Box::pin(apply_held(user, proposal, edits)).await
+    })
+    .await
+}
+
+async fn apply_held(user: &User, mut proposal: AssistantProposal, edits: Option<Value>) -> Outcome {
+    let (merged_payload, mut next_warnings) =
         merge_edits(proposal.kind, &proposal.payload.0, edits.as_ref(), &proposal.warnings.0).await?;
+
+    // A date changed on the card may land on another reading, which the card has to show before it is replaced.
+    let date = parse_date(merged_payload.get("reading_date"));
+    let mut replaces_another = false;
+    if proposal.kind == AssistantProposalKind::AddKpiReading
+        && date != parse_date(proposal.payload.0.get("reading_date"))
+        && let Some(date) = date
+        && let Some(kpi) = target_kpi(user, &proposal).await?
+    {
+        let existing = reading_on(&kpi, date).await?;
+        let value = existing.as_ref().map(|reading| reading.value.to_string());
+        next_warnings.retain(|warning| warning.field.as_deref() != Some("reading_date"));
+        if existing.is_some() {
+            next_warnings.push(AssistantProposalWarning {
+                code: "duplicate_reading_date".to_owned(),
+                blocking: false,
+                resolved_value: value.clone(),
+                source_text: Some(date.to_string()),
+                ..missing("reading_date")
+            });
+        }
+        let mut before = proposal.before_snapshot.0.clone();
+        before["existing_date_value"] = json!(value);
+        replaces_another = existing.is_some();
+        update!(proposal {
+            before_snapshot: DbJson(before),
+            expected_revision: existing.map(|reading| reading.revision),
+        })
+        .await?;
+    }
 
     // Persist edited payload & re-evaluated warnings even if validation/permission fails so the card reflects them.
     update!(proposal {
@@ -509,37 +635,130 @@ pub async fn apply_proposal(
         }));
     }
 
+    if replaces_another {
+        let view = hydrate_one(user, proposal).await?;
+        return Ok(Err(ProposalActionError::ValidationFailed {
+            field: "reading_date".to_owned(),
+            proposal: Box::new(view),
+        }));
+    }
+
+    write_change(user, proposal, &merged_payload).await
+}
+
+/// The card's own write. Boxed for each kind: held in one future, the ten together overflow a thread's stack.
+fn write_change<'a>(
+    user: &'a User,
+    proposal: AssistantProposal,
+    payload: &'a Value,
+) -> Pin<Box<dyn Future<Output = Outcome> + Send + 'a>> {
     match proposal.kind {
-        AssistantProposalKind::CreateTask => apply_create_task(user, proposal, &merged_payload).await,
-        AssistantProposalKind::UpdateTask => apply_update_task(user, proposal, &merged_payload).await,
-        AssistantProposalKind::CompleteTask => apply_complete_task(user, proposal).await,
-        AssistantProposalKind::ReopenTask => apply_reopen_task(user, proposal).await,
-        AssistantProposalKind::DraftNote => apply_draft_note(user, proposal, &merged_payload).await,
-        AssistantProposalKind::UpdateNote => apply_update_note(user, proposal, &merged_payload).await,
-        AssistantProposalKind::AddKpiReading => apply_add_kpi_reading(user, proposal, &merged_payload).await,
-        AssistantProposalKind::AddComment => apply_add_comment(user, proposal, &merged_payload).await,
+        AssistantProposalKind::CreateTask | AssistantProposalKind::CreateSubtask => {
+            Box::pin(apply_create_task(user, proposal, payload))
+        }
+        AssistantProposalKind::UpdateTask => Box::pin(apply_update_task(user, proposal, payload)),
+        AssistantProposalKind::CompleteTask => Box::pin(apply_complete_task(user, proposal)),
+        AssistantProposalKind::ReopenTask => Box::pin(apply_reopen_task(user, proposal)),
+        AssistantProposalKind::DraftNote => Box::pin(apply_draft_note(user, proposal, payload)),
+        AssistantProposalKind::UpdateNote => Box::pin(apply_update_note(user, proposal, payload)),
+        AssistantProposalKind::AddKpiReading => Box::pin(apply_add_kpi_reading(user, proposal, payload)),
+        AssistantProposalKind::AddComment => Box::pin(apply_add_comment(user, proposal, payload)),
+        AssistantProposalKind::UpdateKpiOwner => Box::pin(apply_update_kpi_owner(user, proposal, payload)),
+        AssistantProposalKind::SetKpiTargets => Box::pin(apply_set_kpi_targets(user, proposal, payload)),
     }
 }
 
-async fn fail_permission(
+/// The change is written: the card names the record it touched and keeps what Undo needs.
+async fn mark_applied(
     user: &User,
     mut proposal: AssistantProposal,
-) -> laravel::Result<Result<AssistantProposalView, ProposalActionError>> {
+    entity_type: &str,
+    entity_id: Uuid,
+    undo: Value,
+) -> Outcome {
+    let now: Option<Timestamp> = Some(laravel::now().into());
     update!(proposal {
-        status: AssistantProposalStatus::Failed,
-        error_code: Some("permission_denied".to_owned()),
+        status: AssistantProposalStatus::Applied,
+        result_entity_type: Some(entity_type.to_owned()),
+        result_entity_id: Some(entity_id),
+        undo_data: DbJson(undo),
+        error_code: None,
+        applied_at: now,
     })
     .await?;
-    audit_proposal(user, &proposal, "failed", Some("permission_denied")).await?;
-    let view = hydrate_one(user, proposal).await?;
+
+    audit_proposal(user, &proposal, "applied", None).await?;
+    Ok(Ok(hydrate_one(user, proposal).await?))
+}
+
+/// The card's task, or nothing when it is gone or this reader may no longer open it.
+async fn target_task(user: &User, proposal: &AssistantProposal) -> laravel::Result<Option<Task>> {
+    let task = match proposal.target_entity_id {
+        Some(id) => Task::find(id).await?,
+        None => None,
+    };
+
+    Ok(match task {
+        Some(task) if task.deleted_at.is_none() && user.can(TaskPolicy::view, &task).await? => Some(task),
+        _ => None,
+    })
+}
+
+/// The card's KPI, or nothing when it is gone or this reader may no longer open it.
+async fn target_kpi(user: &User, proposal: &AssistantProposal) -> laravel::Result<Option<Kpi>> {
+    let kpi = match proposal.target_entity_id {
+        Some(id) => Kpi::find(id).await?,
+        None => None,
+    };
+
+    Ok(match kpi {
+        Some(kpi) if kpi.deleted_at.is_none() && user.can(KpiPolicy::view, &kpi).await? => Some(kpi),
+        _ => None,
+    })
+}
+
+async fn reading_on(kpi: &Kpi, date: Date) -> laravel::Result<Option<KpiReading>> {
+    KpiReading::query()
+        .filter(KpiReading::kpi_id.eq(kpi.id) & KpiReading::reading_date.eq(date) & KpiReading::live())
+        .first()
+        .await
+}
+
+async fn mark_failed(
+    user: &User,
+    mut proposal: AssistantProposal,
+    code: &str,
+) -> laravel::Result<AssistantProposalView> {
+    update!(proposal {
+        status: AssistantProposalStatus::Failed,
+        error_code: Some(code.to_owned()),
+    })
+    .await?;
+    audit_proposal(user, &proposal, "failed", Some(code)).await?;
+    hydrate_one(user, proposal).await
+}
+
+async fn fail_permission(user: &User, proposal: AssistantProposal) -> Outcome {
+    let view = mark_failed(user, proposal, "permission_denied").await?;
     Ok(Err(ProposalActionError::PermissionDenied(Box::new(view))))
 }
 
-async fn mark_stale(
-    user: &User,
-    mut proposal: AssistantProposal,
-    fresh_snapshot: Value,
-) -> laravel::Result<Result<AssistantProposalView, ProposalActionError>> {
+/// The record is gone, or this reader may no longer open it.
+async fn fail_missing(user: &User, proposal: AssistantProposal) -> Outcome {
+    let view = mark_failed(user, proposal, "not_found").await?;
+    Ok(Err(ProposalActionError::NotFound(Box::new(view))))
+}
+
+async fn fail_validation(user: &User, proposal: AssistantProposal, field: &str) -> Outcome {
+    audit_proposal(user, &proposal, "failed", Some("missing_required")).await?;
+    let view = hydrate_one(user, proposal).await?;
+    Ok(Err(ProposalActionError::ValidationFailed {
+        field: field.to_owned(),
+        proposal: Box::new(view),
+    }))
+}
+
+async fn mark_stale(user: &User, mut proposal: AssistantProposal, fresh_snapshot: Value) -> Outcome {
     update!(proposal {
         status: AssistantProposalStatus::Stale,
         before_snapshot: DbJson(fresh_snapshot),
@@ -551,14 +770,27 @@ async fn mark_stale(
     Ok(Err(ProposalActionError::Stale(Box::new(view))))
 }
 
-async fn apply_create_task(
-    user: &User,
-    mut proposal: AssistantProposal,
-    payload: &Value,
-) -> laravel::Result<Result<AssistantProposalView, ProposalActionError>> {
+async fn apply_create_task(user: &User, proposal: AssistantProposal, payload: &Value) -> Outcome {
     if !user.can(TaskPolicy::create, ()).await? {
         return fail_permission(user, proposal).await;
     }
+
+    let parent_id = match proposal.kind {
+        AssistantProposalKind::CreateSubtask => {
+            let Some(parent) = target_task(user, &proposal).await? else {
+                return fail_missing(user, proposal).await;
+            };
+            if !user.can(TaskPolicy::work, &parent).await? {
+                return fail_permission(user, proposal).await;
+            }
+            // Finished, or moved under another task, since the card was made.
+            if parent.status.is_finished() || parent.parent_id.is_some() {
+                return mark_stale(user, proposal, json!({})).await;
+            }
+            Some(parent.id)
+        }
+        _ => None,
+    };
 
     let title = payload
         .get("title")
@@ -584,54 +816,68 @@ async fn apply_create_task(
         return fail_permission(user, proposal).await;
     }
 
-    let created = tasks::add(
-        user,
-        NewTask {
-            title,
-            description,
+    let subtasks: Vec<NewTask> = payload
+        .get("subtasks")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|row| NewTask {
+            title: row["title"].as_str().unwrap_or("").trim().to_owned(),
+            description: None,
             status: TaskStatus::Inbox,
-            priority,
-            due_date,
+            priority: None,
+            due_date: parse_date(row.get("due_date")),
             parent_id: None,
-            owner_id,
-            committee_id,
-            source_note_id,
-        },
-    )
-    .await?;
+            owner_id: parse_uuid(row.get("owner_id")),
+            committee_id: None,
+            source_note_id: None,
+        })
+        .collect();
 
-    let now: Option<Timestamp> = Some(laravel::now().into());
-    update!(proposal {
-        status: AssistantProposalStatus::Applied,
-        result_entity_type: Some("task".to_owned()),
-        result_entity_id: Some(created.id),
-        undo_data: DbJson(json!({
-            "created_id": created.id,
-            "revision": created.revision,
-        })),
-        error_code: None,
-        applied_at: now,
+    // A task and the subtasks proposed with it are created together, or not at all.
+    let created = db::transaction(async |_| {
+        let created = tasks::add(
+            user,
+            NewTask {
+                title,
+                description,
+                status: TaskStatus::Inbox,
+                priority,
+                due_date,
+                parent_id,
+                owner_id,
+                committee_id,
+                source_note_id,
+            },
+        )
+        .await?;
+
+        for subtask in subtasks {
+            tasks::add(
+                user,
+                NewTask {
+                    parent_id: Some(created.id),
+                    ..subtask
+                },
+            )
+            .await?;
+        }
+
+        Ok(created)
     })
     .await?;
 
-    audit_proposal(user, &proposal, "applied", None).await?;
-    Ok(Ok(hydrate_one(user, proposal).await?))
+    let undo = json!({
+        "created_id": created.id,
+        "revision": created.revision,
+    });
+    mark_applied(user, proposal, "task", created.id, undo).await
 }
 
-async fn apply_update_task(
-    user: &User,
-    mut proposal: AssistantProposal,
-    payload: &Value,
-) -> laravel::Result<Result<AssistantProposalView, ProposalActionError>> {
-    let Some(task_id) = proposal.target_entity_id else {
-        return Ok(Err(ProposalActionError::NotFound));
+async fn apply_update_task(user: &User, proposal: AssistantProposal, payload: &Value) -> Outcome {
+    let Some(task) = target_task(user, &proposal).await? else {
+        return fail_missing(user, proposal).await;
     };
-    let Some(task) = Task::find(task_id).await? else {
-        return Ok(Err(ProposalActionError::NotFound));
-    };
-    if task.deleted_at.is_some() || !user.can(TaskPolicy::view, &task).await? {
-        return Ok(Err(ProposalActionError::NotFound));
-    }
     if !user.can(TaskPolicy::update, &task).await? {
         return fail_permission(user, proposal).await;
     }
@@ -657,7 +903,7 @@ async fn apply_update_task(
                 "owner_name": fresh_owner,
                 "due_date": task.due_date.map(|d| d.to_string()),
                 "priority": priority_str(task.priority),
-                "status": status_str(task.status),
+                "status": task.status,
                 "committee_id": task.committee_id,
                 "committee_name": fresh_committee,
             }),
@@ -709,7 +955,7 @@ async fn apply_update_task(
         "owner_id": task.owner_id,
         "due_date": task.due_date.map(|d| d.to_string()),
         "priority": priority_str(task.priority),
-        "status": status_str(task.status),
+        "status": task.status,
         "committee_id": task.committee_id,
     });
 
@@ -730,49 +976,36 @@ async fn apply_update_task(
     .await?;
 
     let updated = Task::find_or_fail(task.id).await?;
-    let now: Option<Timestamp> = Some(laravel::now().into());
-    update!(proposal {
-        status: AssistantProposalStatus::Applied,
-        result_entity_type: Some("task".to_owned()),
-        result_entity_id: Some(task.id),
-        undo_data: DbJson(json!({
-            "task_id": task.id,
-            "post_revision": updated.revision,
-            "restore": restore_snapshot,
-            "changed_fields": obj.map(|m| m.keys().cloned().collect::<Vec<_>>()).unwrap_or_default(),
-        })),
-        error_code: None,
-        applied_at: now,
-    })
-    .await?;
-
-    audit_proposal(user, &proposal, "applied", None).await?;
-    Ok(Ok(hydrate_one(user, proposal).await?))
+    let undo = json!({
+        "task_id": task.id,
+        "post_revision": updated.revision,
+        "restore": restore_snapshot,
+        "changed_fields": obj.map(|m| m.keys().cloned().collect::<Vec<_>>()).unwrap_or_default(),
+    });
+    mark_applied(user, proposal, "task", task.id, undo).await
 }
 
-async fn apply_complete_task(
-    user: &User,
-    mut proposal: AssistantProposal,
-) -> laravel::Result<Result<AssistantProposalView, ProposalActionError>> {
-    let Some(task_id) = proposal.target_entity_id else {
-        return Ok(Err(ProposalActionError::NotFound));
+async fn apply_complete_task(user: &User, proposal: AssistantProposal) -> Outcome {
+    let Some(task) = target_task(user, &proposal).await? else {
+        return fail_missing(user, proposal).await;
     };
-    let Some(task) = Task::find(task_id).await? else {
-        return Ok(Err(ProposalActionError::NotFound));
-    };
-    if task.deleted_at.is_some() || !user.can(TaskPolicy::view, &task).await? {
-        return Ok(Err(ProposalActionError::NotFound));
-    }
     if !user.can(TaskPolicy::work, &task).await? {
         return fail_permission(user, proposal).await;
     }
     if let Some(expected) = proposal.expected_revision
         && task.revision != expected
     {
+        return mark_stale(user, proposal, json!({ "title": task.title, "status": task.status })).await;
+    }
+
+    // Adding a subtask leaves the task's revision alone. A card made before this was counted has nothing to compare.
+    let open_subtasks = json!(tasks::open_subtasks(&task).count().await?);
+    let shown = &proposal.before_snapshot.0["open_subtasks"];
+    if !shown.is_null() && *shown != open_subtasks {
         return mark_stale(
             user,
             proposal,
-            json!({ "title": task.title, "status": status_str(task.status) }),
+            json!({ "title": task.title, "status": task.status, "open_subtasks": open_subtasks }),
         )
         .await;
     }
@@ -781,85 +1014,41 @@ async fn apply_complete_task(
     let outcome = tasks::complete_for(user, &task, task.revision, op, true).await?;
     if outcome == Completion::Stale {
         let fresh = Task::find_or_fail(task.id).await?;
-        return mark_stale(
-            user,
-            proposal,
-            json!({ "title": fresh.title, "status": status_str(fresh.status) }),
-        )
-        .await;
+        return mark_stale(user, proposal, json!({ "title": fresh.title, "status": fresh.status })).await;
     }
 
     let updated = Task::find_or_fail(task.id).await?;
-    let now: Option<Timestamp> = Some(laravel::now().into());
-    update!(proposal {
-        status: AssistantProposalStatus::Applied,
-        result_entity_type: Some("task".to_owned()),
-        result_entity_id: Some(task.id),
-        undo_data: DbJson(json!({
-            "task_id": task.id,
-            "post_revision": updated.revision,
-        })),
-        error_code: None,
-        applied_at: now,
-    })
-    .await?;
-
-    audit_proposal(user, &proposal, "applied", None).await?;
-    Ok(Ok(hydrate_one(user, proposal).await?))
+    let undo = json!({
+        "task_id": task.id,
+        "post_revision": updated.revision,
+        "op": op,
+    });
+    mark_applied(user, proposal, "task", task.id, undo).await
 }
 
-async fn apply_reopen_task(
-    user: &User,
-    mut proposal: AssistantProposal,
-) -> laravel::Result<Result<AssistantProposalView, ProposalActionError>> {
-    let Some(task_id) = proposal.target_entity_id else {
-        return Ok(Err(ProposalActionError::NotFound));
+async fn apply_reopen_task(user: &User, proposal: AssistantProposal) -> Outcome {
+    let Some(task) = target_task(user, &proposal).await? else {
+        return fail_missing(user, proposal).await;
     };
-    let Some(task) = Task::find(task_id).await? else {
-        return Ok(Err(ProposalActionError::NotFound));
-    };
-    if task.deleted_at.is_some() || !user.can(TaskPolicy::view, &task).await? {
-        return Ok(Err(ProposalActionError::NotFound));
-    }
     if !user.can(TaskPolicy::work, &task).await? {
         return fail_permission(user, proposal).await;
     }
     if let Some(expected) = proposal.expected_revision
         && task.revision != expected
     {
-        return mark_stale(
-            user,
-            proposal,
-            json!({ "title": task.title, "status": status_str(task.status) }),
-        )
-        .await;
+        return mark_stale(user, proposal, json!({ "title": task.title, "status": task.status })).await;
     }
 
     tasks::reopen_for(user, &task, task.revision).await?;
     let updated = Task::find_or_fail(task.id).await?;
-    let now: Option<Timestamp> = Some(laravel::now().into());
-    update!(proposal {
-        status: AssistantProposalStatus::Applied,
-        result_entity_type: Some("task".to_owned()),
-        result_entity_id: Some(task.id),
-        undo_data: DbJson(json!({
-            "task_id": task.id,
-            "post_revision": updated.revision,
-        })),
-        error_code: None,
-        applied_at: now,
-    })
-    .await?;
-
-    audit_proposal(user, &proposal, "applied", None).await?;
-    Ok(Ok(hydrate_one(user, proposal).await?))
+    let undo = json!({
+        "task_id": task.id,
+        "post_revision": updated.revision,
+    });
+    mark_applied(user, proposal, "task", task.id, undo).await
 }
 
-async fn apply_draft_note(
-    user: &User,
-    mut proposal: AssistantProposal,
-    payload: &Value,
-) -> laravel::Result<Result<AssistantProposalView, ProposalActionError>> {
+async fn apply_draft_note(user: &User, proposal: AssistantProposal, payload: &Value) -> Outcome {
     if !user.can(NotePolicy::create, ()).await? {
         return fail_permission(user, proposal).await;
     }
@@ -898,37 +1087,22 @@ async fn apply_draft_note(
     )
     .await?;
 
-    let now: Option<Timestamp> = Some(laravel::now().into());
-    update!(proposal {
-        status: AssistantProposalStatus::Applied,
-        result_entity_type: Some("note".to_owned()),
-        result_entity_id: Some(created.id),
-        undo_data: DbJson(json!({
-            "created_id": created.id,
-            "revision": created.revision,
-        })),
-        error_code: None,
-        applied_at: now,
-    })
-    .await?;
-
-    audit_proposal(user, &proposal, "applied", None).await?;
-    Ok(Ok(hydrate_one(user, proposal).await?))
+    let undo = json!({
+        "created_id": created.id,
+        "revision": created.revision,
+    });
+    mark_applied(user, proposal, "note", created.id, undo).await
 }
 
-async fn apply_update_note(
-    user: &User,
-    mut proposal: AssistantProposal,
-    payload: &Value,
-) -> laravel::Result<Result<AssistantProposalView, ProposalActionError>> {
+async fn apply_update_note(user: &User, proposal: AssistantProposal, payload: &Value) -> Outcome {
     let Some(note_id) = proposal.target_entity_id else {
-        return Ok(Err(ProposalActionError::NotFound));
+        return fail_missing(user, proposal).await;
     };
     let Some(note) = Note::find(note_id).await? else {
-        return Ok(Err(ProposalActionError::NotFound));
+        return fail_missing(user, proposal).await;
     };
     if note.deleted_at.is_some() || !user.can(NotePolicy::view, &note).await? {
-        return Ok(Err(ProposalActionError::NotFound));
+        return fail_missing(user, proposal).await;
     }
     if !user.can(NotePolicy::update, &note).await? {
         return fail_permission(user, proposal).await;
@@ -979,74 +1153,44 @@ async fn apply_update_note(
     )
     .await?;
 
-    let now: Option<Timestamp> = Some(laravel::now().into());
-    update!(proposal {
-        status: AssistantProposalStatus::Applied,
-        result_entity_type: Some("note".to_owned()),
-        result_entity_id: Some(note.id),
-        undo_data: DbJson(json!({
-            "note_id": note.id,
-            "post_revision": next_revision,
-            "restore_title": restore_title,
-            "restore_content": restore_content,
-        })),
-        error_code: None,
-        applied_at: now,
-    })
-    .await?;
-
-    audit_proposal(user, &proposal, "applied", None).await?;
-    Ok(Ok(hydrate_one(user, proposal).await?))
+    let undo = json!({
+        "note_id": note.id,
+        "post_revision": next_revision,
+        "restore_title": restore_title,
+        "restore_content": restore_content,
+    });
+    mark_applied(user, proposal, "note", note.id, undo).await
 }
 
-async fn apply_add_kpi_reading(
-    user: &User,
-    mut proposal: AssistantProposal,
-    payload: &Value,
-) -> laravel::Result<Result<AssistantProposalView, ProposalActionError>> {
-    let Some(kpi_id) = proposal.target_entity_id else {
-        return Ok(Err(ProposalActionError::NotFound));
+async fn apply_add_kpi_reading(user: &User, proposal: AssistantProposal, payload: &Value) -> Outcome {
+    let Some(kpi) = target_kpi(user, &proposal).await? else {
+        return fail_missing(user, proposal).await;
     };
-    let Some(kpi) = Kpi::find(kpi_id).await? else {
-        return Ok(Err(ProposalActionError::NotFound));
-    };
-    if kpi.deleted_at.is_some() || !user.can(KpiPolicy::view, &kpi).await? {
-        return Ok(Err(ProposalActionError::NotFound));
-    }
     if !user.can(KpiPolicy::record_reading, &kpi).await? {
         return fail_permission(user, proposal).await;
     }
 
-    let value_str = payload
-        .get("value")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .unwrap_or("");
-    let Ok(decimal_value) = value_str.parse::<Decimal>() else {
-        audit_proposal(user, &proposal, "failed", Some("missing_required")).await?;
-        let view = hydrate_one(user, proposal).await?;
-        return Ok(Err(ProposalActionError::ValidationFailed {
-            field: "value".to_owned(),
-            proposal: Box::new(view),
-        }));
+    let Some(value) = payload["value"].as_str().and_then(kpis::target_amount) else {
+        return fail_validation(user, proposal, "value").await;
     };
-
-    let reading_date = parse_date(payload.get("reading_date")).unwrap_or(today()?);
+    let Some(reading_date) = parse_date(payload.get("reading_date")) else {
+        return fail_validation(user, proposal, "reading_date").await;
+    };
     let note = payload
         .get("note")
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_owned);
-    let overwrite = payload.get("overwrite").and_then(Value::as_bool).unwrap_or(false);
 
-    let existing_before = KpiReading::query()
-        .filter(KpiReading::kpi_id.eq(kpi.id) & KpiReading::reading_date.eq(reading_date) & KpiReading::live())
-        .first()
-        .await?;
+    let existing_before = reading_on(&kpi, reading_date).await?;
 
-    if let (Some(expected), Some(existing)) = (proposal.expected_revision, existing_before.as_ref())
-        && existing.revision != expected
+    // A reading is replaced only when the card showed that very reading. The card names the date it showed one for.
+    let shown = proposal.warnings.0.iter().any(|warning| {
+        warning.code == "duplicate_reading_date" && warning.source_text == Some(reading_date.to_string())
+    });
+    if let Some(existing) = existing_before.as_ref()
+        && (!shown || proposal.expected_revision != Some(existing.revision))
     {
         return mark_stale(
             user,
@@ -1069,46 +1213,28 @@ async fn apply_add_kpi_reading(
         &kpi,
         NewReading {
             reading_date,
-            value: decimal_value,
+            value,
             note,
-            overwrite: overwrite || had_existing,
+            overwrite: had_existing,
         },
     )
     .await?;
 
-    let saved_reading = KpiReading::query()
-        .filter(KpiReading::kpi_id.eq(kpi.id) & KpiReading::reading_date.eq(reading_date) & KpiReading::live())
-        .first()
-        .await?;
+    let saved_reading = reading_on(&kpi, reading_date).await?;
 
-    let now: Option<Timestamp> = Some(laravel::now().into());
-    update!(proposal {
-        status: AssistantProposalStatus::Applied,
-        result_entity_type: Some("kpi".to_owned()),
-        result_entity_id: Some(kpi.id),
-        undo_data: DbJson(json!({
-            "kpi_id": kpi.id,
-            "reading_id": saved_reading.as_ref().map(|r| r.id),
-            "post_revision": saved_reading.as_ref().map(|r| r.revision),
-            "reading_date": reading_date.to_string(),
-            "overwrote_existing": had_existing,
-            "prev_value": prev_value,
-            "prev_note": prev_note,
-        })),
-        error_code: None,
-        applied_at: now,
-    })
-    .await?;
-
-    audit_proposal(user, &proposal, "applied", None).await?;
-    Ok(Ok(hydrate_one(user, proposal).await?))
+    let undo = json!({
+        "kpi_id": kpi.id,
+        "reading_id": saved_reading.as_ref().map(|r| r.id),
+        "post_revision": saved_reading.as_ref().map(|r| r.revision),
+        "reading_date": reading_date.to_string(),
+        "overwrote_existing": had_existing,
+        "prev_value": prev_value,
+        "prev_note": prev_note,
+    });
+    mark_applied(user, proposal, "kpi", kpi.id, undo).await
 }
 
-async fn apply_add_comment(
-    user: &User,
-    mut proposal: AssistantProposal,
-    payload: &Value,
-) -> laravel::Result<Result<AssistantProposalView, ProposalActionError>> {
+async fn apply_add_comment(user: &User, proposal: AssistantProposal, payload: &Value) -> Outcome {
     let entity_type = payload
         .get("entity_type")
         .and_then(Value::as_str)
@@ -1116,7 +1242,7 @@ async fn apply_add_comment(
         .unwrap_or("")
         .to_owned();
     let Some(entity_id) = parse_uuid(payload.get("entity_id")).or(proposal.target_entity_id) else {
-        return Ok(Err(ProposalActionError::NotFound));
+        return fail_missing(user, proposal).await;
     };
     let body = payload
         .get("body")
@@ -1139,90 +1265,221 @@ async fn apply_add_comment(
     )
     .await?;
 
-    let now: Option<Timestamp> = Some(laravel::now().into());
-    update!(proposal {
-        status: AssistantProposalStatus::Applied,
-        result_entity_type: Some(entity_type),
-        result_entity_id: Some(entity_id),
-        undo_data: DbJson(json!({
-            "comment_id": created.id,
-        })),
-        error_code: None,
-        applied_at: now,
-    })
-    .await?;
+    let undo = json!({
+        "comment_id": created.id,
+    });
+    mark_applied(user, proposal, &entity_type, entity_id, undo).await
+}
 
-    audit_proposal(user, &proposal, "applied", None).await?;
-    Ok(Ok(hydrate_one(user, proposal).await?))
+/// The KPI edit that changes nothing but its owner.
+fn owner_edit(revision: i64, owner_id: Option<Uuid>) -> EditKpi {
+    EditKpi {
+        revision,
+        name: Sometimes::Missing,
+        unit: Sometimes::Missing,
+        direction: Sometimes::Missing,
+        frequency: Sometimes::Missing,
+        category: Sometimes::Missing,
+        objective_id: Sometimes::Missing,
+        owner_id: Sometimes::Present(owner_id),
+        notes: Sometimes::Missing,
+        reminders_enabled: Sometimes::Missing,
+    }
+}
+
+async fn owner_snapshot(kpi: &Kpi) -> laravel::Result<Value> {
+    let owner_name = match kpi.owner_id {
+        Some(id) => Person::find(id).await?.map(|person| person_display(&person)),
+        None => None,
+    };
+
+    Ok(json!({ "owner_id": kpi.owner_id, "owner_name": owner_name }))
+}
+
+async fn apply_update_kpi_owner(user: &User, proposal: AssistantProposal, payload: &Value) -> Outcome {
+    let Some(kpi) = target_kpi(user, &proposal).await? else {
+        return fail_missing(user, proposal).await;
+    };
+    if !user.can(KpiPolicy::update, &kpi).await? {
+        return fail_permission(user, proposal).await;
+    }
+
+    let owner_id = parse_uuid(payload.get("owner_id"));
+    let assignable = match owner_id {
+        Some(id) => {
+            Person::query()
+                .filter(Person::id.eq(id) & Person::assignable())
+                .exists()
+                .await?
+        }
+        None => false,
+    };
+    if !assignable {
+        return fail_validation(user, proposal, "owner_id").await;
+    }
+
+    let expected = proposal.expected_revision.unwrap_or(kpi.revision);
+    if kpi.revision != expected || !kpis::update(user, &kpi, owner_edit(expected, owner_id)).await? {
+        let fresh = Kpi::find_or_fail(kpi.id).await?;
+        let snapshot = owner_snapshot(&fresh).await?;
+        return mark_stale(user, proposal, snapshot).await;
+    }
+
+    let updated = Kpi::find_or_fail(kpi.id).await?;
+    let undo = json!({
+        "post_revision": updated.revision,
+        "restore_owner_id": kpi.owner_id,
+    });
+    mark_applied(user, proposal, "kpi", kpi.id, undo).await
+}
+
+/// One period of a card's targets, with the figure it holds.
+struct TargetRow {
+    key: Value,
+    year: i32,
+    period: i32,
+    value: Option<Decimal>,
+}
+
+fn target_rows(rows: Option<&Value>, field: &str) -> Vec<TargetRow> {
+    let whole = |value: &Value| value.as_i64().and_then(|number| i32::try_from(number).ok());
+
+    rows.and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|row| {
+            Some(TargetRow {
+                key: row["key"].clone(),
+                year: whole(&row["year"])?,
+                period: whole(&row["period"])?,
+                value: row[field].as_str().and_then(kpis::target_amount),
+            })
+        })
+        .collect()
+}
+
+async fn held_target(kpi: &Kpi, year: i32, period: i32) -> laravel::Result<Option<Decimal>> {
+    let held = KpiTarget::query()
+        .filter(
+            KpiTarget::kpi_id.eq(kpi.id) & KpiTarget::year.eq(year) & KpiTarget::period.eq(period) & KpiTarget::live(),
+        )
+        .first()
+        .await?;
+
+    Ok(held.map(|target| target.target_value))
+}
+
+/// ASST-W08: write exactly the periods the card showed, and only while each still holds the figure it showed.
+async fn apply_set_kpi_targets(user: &User, proposal: AssistantProposal, payload: &Value) -> Outcome {
+    let Some(kpi) = target_kpi(user, &proposal).await? else {
+        return fail_missing(user, proposal).await;
+    };
+    if !user.can(KpiPolicy::set_targets, &kpi).await? {
+        return fail_permission(user, proposal).await;
+    }
+
+    let rows = target_rows(payload.get("targets"), "target_value");
+    let seen = proposal.before_snapshot.0["targets"].clone();
+    let shown = |key: &Value| {
+        seen.as_array()
+            .into_iter()
+            .flatten()
+            .find(|row| &row["key"] == key)
+            .and_then(|row| row["target_value"].as_str())
+            .and_then(kpis::target_amount)
+    };
+    // The same number names another period, or another amount, once the cadence or the unit changes.
+    let mut stale = payload["frequency"] != json!(kpi.frequency) || payload["unit"] != json!(kpi.unit);
+    let mut fresh = Vec::with_capacity(rows.len());
+    let mut undo = Vec::with_capacity(rows.len());
+
+    for row in &rows {
+        let held = held_target(&kpi, row.year, row.period).await?;
+        stale |= held != shown(&row.key);
+        fresh.push(json!({ "key": row.key, "target_value": held.as_ref().map(|value| value.to_string()) }));
+        undo.push(json!({
+            "key": row.key,
+            "year": row.year,
+            "period": row.period,
+            "before": held.as_ref().map(|value| value.to_string()),
+            "after": row.value.as_ref().map(|value| value.to_string()),
+        }));
+    }
+
+    if stale {
+        return mark_stale(user, proposal, json!({ "targets": fresh })).await;
+    }
+
+    let changes = rows
+        .into_iter()
+        .map(|row| TargetChange {
+            year: row.year,
+            period: row.period,
+            target_value: row.value,
+        })
+        .collect();
+    if kpis::set_targets(user, &kpi, changes).await? != TargetsWrite::Done {
+        return fail_validation(user, proposal, "targets").await;
+    }
+
+    let undo = json!({ "frequency": kpi.frequency, "targets": undo });
+    mark_applied(user, proposal, "kpi", kpi.id, undo).await
 }
 
 /// ASST-W02, ASST-W05: discard one pending proposal without touching any workspace data.
-pub async fn discard_proposal(
-    user: &User,
-    mut proposal: AssistantProposal,
-) -> laravel::Result<Result<AssistantProposalView, ProposalActionError>> {
+pub async fn discard_proposal(user: &User, proposal: AssistantProposal) -> Outcome {
     user.authorize(AssistantProposalPolicy::update, &proposal).await?;
 
-    if proposal.status != AssistantProposalStatus::Pending {
-        return Ok(Err(ProposalActionError::AlreadySettled));
-    }
+    db::transaction(async |_| {
+        let Some(mut proposal) = hold(&proposal, AssistantProposalStatus::Pending).await? else {
+            return Ok(Err(ProposalActionError::AlreadySettled));
+        };
 
-    let now: Option<Timestamp> = Some(laravel::now().into());
-    update!(proposal {
-        status: AssistantProposalStatus::Discarded,
-        discarded_at: now,
+        let now: Option<Timestamp> = Some(laravel::now().into());
+        update!(proposal {
+            status: AssistantProposalStatus::Discarded,
+            discarded_at: now,
+        })
+        .await?;
+
+        audit_proposal(user, &proposal, "discarded", None).await?;
+        Ok(Ok(hydrate_one(user, proposal).await?))
     })
-    .await?;
-
-    audit_proposal(user, &proposal, "discarded", None).await?;
-    Ok(Ok(hydrate_one(user, proposal).await?))
+    .await
 }
 
-/// ASST-W06, ASST-W05: reverse an applied proposal within the undo path, checking if the record changed again.
-pub async fn undo_proposal(
-    user: &User,
-    mut proposal: AssistantProposal,
-) -> laravel::Result<Result<AssistantProposalView, ProposalActionError>> {
-    user.authorize(AssistantProposalPolicy::update, &proposal).await?;
-
-    if proposal.status != AssistantProposalStatus::Applied {
-        return Ok(Err(ProposalActionError::AlreadySettled));
-    }
-
+/// Take an applied card's change back. `false`, with nothing written, when the record changed again since.
+async fn reverse(user: &User, proposal: &AssistantProposal) -> laravel::Result<bool> {
     let undo = &proposal.undo_data.0;
-    let target_ref = hydrate_one(user, proposal.clone())
-        .await
-        .ok()
-        .and_then(|v| v.result.or(v.target));
 
-    let reversed = match proposal.kind {
-        AssistantProposalKind::CreateTask => {
+    Ok(match proposal.kind {
+        AssistantProposalKind::CreateTask | AssistantProposalKind::CreateSubtask => {
             let Some(created_id) = parse_uuid(undo.get("created_id")) else {
-                return Ok(Err(ProposalActionError::UndoConflict { target: target_ref }));
+                return Ok(false);
             };
             let Some(rev) = undo.get("revision").and_then(Value::as_i64) else {
-                return Ok(Err(ProposalActionError::UndoConflict { target: target_ref }));
+                return Ok(false);
             };
             let Some(task) = Task::find(created_id).await? else {
-                return Ok(Err(ProposalActionError::UndoConflict { target: target_ref }));
+                return Ok(false);
             };
             if task.deleted_at.is_some() || task.revision != rev {
-                return Ok(Err(ProposalActionError::UndoConflict { target: target_ref }));
+                return Ok(false);
             }
             tasks::delete(user, &task, rev, laravel::str::uuid7(), None).await? == Write::Done
         }
         AssistantProposalKind::UpdateTask => {
             let Some(task_id) = parse_uuid(undo.get("task_id")) else {
-                return Ok(Err(ProposalActionError::UndoConflict { target: target_ref }));
+                return Ok(false);
             };
             let Some(post_rev) = undo.get("post_revision").and_then(Value::as_i64) else {
-                return Ok(Err(ProposalActionError::UndoConflict { target: target_ref }));
+                return Ok(false);
             };
             let Some(task) = Task::find(task_id).await? else {
-                return Ok(Err(ProposalActionError::UndoConflict { target: target_ref }));
+                return Ok(false);
             };
             if task.deleted_at.is_some() || task.revision != post_rev {
-                return Ok(Err(ProposalActionError::UndoConflict { target: target_ref }));
+                return Ok(false);
             }
             let restore = undo.get("restore").and_then(Value::as_object);
             let changed: Vec<&str> = undo
@@ -1297,62 +1554,72 @@ pub async fn undo_proposal(
         }
         AssistantProposalKind::CompleteTask => {
             let Some(task_id) = parse_uuid(undo.get("task_id")) else {
-                return Ok(Err(ProposalActionError::UndoConflict { target: target_ref }));
+                return Ok(false);
             };
             let Some(post_rev) = undo.get("post_revision").and_then(Value::as_i64) else {
-                return Ok(Err(ProposalActionError::UndoConflict { target: target_ref }));
+                return Ok(false);
             };
             let Some(task) = Task::find(task_id).await? else {
-                return Ok(Err(ProposalActionError::UndoConflict { target: target_ref }));
+                return Ok(false);
             };
             if task.deleted_at.is_some() || task.revision != post_rev {
-                return Ok(Err(ProposalActionError::UndoConflict { target: target_ref }));
+                return Ok(false);
             }
-            tasks::reopen_for(user, &task, post_rev).await?;
-            true
+            // Subtasks completed with it, and the status each task had, come back with it.
+            match parse_uuid(undo.get("op")) {
+                Some(op) => {
+                    user.can(TaskPolicy::work, &task).await?
+                        && tasks::undo_completion(user, &task, op).await? == Write::Done
+                }
+                // Applied before the card kept the completion's id.
+                None => {
+                    tasks::reopen_for(user, &task, post_rev).await?;
+                    true
+                }
+            }
         }
         AssistantProposalKind::ReopenTask => {
             let Some(task_id) = parse_uuid(undo.get("task_id")) else {
-                return Ok(Err(ProposalActionError::UndoConflict { target: target_ref }));
+                return Ok(false);
             };
             let Some(post_rev) = undo.get("post_revision").and_then(Value::as_i64) else {
-                return Ok(Err(ProposalActionError::UndoConflict { target: target_ref }));
+                return Ok(false);
             };
             let Some(task) = Task::find(task_id).await? else {
-                return Ok(Err(ProposalActionError::UndoConflict { target: target_ref }));
+                return Ok(false);
             };
             if task.deleted_at.is_some() || task.revision != post_rev {
-                return Ok(Err(ProposalActionError::UndoConflict { target: target_ref }));
+                return Ok(false);
             }
             tasks::complete_for(user, &task, post_rev, laravel::str::uuid7(), true).await? == Completion::Done
         }
         AssistantProposalKind::DraftNote => {
             let Some(created_id) = parse_uuid(undo.get("created_id")) else {
-                return Ok(Err(ProposalActionError::UndoConflict { target: target_ref }));
+                return Ok(false);
             };
             let Some(rev) = undo.get("revision").and_then(Value::as_i64) else {
-                return Ok(Err(ProposalActionError::UndoConflict { target: target_ref }));
+                return Ok(false);
             };
             let Some(note) = Note::find(created_id).await? else {
-                return Ok(Err(ProposalActionError::UndoConflict { target: target_ref }));
+                return Ok(false);
             };
             if note.deleted_at.is_some() || note.revision != rev {
-                return Ok(Err(ProposalActionError::UndoConflict { target: target_ref }));
+                return Ok(false);
             }
             notes::delete(user, &note, rev, laravel::str::uuid7()).await?
         }
         AssistantProposalKind::UpdateNote => {
             let Some(note_id) = parse_uuid(undo.get("note_id")) else {
-                return Ok(Err(ProposalActionError::UndoConflict { target: target_ref }));
+                return Ok(false);
             };
             let Some(post_rev) = undo.get("post_revision").and_then(Value::as_i64) else {
-                return Ok(Err(ProposalActionError::UndoConflict { target: target_ref }));
+                return Ok(false);
             };
             let Some(note) = Note::find(note_id).await? else {
-                return Ok(Err(ProposalActionError::UndoConflict { target: target_ref }));
+                return Ok(false);
             };
             if note.deleted_at.is_some() || note.revision != post_rev {
-                return Ok(Err(ProposalActionError::UndoConflict { target: target_ref }));
+                return Ok(false);
             }
             let restore_title = undo
                 .get("restore_title")
@@ -1379,22 +1646,25 @@ pub async fn undo_proposal(
         }
         AssistantProposalKind::AddKpiReading => {
             let Some(kpi_id) = parse_uuid(undo.get("kpi_id")) else {
-                return Ok(Err(ProposalActionError::UndoConflict { target: target_ref }));
+                return Ok(false);
             };
             let Some(reading_id) = parse_uuid(undo.get("reading_id")) else {
-                return Ok(Err(ProposalActionError::UndoConflict { target: target_ref }));
+                return Ok(false);
             };
             let Some(post_rev) = undo.get("post_revision").and_then(Value::as_i64) else {
-                return Ok(Err(ProposalActionError::UndoConflict { target: target_ref }));
+                return Ok(false);
             };
             let Some(kpi) = Kpi::find(kpi_id).await? else {
-                return Ok(Err(ProposalActionError::UndoConflict { target: target_ref }));
+                return Ok(false);
             };
             let Some(reading) = KpiReading::find(reading_id).await? else {
-                return Ok(Err(ProposalActionError::UndoConflict { target: target_ref }));
+                return Ok(false);
             };
-            if reading.deleted_at.is_some() || reading.revision != post_rev {
-                return Ok(Err(ProposalActionError::UndoConflict { target: target_ref }));
+            if reading.deleted_at.is_some()
+                || reading.revision != post_rev
+                || !user.can(KpiPolicy::record_reading, &kpi).await?
+            {
+                return Ok(false);
             }
             let overwrote = undo.get("overwrote_existing").and_then(Value::as_bool).unwrap_or(false);
             if overwrote {
@@ -1403,10 +1673,10 @@ pub async fn undo_proposal(
                     .and_then(Value::as_str)
                     .and_then(|s| s.parse::<Decimal>().ok())
                 else {
-                    return Ok(Err(ProposalActionError::UndoConflict { target: target_ref }));
+                    return Ok(false);
                 };
                 let Some(reading_date) = parse_date(undo.get("reading_date")) else {
-                    return Ok(Err(ProposalActionError::UndoConflict { target: target_ref }));
+                    return Ok(false);
                 };
                 let prev_note = undo.get("prev_note").and_then(Value::as_str).map(str::to_owned);
                 kpis::record_reading(
@@ -1427,29 +1697,85 @@ pub async fn undo_proposal(
         }
         AssistantProposalKind::AddComment => {
             let Some(comment_id) = parse_uuid(undo.get("comment_id")) else {
-                return Ok(Err(ProposalActionError::UndoConflict { target: target_ref }));
+                return Ok(false);
             };
             let Some(comment) = Comment::find(comment_id).await? else {
-                return Ok(Err(ProposalActionError::UndoConflict { target: target_ref }));
+                return Ok(false);
             };
             comments::remove(&comment).await?;
             true
         }
-    };
-
-    if !reversed {
-        return Ok(Err(ProposalActionError::UndoConflict { target: target_ref }));
-    }
-
-    let now: Option<Timestamp> = Some(laravel::now().into());
-    update!(proposal {
-        status: AssistantProposalStatus::Undone,
-        undone_at: now,
+        AssistantProposalKind::UpdateKpiOwner => {
+            let kpi = match proposal.target_entity_id {
+                Some(id) => Kpi::find(id).await?,
+                None => None,
+            };
+            let (Some(kpi), Some(post_rev)) = (kpi, undo.get("post_revision").and_then(Value::as_i64)) else {
+                return Ok(false);
+            };
+            if kpi.revision != post_rev || !user.can(KpiPolicy::update, &kpi).await? {
+                return Ok(false);
+            }
+            let previous = parse_uuid(undo.get("restore_owner_id"));
+            kpis::update(user, &kpi, owner_edit(post_rev, previous)).await?
+        }
+        AssistantProposalKind::SetKpiTargets => {
+            let kpi = match proposal.target_entity_id {
+                Some(id) => Kpi::find(id).await?,
+                None => None,
+            };
+            let Some(kpi) = kpi else {
+                return Ok(false);
+            };
+            if undo["frequency"] != json!(kpi.frequency) || !user.can(KpiPolicy::set_targets, &kpi).await? {
+                return Ok(false);
+            }
+            for row in target_rows(undo.get("targets"), "after") {
+                if held_target(&kpi, row.year, row.period).await? != row.value {
+                    return Ok(false);
+                }
+            }
+            // A period that had no target goes back to having none.
+            let previous = target_rows(undo.get("targets"), "before")
+                .into_iter()
+                .map(|row| TargetChange {
+                    year: row.year,
+                    period: row.period,
+                    target_value: row.value,
+                })
+                .collect();
+            kpis::set_targets(user, &kpi, previous).await? == TargetsWrite::Done
+        }
     })
-    .await?;
+}
 
-    audit_proposal(user, &proposal, "undone", None).await?;
-    Ok(Ok(hydrate_one(user, proposal).await?))
+/// ASST-W06, ASST-W05: reverse an applied proposal within the undo path, checking if the record changed again.
+pub async fn undo_proposal(user: &User, proposal: AssistantProposal) -> Outcome {
+    user.authorize(AssistantProposalPolicy::update, &proposal).await?;
+
+    db::transaction(async |_| {
+        let Some(mut proposal) = hold(&proposal, AssistantProposalStatus::Applied).await? else {
+            return Ok(Err(ProposalActionError::AlreadySettled));
+        };
+
+        if !Box::pin(reverse(user, &proposal)).await? {
+            let view = hydrate_one(user, proposal).await?;
+            return Ok(Err(ProposalActionError::UndoConflict {
+                target: view.result.or(view.target),
+            }));
+        }
+
+        let now: Option<Timestamp> = Some(laravel::now().into());
+        update!(proposal {
+            status: AssistantProposalStatus::Undone,
+            undone_at: now,
+        })
+        .await?;
+
+        audit_proposal(user, &proposal, "undone", None).await?;
+        Ok(Ok(hydrate_one(user, proposal).await?))
+    })
+    .await
 }
 
 /// ASST-W07: apply all pending proposals on one grouped multi-record turn in order.
@@ -1474,16 +1800,34 @@ pub async fn apply_all_for_turn(
             out.push(hydrate_one(user, row).await?);
             continue;
         }
-        let edits = edits_by_id.get(&row.id).cloned();
-        match apply_proposal(user, row, edits).await? {
-            Ok(view) => out.push(view),
-            Err(
+        let id = row.id;
+        let edits = edits_by_id.get(&id).cloned();
+        let view = match apply_proposal(user, row, edits).await {
+            Ok(Ok(view)) => view,
+            Ok(Err(
                 ProposalActionError::PermissionDenied(view)
                 | ProposalActionError::ValidationFailed { proposal: view, .. }
-                | ProposalActionError::Stale(view),
-            ) => out.push(*view),
-            Err(_) => {}
-        }
+                | ProposalActionError::Stale(view)
+                | ProposalActionError::NotFound(view),
+            )) => *view,
+            // Another click settled it first: show what it became.
+            Ok(Err(ProposalActionError::AlreadySettled | ProposalActionError::UndoConflict { .. })) => {
+                hydrate_one(user, AssistantProposal::find_or_fail(id).await?).await?
+            }
+            // Nothing of this row was saved; the rows after it still get their turn.
+            Err(error) => {
+                if error.status().is_server_error() {
+                    laravel::report(error);
+                }
+                let row = AssistantProposal::find_or_fail(id).await?;
+                db::transaction(async |_| match hold(&row, AssistantProposalStatus::Pending).await? {
+                    Some(row) => mark_failed(user, row, "error").await,
+                    None => hydrate_one(user, AssistantProposal::find_or_fail(id).await?).await,
+                })
+                .await?
+            }
+        };
+        out.push(view);
     }
 
     Ok(out)

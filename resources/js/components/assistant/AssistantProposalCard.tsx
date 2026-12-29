@@ -8,24 +8,37 @@ import {
     FileEdit,
     FileText,
     Gauge,
+    ListPlus,
     MessageSquarePlus,
     Pencil,
     RotateCcw,
+    Target,
+    UserRound,
     X,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { Button } from '@/components/Button';
+import { DatePicker } from '@/components/DatePicker';
+import { Field } from '@/components/Field';
+import { Input } from '@/components/Input';
+import { Textarea } from '@/components/Textarea';
 import { cn } from '@/lib/cn';
+import { usePlainDate } from '@/lib/format';
+import { DueDateField, OwnerSelect, PrioritySelect } from '@/pages/tasks/TaskPickers';
+import type { Assignee, TaskPriority } from '@/pages/tasks/types';
 
 import { CitationChip } from './CitationChip';
-import type { AssistantProposalKind, AssistantProposalView, CitationRef, ProposalAssigneeOption } from './types';
+import { isFigure, ProposalSubtasks, ProposalTargets, type SubtaskRow, type TargetRow } from './ProposalLists';
+import type { AssistantProposalKind, AssistantProposalView, AssistantProposalWarning, CitationRef } from './types';
 
 type Props = {
     turnId: string;
     proposals: AssistantProposalView[];
-    assignees?: ProposalAssigneeOption[] | undefined;
+    assignees?: Assignee[] | undefined;
+    /** Today where the office works, `YYYY-MM-DD`. */
+    today: string;
     busyIds?: ReadonlySet<string> | undefined;
     busyAll?: boolean | undefined;
     onApply: (proposal: AssistantProposalView, edits?: Record<string, unknown>) => void;
@@ -52,6 +65,12 @@ function kindIcon(kind: AssistantProposalKind) {
             return Gauge;
         case 'add_comment':
             return MessageSquarePlus;
+        case 'create_subtask':
+            return ListPlus;
+        case 'update_kpi_owner':
+            return UserRound;
+        case 'set_kpi_targets':
+            return Target;
     }
 }
 
@@ -61,6 +80,8 @@ function asString(value: unknown): string {
     return '';
 }
 
+const rowsOf = <T,>(value: unknown) => (Array.isArray(value) ? value : []) as T[];
+
 function effectivePayload(
     proposal: AssistantProposalView,
     draftEdits?: Record<string, unknown>,
@@ -68,9 +89,21 @@ function effectivePayload(
     return draftEdits ? { ...proposal.payload, ...draftEdits } : proposal.payload;
 }
 
+/** Counted in characters, as the server does, and not in the browser's UTF-16 units. */
+function isTooLong(warning: AssistantProposalWarning, merged: Record<string, unknown>): boolean {
+    return Array.from(asString(merged[warning.field ?? '']).trim()).length > Number(warning.resolved_value);
+}
+
 function hasUnresolvedBlocker(proposal: AssistantProposalView, draftEdits?: Record<string, unknown>): boolean {
     if (proposal.status !== 'pending') return false;
     const merged = effectivePayload(proposal, draftEdits);
+    if (proposal.kind === 'set_kpi_targets') {
+        const targets = rowsOf<TargetRow>(merged.targets);
+        return targets.length === 0 || targets.some((row) => !isFigure(row.target_value));
+    }
+    if (proposal.kind === 'update_kpi_owner' && !asString(merged.owner_id)) return true;
+    if (rowsOf<SubtaskRow>(merged.subtasks).some((row) => !row.title.trim())) return true;
+    if (proposal.kind === 'add_kpi_reading' && !asString(merged.reading_date)) return true;
     for (const warning of proposal.warnings) {
         if (!warning.blocking) continue;
         if (warning.code === 'ambiguous_owner') {
@@ -78,6 +111,8 @@ function hasUnresolvedBlocker(proposal: AssistantProposalView, draftEdits?: Reco
         } else if (warning.code === 'missing_required') {
             const field = warning.field ?? '';
             if (field && !asString(merged[field]).trim()) return true;
+        } else if (warning.code === 'too_long') {
+            if (isTooLong(warning, merged)) return true;
         } else {
             return true;
         }
@@ -88,7 +123,8 @@ function hasUnresolvedBlocker(proposal: AssistantProposalView, draftEdits?: Reco
 type RowProps = {
     proposal: AssistantProposalView;
     grouped: boolean;
-    assignees: ProposalAssigneeOption[];
+    assignees: Assignee[];
+    today: string;
     edits: Record<string, unknown> | undefined;
     onEditsChange: (next: Record<string, unknown>) => void;
     busy: boolean;
@@ -101,6 +137,7 @@ function ProposalRow({
     proposal,
     grouped,
     assignees,
+    today,
     edits,
     onEditsChange,
     busy,
@@ -109,6 +146,10 @@ function ProposalRow({
     onOpenCitation,
 }: RowProps) {
     const t = useTranslations('assistant');
+    const plainDate = usePlainDate();
+    const tasks = useTranslations('tasks');
+    const notes = useTranslations('notes');
+    const statusName = (value: unknown) => (asString(value) ? tasks(asString(value)) : '');
     const [editing, setEditing] = useState(false);
 
     const Icon = kindIcon(proposal.kind);
@@ -117,6 +158,9 @@ function ProposalRow({
     const isPending = proposal.status === 'pending';
     const isBlocked = hasUnresolvedBlocker(proposal, edits);
     const canEditFields = isPending && proposal.kind !== 'complete_task' && proposal.kind !== 'reopen_task';
+
+    const isTaskForm = ['create_task', 'update_task', 'create_subtask'].includes(proposal.kind);
+    const isNoteForm = proposal.kind === 'draft_note' || proposal.kind === 'update_note';
 
     const updateField = (key: string, value: unknown) => {
         onEditsChange({ ...edits, [key]: value });
@@ -164,7 +208,8 @@ function ProposalRow({
         }
     };
 
-    const chipRef = proposal.result ?? proposal.target;
+    // A subtask is read on its parent's checklist, so the parent is what the card links to.
+    const chipRef = proposal.kind === 'create_subtask' ? proposal.target : (proposal.result ?? proposal.target);
     const ownerDisplay = (() => {
         const pickedId = asString(merged.owner_id);
         if (pickedId) {
@@ -175,8 +220,11 @@ function ProposalRow({
                 .find((c) => c.id === pickedId)?.label;
             if (fromCandidate) return fromCandidate;
         }
-        return asString(merged.owner_name);
+        // Cleared on the card: the name it came with no longer holds.
+        return !pickedId && edits && 'owner_id' in edits ? '' : asString(merged.owner_name);
     })();
+
+    const dateName = (value: unknown) => (asString(value) ? plainDate(asString(value)) : '');
 
     const renderDiffLine = (label: string, fromVal: string, toVal: string) => (
         <div key={label} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[13px]">
@@ -198,22 +246,123 @@ function ProposalRow({
         </div>
     );
 
+    /** Text of any length, all of it within reach: what is applied must be readable first. */
+    const renderText = (text: string, label?: string, proposed = false) => (
+        <div
+            className={cn(
+                'rounded-lg border p-2.5',
+                proposed ? 'border-accent/25 bg-accent/[0.05]' : 'border-border/50 bg-text/[0.02]',
+            )}
+        >
+            {label && (
+                <p className={cn('mb-1 text-[11px] font-medium', proposed ? 'text-accent' : 'text-text-faint')}>
+                    {label}
+                </p>
+            )}
+            <p
+                className={cn(
+                    // Ends in the middle of a line, so a longer text is seen to go on.
+                    'max-h-[9.5lh] overflow-y-auto text-xs leading-relaxed whitespace-pre-wrap',
+                    proposed ? 'text-text' : 'text-text-muted',
+                )}
+            >
+                {text}
+            </p>
+        </div>
+    );
+
+    const renderSubtasks = (inEditor: boolean) => (
+        <ProposalSubtasks
+            rows={rowsOf<SubtaskRow>(merged.subtasks)}
+            editing={inEditor}
+            onChange={(rows) => updateField('subtasks', rows)}
+        />
+    );
+
+    const renderTargets = (inEditor: boolean) => (
+        <ProposalTargets
+            rows={rowsOf<TargetRow>(merged.targets)}
+            before={before}
+            unit={merged.unit as React.ComponentProps<typeof ProposalTargets>['unit']}
+            frequency={merged.frequency as React.ComponentProps<typeof ProposalTargets>['frequency']}
+            editing={inEditor}
+            onChange={(rows) => updateField('targets', rows)}
+        />
+    );
+
+    const renderOwnerSelect = () => {
+        const id = asString(merged.owner_id);
+        return (
+            <Field label={isTaskForm ? tasks('owner') : t('proposalField_owner')}>
+                {(control) => (
+                    <OwnerSelect
+                        id={control.id}
+                        value={id}
+                        people={assignees}
+                        owner={
+                            id
+                                ? {
+                                      id,
+                                      name: ownerDisplay,
+                                      full_name: ownerDisplay,
+                                      color_hue: null,
+                                      initials: null,
+                                      deleted: false,
+                                  }
+                                : null
+                        }
+                        onChange={(owner) => updateField('owner_id', owner || null)}
+                    />
+                )}
+            </Field>
+        );
+    };
+
+    const renderInput = (field: string, inputMode?: 'decimal') => (
+        <Field label={t(`proposalField_${field}`)}>
+            {(control) => (
+                <Input
+                    {...control}
+                    inputMode={inputMode}
+                    value={asString(merged[field])}
+                    onChange={(e) => updateField(field, e.target.value)}
+                />
+            )}
+        </Field>
+    );
+
+    const renderTextarea = (field: string, label = field) => (
+        <Field label={t(`proposalField_${label}`)}>
+            {(control) => (
+                <Textarea
+                    {...control}
+                    value={asString(merged[field])}
+                    onChange={(e) => updateField(field, e.target.value)}
+                />
+            )}
+        </Field>
+    );
+
     const renderFields = () => {
         switch (proposal.kind) {
-            case 'create_task': {
+            case 'create_task':
+            case 'create_subtask': {
                 const title = asString(merged.title).trim();
                 const due = asString(merged.due_date);
                 const priority = asString(merged.priority);
                 const committee = asString(merged.committee_name);
+                const sourceNote = asString(merged.source_note_title);
                 const desc = asString(merged.description);
                 return (
                     <div className="space-y-1.5">
                         {renderSimpleLine(t('proposalField_title'), title, !title)}
                         {ownerDisplay && renderSimpleLine(t('proposalField_owner'), ownerDisplay)}
-                        {due && renderSimpleLine(t('proposalField_dueDate'), due)}
+                        {due && renderSimpleLine(t('proposalField_dueDate'), dateName(due))}
                         {priority && renderSimpleLine(t('proposalField_priority'), t(`priority_${priority}`))}
                         {committee && renderSimpleLine(t('proposalField_committee'), committee)}
+                        {sourceNote && renderSimpleLine(tasks('sourceNote'), sourceNote)}
                         {desc && renderSimpleLine(t('proposalField_description'), desc)}
+                        {renderSubtasks(false)}
                     </div>
                 );
             }
@@ -229,8 +378,8 @@ function ProposalRow({
                     rows.push(
                         renderDiffLine(
                             t('proposalField_dueDate'),
-                            asString(before.due_date),
-                            asString(merged.due_date),
+                            dateName(before.due_date),
+                            dateName(merged.due_date),
                         ),
                     );
                 }
@@ -247,7 +396,16 @@ function ProposalRow({
                 }
                 if ('status' in merged) {
                     rows.push(
-                        renderDiffLine(t('proposalField_status'), asString(before.status), asString(merged.status)),
+                        renderDiffLine(t('proposalField_status'), statusName(before.status), statusName(merged.status)),
+                    );
+                }
+                if ('committee_id' in merged) {
+                    rows.push(
+                        renderDiffLine(
+                            t('proposalField_committee'),
+                            asString(before.committee_name),
+                            asString(merged.committee_name),
+                        ),
                     );
                 }
                 if ('description' in merged) {
@@ -266,30 +424,35 @@ function ProposalRow({
                     <div className="space-y-1.5">
                         {renderDiffLine(
                             t('proposalField_status'),
-                            asString(before.status),
+                            statusName(before.status),
                             t('proposalStatusCompleted'),
+                        )}
+                        {Number(before.open_subtasks) > 0 && (
+                            <p className="text-xs text-text-muted">
+                                {t('proposalOpenSubtasks', { count: Number(before.open_subtasks) })}
+                            </p>
                         )}
                     </div>
                 );
             case 'reopen_task':
                 return (
                     <div className="space-y-1.5">
-                        {renderDiffLine(t('proposalField_status'), asString(before.status), t('proposalStatusOpen'))}
+                        {renderDiffLine(t('proposalField_status'), statusName(before.status), t('proposalStatusOpen'))}
                     </div>
                 );
             case 'draft_note': {
                 const title = asString(merged.title).trim();
                 const date = asString(merged.note_date);
+                const committee = asString(merged.committee_name);
+                const type = asString(merged.note_type);
                 const content = asString(merged.content);
                 return (
                     <div className="space-y-1.5">
                         {renderSimpleLine(t('proposalField_title'), title, !title)}
-                        {date && renderSimpleLine(t('proposalField_date'), date)}
-                        {content && (
-                            <p className="line-clamp-3 rounded-lg bg-text/[0.03] px-3 py-2 text-xs leading-relaxed text-text-muted">
-                                {content}
-                            </p>
-                        )}
+                        {date && renderSimpleLine(t('proposalField_date'), dateName(date))}
+                        {type && renderSimpleLine(notes('type'), notes(type))}
+                        {committee && renderSimpleLine(t('proposalField_committee'), committee)}
+                        {content && renderText(content)}
                     </div>
                 );
             }
@@ -298,25 +461,22 @@ function ProposalRow({
                 const nextTitle = asString(merged.title);
                 const prevContent = asString(before.content);
                 const nextContent = asString(merged.content);
+                const kept = prevContent.trimEnd();
+                // Added at the end, where a long note would hide it: only what is new is shown.
+                const added = kept && nextContent.startsWith(kept) ? nextContent.slice(kept.length).trim() : '';
                 return (
                     <div className="space-y-2">
                         {nextTitle &&
                             nextTitle !== prevTitle &&
                             renderDiffLine(t('proposalField_title'), prevTitle, nextTitle)}
-                        <div className="grid gap-1.5 sm:grid-cols-2">
-                            <div className="rounded-lg border border-border/50 bg-text/[0.02] p-2.5">
-                                <p className="mb-1 text-[11px] font-medium text-text-faint">{t('proposalBefore')}</p>
-                                <p className="line-clamp-3 whitespace-pre-wrap text-xs leading-relaxed text-text-muted">
-                                    {prevContent || '—'}
-                                </p>
-                            </div>
-                            <div className="rounded-lg border border-accent/25 bg-accent/[0.05] p-2.5">
-                                <p className="mb-1 text-[11px] font-medium text-accent">{t('proposalAfter')}</p>
-                                <p className="line-clamp-3 whitespace-pre-wrap text-xs leading-relaxed text-text">
-                                    {nextContent || '—'}
-                                </p>
-                            </div>
-                        </div>
+                        {added
+                            ? renderText(added, t('proposalAdded'), true)
+                            : nextContent !== prevContent && (
+                                  <div className="grid gap-1.5 sm:grid-cols-2">
+                                      {renderText(prevContent || '—', t('proposalBefore'))}
+                                      {renderText(nextContent || '—', t('proposalAfter'), true)}
+                                  </div>
+                              )}
                     </div>
                 );
             }
@@ -324,17 +484,27 @@ function ProposalRow({
                 const val = asString(merged.value).trim();
                 const date = asString(merged.reading_date);
                 const note = asString(merged.note);
-                const existingVal = asString(before.existing_date_value || before.current_value);
+                const replaced = proposal.warnings.find((warning) => warning.code === 'duplicate_reading_date');
+                const moved = replaced !== undefined && replaced.source_text !== date;
+                const existingVal = asString((!moved && before.existing_date_value) || before.current_value);
                 return (
                     <div className="space-y-1.5">
                         {existingVal
                             ? renderDiffLine(t('proposalField_value'), existingVal, val || '—')
                             : renderSimpleLine(t('proposalField_value'), val, !val)}
-                        {date && renderSimpleLine(t('proposalField_date'), date)}
+                        {renderSimpleLine(t('proposalField_date'), dateName(date), !date)}
                         {note && renderSimpleLine(t('proposalField_note'), note)}
                     </div>
                 );
             }
+            case 'update_kpi_owner':
+                return renderDiffLine(
+                    t('proposalField_owner'),
+                    asString(before.owner_name) || t('proposalNoOwner'),
+                    ownerDisplay,
+                );
+            case 'set_kpi_targets':
+                return renderTargets(false);
             case 'add_comment': {
                 const body = asString(merged.body).trim();
                 return (
@@ -353,133 +523,62 @@ function ProposalRow({
     };
 
     const renderInlineEditor = () => (
-        <div className="mt-2.5 space-y-2.5 rounded-xl border border-border/60 bg-bg/50 p-3">
-            {(proposal.kind === 'create_task' ||
-                proposal.kind === 'update_task' ||
-                proposal.kind === 'draft_note' ||
-                proposal.kind === 'update_note') && (
-                <label className="block space-y-1">
-                    <span className="text-[11px] font-medium text-text-faint">{t('proposalField_title')}</span>
-                    <input
-                        type="text"
-                        value={asString(merged.title)}
-                        onChange={(e) => updateField('title', e.target.value)}
-                        className="h-9 w-full rounded-lg border border-border/70 bg-surface px-3 text-sm text-text focus:border-accent focus:outline-none"
-                    />
-                </label>
-            )}
+        <div className="mt-2.5 space-y-4 rounded-xl border border-border/60 bg-bg/50 p-4">
+            {(isTaskForm || isNoteForm) && renderInput('title')}
 
-            {(proposal.kind === 'create_task' || proposal.kind === 'update_task') && (
-                <div className="grid gap-2.5 sm:grid-cols-3">
-                    <label className="block space-y-1">
-                        <span className="text-[11px] font-medium text-text-faint">{t('proposalField_owner')}</span>
-                        <select
-                            value={asString(merged.owner_id)}
-                            onChange={(e) => updateField('owner_id', e.target.value || null)}
-                            className="h-9 w-full rounded-lg border border-border/70 bg-surface px-2.5 text-sm text-text focus:border-accent focus:outline-none"
-                        >
-                            <option value="">—</option>
-                            {assignees.map((person) => (
-                                <option key={person.id} value={person.id}>
-                                    {person.name}
-                                </option>
-                            ))}
-                        </select>
-                    </label>
-                    <label className="block space-y-1">
-                        <span className="text-[11px] font-medium text-text-faint">{t('proposalField_dueDate')}</span>
-                        <input
-                            type="date"
-                            value={asString(merged.due_date)}
-                            onChange={(e) => updateField('due_date', e.target.value || null)}
-                            className="h-9 w-full rounded-lg border border-border/70 bg-surface px-2.5 text-sm text-text focus:border-accent focus:outline-none"
-                        />
-                    </label>
-                    <label className="block space-y-1">
-                        <span className="text-[11px] font-medium text-text-faint">{t('proposalField_priority')}</span>
-                        <select
-                            value={asString(merged.priority)}
-                            onChange={(e) => updateField('priority', e.target.value || null)}
-                            className="h-9 w-full rounded-lg border border-border/70 bg-surface px-2.5 text-sm text-text focus:border-accent focus:outline-none"
-                        >
-                            <option value="">—</option>
-                            <option value="low">{t('priority_low')}</option>
-                            <option value="medium">{t('priority_medium')}</option>
-                            <option value="high">{t('priority_high')}</option>
-                            <option value="urgent">{t('priority_urgent')}</option>
-                        </select>
-                    </label>
+            {isTaskForm && (
+                <div className="grid gap-4 sm:grid-cols-3">
+                    {renderOwnerSelect()}
+                    <Field label={t('proposalField_dueDate')}>
+                        {(control) => (
+                            <DueDateField
+                                id={control.id}
+                                value={asString(merged.due_date) || null}
+                                today={today}
+                                onChange={(day) => updateField('due_date', day)}
+                            />
+                        )}
+                    </Field>
+                    <Field label={t('proposalField_priority')}>
+                        {(control) => (
+                            <PrioritySelect
+                                id={control.id}
+                                value={asString(merged.priority) as TaskPriority | ''}
+                                onChange={(priority) => updateField('priority', priority || null)}
+                            />
+                        )}
+                    </Field>
                 </div>
             )}
 
-            {(proposal.kind === 'create_task' || proposal.kind === 'update_task') && (
-                <label className="block space-y-1">
-                    <span className="text-[11px] font-medium text-text-faint">{t('proposalField_description')}</span>
-                    <textarea
-                        rows={2}
-                        value={asString(merged.description)}
-                        onChange={(e) => updateField('description', e.target.value)}
-                        className="w-full rounded-lg border border-border/70 bg-surface px-3 py-2 text-sm text-text focus:border-accent focus:outline-none"
-                    />
-                </label>
-            )}
+            {isTaskForm && renderTextarea('description')}
+            {isNoteForm && renderTextarea('content')}
 
-            {(proposal.kind === 'draft_note' || proposal.kind === 'update_note') && (
-                <label className="block space-y-1">
-                    <span className="text-[11px] font-medium text-text-faint">{t('proposalField_content')}</span>
-                    <textarea
-                        rows={4}
-                        value={asString(merged.content)}
-                        onChange={(e) => updateField('content', e.target.value)}
-                        className="w-full rounded-lg border border-border/70 bg-surface px-3 py-2 text-sm text-text focus:border-accent focus:outline-none"
-                    />
-                </label>
-            )}
+            {renderSubtasks(true)}
+            {proposal.kind === 'update_kpi_owner' && renderOwnerSelect()}
+            {proposal.kind === 'set_kpi_targets' && renderTargets(true)}
 
             {proposal.kind === 'add_kpi_reading' && (
-                <div className="grid gap-2.5 sm:grid-cols-2">
-                    <label className="block space-y-1">
-                        <span className="text-[11px] font-medium text-text-faint">{t('proposalField_value')}</span>
-                        <input
-                            type="text"
-                            inputMode="decimal"
-                            value={asString(merged.value)}
-                            onChange={(e) => updateField('value', e.target.value)}
-                            className="h-9 w-full rounded-lg border border-border/70 bg-surface px-3 text-sm text-text focus:border-accent focus:outline-none"
-                        />
-                    </label>
-                    <label className="block space-y-1">
-                        <span className="text-[11px] font-medium text-text-faint">{t('proposalField_date')}</span>
-                        <input
-                            type="date"
-                            value={asString(merged.reading_date)}
-                            onChange={(e) => updateField('reading_date', e.target.value)}
-                            className="h-9 w-full rounded-lg border border-border/70 bg-surface px-2.5 text-sm text-text focus:border-accent focus:outline-none"
-                        />
-                    </label>
-                    <label className="block space-y-1 sm:col-span-2">
-                        <span className="text-[11px] font-medium text-text-faint">{t('proposalField_note')}</span>
-                        <input
-                            type="text"
-                            value={asString(merged.note)}
-                            onChange={(e) => updateField('note', e.target.value)}
-                            className="h-9 w-full rounded-lg border border-border/70 bg-surface px-3 text-sm text-text focus:border-accent focus:outline-none"
-                        />
-                    </label>
-                </div>
+                <>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                        {renderInput('value', 'decimal')}
+                        <Field label={t('proposalField_date')}>
+                            {(control) => (
+                                <DatePicker
+                                    id={control.id}
+                                    label={t('proposalField_date')}
+                                    value={asString(merged.reading_date) || null}
+                                    today={today}
+                                    onChange={(day) => updateField('reading_date', day)}
+                                />
+                            )}
+                        </Field>
+                    </div>
+                    {renderInput('note')}
+                </>
             )}
 
-            {proposal.kind === 'add_comment' && (
-                <label className="block space-y-1">
-                    <span className="text-[11px] font-medium text-text-faint">{t('proposalField_comment')}</span>
-                    <textarea
-                        rows={3}
-                        value={asString(merged.body)}
-                        onChange={(e) => updateField('body', e.target.value)}
-                        className="w-full rounded-lg border border-border/70 bg-surface px-3 py-2 text-sm text-text focus:border-accent focus:outline-none"
-                    />
-                </label>
-            )}
+            {proposal.kind === 'add_comment' && renderTextarea('body', 'comment')}
         </div>
     );
 
@@ -550,7 +649,7 @@ function ProposalRow({
                                     className="flex items-center gap-2 rounded-lg bg-accent/[0.08] px-3 py-1.5 text-xs text-text-muted"
                                 >
                                     <Calendar className="size-3.5 shrink-0 text-accent" aria-hidden={true} />
-                                    <span>{t('proposalResolvedDate', { date: warning.resolved_value })}</span>
+                                    <span>{t('proposalResolvedDate', { date: dateName(warning.resolved_value) })}</span>
                                 </div>
                             );
                         }
@@ -582,7 +681,32 @@ function ProposalRow({
                             );
                         }
 
-                        if (warning.code === 'duplicate_reading_date') {
+                        if (warning.code === 'resolved_period' && warning.source_text) {
+                            return (
+                                <div
+                                    key={`period-${idx}`}
+                                    className="flex items-center gap-2 rounded-lg bg-accent/[0.08] px-3 py-1.5 text-xs text-text-muted"
+                                >
+                                    <Calendar className="size-3.5 shrink-0 text-accent" aria-hidden={true} />
+                                    <span>{t('proposalResolvedPeriod', { source: warning.source_text })}</span>
+                                </div>
+                            );
+                        }
+
+                        if (warning.code === 'too_long' && isTooLong(warning, merged)) {
+                            const label = warning.field === 'body' ? 'comment' : warning.field;
+                            return (
+                                <p key={`long-${idx}`} className="text-xs font-medium text-danger">
+                                    {t(`proposalField_${label}`)}:{' '}
+                                    {t('proposalTooLong', { limit: Number(warning.resolved_value) })}
+                                </p>
+                            );
+                        }
+
+                        if (
+                            warning.code === 'duplicate_reading_date' &&
+                            warning.source_text === asString(merged.reading_date)
+                        ) {
                             return (
                                 <div
                                     key={`dup-read-${idx}`}
@@ -610,7 +734,9 @@ function ProposalRow({
                 <div className="rounded-xl border border-danger/35 bg-danger/10 px-3 py-2 text-xs text-danger">
                     {proposal.error_code === 'permission_denied'
                         ? t('proposalPermissionDenied')
-                        : t('proposalValidationFailed')}
+                        : proposal.error_code === 'not_found'
+                          ? t('peekUnavailable')
+                          : t('proposalValidationFailed')}
                 </div>
             )}
 
@@ -663,6 +789,7 @@ export function AssistantProposalCard({
     turnId,
     proposals,
     assignees = [],
+    today,
     busyIds,
     busyAll = false,
     onApply,
@@ -688,6 +815,7 @@ export function AssistantProposalCard({
                     proposal={proposal}
                     grouped={false}
                     assignees={assignees}
+                    today={today}
                     edits={editsById[proposal.id]}
                     onEditsChange={(next) => setEditsById((prev) => ({ ...prev, [proposal.id]: next }))}
                     busy={busy}
@@ -703,7 +831,9 @@ export function AssistantProposalCard({
         <div className="mt-3.5 overflow-hidden rounded-2xl border border-border/75 bg-surface/75 shadow-xs">
             <div className="flex items-center justify-between gap-3 border-b border-border/50 bg-text/[0.02] px-4 py-2.5">
                 <span className="text-xs font-semibold text-text">
-                    {t('proposalGroupHeader', { count: proposals.length })}
+                    {pendingItems.length > 0
+                        ? t('proposalGroupHeader', { count: pendingItems.length })
+                        : t('proposalGroupDone')}
                 </span>
                 {pendingItems.length > 0 && (
                     <Button
@@ -724,6 +854,7 @@ export function AssistantProposalCard({
                         proposal={proposal}
                         grouped={true}
                         assignees={assignees}
+                        today={today}
                         edits={editsById[proposal.id]}
                         onEditsChange={(next) => setEditsById((prev) => ({ ...prev, [proposal.id]: next }))}
                         busy={busyAll || Boolean(busyIds?.has(proposal.id))}

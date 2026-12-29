@@ -1,18 +1,21 @@
-use laravel::ai;
-use laravel::numeric::Decimal;
+use std::collections::HashSet;
+
+use laravel::ai::{self, Schema};
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::civil::Date;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::actions::kpis;
+use crate::actions::{kpis, tasks};
 use crate::ai::agents::ExecutiveAssistantAgent;
 use crate::ai::tools::assistant::{DraftProposal, live_caller, record_activity, record_draft_proposal};
 use crate::models::{
     AssistantCitationRef, AssistantProposalKind, AssistantProposalWarning, Committee, CommitteePolicy, Kpi, KpiPolicy,
-    KpiReading, Note, NotePolicy, Person, PersonPolicy, ProposalCandidate, ProposalDuplicateRef, Task, TaskPolicy,
-    TaskPriority, TaskStatus, User, ViewerScope,
+    KpiReading, KpiTarget, Note, NotePolicy, Person, PersonPolicy, ProposalCandidate, ProposalDuplicateRef, Task,
+    TaskPolicy, TaskPriority, User, ViewerScope,
 };
+use crate::support::kpis::Period;
 use crate::support::search::normalize;
 use crate::support::tasks::today;
 
@@ -28,36 +31,60 @@ fn parse_date(raw: Option<&str>) -> Option<Date> {
         .and_then(|s| s.parse::<Date>().ok())
 }
 
-fn normalize_priority(raw: Option<&str>) -> Option<&'static str> {
-    match raw.map(str::trim).map(str::to_ascii_lowercase).as_deref() {
-        Some("low") => Some("low"),
-        Some("medium") => Some("medium"),
-        Some("high") => Some("high"),
-        Some("urgent") => Some("urgent"),
-        _ => None,
+/// A date the model sent. `Err` is its cue to ask: one that cannot be read is never dropped or guessed.
+fn given_date(raw: Option<&str>) -> Result<Option<Date>, Value> {
+    match raw.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(given) => match given.parse::<Date>() {
+            Ok(date) => Ok(Some(date)),
+            Err(_) => Err(json!({
+                "error": "invalid_date",
+                "value": given,
+                "message": "Nothing was staged. Send the date as YYYY-MM-DD, or ask the user which day they mean.",
+            })),
+        },
+        None => Ok(None),
     }
 }
 
-fn normalize_task_status(raw: Option<&str>) -> Option<&'static str> {
-    match raw.map(str::trim).map(str::to_ascii_lowercase).as_deref() {
-        Some("inbox") => Some("inbox"),
-        Some("next_action") => Some("next_action"),
-        Some("waiting_on") => Some("waiting_on"),
-        Some("someday") => Some("someday"),
-        _ => None,
+const PRIORITIES: &[&str] = &["low", "medium", "high", "urgent"];
+const OPEN_STATUSES: &[&str] = &["inbox", "next_action", "waiting_on", "someday"];
+const NOTE_TYPES: &[&str] = &[
+    "board_meeting",
+    "executive_meeting",
+    "sector_meeting",
+    "one_on_one",
+    "personal",
+    "other",
+];
+
+/// One of a field's own values. `Err` names them to the model: any other is never dropped unsaid.
+fn given_choice(
+    field: &str,
+    raw: Option<&str>,
+    allowed: &'static [&'static str],
+) -> Result<Option<&'static str>, Value> {
+    let Some(given) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+
+    match allowed.iter().find(|choice| choice.eq_ignore_ascii_case(given)) {
+        Some(choice) => Ok(Some(choice)),
+        None => Err(json!({
+            "error": "invalid_value",
+            "field": field,
+            "value": given,
+            "allowed": allowed,
+            "message": "Nothing was staged. Send one of the allowed values, or use the tool made for this change.",
+        })),
     }
 }
 
-fn normalize_note_type(raw: Option<&str>) -> Option<&'static str> {
-    match raw.map(str::trim).map(str::to_ascii_lowercase).as_deref() {
-        Some("board_meeting") => Some("board_meeting"),
-        Some("executive_meeting") => Some("executive_meeting"),
-        Some("sector_meeting") => Some("sector_meeting"),
-        Some("one_on_one") => Some("one_on_one"),
-        Some("personal") => Some("personal"),
-        Some("other") => Some("other"),
-        _ => None,
-    }
+/// An update that would leave the record as it is.
+fn nothing_to_change() -> Value {
+    json!({
+        "error": "nothing_to_change",
+        "message": "Nothing was staged. Send at least one field with its new value.",
+    })
 }
 
 fn priority_label(priority: Option<TaskPriority>) -> Option<&'static str> {
@@ -67,17 +94,6 @@ fn priority_label(priority: Option<TaskPriority>) -> Option<&'static str> {
         Some(TaskPriority::High) => Some("high"),
         Some(TaskPriority::Urgent) => Some("urgent"),
         None => None,
-    }
-}
-
-fn status_label(status: TaskStatus) -> &'static str {
-    match status {
-        TaskStatus::Inbox => "inbox",
-        TaskStatus::NextAction => "next_action",
-        TaskStatus::WaitingOn => "waiting_on",
-        TaskStatus::Someday => "someday",
-        TaskStatus::Completed => "completed",
-        TaskStatus::Closed => "closed",
     }
 }
 
@@ -100,23 +116,35 @@ fn person_display(person: &Person) -> String {
         .to_owned()
 }
 
-/// Resolve an owner by explicit ID or name, flagging ambiguous or unmatched names (`ASST-W03`).
-async fn resolve_owner(
-    owner_id: Option<Uuid>,
+/// The owner's id once one person is meant, and the name the card shows.
+type Owner = (Option<Uuid>, Option<String>);
+
+/// The owner the model named by ID or name, if it named one, flagging ambiguous or unmatched names (`ASST-W03`).
+/// `Err` is its cue to look again: an ID that is nobody's would take the record from its present owner.
+async fn given_owner(
+    raw_id: Option<&str>,
     owner_name: Option<&str>,
     warnings: &mut Vec<AssistantProposalWarning>,
-) -> laravel::Result<(Option<Uuid>, Option<String>)> {
-    if let Some(id) = owner_id
+) -> laravel::Result<Result<Option<Owner>, Value>> {
+    let raw_id = raw_id.map(str::trim).filter(|s| !s.is_empty());
+    if let Some(id) = parse_uuid(raw_id)
         && let Some(person) = Person::query()
             .filter(Person::id.eq(id) & Person::assignable())
             .first()
             .await?
     {
-        return Ok((Some(person.id), Some(person_display(&person))));
+        return Ok(Ok(Some((Some(person.id), Some(person_display(&person))))));
     }
 
     let Some(raw_name) = owner_name.map(str::trim).filter(|s| !s.is_empty()) else {
-        return Ok((None, None));
+        return Ok(match raw_id {
+            Some(unknown) => Err(json!({
+                "error": "owner_not_found",
+                "value": unknown,
+                "message": "Nothing was staged. Send the person's name, or ask the user who they mean.",
+            })),
+            None => Ok(None),
+        });
     };
 
     let needle = normalize(raw_name);
@@ -145,7 +173,7 @@ async fn resolve_owner(
     match matched.len() {
         1 => {
             let p = matched[0];
-            Ok((Some(p.id), Some(person_display(p))))
+            Ok(Ok(Some((Some(p.id), Some(person_display(p))))))
         }
         n if n > 1 => {
             let candidates = matched
@@ -166,7 +194,7 @@ async fn resolve_owner(
                 candidates,
                 duplicates: Vec::new(),
             });
-            Ok((None, Some(raw_name.to_owned())))
+            Ok(Ok(Some((None, Some(raw_name.to_owned())))))
         }
         _ => {
             let candidates = people
@@ -187,7 +215,7 @@ async fn resolve_owner(
                 candidates,
                 duplicates: Vec::new(),
             });
-            Ok((None, Some(raw_name.to_owned())))
+            Ok(Ok(Some((None, Some(raw_name.to_owned())))))
         }
     }
 }
@@ -269,17 +297,27 @@ async fn find_duplicate_notes(viewer: Option<ViewerScope>, title: &str) -> larav
     Ok(matches)
 }
 
-async fn visible_committee(user: &User, id: Option<Uuid>) -> laravel::Result<(Option<Uuid>, Option<String>)> {
-    let Some(id) = id else {
-        return Ok((None, None));
+/// The committee the model named, if it named one. `Err` is its cue to look again: dropping one that cannot be found
+/// would take the record out of its present committee.
+async fn given_committee(user: &User, raw: Option<&str>) -> laravel::Result<Result<Option<Committee>, Value>> {
+    let Some(given) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(Ok(None));
     };
-    let Some(committee) = Committee::find(id).await? else {
-        return Ok((None, None));
+    let committee = match parse_uuid(Some(given)) {
+        Some(id) => Committee::find(id).await?,
+        None => None,
     };
-    if committee.deleted_at.is_some() || !user.can(CommitteePolicy::view, &committee).await? {
-        return Ok((None, None));
-    }
-    Ok((Some(committee.id), Some(committee.name)))
+
+    Ok(match committee {
+        Some(committee) if committee.deleted_at.is_none() && user.can(CommitteePolicy::view, &committee).await? => {
+            Ok(Some(committee))
+        }
+        _ => Err(json!({
+            "error": "committee_not_found",
+            "value": given,
+            "message": "Nothing was staged. Search for the committee and send its id, or ask the user which one they mean.",
+        })),
+    })
 }
 
 async fn visible_note_ref(user: &User, id: Option<Uuid>) -> laravel::Result<(Option<Uuid>, Option<String>)> {
@@ -293,6 +331,80 @@ async fn visible_note_ref(user: &User, id: Option<Uuid>) -> laravel::Result<(Opt
         return Ok((None, None));
     }
     Ok((Some(note.id), Some(note.title)))
+}
+
+/// One subtask of a task being created.
+#[derive(Clone, Debug, Serialize, Deserialize, Schema)]
+pub struct SubtaskDraft {
+    /// Subtask title.
+    pub title: String,
+    /// Assignee full or partial name when the user names one for this subtask.
+    pub owner_name: Option<String>,
+    /// Due date as YYYY-MM-DD when the user gives one for this subtask.
+    pub due_date: Option<String>,
+}
+
+/// One period's target.
+#[derive(Clone, Debug, Serialize, Deserialize, Schema)]
+pub struct PeriodTargetDraft {
+    /// The exact period in the KPI's own cadence: monthly `2027-03`, quarterly `2027-Q1`, annual `2027`.
+    pub period: String,
+    /// Numeric target as a string in the KPI's unit, e.g. '95' for 95%.
+    pub value: String,
+}
+
+fn warning(code: &str, blocking: bool, field: &str, source_text: Option<&str>) -> AssistantProposalWarning {
+    AssistantProposalWarning {
+        code: code.to_owned(),
+        blocking,
+        field: Some(field.to_owned()),
+        resolved_value: None,
+        source_text: source_text.map(str::to_owned),
+        candidates: Vec::new(),
+        duplicates: Vec::new(),
+    }
+}
+
+/// The subtasks of a new task as its card holds them. `Err` is what the model must settle with the user first.
+async fn resolve_subtasks(drafts: Vec<SubtaskDraft>) -> laravel::Result<Result<Vec<Value>, Value>> {
+    let mut rows = Vec::with_capacity(drafts.len());
+
+    for draft in drafts {
+        let title = draft.title.trim();
+        if title.is_empty() || title.chars().count() > 500 {
+            return Ok(Err(json!({ "error": "invalid_subtask_title", "title": title })));
+        }
+
+        let mut unsettled = Vec::new();
+        let (owner_id, owner_name) = match given_owner(None, draft.owner_name.as_deref(), &mut unsettled).await? {
+            Ok(owner) => owner.unwrap_or_default(),
+            Err(unknown) => return Ok(Err(unknown)),
+        };
+        if let Some(ambiguous) = unsettled.pop() {
+            return Ok(Err(json!({
+                "error": "ambiguous_subtask_owner",
+                "subtask": title,
+                "name": ambiguous.source_text,
+                "candidates": ambiguous.candidates,
+                "message": "Nothing was staged. Ask the user which person they mean.",
+            })));
+        }
+
+        let due_date = parse_date(draft.due_date.as_deref());
+        if due_date.is_none() && draft.due_date.as_deref().is_some_and(|raw| !raw.trim().is_empty()) {
+            return Ok(Err(json!({ "error": "invalid_due_date", "subtask": title })));
+        }
+
+        rows.push(json!({
+            "key": rows.len().to_string(),
+            "title": title,
+            "owner_id": owner_id,
+            "owner_name": owner_name,
+            "due_date": due_date.map(|date| date.to_string()),
+        }));
+    }
+
+    Ok(Ok(rows))
 }
 
 /// 1. Stage an Action Proposal Card to create a new task. Nothing is saved until the user taps Apply.
@@ -319,6 +431,9 @@ pub async fn propose_create_task(
     committee_id: Option<String>,
     /// Optional source note UUID.
     source_note_id: Option<String>,
+    /// Subtasks to create under this new task, in order.
+    #[validate(max_items = 30)]
+    subtasks: Option<Vec<SubtaskDraft>>,
 ) -> laravel::Result<Value> {
     let Some((user, viewer)) = live_caller(agent.user_id).await? else {
         return Ok(json!({ "error": "unauthorized" }));
@@ -331,23 +446,25 @@ pub async fn propose_create_task(
     }
 
     let trimmed_title = title.as_deref().map(str::trim).unwrap_or("").to_owned();
+    let priority = match given_choice("priority", priority.as_deref(), PRIORITIES) {
+        Ok(priority) => priority,
+        Err(unknown) => return Ok(unknown),
+    };
     let mut warnings = Vec::new();
     if trimmed_title.is_empty() {
-        warnings.push(AssistantProposalWarning {
-            code: "missing_required".to_owned(),
-            blocking: true,
-            field: Some("title".to_owned()),
-            resolved_value: None,
-            source_text: None,
-            candidates: Vec::new(),
-            duplicates: Vec::new(),
-        });
+        warnings.push(warning("missing_required", true, "title", None));
     }
 
     let (resolved_owner_id, resolved_owner_name) =
-        resolve_owner(parse_uuid(owner_id.as_deref()), owner_name.as_deref(), &mut warnings).await?;
+        match given_owner(owner_id.as_deref(), owner_name.as_deref(), &mut warnings).await? {
+            Ok(owner) => owner.unwrap_or_default(),
+            Err(unknown) => return Ok(unknown),
+        };
 
-    let parsed_due = parse_date(due_date.as_deref()).map(|d| d.to_string());
+    let parsed_due = match given_date(due_date.as_deref()) {
+        Ok(date) => date.map(|date| date.to_string()),
+        Err(unreadable) => return Ok(unreadable),
+    };
     if let (Some(date_str), Some(source)) = (
         parsed_due.as_ref(),
         due_date_source.as_deref().map(str::trim).filter(|s| !s.is_empty()),
@@ -378,10 +495,22 @@ pub async fn propose_create_task(
         }
     }
 
-    let (resolved_committee_id, resolved_committee_name) =
-        visible_committee(&user, parse_uuid(committee_id.as_deref())).await?;
+    let committee = match given_committee(&user, committee_id.as_deref()).await? {
+        Ok(committee) => committee,
+        Err(unknown) => return Ok(unknown),
+    };
     let (resolved_note_id, resolved_note_title) =
         visible_note_ref(&user, parse_uuid(source_note_id.as_deref())).await?;
+    if resolved_note_id.is_none() && source_note_id.as_deref().is_some_and(|raw| !raw.trim().is_empty()) {
+        return Ok(json!({
+            "error": "source_note_not_found",
+            "message": "Nothing was staged. Search for the note and send its id, or leave it out.",
+        }));
+    }
+    let subtasks = match resolve_subtasks(subtasks.unwrap_or_default()).await? {
+        Ok(rows) => rows,
+        Err(unsettled) => return Ok(unsettled),
+    };
 
     let payload = json!({
         "title": trimmed_title,
@@ -389,11 +518,12 @@ pub async fn propose_create_task(
         "owner_id": resolved_owner_id,
         "owner_name": resolved_owner_name,
         "due_date": parsed_due,
-        "priority": normalize_priority(priority.as_deref()),
-        "committee_id": resolved_committee_id,
-        "committee_name": resolved_committee_name,
+        "priority": priority,
+        "committee_id": committee.as_ref().map(|committee| committee.id),
+        "committee_name": committee.as_ref().map(|committee| &committee.name),
         "source_note_id": resolved_note_id,
         "source_note_title": resolved_note_title,
+        "subtasks": subtasks,
     });
 
     record_draft_proposal(
@@ -474,28 +604,26 @@ pub async fn propose_update_task(
 
     if let Some(raw_title) = title.as_deref().map(str::trim) {
         if raw_title.is_empty() {
-            warnings.push(AssistantProposalWarning {
-                code: "missing_required".to_owned(),
-                blocking: true,
-                field: Some("title".to_owned()),
-                resolved_value: None,
-                source_text: None,
-                candidates: Vec::new(),
-                duplicates: Vec::new(),
-            });
+            warnings.push(warning("missing_required", true, "title", None));
         }
         changes.insert("title".to_owned(), json!(raw_title));
     }
     if let Some(raw_desc) = description {
         changes.insert("description".to_owned(), json!(raw_desc.trim()));
     }
-    if owner_id.is_some() || owner_name.is_some() {
-        let (resolved_id, resolved_name) =
-            resolve_owner(parse_uuid(owner_id.as_deref()), owner_name.as_deref(), &mut warnings).await?;
-        changes.insert("owner_id".to_owned(), json!(resolved_id));
-        changes.insert("owner_name".to_owned(), json!(resolved_name));
+    match given_owner(owner_id.as_deref(), owner_name.as_deref(), &mut warnings).await? {
+        Ok(Some((resolved_id, resolved_name))) => {
+            changes.insert("owner_id".to_owned(), json!(resolved_id));
+            changes.insert("owner_name".to_owned(), json!(resolved_name));
+        }
+        Ok(None) => {}
+        Err(unknown) => return Ok(unknown),
     }
-    if let Some(parsed_due) = parse_date(due_date.as_deref()).map(|d| d.to_string()) {
+    let parsed_due = match given_date(due_date.as_deref()) {
+        Ok(date) => date.map(|date| date.to_string()),
+        Err(unreadable) => return Ok(unreadable),
+    };
+    if let Some(parsed_due) = parsed_due {
         if let Some(source) = due_date_source.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             warnings.push(AssistantProposalWarning {
                 code: "resolved_date".to_owned(),
@@ -509,16 +637,29 @@ pub async fn propose_update_task(
         }
         changes.insert("due_date".to_owned(), json!(parsed_due));
     }
-    if let Some(prio) = normalize_priority(priority.as_deref()) {
-        changes.insert("priority".to_owned(), json!(prio));
+    for (field, raw, allowed) in [
+        ("priority", priority.as_deref(), PRIORITIES),
+        ("status", status.as_deref(), OPEN_STATUSES),
+    ] {
+        match given_choice(field, raw, allowed) {
+            Ok(Some(choice)) => {
+                changes.insert(field.to_owned(), json!(choice));
+            }
+            Ok(None) => {}
+            Err(unknown) => return Ok(unknown),
+        }
     }
-    if let Some(st) = normalize_task_status(status.as_deref()) {
-        changes.insert("status".to_owned(), json!(st));
+    match given_committee(&user, committee_id.as_deref()).await? {
+        Ok(Some(committee)) => {
+            changes.insert("committee_id".to_owned(), json!(committee.id));
+            changes.insert("committee_name".to_owned(), json!(committee.name));
+        }
+        Ok(None) => {}
+        Err(unknown) => return Ok(unknown),
     }
-    if committee_id.is_some() {
-        let (cid, cname) = visible_committee(&user, parse_uuid(committee_id.as_deref())).await?;
-        changes.insert("committee_id".to_owned(), json!(cid));
-        changes.insert("committee_name".to_owned(), json!(cname));
+
+    if changes.is_empty() {
+        return Ok(nothing_to_change());
     }
 
     let before_snapshot = json!({
@@ -528,7 +669,7 @@ pub async fn propose_update_task(
         "owner_name": current_owner_name,
         "due_date": task.due_date.map(|d| d.to_string()),
         "priority": priority_label(task.priority),
-        "status": status_label(task.status),
+        "status": task.status,
         "committee_id": task.committee_id,
         "committee_name": current_committee_name,
     });
@@ -582,6 +723,9 @@ pub async fn propose_complete_task(
         return Ok(json!({ "error": "not_found" }));
     }
 
+    // They are completed with it, so the card says how many there are.
+    let open_subtasks = tasks::open_subtasks(&task).count().await?;
+
     record_draft_proposal(
         &agent.collector,
         DraftProposal {
@@ -591,7 +735,8 @@ pub async fn propose_complete_task(
             expected_revision: Some(task.revision),
             before_snapshot: json!({
                 "title": task.title,
-                "status": status_label(task.status),
+                "status": task.status,
+                "open_subtasks": open_subtasks,
             }),
             payload: json!({
                 "status": "completed",
@@ -605,7 +750,7 @@ pub async fn propose_complete_task(
         vec![cited("task", task.id, task.committee_id, &task.title)],
     );
 
-    Ok(json!({ "proposed": true, "kind": "complete_task", "task_id": task.id }))
+    Ok(json!({ "proposed": true, "kind": "complete_task", "task_id": task.id, "open_subtasks": open_subtasks }))
 }
 
 /// 4. Stage an Action Proposal Card to reopen a completed task. Nothing is saved until the user taps Apply.
@@ -640,7 +785,7 @@ pub async fn propose_reopen_task(
             expected_revision: Some(task.revision),
             before_snapshot: json!({
                 "title": task.title,
-                "status": status_label(task.status),
+                "status": task.status,
             }),
             payload: json!({
                 "status": "next_action",
@@ -679,18 +824,14 @@ pub async fn propose_draft_note(
         return Ok(json!({ "error": "temporary_mode_read_only" }));
     }
 
+    let note_type = match given_choice("note_type", note_type.as_deref(), NOTE_TYPES) {
+        Ok(note_type) => note_type,
+        Err(unknown) => return Ok(unknown),
+    };
     let trimmed_title = title.as_deref().map(str::trim).unwrap_or("").to_owned();
     let mut warnings = Vec::new();
     if trimmed_title.is_empty() {
-        warnings.push(AssistantProposalWarning {
-            code: "missing_required".to_owned(),
-            blocking: true,
-            field: Some("title".to_owned()),
-            resolved_value: None,
-            source_text: None,
-            candidates: Vec::new(),
-            duplicates: Vec::new(),
-        });
+        warnings.push(warning("missing_required", true, "title", None));
     } else {
         let duplicates = find_duplicate_notes(viewer, &trimmed_title).await?;
         if !duplicates.is_empty() {
@@ -706,17 +847,23 @@ pub async fn propose_draft_note(
         }
     }
 
-    let resolved_date = parse_date(note_date.as_deref()).unwrap_or(today()?).to_string();
-    let (resolved_committee_id, resolved_committee_name) =
-        visible_committee(&user, parse_uuid(committee_id.as_deref())).await?;
+    let resolved_date = match given_date(note_date.as_deref()) {
+        Ok(Some(date)) => date.to_string(),
+        Ok(None) => today()?.to_string(),
+        Err(unreadable) => return Ok(unreadable),
+    };
+    let committee = match given_committee(&user, committee_id.as_deref()).await? {
+        Ok(committee) => committee,
+        Err(unknown) => return Ok(unknown),
+    };
 
     let payload = json!({
         "title": trimmed_title,
         "content": content.as_deref().map(str::trim).unwrap_or(""),
-        "note_type": normalize_note_type(note_type.as_deref()),
+        "note_type": note_type,
         "note_date": resolved_date,
-        "committee_id": resolved_committee_id,
-        "committee_name": resolved_committee_name,
+        "committee_id": committee.as_ref().map(|committee| committee.id),
+        "committee_name": committee.as_ref().map(|committee| &committee.name),
     });
 
     record_draft_proposal(
@@ -792,6 +939,9 @@ pub async fn propose_update_note(
         .filter(|s| !s.is_empty())
         .map(str::to_owned)
         .unwrap_or_else(|| note.title.clone());
+    if next_title == note.title && next_content == existing_content {
+        return Ok(nothing_to_change());
+    }
 
     record_draft_proposal(
         &agent.collector,
@@ -835,8 +985,6 @@ pub async fn propose_add_kpi_reading(
     reading_date_source: Option<String>,
     /// Optional note explaining the reading.
     note: Option<String>,
-    /// Whether to overwrite an existing reading on the same date.
-    overwrite: Option<bool>,
 ) -> laravel::Result<Value> {
     let Some((user, _)) = live_caller(agent.user_id).await? else {
         return Ok(json!({ "error": "unauthorized" }));
@@ -856,43 +1004,49 @@ pub async fn propose_add_kpi_reading(
 
     let mut warnings = Vec::new();
     let trimmed_value = value.as_deref().map(str::trim).unwrap_or("").to_owned();
-    if trimmed_value.is_empty() || trimmed_value.parse::<Decimal>().is_err() {
-        warnings.push(AssistantProposalWarning {
-            code: "missing_required".to_owned(),
-            blocking: true,
-            field: Some("value".to_owned()),
-            resolved_value: None,
-            source_text: None,
-            candidates: Vec::new(),
-            duplicates: Vec::new(),
-        });
+    if kpis::target_amount(&trimmed_value).is_none() {
+        warnings.push(warning("missing_required", true, "value", None));
     }
 
-    let parsed_date = parse_date(reading_date.as_deref()).unwrap_or(today()?);
-    if let Some(source) = reading_date_source.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    // Today only when no date was given: one that cannot be read is asked for, never guessed.
+    let parsed_date = match reading_date.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(given) => parse_date(Some(given)),
+        None => Some(today()?),
+    };
+    if parsed_date.is_none() {
+        warnings.push(warning("missing_required", true, "reading_date", None));
+    }
+    if let (Some(date), Some(source)) = (
+        parsed_date,
+        reading_date_source.as_deref().map(str::trim).filter(|s| !s.is_empty()),
+    ) {
         warnings.push(AssistantProposalWarning {
             code: "resolved_date".to_owned(),
             blocking: false,
             field: Some("reading_date".to_owned()),
-            resolved_value: Some(parsed_date.to_string()),
+            resolved_value: Some(date.to_string()),
             source_text: Some(source.to_owned()),
             candidates: Vec::new(),
             duplicates: Vec::new(),
         });
     }
 
-    let existing_on_date = KpiReading::query()
-        .filter(KpiReading::kpi_id.eq(kpi.id) & KpiReading::reading_date.eq(parsed_date) & KpiReading::live())
-        .first()
-        .await?;
-    let want_overwrite = overwrite.unwrap_or(existing_on_date.is_some());
+    let existing_on_date = match parsed_date {
+        Some(date) => {
+            KpiReading::query()
+                .filter(KpiReading::kpi_id.eq(kpi.id) & KpiReading::reading_date.eq(date) & KpiReading::live())
+                .first()
+                .await?
+        }
+        None => None,
+    };
     if let Some(ref existing) = existing_on_date {
         warnings.push(AssistantProposalWarning {
             code: "duplicate_reading_date".to_owned(),
             blocking: false,
             field: Some("reading_date".to_owned()),
             resolved_value: Some(existing.value.to_string()),
-            source_text: Some(parsed_date.to_string()),
+            source_text: Some(existing.reading_date.to_string()),
             candidates: Vec::new(),
             duplicates: Vec::new(),
         });
@@ -919,9 +1073,8 @@ pub async fn propose_add_kpi_reading(
                 "kpi_name": kpi.name,
                 "unit": kpi.unit,
                 "value": trimmed_value,
-                "reading_date": parsed_date.to_string(),
+                "reading_date": parsed_date.map(|date| date.to_string()),
                 "note": note.as_deref().map(str::trim).filter(|s| !s.is_empty()),
-                "overwrite": want_overwrite,
             }),
             warnings: warnings.clone(),
         },
@@ -991,15 +1144,7 @@ pub async fn propose_add_comment(
     let trimmed_body = body.as_deref().map(str::trim).unwrap_or("").to_owned();
     let mut warnings = Vec::new();
     if trimmed_body.is_empty() {
-        warnings.push(AssistantProposalWarning {
-            code: "missing_required".to_owned(),
-            blocking: true,
-            field: Some("body".to_owned()),
-            resolved_value: None,
-            source_text: None,
-            candidates: Vec::new(),
-            duplicates: Vec::new(),
-        });
+        warnings.push(warning("missing_required", true, "body", None));
     }
 
     record_draft_proposal(
@@ -1036,4 +1181,324 @@ pub async fn propose_add_comment(
         "entity_type": canonical_type,
         "entity_id": id,
     }))
+}
+
+/// 9. Stage an Action Proposal Card to add one subtask to an existing task. Call it once per subtask.
+/// Nothing is saved until the user taps Apply.
+#[ai::tool(name = "propose_create_subtask", sequential)]
+#[allow(clippy::too_many_arguments)]
+pub async fn propose_create_subtask(
+    agent: &ExecutiveAssistantAgent,
+    /// UUID of the task the subtask goes under. It must be a top-level task, not a subtask.
+    parent_task_id: String,
+    /// Subtask title.
+    title: Option<String>,
+    /// Optional subtask description.
+    description: Option<String>,
+    /// Assignee full or partial name when mentioned by user.
+    owner_name: Option<String>,
+    /// Assignee person UUID if already known.
+    owner_id: Option<String>,
+    /// Due date as YYYY-MM-DD.
+    due_date: Option<String>,
+    /// Original relative date phrase from user if resolved.
+    due_date_source: Option<String>,
+    /// Optional priority: low, medium, high, urgent.
+    priority: Option<String>,
+) -> laravel::Result<Value> {
+    let Some((user, _)) = live_caller(agent.user_id).await? else {
+        return Ok(json!({ "error": "unauthorized" }));
+    };
+    if agent.temporary_mode {
+        return Ok(json!({ "error": "temporary_mode_read_only" }));
+    }
+    let Some(id) = parse_uuid(Some(&parent_task_id)) else {
+        return Ok(json!({ "error": "not_found" }));
+    };
+    let Some(parent) = Task::find(id).await? else {
+        return Ok(json!({ "error": "not_found" }));
+    };
+    if parent.deleted_at.is_some() || !user.can(TaskPolicy::view, &parent).await? {
+        return Ok(json!({ "error": "not_found" }));
+    }
+    if !user.can(TaskPolicy::work, &parent).await? {
+        return Ok(json!({ "error": "permission_denied" }));
+    }
+    if parent.parent_id.is_some() {
+        return Ok(json!({
+            "error": "parent_is_a_subtask",
+            "message": "A subtask cannot have subtasks of its own."
+        }));
+    }
+    if parent.status.is_finished() {
+        return Ok(json!({
+            "error": "parent_is_finished",
+            "message": "The task is completed or closed. It has to be reopened first."
+        }));
+    }
+
+    let title = title.as_deref().map(str::trim).unwrap_or("").to_owned();
+    let priority = match given_choice("priority", priority.as_deref(), PRIORITIES) {
+        Ok(priority) => priority,
+        Err(unknown) => return Ok(unknown),
+    };
+    let mut warnings = Vec::new();
+    if title.is_empty() {
+        warnings.push(warning("missing_required", true, "title", None));
+    } else {
+        let needle = normalize(&title);
+        let duplicates: Vec<ProposalDuplicateRef> = Task::query()
+            .filter(Task::parent_id.eq(parent.id) & Task::live())
+            .get()
+            .await?
+            .into_iter()
+            .filter(|sibling| normalize(&sibling.title) == needle)
+            .take(3)
+            .map(|sibling| ProposalDuplicateRef {
+                entity_type: "task".to_owned(),
+                id: sibling.id,
+                title: String::new(),
+            })
+            .collect();
+        if !duplicates.is_empty() {
+            warnings.push(AssistantProposalWarning {
+                duplicates,
+                ..warning("possible_duplicate", false, "title", None)
+            });
+        }
+    }
+
+    let (owner_id, owner_name) = match given_owner(owner_id.as_deref(), owner_name.as_deref(), &mut warnings).await? {
+        Ok(owner) => owner.unwrap_or_default(),
+        Err(unknown) => return Ok(unknown),
+    };
+    let due_date = match given_date(due_date.as_deref()) {
+        Ok(date) => date.map(|date| date.to_string()),
+        Err(unreadable) => return Ok(unreadable),
+    };
+    if let (Some(date), Some(source)) = (
+        due_date.as_ref(),
+        due_date_source.as_deref().map(str::trim).filter(|s| !s.is_empty()),
+    ) {
+        warnings.push(AssistantProposalWarning {
+            resolved_value: Some(date.clone()),
+            ..warning("resolved_date", false, "due_date", Some(source))
+        });
+    }
+
+    record_draft_proposal(
+        &agent.collector,
+        DraftProposal {
+            kind: AssistantProposalKind::CreateSubtask,
+            target_entity_type: Some("task".to_owned()),
+            target_entity_id: Some(parent.id),
+            expected_revision: None,
+            before_snapshot: json!({}),
+            payload: json!({
+                "title": title,
+                "description": description.as_deref().map(str::trim).filter(|s| !s.is_empty()),
+                "owner_id": owner_id,
+                "owner_name": owner_name,
+                "due_date": due_date,
+                "priority": priority,
+            }),
+            warnings: warnings.clone(),
+        },
+    );
+    record_activity(
+        &agent.collector,
+        "tasks",
+        vec![cited("task", parent.id, parent.committee_id, &parent.title)],
+    );
+
+    Ok(json!({
+        "proposed": true,
+        "kind": "create_subtask",
+        "parent_task_id": parent.id,
+        "warning_codes": warnings.iter().map(|w| w.code.as_str()).collect::<Vec<_>>(),
+    }))
+}
+
+/// 10. Stage an Action Proposal Card to give an existing KPI to another owner. Call it once per KPI.
+/// Nothing is saved until the user taps Apply.
+#[ai::tool(name = "propose_update_kpi_owner", sequential)]
+pub async fn propose_update_kpi_owner(
+    agent: &ExecutiveAssistantAgent,
+    /// KPI UUID.
+    kpi_id: String,
+    /// New owner full or partial name.
+    owner_name: Option<String>,
+    /// New owner person UUID if already known.
+    owner_id: Option<String>,
+) -> laravel::Result<Value> {
+    let Some((user, _)) = live_caller(agent.user_id).await? else {
+        return Ok(json!({ "error": "unauthorized" }));
+    };
+    if agent.temporary_mode {
+        return Ok(json!({ "error": "temporary_mode_read_only" }));
+    }
+    let Some(id) = parse_uuid(Some(&kpi_id)) else {
+        return Ok(json!({ "error": "not_found" }));
+    };
+    let Some(kpi) = Kpi::find(id).await? else {
+        return Ok(json!({ "error": "not_found" }));
+    };
+    if kpi.deleted_at.is_some() || !user.can(KpiPolicy::view, &kpi).await? {
+        return Ok(json!({ "error": "not_found" }));
+    }
+    if !user.can(KpiPolicy::update, &kpi).await? {
+        return Ok(json!({
+            "error": "permission_denied",
+            "message": "Only the KPI's creator or someone who sees the whole workspace can change its owner."
+        }));
+    }
+
+    let mut warnings = Vec::new();
+    let (next_id, next_name) = match given_owner(owner_id.as_deref(), owner_name.as_deref(), &mut warnings).await? {
+        Ok(owner) => owner.unwrap_or_default(),
+        Err(unknown) => return Ok(unknown),
+    };
+    if next_id.is_some() && next_id == kpi.owner_id {
+        return Ok(json!({ "unchanged": true, "message": "This person already owns the KPI." }));
+    }
+    if next_id.is_none() && warnings.is_empty() {
+        warnings.push(warning("missing_required", true, "owner_id", None));
+    }
+
+    let current_name = match kpi.owner_id {
+        Some(pid) => Person::find(pid).await?.map(|p| person_display(&p)),
+        None => None,
+    };
+
+    record_draft_proposal(
+        &agent.collector,
+        DraftProposal {
+            kind: AssistantProposalKind::UpdateKpiOwner,
+            target_entity_type: Some("kpi".to_owned()),
+            target_entity_id: Some(kpi.id),
+            expected_revision: Some(kpi.revision),
+            before_snapshot: json!({ "owner_id": kpi.owner_id, "owner_name": current_name }),
+            payload: json!({ "owner_id": next_id, "owner_name": next_name }),
+            warnings: warnings.clone(),
+        },
+    );
+    record_activity(&agent.collector, "kpis", vec![cited("kpi", kpi.id, None, &kpi.name)]);
+
+    Ok(json!({
+        "proposed": true,
+        "kind": "update_kpi_owner",
+        "kpi_id": kpi.id,
+        "warning_codes": warnings.iter().map(|w| w.code.as_str()).collect::<Vec<_>>(),
+    }))
+}
+
+/// 11. Stage an Action Proposal Card to set one KPI's targets for exact periods. Read the KPI with kpis_get first:
+/// its `frequency` decides what a period is. Never guess a year or a period: ask the user. Nothing is saved until
+/// the user taps Apply.
+#[ai::tool(name = "propose_set_kpi_targets", sequential)]
+pub async fn propose_set_kpi_targets(
+    agent: &ExecutiveAssistantAgent,
+    /// KPI UUID.
+    kpi_id: String,
+    /// The targets, one per period. Only the periods the user asked for.
+    #[validate(min_items = 1, max_items = 40)]
+    targets: Vec<PeriodTargetDraft>,
+    /// The user's own words for the period when you resolved them, e.g. 'الربع القادم'.
+    period_source: Option<String>,
+) -> laravel::Result<Value> {
+    let Some((user, _)) = live_caller(agent.user_id).await? else {
+        return Ok(json!({ "error": "unauthorized" }));
+    };
+    if agent.temporary_mode {
+        return Ok(json!({ "error": "temporary_mode_read_only" }));
+    }
+    let Some(id) = parse_uuid(Some(&kpi_id)) else {
+        return Ok(json!({ "error": "not_found" }));
+    };
+    let Some(kpi) = Kpi::find(id).await? else {
+        return Ok(json!({ "error": "not_found" }));
+    };
+    if kpi.deleted_at.is_some() || !user.can(KpiPolicy::view, &kpi).await? {
+        return Ok(json!({ "error": "not_found" }));
+    }
+    if !user.can(KpiPolicy::set_targets, &kpi).await? {
+        return Ok(json!({
+            "error": "permission_denied",
+            "message": "Only the KPI's creator or an administrator can set its targets."
+        }));
+    }
+
+    let current_period = Period::of(today()?, kpi.frequency);
+    let held = KpiTarget::query()
+        .filter(KpiTarget::kpi_id.eq(kpi.id) & KpiTarget::live())
+        .get()
+        .await?;
+    let mut named = HashSet::new();
+    let mut before = Vec::new();
+    let mut rows = Vec::new();
+
+    for draft in &targets {
+        // ASST-W08: a period in another cadence's form is refused, never converted.
+        let Some(period) = Period::parse(&draft.period, kpi.frequency) else {
+            return Ok(json!({
+                "error": "period_outside_cadence",
+                "period": draft.period,
+                "frequency": kpi.frequency,
+                "example": current_period.code(kpi.frequency),
+                "message": "Nothing was staged. This KPI has no such period. Ask the user which of its periods they mean; do not convert it yourself.",
+            }));
+        };
+        let code = period.code(kpi.frequency);
+        if !named.insert(code.clone()) {
+            return Ok(json!({ "error": "repeated_period", "period": code }));
+        }
+        let Some(value) = kpis::target_amount(&draft.value) else {
+            return Ok(json!({ "error": "invalid_value", "period": code, "value": draft.value }));
+        };
+        let current = held
+            .iter()
+            .find(|target| target.year == period.year && target.period == period.period)
+            .map(|target| &target.target_value);
+        if current == Some(&value) {
+            continue;
+        }
+
+        before.push(json!({ "key": code, "target_value": current.map(|held| held.to_string()) }));
+        rows.push(json!({
+            "key": code,
+            "year": period.year,
+            "period": period.period,
+            "ended": period.index(kpi.frequency) < current_period.index(kpi.frequency),
+            "target_value": draft.value.trim(),
+        }));
+    }
+
+    if rows.is_empty() {
+        return Ok(json!({ "unchanged": true, "message": "These periods already have these targets." }));
+    }
+
+    let staged: Vec<Value> = rows.iter().map(|row| row["key"].clone()).collect();
+    let warnings: Vec<AssistantProposalWarning> = period_source
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|source| warning("resolved_period", false, "targets", Some(source)))
+        .into_iter()
+        .collect();
+
+    record_draft_proposal(
+        &agent.collector,
+        DraftProposal {
+            kind: AssistantProposalKind::SetKpiTargets,
+            target_entity_type: Some("kpi".to_owned()),
+            target_entity_id: Some(kpi.id),
+            expected_revision: None,
+            before_snapshot: json!({ "targets": before }),
+            payload: json!({ "unit": kpi.unit, "frequency": kpi.frequency, "targets": rows }),
+            warnings,
+        },
+    );
+    record_activity(&agent.collector, "kpis", vec![cited("kpi", kpi.id, None, &kpi.name)]);
+
+    Ok(json!({ "proposed": true, "kind": "set_kpi_targets", "kpi_id": kpi.id, "periods": staged }))
 }

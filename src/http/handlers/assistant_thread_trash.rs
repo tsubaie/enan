@@ -1,20 +1,10 @@
 use laravel::prelude::*;
 use serde_json::json;
 
-use crate::actions::assistant;
+use crate::actions::assistant::{self, AssistantError};
+use crate::http::handlers::assistant::refused;
 use crate::models::{AssistantThread, User};
 use crate::support::locale::Locale;
-
-fn disabled(locale: Locale) -> Response {
-    (
-        StatusCode::FORBIDDEN,
-        Json(json!({
-            "code": "assistant_disabled",
-            "message": locale.message("assistant", "featureDisabled"),
-        })),
-    )
-        .into_response()
-}
 
 /// Restore a soft-deleted Assistant thread from Trash (`ASST-B01`, Undo toast / Trash view).
 pub async fn store(
@@ -24,7 +14,7 @@ pub async fn store(
 ) -> laravel::Result<Response> {
     let locale = Locale::of(&request);
     if !assistant::chat_enabled_for(&user).await? {
-        return Ok(disabled(locale));
+        return Ok(refused(locale, AssistantError::Disabled));
     }
 
     let restored = assistant::restore_thread(&user, thread).await?;
@@ -39,7 +29,7 @@ pub async fn destroy(
 ) -> laravel::Result<Response> {
     let locale = Locale::of(&request);
     if !assistant::chat_enabled_for(&user).await? {
-        return Ok(disabled(locale));
+        return Ok(refused(locale, AssistantError::Disabled));
     }
 
     assistant::force_delete_thread(&user, thread).await?;

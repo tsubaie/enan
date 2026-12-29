@@ -797,6 +797,15 @@ pub async fn remove_reading(user: &User, kpi: &Kpi, reading: &KpiReading) -> lar
     .await
 }
 
+/// A target as it is stored, or nothing when the text is not a figure a target may hold.
+pub fn target_amount(text: &str) -> Option<Decimal> {
+    text.trim()
+        .parse::<Decimal>()
+        .ok()
+        .filter(|value| (Decimal::from(-9_999_999_999_i64)..=Decimal::from(9_999_999_999_i64)).contains(value))
+        .map(|value| value.round(4))
+}
+
 /// KPIS-B08: a year's targets in one write. A figure sets its period's target; an empty one takes it back.
 pub async fn set_targets(user: &User, kpi: &Kpi, items: Vec<TargetChange>) -> laravel::Result<TargetsWrite> {
     let size = kpi.frequency.periods_per_year();

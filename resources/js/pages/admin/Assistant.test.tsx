@@ -33,9 +33,7 @@ afterEach(() => {
 const baseSettings = (overrides: Record<string, unknown> = {}): Setting[] => [
     { key: 'ai.enabled', value: true, default: false },
     { key: 'ai.assistant_chat_enabled', value: true, default: false },
-    { key: 'ai.assistant_voice_enabled', value: false, default: false },
     { key: 'ai.assistant_chat_monthly_budget_micros', value: null, default: null },
-    { key: 'ai.assistant_voice_monthly_budget_micros', value: null, default: null },
     {
         key: 'ai.assistant_avatar',
         value: overrides['ai.assistant_avatar'] ?? 'neutral',
@@ -55,22 +53,15 @@ const baseSettings = (overrides: Record<string, unknown> = {}): Setting[] => [
 
 const usage = {
     assistant_chat: {
-        spent_micros: 3_500_000,
+        spent_micros: 20_000_000,
         reserved_micros: 0,
         run_count: 14,
         limit_micros: 20_000_000,
-        limit_reached: false,
-    },
-    assistant_voice: {
-        spent_micros: 10_000_000,
-        reserved_micros: 0,
-        run_count: 8,
-        limit_micros: 10_000_000,
         limit_reached: true,
     },
 };
 
-test('ASST-B03: admin Assistant page toggles chat/voice, sets monthly caps, resets default personality, and saves robot, male, and female avatars', () => {
+test('ASST-B03: admin Assistant page toggles chat, sets its monthly cap, resets default personality, and saves robot, male, and female avatars', () => {
     renderWithMessages(<Assistant settings={baseSettings()} ai={{ usage }} />);
 
     expect(screen.getByRole('radio', { name: /Robot/i }).getAttribute('aria-checked')).toBe('true');

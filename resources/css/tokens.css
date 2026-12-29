@@ -1014,6 +1014,61 @@ mark.mention-typed button:hover {
     padding: 0.3em 0.6em;
     text-align: start;
 }
+/* ASST-B10: a table in an Assistant's answer is read across a desk, so it takes the whole column, with
+   tall rows, a tinted header and lines between rows only. */
+.answer-table {
+    overflow-x: auto;
+    border: 1px solid color-mix(in oklch, var(--color-text), transparent 88%);
+    border-radius: 1rem;
+}
+.markdown > * + .answer-table,
+.markdown > .answer-table + * {
+    margin-top: 1.125rem;
+}
+.answer-table table {
+    display: table;
+    width: 100%;
+    font-size: 1rem;
+    line-height: 1.5;
+}
+.answer-table :is(th, td) {
+    border: 0;
+    padding: 0.875rem 1.125rem;
+    vertical-align: middle;
+}
+.answer-table th {
+    padding-block: 0.75rem;
+    background: color-mix(in oklch, var(--color-accent), transparent 88%);
+    color: var(--color-text);
+    font-size: 0.9375rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+.answer-table tbody tr {
+    border-top: 1px solid color-mix(in oklch, var(--color-text), transparent 92%);
+}
+.answer-table tbody tr:hover {
+    background: color-mix(in oklch, var(--color-text), transparent 97%);
+}
+.answer-table [data-short] {
+    text-align: center;
+}
+.answer-table td[data-short] {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+.answer-table td button {
+    margin-inline: 0;
+    font-size: 0.9375rem;
+}
+@media (max-width: 639.98px) {
+    .answer-table :is(th, td) {
+        padding: 0.75rem 0.875rem;
+    }
+    .answer-table td:first-child {
+        min-width: 11rem;
+    }
+}
 
 /* A reader who has asked the system for less transparency gets the same theme on solid ground. */
 @media (prefers-reduced-transparency: reduce) {
@@ -1713,9 +1768,9 @@ html .home-day.home-day[aria-current='date'] .home-bar {
         animation: home-grow 500ms var(--ease-rise) calc(250ms + 40ms * var(--order)) backwards;
     }
 }
-/* KPIS-B07: a KPI's arc gives off a little of its own status colour, as far as the workspace's glow allows.
+/* KPIS-B07: the arc on a KPI's tile gives off a little of its own status colour, as far as the workspace's glow allows.
    Wide and faint: a strong light close to the arc reads as a blurred edge. */
-.dark:not([data-palette='classic']) .meter-arc {
+.dark:not([data-palette='classic']) .meter-glow {
     filter: drop-shadow(
         0 0 9px
             color-mix(in srgb, var(--arc-light, transparent) calc((0.12 + 0.16 * var(--glow, 1)) * 100%), transparent)

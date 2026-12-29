@@ -36,6 +36,32 @@ function splitTableRow(line: string): string[] {
     return trimmed.split('|').map((cell) => cell.trim());
 }
 
+/** ASST-B07: a chip already shows its record's name, so the same name written just before it is dropped. */
+function withoutRepeatedNames(content: string, citations: CitationRef[]): string {
+    return citations.reduce((text, { entity_type, id, title }) => {
+        const marker = `[[cite:${entity_type}:${id}]]`;
+        if (!title || !text.includes(marker)) return text;
+        const name = title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const cite = marker.replace(/[[\]]/g, '\\$&');
+        const repeated = new RegExp(`(?<![\\p{L}\\p{N}*_])(\\*\\*|__)?${name}\\1[ \\t]*(?=${cite})`, 'gu');
+
+        return text.replace(repeated, '');
+    }, content);
+}
+
+const SHORT_CELL = 16;
+
+/** ASST-B10: a column of short values (dates, figures, a priority) is centred; names and sentences are not. */
+function isShortColumn(rows: string[][], column: number): boolean {
+    const cells = rows.map((row) => (row[column] ?? '').replace(/[*~`]/g, '').trim());
+
+    return (
+        column > 0 &&
+        cells.some((cell) => cell !== '') &&
+        cells.every((cell) => cell.length <= SHORT_CELL && !cell.includes('[[cite:'))
+    );
+}
+
 /** Render inline Markdown (`**bold**`, `*italic*`, `~~del~~`, `` `code` ``, `[text](url)`, and `[[cite:kind:id]]`). */
 function renderInline(
     text: string,
@@ -274,7 +300,7 @@ export function AssistantMarkdown({ content, citations, dir, onOpenCitation, cla
     }
     const usedCitations = new Set<string>();
 
-    const lines = content.replace(/\r\n/g, '\n').split('\n');
+    const lines = withoutRepeatedNames(content, citations).replace(/\r\n/g, '\n').split('\n');
     const blocks: ReactNode[] = [];
     let i = 0;
 
@@ -352,13 +378,14 @@ export function AssistantMarkdown({ content, citations, dir, onOpenCitation, cla
                 rows.push(splitTableRow(lines[i]));
                 i += 1;
             }
+            const short = headers.map((_, column) => isShortColumn(rows, column));
             blocks.push(
-                <div key={`tbl-${start}`} className="overflow-x-auto">
-                    <table className="w-full border-collapse text-xs">
+                <div key={`tbl-${start}`} className="answer-table">
+                    <table>
                         <thead>
-                            <tr className="border-b border-border/60 text-text-muted">
+                            <tr>
                                 {headers.map((header, hIdx) => (
-                                    <th key={hIdx} className="px-2.5 py-1.5 text-start font-semibold">
+                                    <th key={hIdx} scope="col" data-short={short[hIdx] || undefined}>
                                         {renderInline(
                                             header,
                                             citationMap,
@@ -372,9 +399,9 @@ export function AssistantMarkdown({ content, citations, dir, onOpenCitation, cla
                         </thead>
                         <tbody>
                             {rows.map((row, rIdx) => (
-                                <tr key={rIdx} className="border-b border-border/40 last:border-0">
+                                <tr key={rIdx}>
                                     {row.map((cell, cIdx) => (
-                                        <td key={cIdx} className="px-2.5 py-1.5 align-top">
+                                        <td key={cIdx} data-short={short[cIdx] || undefined}>
                                             {renderInline(
                                                 cell,
                                                 citationMap,
@@ -432,11 +459,12 @@ export function AssistantMarkdown({ content, citations, dir, onOpenCitation, cla
         );
     }
 
-    const extraCitations = citations.filter((c) => c.title && !usedCitations.has(`${c.entity_type}:${c.id}`));
+    // The map, not the list: a record two tools read is cited once.
+    const extraCitations = [...citationMap].filter(([key, c]) => c.title && !usedCitations.has(key)).map(([, c]) => c);
 
     return (
-        <div dir={dir} className={cn('grid gap-2.5', className)}>
-            <div className="markdown text-sm text-text">{blocks}</div>
+        <div dir={dir} className={cn('grid grid-cols-1 gap-2.5', className)}>
+            <div className="markdown text-[15px] text-text">{blocks}</div>
             {extraCitations.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1 pt-0.5">
                     {extraCitations.map((citation) => (

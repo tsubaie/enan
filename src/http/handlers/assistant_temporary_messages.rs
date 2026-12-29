@@ -1,8 +1,8 @@
 use laravel::prelude::*;
 use laravel::validation::ValidRequest;
-use serde_json::json;
 
-use crate::actions::assistant::{self, AssistantError, TemporaryHistoryMessage};
+use crate::actions::assistant::{self, TemporaryHistoryMessage};
+use crate::http::handlers::assistant::refused;
 use crate::models::User;
 use crate::support::locale::Locale;
 
@@ -21,31 +21,12 @@ pub async fn store(
 ) -> laravel::Result<Response> {
     let locale = Locale::of(input.request());
 
-    match assistant::stream_temporary_reply(
-        user,
-        input.message.clone(),
-        input.history.clone().unwrap_or_default(),
-        locale,
-    )
-    .await?
-    {
-        Ok(stream) => Ok(stream.into_response()),
-        Err(error) => {
-            let (status, key) = match error {
-                AssistantError::Disabled => (StatusCode::FORBIDDEN, "featureDisabled"),
-                AssistantError::BudgetReached => (StatusCode::TOO_MANY_REQUESTS, "budgetReached"),
-                AssistantError::NotConfigured => (StatusCode::SERVICE_UNAVAILABLE, "notConfigured"),
-                AssistantError::DestinationBlocked(_) => (StatusCode::SERVICE_UNAVAILABLE, "destinationBlocked"),
-            };
+    let history = input.history.clone().unwrap_or_default();
 
-            Ok((
-                status,
-                Json(json!({
-                    "code": error.code(),
-                    "message": locale.message("assistant", key),
-                })),
-            )
-                .into_response())
-        }
-    }
+    Ok(
+        match assistant::stream_reply(user, None, input.message.clone(), history, locale).await? {
+            Ok(stream) => stream.into_response(),
+            Err(error) => refused(locale, error),
+        },
+    )
 }

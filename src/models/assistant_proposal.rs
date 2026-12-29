@@ -1,15 +1,15 @@
 use laravel::auth::{Access, policy};
 use laravel::db::{Condition, Json};
-use laravel::model::{BelongsTo, Faker, IntoCreate, create, factory, model};
+use laravel::model::{BelongsTo, model};
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::models::{AssistantThread, AssistantTurn, User};
 
-/// ASST-W01: the 8 safe write actions the Executive Assistant may propose (zero deletes).
+/// ASST-W01: the 11 safe write actions the Executive Assistant may propose (zero deletes).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
 pub enum AssistantProposalKind {
@@ -21,6 +21,9 @@ pub enum AssistantProposalKind {
     UpdateNote,
     AddKpiReading,
     AddComment,
+    CreateSubtask,
+    UpdateKpiOwner,
+    SetKpiTargets,
 }
 
 impl AssistantProposalKind {
@@ -34,6 +37,9 @@ impl AssistantProposalKind {
             Self::UpdateNote => "update_note",
             Self::AddKpiReading => "add_kpi_reading",
             Self::AddComment => "add_comment",
+            Self::CreateSubtask => "create_subtask",
+            Self::UpdateKpiOwner => "update_kpi_owner",
+            Self::SetKpiTargets => "set_kpi_targets",
         }
     }
 }
@@ -73,6 +79,7 @@ pub struct ProposalDuplicateRef {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AssistantProposalWarning {
     /// `ambiguous_owner` | `resolved_date` | `possible_duplicate` | `missing_required` | `duplicate_reading_date`
+    /// | `resolved_period` | `too_long` (with the limit in `resolved_value`)
     pub code: String,
     /// Blocking warnings keep Apply disabled until resolved in the card.
     #[serde(default)]
@@ -133,10 +140,6 @@ impl AssistantProposal {
     pub fn owned_by(user_id: Uuid) -> Condition {
         AssistantProposal::user_id.eq(user_id)
     }
-
-    pub fn pending() -> Condition {
-        AssistantProposal::status.eq(AssistantProposalStatus::Pending)
-    }
 }
 
 /// ASST-W04: proposals are strictly private to their owner; cross-user access returns 404.
@@ -154,21 +157,5 @@ impl AssistantProposalPolicy {
 
     pub fn update(user: &User, proposal: &AssistantProposal) -> Access {
         Self::view(user, proposal)
-    }
-}
-
-#[factory(AssistantProposal)]
-pub struct AssistantProposalFactory;
-
-impl AssistantProposalFactory {
-    fn definition(fake: &mut Faker) -> impl IntoCreate<AssistantProposal> {
-        create!(AssistantProposal {
-            user_id: laravel::str::uuid7(),
-            thread_id: laravel::str::uuid7(),
-            turn_id: laravel::str::uuid7(),
-            kind: AssistantProposalKind::CreateTask,
-            status: AssistantProposalStatus::Pending,
-            payload: Json(json!({ "title": fake.sentence() })),
-        })
     }
 }

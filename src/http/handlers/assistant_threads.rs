@@ -3,7 +3,8 @@ use laravel::str::Uuid;
 use laravel::validation::ValidRequest;
 use serde_json::json;
 
-use crate::actions::assistant;
+use crate::actions::assistant::{self, AssistantError};
+use crate::http::handlers::assistant::refused;
 use crate::models::{AssistantThread, AssistantThreadPolicy, User};
 use crate::support::locale::Locale;
 
@@ -32,17 +33,6 @@ pub struct UpdateThreadInput {
     pub context_entity_id: Option<Uuid>,
 }
 
-fn disabled(locale: Locale) -> Response {
-    (
-        StatusCode::FORBIDDEN,
-        Json(json!({
-            "code": "assistant_disabled",
-            "message": locale.message("assistant", "featureDisabled"),
-        })),
-    )
-        .into_response()
-}
-
 pub async fn index(
     Authenticated(user): Authenticated<User>,
     Query(query): Query<ThreadListQuery>,
@@ -50,7 +40,7 @@ pub async fn index(
 ) -> laravel::Result<Response> {
     let locale = Locale::of(&request);
     if !assistant::chat_enabled_for(&user).await? {
-        return Ok(disabled(locale));
+        return Ok(refused(locale, AssistantError::Disabled));
     }
 
     let threads = if let Some(q) = query.q.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
@@ -67,7 +57,7 @@ pub async fn store(
 ) -> laravel::Result<Response> {
     let locale = Locale::of(input.request());
     if !assistant::chat_enabled_for(&user).await? {
-        return Ok(disabled(locale));
+        return Ok(refused(locale, AssistantError::Disabled));
     }
 
     let thread = assistant::create_thread(&user, input.context_entity_type.as_deref(), input.context_entity_id).await?;
@@ -82,7 +72,7 @@ pub async fn show(
 ) -> laravel::Result<Response> {
     let locale = Locale::of(&request);
     if !assistant::chat_enabled_for(&user).await? {
-        return Ok(disabled(locale));
+        return Ok(refused(locale, AssistantError::Disabled));
     }
 
     let detail = assistant::open_thread(&user, &thread).await?;
@@ -96,7 +86,7 @@ pub async fn update(
 ) -> laravel::Result<Response> {
     let locale = Locale::of(input.request());
     if !assistant::chat_enabled_for(&user).await? {
-        return Ok(disabled(locale));
+        return Ok(refused(locale, AssistantError::Disabled));
     }
 
     let updated = assistant::update_thread(
@@ -120,7 +110,7 @@ pub async fn destroy(
 ) -> laravel::Result<Response> {
     let locale = Locale::of(&request);
     if !assistant::chat_enabled_for(&user).await? {
-        return Ok(disabled(locale));
+        return Ok(refused(locale, AssistantError::Disabled));
     }
 
     let trashed = assistant::trash_thread(&user, thread).await?;

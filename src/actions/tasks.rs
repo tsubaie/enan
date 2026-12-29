@@ -24,7 +24,7 @@ mod home;
 mod subtasks;
 mod trends;
 
-pub use completion::{complete, reopen, undo as undo_completion};
+pub use completion::{complete, open_subtasks, reopen, undo as undo_completion};
 pub use home::{TaskHome, home};
 pub use subtasks::{Grouping, Progress, Subtask, group, promote, reorder};
 pub use trends::{PastDay, TaskTrends, past_days, trends};
