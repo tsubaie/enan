@@ -23,8 +23,9 @@ use crate::ai::capabilities;
 use crate::ai::providers::{self, PolicyRefusal, ResolvedAttempt};
 use crate::ai::tools::assistant::{SharedCollector, ToolRunCollector};
 use crate::models::{
-    AiModality, AssistantCitationRef, AssistantThread, AssistantThreadPolicy, AssistantTurn, AssistantTurnRole,
-    AssistantTurnStatus, Committee, CommitteeDecision, Kpi, Note, Person, Task, ToolActivityStep, User, ViewerScope,
+    AiModality, AssistantCitationRef, AssistantProposal, AssistantProposalStatus, AssistantThread,
+    AssistantThreadPolicy, AssistantTurn, AssistantTurnRole, AssistantTurnStatus, Committee, CommitteeDecision, Kpi,
+    Note, Person, Task, ToolActivityStep, User, ViewerScope,
 };
 use crate::support::kpis::Status as KpiStatus;
 use crate::support::locale::Locale;
@@ -61,6 +62,8 @@ pub struct ThreadSummary {
     pub created_at: Timestamp,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub snippet: Option<String>,
+    /// ASST-B09: an action proposed there still waits for its owner.
+    pub to_review: bool,
 }
 
 /// How a KPI stood at one moment: all a glance card draws besides the name.
@@ -344,6 +347,7 @@ async fn hydrate_thread_summaries(
         })
         .collect();
     let titles = resolve_live_titles(viewer, &context_refs).await?;
+    let to_review = threads_to_review(&threads).await?;
 
     Ok(threads
         .into_iter()
@@ -351,6 +355,7 @@ async fn hydrate_thread_summaries(
             let context =
                 resolve_context_from_map(thread.context_entity_type.as_deref(), thread.context_entity_id, &titles);
             ThreadSummary {
+                to_review: to_review.contains(&thread.id),
                 id: thread.id,
                 title: thread.title,
                 context,
@@ -361,6 +366,23 @@ async fn hydrate_thread_summaries(
                 snippet: None,
             }
         })
+        .collect())
+}
+
+/// The threads with a proposal nobody has decided on. Those in the trash cannot be acted on.
+async fn threads_to_review(threads: &[AssistantThread]) -> laravel::Result<HashSet<Uuid>> {
+    let live: Vec<Uuid> = threads
+        .iter()
+        .filter(|thread| thread.deleted_at.is_none())
+        .map(|thread| thread.id)
+        .collect();
+
+    Ok(AssistantProposal::query()
+        .filter(AssistantProposal::thread_id.is_in(live))
+        .filter(AssistantProposal::status.eq(AssistantProposalStatus::Pending))
+        .pluck(AssistantProposal::thread_id)
+        .await?
+        .into_iter()
         .collect())
 }
 
@@ -395,6 +417,7 @@ pub async fn create_thread(
         last_activity_at: thread.last_activity_at,
         created_at: thread.created_at,
         snippet: None,
+        to_review: false,
     })
 }
 
@@ -510,6 +533,10 @@ pub async fn update_thread(
     })
     .await?;
 
+    let to_review = threads_to_review(std::slice::from_ref(&thread))
+        .await?
+        .contains(&thread.id);
+
     Ok(ThreadSummary {
         id: thread.id,
         title: thread.title,
@@ -519,6 +546,7 @@ pub async fn update_thread(
         last_activity_at: thread.last_activity_at,
         created_at: thread.created_at,
         snippet: None,
+        to_review,
     })
 }
 

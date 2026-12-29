@@ -4,10 +4,8 @@ import {
     ArrowLeft,
     ArchiveRestore,
     Check,
-    ChevronDown,
     Ellipsis,
     EyeOff,
-    MessageSquare,
     Pencil,
     Plus,
     RotateCcw,
@@ -29,7 +27,7 @@ import { createPortal } from 'react-dom';
 import { useTranslations } from 'use-intl';
 
 import { Button } from '@/components/Button';
-import { Dialog, DialogContent, DialogTitle } from '@/components/Dialog';
+import { Dialog, DialogContent, DialogFooter, DialogTitle } from '@/components/Dialog';
 import { Input } from '@/components/Input';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/Menu';
 import { useNotice, useUndoToast } from '@/components/Toast';
@@ -38,16 +36,18 @@ import { assistantFetchHeaders } from '@/components/assistant/stream';
 import { groupThreads } from '@/components/assistant/thread-groups';
 import type { CitationRef, ThreadDetail, ThreadSummary } from '@/components/assistant/types';
 import { useChat } from '@/components/assistant/use-chat';
+import { useVisibleViewport } from '@/components/use-visible-viewport';
 import { useBreakpoint } from '@/entity/adapter/useBreakpoint';
 import { still } from '@/entity/core/use-slide';
 import { AppShell, ShellTitle } from '@/layouts/AppShell';
-import { PopOutChat } from '@/layouts/quick-chat';
+import { PopOutChat, useQuickChat } from '@/layouts/quick-chat';
 import { cn } from '@/lib/cn';
 import { useCount } from '@/lib/format';
 import type { SharedProps } from '@/types/shared';
 import type { Assignee } from '@/pages/tasks/types';
 
 import { AssistantRecordPanel, type AssistantPanelContext, type AssistantPanelKind } from './AssistantRecordPanel';
+import { PhoneHeader } from './PhoneHeader';
 
 type Props = {
     chat_enabled: boolean;
@@ -126,6 +126,8 @@ export default function AssistantIndex({
     const c = useTranslations('common');
     const count = useCount();
     const desktop = useBreakpoint();
+    const quickChat = useQuickChat();
+    useVisibleViewport(!desktop && chat_enabled);
     const undoToast = useUndoToast();
     const notice = useNotice();
     const page = usePage<SharedProps>();
@@ -147,6 +149,7 @@ export default function AssistantIndex({
     const { activeThread, setActiveThread, dropReply, resumeReply, leave, view } = useChat({
         initial: initialActive,
         temporary: temporaryMode,
+        draftsOf: user?.email,
         created: (thread) => {
             setThreads((prev) => [thread, ...prev.filter((item) => item.id !== thread.id)]);
             replaceBrowserUrl(`/assistant/${thread.id}`);
@@ -225,6 +228,8 @@ export default function AssistantIndex({
     }, [trimmedSearch]);
     const [renamingId, setRenamingId] = useState<string | null>(null);
     const [renameValue, setRenameValue] = useState('');
+    // Renamed from a phone's header, where there is no row to type in.
+    const [renamingOpen, setRenamingOpen] = useState(false);
 
     const [panelLoading, setPanelLoading] = useState(false);
     const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -267,6 +272,20 @@ export default function AssistantIndex({
     useEffect(() => setThreads(initialThreads), [initialThreads, reads]);
     useEffect(() => setArchivedThreads(initialArchived), [initialArchived, reads]);
     useEffect(() => setTrashedThreads(initialTrashed), [initialTrashed, reads]);
+
+    // What was decided in the open chat shows in the list at once.
+    useEffect(() => {
+        if (!activeThread) return;
+        const to_review = activeThread.turns.some((turn) =>
+            turn.proposals?.some((proposal) => proposal.status === 'pending'),
+        );
+        const mark = (list: ThreadSummary[]) =>
+            list.some((item) => item.id === activeThread.id && item.to_review !== to_review)
+                ? list.map((item) => (item.id === activeThread.id ? { ...item, to_review } : item))
+                : list;
+        setThreads(mark);
+        setArchivedThreads(mark);
+    }, [activeThread]);
 
     // Detect in-place edits inside the native record slide-over so closing refreshes visual chat cards.
     useEffect(() => {
@@ -345,6 +364,7 @@ export default function AssistantIndex({
             setArchivedThreads((prev) => prev.map(retitle));
             setActiveThread((prev) => (prev && prev.id === threadId ? { ...prev, title: trimmed } : prev));
             setRenamingId(null);
+            setRenamingOpen(false);
         },
         [changeThread, renameValue],
     );
@@ -711,6 +731,7 @@ export default function AssistantIndex({
             {thread.snippet && (
                 <bdi className="mt-0.5 block truncate text-xs font-normal text-text-muted">{thread.snippet}</bdi>
             )}
+            {thread.to_review && <span className="mt-0.5 text-xs font-normal text-accent">{t('toReview')}</span>}
         </Link>
     );
 
@@ -778,7 +799,8 @@ export default function AssistantIndex({
             <li
                 key={thread.id}
                 draggable={false}
-                onPointerDown={(event) => handleThreadPointerDown(thread, event)}
+                // A finger scrolls the sheet; its rows have the same actions in their menu.
+                onPointerDown={desktop ? (event) => handleThreadPointerDown(thread, event) : undefined}
                 className={cn(
                     rowClass(selected && !isBeingDragged),
                     'select-none',
@@ -915,7 +937,7 @@ export default function AssistantIndex({
 
     const renderRailList = (onSelect?: () => void) => (
         <div className="-m-1 flex min-h-0 flex-1 flex-col overflow-hidden p-1">
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex shrink-0 items-center gap-2 max-lg:hidden">
                 <Button
                     className="create-action min-w-0 flex-1"
                     onClick={() => {
@@ -946,7 +968,7 @@ export default function AssistantIndex({
                 </button>
             </div>
 
-            <div className="relative mt-2 shrink-0">
+            <div className="relative shrink-0 lg:mt-2">
                 <Search
                     className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-text-faint"
                     aria-hidden={true}
@@ -1034,38 +1056,71 @@ export default function AssistantIndex({
                     </p>
                 </div>
             ) : (
-                <div className="flex h-full min-h-0 flex-col gap-3 px-4 py-3 lg:flex-row lg:gap-5 lg:p-0 lg:ps-6 lg:pe-6">
-                    {/* Mobile conversation picker matching AdminLayout's mobile nav button + sheet */}
-                    <div className="shrink-0 lg:hidden">
-                        <button
-                            type="button"
-                            aria-expanded={mobileRailOpen}
-                            onClick={() => setMobileRailOpen(true)}
-                            className="press-wash entity-surface flex h-11 w-full items-center justify-between gap-2.5 rounded-2xl border border-border/60 bg-bg/50 px-3.5 text-sm font-medium text-text transition-colors hover:bg-text/[0.04]"
-                        >
-                            <span className="flex min-w-0 items-center gap-2.5">
-                                {temporaryMode ? (
-                                    <EyeOff className="size-5 shrink-0 text-accent" strokeWidth={1.75} aria-hidden />
-                                ) : (
-                                    <MessageSquare
-                                        className="size-5 shrink-0 text-accent"
-                                        strokeWidth={1.75}
-                                        aria-hidden
-                                    />
-                                )}
-                                <span className="truncate">
-                                    {temporaryMode ? t('temporaryChat') : activeThread?.title || t('conversations')}
-                                </span>
-                            </span>
-                            <ChevronDown className="size-5 shrink-0 text-text-muted" aria-hidden />
-                        </button>
+                <div
+                    data-chat-screen
+                    className="flex h-full min-h-0 flex-col lg:flex-row lg:gap-5 lg:p-0 lg:ps-6 lg:pe-6"
+                >
+                    <PhoneHeader
+                        title={temporaryMode ? t('temporaryChat') : activeThread?.title || displayName}
+                        thread={temporaryMode ? null : activeThread}
+                        started={temporaryMode || activeThread !== null}
+                        onBack={() => (quickChat ? quickChat.leave() : router.visit('/'))}
+                        onConversations={() => setMobileRailOpen(true)}
+                        onNew={handleNewConversation}
+                        onRename={(thread) => {
+                            setRenameValue(thread.title);
+                            setRenamingOpen(true);
+                        }}
+                        onToggleArchive={(thread) => void handleToggleArchive(thread, !thread.archived_at)}
+                        onTrash={(thread) => void handleTrashThread(thread)}
+                        onRestore={(thread) => void handleRestoreThread(thread)}
+                        onForceDelete={(thread) => void handleForceDeleteThread(thread)}
+                    />
+                    <div className="lg:hidden">
+                        <Dialog open={renamingOpen} onOpenChange={setRenamingOpen}>
+                            <DialogContent closeLabel={null}>
+                                <DialogTitle>{t('rename')}</DialogTitle>
+                                <Input
+                                    value={renameValue}
+                                    aria-label={t('renamePrompt')}
+                                    className="h-11 text-base"
+                                    onChange={(event) => setRenameValue(event.target.value)}
+                                    onKeyDown={(event) => {
+                                        if (event.key === 'Enter' && activeThread)
+                                            void handleSaveRename(activeThread.id);
+                                    }}
+                                />
+                                <DialogFooter>
+                                    <Button variant="ghost" className="h-11" onClick={() => setRenamingOpen(false)}>
+                                        {c('cancel')}
+                                    </Button>
+                                    <Button
+                                        className="h-11"
+                                        disabled={!renameValue.trim()}
+                                        onClick={() => activeThread && void handleSaveRename(activeThread.id)}
+                                    >
+                                        {c('save')}
+                                    </Button>
+                                </DialogFooter>
+                            </DialogContent>
+                        </Dialog>
                         <Dialog open={mobileRailOpen} onOpenChange={setMobileRailOpen}>
                             <DialogContent
                                 sheet={true}
                                 closeLabel={c('close')}
-                                className="max-h-[82dvh] overflow-y-auto"
+                                className="flex h-[82dvh] flex-col rounded-t-[1.75rem]"
                             >
-                                <DialogTitle>{t('conversations')}</DialogTitle>
+                                <div className="-mt-2 flex min-h-11 items-center gap-1 pe-10">
+                                    <DialogTitle className="flex-1 pe-0 text-lg">{t('conversations')}</DialogTitle>
+                                    <Button
+                                        variant="ghost"
+                                        className="h-11 px-3 text-text-muted"
+                                        onClick={handleStartTemporaryChat}
+                                    >
+                                        <EyeOff aria-hidden={true} />
+                                        {t('temporaryChat')}
+                                    </Button>
+                                </div>
                                 {renderRailList(() => setMobileRailOpen(false))}
                             </DialogContent>
                         </Dialog>
@@ -1080,13 +1135,19 @@ export default function AssistantIndex({
                     </nav>
 
                     {/* Main conversation surface fitted cleanly inside the shell viewport */}
-                    <section className="entity-surface flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[20px] border border-border/60 bg-bg/50 lg:my-4">
+                    <section
+                        className={cn(
+                            'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden lg:my-4 lg:rounded-[20px] lg:border lg:border-border/60 lg:bg-bg/50',
+                            desktop && 'entity-surface',
+                        )}
+                    >
                         <AssistantThreadView
                             dir={dir}
                             userName={user?.name}
                             assistantAvatar={assistant_avatar}
                             assistantName={assistant_name}
                             {...view}
+                            fullScreen={!desktop}
                             context={temporaryMode ? null : (activeThread?.context ?? null)}
                             onDismissContext={
                                 !temporaryMode && activeThread?.context ? () => void handleDismissContext() : undefined

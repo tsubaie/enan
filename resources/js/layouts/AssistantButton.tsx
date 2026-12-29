@@ -102,7 +102,13 @@ function QuickChat({ about, threadId, onThread, opening, onOpened }: Props) {
         if (opening) onOpened();
     }, [opening, onOpened]);
 
+    const fullPage = () => router.visit(threadId ? `/assistant/${threadId}` : '/assistant');
     const show = () => {
+        // ASST-B20: on a phone the chat is a screen of its own.
+        if (!desktop) {
+            fullPage();
+            return;
+        }
         setUsed(true);
         setOpen(true);
     };
@@ -256,7 +262,7 @@ function QuickChat({ about, threadId, onThread, opening, onOpened }: Props) {
                             align={side}
                             sideOffset={8}
                         >
-                            <MenuItem onClick={() => router.visit(threadId ? `/assistant/${threadId}` : '/assistant')}>
+                            <MenuItem onClick={fullPage}>
                                 <Maximize2 aria-hidden={true} />
                                 {t('assistantFullPage')}
                             </MenuItem>

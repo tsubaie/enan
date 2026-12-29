@@ -2859,6 +2859,22 @@ html .home-day.home-day[aria-current='date'] .home-bar {
         display: none;
     }
 }
+/* ASST-B20: on a phone the chat is the whole screen, held to the part above the keyboard. */
+@media (max-width: 1023.98px) {
+    .app-canvas:has([data-chat-screen]) > .app-header,
+    body:has([data-chat-screen]) .mobile-navigation {
+        display: none;
+    }
+    [data-chat-screen] {
+        position: fixed;
+        inset: var(--visible-top, 0px) 0 auto;
+        height: var(--visible-height, 100dvh);
+    }
+    /* A receipt stands over the text box, not on it. */
+    body:has([data-chat-screen]) [data-slot='toast-viewport'] {
+        inset-block-end: calc(env(safe-area-inset-bottom, 0px) + 5.5rem);
+    }
+}
 /* The last row of a page can always be scrolled clear of the button. */
 .app-canvas:has(.assistant-button[data-corner^='bottom'])
     :is([data-entity-list], .admin-page > section, #content:not(:has(.entity-page, .admin-page, .h-full)))::after {

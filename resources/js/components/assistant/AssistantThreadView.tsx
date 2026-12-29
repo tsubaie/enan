@@ -1,7 +1,21 @@
-import { Archive, ArchiveRestore, ArrowUp, Ellipsis, EyeOff, RotateCcw, Square, Trash2, X } from 'lucide-react';
+import {
+    Archive,
+    ArchiveRestore,
+    ArrowUp,
+    ClockAlert,
+    Ellipsis,
+    EyeOff,
+    RotateCcw,
+    Square,
+    Sun,
+    Target,
+    Trash2,
+    X,
+} from 'lucide-react';
 import { useEffect, useRef, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
 
+import { cn } from '@/lib/cn';
 import { Avatar } from '@/components/Avatar';
 import { Button } from '@/components/Button';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/Menu';
@@ -18,6 +32,8 @@ import type { AssistantProposalView, CitationRef, ContextPillView, ToolActivityS
 
 type Props = {
     dir: 'rtl' | 'ltr';
+    /** ASST-B20: the chat is a phone's whole screen, with a header of its own over it. */
+    fullScreen?: boolean;
     userName?: string | undefined;
     assistantAvatar?: AssistantAvatarStyle | undefined;
     assistantName?: string | null | undefined;
@@ -58,10 +74,16 @@ type Props = {
 };
 
 const STARTER_KEYS = ['starterBriefing', 'starterKpis', 'starterOverdue'] as const;
+const PHONE_STARTERS = [
+    { ask: 'starterBriefing', label: 'starterBriefingShort', icon: Sun },
+    { ask: 'starterOverdue', label: 'starterOverdueShort', icon: ClockAlert },
+    { ask: 'starterKpis', label: 'starterKpisShort', icon: Target },
+] as const;
 
 /** ASST-B04, ASST-B06, ASST-B07: calm, uncluttered Executive Assistant thread viewport + composer (ADR 0085). */
 export function AssistantThreadView({
     dir,
+    fullScreen = false,
     userName,
     assistantAvatar = 'classic',
     assistantName,
@@ -110,16 +132,19 @@ export function AssistantThreadView({
     // there, so the rest is written below, and a reader who scrolls on is left alone.
     useEffect(() => {
         const list = listRef.current;
-        const newest = [...(list?.querySelectorAll<HTMLElement>('[data-role]') ?? [])].at(-1);
+        const messages = [...(list?.querySelectorAll<HTMLElement>('[data-role]') ?? [])];
+        const newest = messages.at(-1);
         if (!list || !newest) return;
+        // ASST-B20: a phone keeps the question in sight over its answer.
+        const first = (fullScreen && newest.dataset.role === 'assistant' && messages.at(-2)) || newest;
 
         const end = list.scrollHeight - list.clientHeight;
-        const start = newest.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop - 16;
+        const start = first.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop - 16;
         const place = newest.dataset.role === 'assistant' && !errorMessage ? Math.min(start, end) : end;
         if (placed.current !== null && Math.abs(placed.current - place) < 2) return;
         placed.current = place;
         list.scrollTop = place;
-    }, [listRef, lastTurn, streaming, streamingText, streamingSteps.length, errorMessage]);
+    }, [listRef, fullScreen, lastTurn, streaming, streamingText, streamingSteps.length, errorMessage]);
 
     const handleSubmit = (event: FormEvent) => {
         event.preventDefault();
@@ -142,12 +167,14 @@ export function AssistantThreadView({
         ? t('composerPlaceholderNamed', { name: assistantName })
         : t('composerPlaceholder');
 
+    const empty = turns.length === 0 && !streaming && !errorMessage;
+    const firstName = userName?.trim().split(/\s+/)[0];
     const hasThreadActions = !temporary && Boolean(onToggleArchive || onTrash || onRestore || onForceDelete);
 
     return (
         <div className="@container flex min-h-0 flex-1 flex-col overflow-hidden">
             {(hasThreadActions || headerAction) && (
-                <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border/40 py-2.5 ps-5 pe-2.5 @xl:ps-8">
+                <header className="flex max-lg:hidden shrink-0 items-center justify-between gap-3 border-b border-border/40 py-2.5 ps-5 pe-2.5 @xl:ps-8">
                     <div className="flex min-w-0 items-center gap-2">
                         <h2 className="truncate text-sm font-medium text-text">
                             {hasThreadActions ? threadTitle || t('untitledThread') : t('newConversation')}
@@ -276,7 +303,19 @@ export function AssistantThreadView({
             )}
 
             <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto px-5 py-7 @xl:px-8">
-                {turns.length === 0 && !streaming && !errorMessage ? (
+                {empty && fullScreen && !temporary ? (
+                    <div className="flex h-full flex-col items-center justify-center gap-5 text-center">
+                        <AssistantAvatar variant={assistantAvatar} size="lg" className="size-26" />
+                        <div>
+                            {firstName && (
+                                <h2 className="text-2xl font-semibold">{t('helloName', { name: firstName })}</h2>
+                            )}
+                            <p className={firstName ? 'mt-1 text-base text-text-muted' : 'text-2xl font-semibold'}>
+                                {t('emptyWelcomeTitle')}
+                            </p>
+                        </div>
+                    </div>
+                ) : empty ? (
                     <div className="mx-auto flex h-full max-w-xl flex-col items-center justify-center py-10 text-center">
                         {temporary ? (
                             <div className="mb-4 flex size-14 items-center justify-center rounded-full border border-border/60 bg-surface/80 text-text-muted">
@@ -291,7 +330,12 @@ export function AssistantThreadView({
                         <p className="mt-2 max-w-md text-sm leading-relaxed text-text-muted">
                             {temporary ? t('temporaryWelcomeBody') : t('emptyWelcomeBody')}
                         </p>
-                        <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
+                        <div
+                            className={cn(
+                                'mt-6 flex flex-wrap items-center justify-center gap-2',
+                                fullScreen && 'hidden',
+                            )}
+                        >
                             {STARTER_KEYS.map((key) => {
                                 const prompt = t(key);
                                 return (
@@ -316,14 +360,24 @@ export function AssistantThreadView({
                                 <div
                                     key={turn.id}
                                     data-role={turn.role}
-                                    className="group/turn flex items-start justify-start gap-3.5"
+                                    className={cn(
+                                        'group/turn flex items-start gap-3.5',
+                                        isUser && fullScreen ? 'justify-end' : 'justify-start',
+                                    )}
                                 >
                                     {isUser ? (
                                         <>
-                                            <div className="flex h-11 shrink-0 items-center">
-                                                <Avatar name={userName || t('title')} size="sm" />
-                                            </div>
-                                            <div className="flex max-w-[85%] min-w-0 items-center gap-1.5">
+                                            {!fullScreen && (
+                                                <div className="flex h-11 shrink-0 items-center">
+                                                    <Avatar name={userName || t('title')} size="sm" />
+                                                </div>
+                                            )}
+                                            <div
+                                                className={cn(
+                                                    'flex max-w-[85%] min-w-0 items-center gap-1.5',
+                                                    fullScreen && 'flex-row-reverse',
+                                                )}
+                                            >
                                                 <div
                                                     dir={msgDir}
                                                     className="min-h-11 min-w-0 rounded-2xl border border-accent/25 bg-accent/[0.11] px-4 py-2.5 text-[15px] leading-6 text-text dark:border-accent/25 dark:bg-accent/[0.14]"
@@ -335,13 +389,15 @@ export function AssistantThreadView({
                                         </>
                                     ) : (
                                         <>
-                                            <div className="flex h-8 shrink-0 items-center">
-                                                <AssistantAvatar
-                                                    variant={assistantAvatar}
-                                                    size="sm"
-                                                    alive={turn.id === lastTurn && !streaming}
-                                                />
-                                            </div>
+                                            {!fullScreen && (
+                                                <div className="flex h-8 shrink-0 items-center">
+                                                    <AssistantAvatar
+                                                        variant={assistantAvatar}
+                                                        size="sm"
+                                                        alive={turn.id === lastTurn && !streaming}
+                                                    />
+                                                </div>
+                                            )}
                                             <div className="min-w-0 flex-1 pt-0.5 text-[15px] leading-[1.75] text-text/95">
                                                 <AssistantMarkdown
                                                     content={turn.content}
@@ -442,15 +498,37 @@ export function AssistantThreadView({
             </div>
 
             {isTrashed ? (
-                <div className="shrink-0 border-t border-border/40 px-5 py-3.5 text-center text-xs text-text-muted @xl:px-8">
+                <div className="shrink-0 border-t border-border/40 px-5 pt-3.5 pb-[max(14px,env(safe-area-inset-bottom))] text-center text-xs text-text-muted @xl:px-8">
                     {t('trashedReadOnlyHint')}
+                    {fullScreen && onRestore && (
+                        <Button type="button" variant="outline" className="mt-3 h-11 w-full" onClick={onRestore}>
+                            <RotateCcw aria-hidden={true} />
+                            {t('restore')}
+                        </Button>
+                    )}
                 </div>
             ) : (
                 <form
                     onSubmit={handleSubmit}
                     className="shrink-0 px-4 pt-2 pb-[max(14px,env(safe-area-inset-bottom))] @xl:px-8 lg:pb-5"
                 >
-                    <div className="mx-auto flex w-full max-w-3xl items-end gap-2 rounded-2xl border border-border/70 bg-surface/90 p-2 ps-4 shadow-xs transition-colors focus-within:border-accent/55 focus-within:ring-2 focus-within:ring-accent/15 dark:bg-surface/80">
+                    {empty && fullScreen && (
+                        <div className="mb-3 flex flex-wrap justify-center gap-2">
+                            {PHONE_STARTERS.map(({ ask, label, icon: Icon }) => (
+                                <button
+                                    key={ask}
+                                    type="button"
+                                    aria-label={t(ask)}
+                                    onClick={() => onSend(t(ask))}
+                                    className="press-wash flex h-11 cursor-pointer items-center gap-2 rounded-full bg-text/[0.06] px-3.5 text-sm text-text outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                                >
+                                    <Icon className="size-4 text-accent" strokeWidth={1.75} aria-hidden={true} />
+                                    {t(label)}
+                                </button>
+                            ))}
+                        </div>
+                    )}
+                    <div className="mx-auto flex w-full max-w-3xl items-end gap-2 rounded-2xl max-lg:rounded-[1.75rem] border border-border/70 bg-surface/90 p-2 ps-4 max-lg:ps-5 shadow-xs transition-colors focus-within:border-accent/55 focus-within:ring-2 focus-within:ring-accent/15 dark:bg-surface/80">
                         {/* iOS zooms the page into a field under 16px, and it then slides sideways. */}
                         <textarea
                             ref={composerRef}
@@ -479,7 +557,7 @@ export function AssistantThreadView({
                                 type="submit"
                                 disabled={!draft.trim()}
                                 aria-label={t('send')}
-                                className="size-9 shrink-0 rounded-xl bg-accent p-0 text-on-accent hover:bg-accent/90 disabled:opacity-35"
+                                className="size-9 shrink-0 rounded-xl max-lg:size-10 max-lg:rounded-full bg-accent p-0 text-on-accent hover:bg-accent/90 disabled:opacity-35"
                             >
                                 <ArrowUp className="size-4" strokeWidth={2.2} aria-hidden={true} />
                             </Button>
