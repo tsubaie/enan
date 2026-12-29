@@ -1048,12 +1048,7 @@ impl Reply {
                     }
                 }
                 AiEvent::Finished(response) => {
-                    let actual_micros = capabilities::text_cost_micros(
-                        self.pricing,
-                        response.usage.input_tokens,
-                        response.usage.output_tokens,
-                    )
-                    .unwrap_or(0);
+                    let actual_micros = capabilities::reply_cost_micros(self.pricing, &response.usage).unwrap_or(0);
                     self.hold
                         .settle(Settlement::Completed {
                             actual_micros,

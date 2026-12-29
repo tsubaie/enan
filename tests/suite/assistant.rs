@@ -453,6 +453,242 @@ async fn asst_b02_read_tools_enforce_visibility_and_redact_hidden_sources(app: A
     Ok(())
 }
 
+/// What the tools hand to the AI, not only what the reader is shown of it.
+#[laravel::test]
+async fn asst_b02_the_ai_is_never_given_what_the_reader_may_not_see(_app: Application) -> laravel::Result<()> {
+    use app::ai::tools::{assistant as reads, assistant_writes as writes};
+
+    let admin = User::factory().admin().create().await?;
+    let member = User::factory().scoped().create().await?;
+    let (admin_id, member_id) = (admin.id, member.id);
+    let person = Person::factory()
+        .named("Sara")
+        .assignable()
+        .state(move |row, _| row.user_id(Some(member_id)))
+        .create()
+        .await?;
+    let colleague = Person::factory().named("Omar").assignable().create().await?;
+
+    let committee = Committee::factory()
+        .named("SECRET committee")
+        .state(move |row, _| row.created_by(Some(admin_id)))
+        .create()
+        .await?;
+    let note = Note::factory()
+        .titled("SECRET note")
+        .of_committee(&committee)
+        .state(move |row, _| {
+            row.created_by(Some(admin_id))
+                .content(Some("SECRET minutes".to_owned()))
+        })
+        .create()
+        .await?;
+    let kpi = Kpi::factory()
+        .named("SECRET kpi")
+        .state(move |row, _| row.created_by(Some(admin_id)))
+        .create()
+        .await?;
+    create!(CommitteeDecision {
+        committee_id: committee.id,
+        reference_code: "SECRET-001",
+        title: "SECRET decision",
+        decision_date: laravel::now().date(),
+        created_by: Some(admin.id),
+    })
+    .await?;
+    let task = Task::factory()
+        .titled("SECRET task")
+        .owned_by(&colleague)
+        .of_committee(&committee)
+        .from_note(&note)
+        .state(move |row, _| row.created_by(Some(admin_id)))
+        .create()
+        .await?;
+    // One the member has a part in: they see its title and their own part, and nothing else of it.
+    let shared = Task::factory()
+        .titled("Shared parent")
+        .owned_by(&colleague)
+        .of_committee(&committee)
+        .from_note(&note)
+        .state(move |row, _| {
+            row.created_by(Some(admin_id))
+                .description(Some("SECRET description".to_owned()))
+        })
+        .create()
+        .await?;
+    let shared_id = shared.id;
+    for (order, title, owner) in [(0, "Own part", &person), (1, "SECRET part", &colleague)] {
+        Task::factory()
+            .titled(title)
+            .owned_by(owner)
+            .state(move |row, _| {
+                row.created_by(Some(admin_id))
+                    .parent_id(Some(shared_id))
+                    .sort_order(order)
+            })
+            .create()
+            .await?;
+    }
+    for (kind, id) in [("task", task.id), ("task", shared.id), ("kpi", kpi.id)] {
+        create!(Comment {
+            entity_type: kind.to_owned(),
+            entity_id: id,
+            body: "SECRET comment".to_owned(),
+            created_by: admin.id,
+        })
+        .await?;
+    }
+
+    let agent = |user: &User| ExecutiveAssistantAgent {
+        user_id: user.id,
+        user_name: user.name.clone(),
+        user_person: None,
+        about_user: None,
+        runs_workspace: false,
+        locale: app::support::locale::Locale::En,
+        workspace_name: "Enan".to_owned(),
+        assistant_name: None,
+        personality: None,
+        today: "2026-12-29".to_owned(),
+        timezone: "UTC".to_owned(),
+        context: None,
+        temporary_mode: false,
+        collector: std::sync::Arc::new(std::sync::Mutex::new(reads::ToolRunCollector::default())),
+        provider: laravel::ai::ProviderTarget::from(laravel::config::ai::OpenAi::with_api_key("test-key")),
+        model: "gpt-5.4".to_owned(),
+        fallback: None,
+    };
+    let id = |id: laravel::str::Uuid| id.to_string();
+    let secret = || Some("SECRET".to_owned());
+    let text = || Some("Something".to_owned());
+    let read = async |agent: &ExecutiveAssistantAgent| -> laravel::Result<Vec<Value>> {
+        Ok(vec![
+            reads::home_briefing(agent).await?,
+            reads::hybrid_search(agent, "SECRET".to_owned(), Some("keyword".to_owned()), None).await?,
+            reads::tasks_list(agent, None, None, None, None, None, None, None, None).await?,
+            reads::tasks_list(
+                agent,
+                None,
+                None,
+                None,
+                None,
+                Some(id(committee.id)),
+                secret(),
+                None,
+                None,
+            )
+            .await?,
+            reads::tasks_list(agent, None, None, None, Some(id(colleague.id)), None, None, None, None).await?,
+            reads::tasks_get(agent, id(task.id)).await?,
+            reads::tasks_get(agent, id(shared.id)).await?,
+            reads::notes_list(agent, None, None, None, None, None, None, None, None).await?,
+            reads::notes_get(agent, id(note.id)).await?,
+            reads::committees_list(agent, Some("all".to_owned()), None, None, None, None).await?,
+            reads::committees_get(agent, id(committee.id)).await?,
+            reads::decisions_list(agent, Some(id(committee.id)), None, None, None).await?,
+            reads::kpis_list(agent, None, None, None, None, None, None, None, None).await?,
+            reads::kpis_get(agent, id(kpi.id)).await?,
+            reads::people_list(agent, None, None, None, None, None).await?,
+            reads::people_get(agent, id(colleague.id)).await?,
+            reads::pending_recordings(agent).await?,
+        ])
+    };
+
+    let mut given = read(&agent(&member)).await?;
+    let sara = agent(&member);
+    for target in [task.id, shared.id] {
+        given.extend([
+            writes::propose_update_task(
+                &sara,
+                id(target),
+                text(),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            )
+            .await?,
+            writes::propose_complete_task(&sara, id(target)).await?,
+            writes::propose_reopen_task(&sara, id(target)).await?,
+            writes::propose_add_comment(&sara, "task".to_owned(), id(target), text()).await?,
+            writes::propose_create_subtask(&sara, id(target), text(), None, None, None, None, None, None).await?,
+        ]);
+    }
+    given.extend([
+        writes::propose_create_task(
+            &sara,
+            text(),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some(id(committee.id)),
+            None,
+            None,
+        )
+        .await?,
+        writes::propose_create_task(
+            &sara,
+            text(),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some(id(note.id)),
+            None,
+        )
+        .await?,
+        writes::propose_draft_note(&sara, text(), None, None, None, Some(id(committee.id))).await?,
+        writes::propose_update_note(&sara, id(note.id), None, None, text()).await?,
+        writes::propose_add_kpi_reading(&sara, id(kpi.id), Some("5".to_owned()), None, None, None).await?,
+        writes::propose_add_comment(&sara, "kpi".to_owned(), id(kpi.id), text()).await?,
+        writes::propose_update_kpi_owner(&sara, id(kpi.id), None, Some(id(person.id))).await?,
+        writes::propose_set_kpi_targets(&sara, id(kpi.id), Vec::new(), None).await?,
+    ]);
+
+    let staged = sara.collector.lock().expect("collector").snapshot_proposals();
+    assert!(staged.is_empty(), "no change to a hidden record is even proposed");
+    for answer in &given {
+        // The search repeats the words it was asked for.
+        let mut answer = answer.clone();
+        if let Some(fields) = answer.as_object_mut() {
+            fields.remove("query");
+        }
+        assert!(!answer.to_string().contains("SECRET"), "given to the AI: {answer}");
+    }
+    assert!(json!(given).to_string().contains("Own part"));
+
+    // The same tools do find them for someone who may see them, and stop for an account that was switched off.
+    let everything = json!(read(&agent(&admin)).await?).to_string();
+    for name in [
+        "committee",
+        "note",
+        "minutes",
+        "kpi",
+        "decision",
+        "task",
+        "description",
+        "part",
+        "comment",
+    ] {
+        assert!(everything.contains(&format!("SECRET {name}")), "{name}");
+    }
+    let mut left = admin.clone();
+    laravel::model::update!(left { is_active: false }).await?;
+    assert!(!json!(read(&agent(&left)).await?).to_string().contains("SECRET"));
+
+    Ok(())
+}
+
 #[laravel::test]
 async fn asst_b03_chat_toggle_and_monthly_budget(app: Application) -> laravel::Result<()> {
     let admin = User::factory().admin().create().await?;
@@ -539,14 +775,19 @@ async fn asst_b03_chat_toggle_and_monthly_budget(app: Application) -> laravel::R
         model: "gpt-5.4".to_owned(),
         fallback: None,
     };
+    // ASST-B04: Claude is asked to keep the instructions and tools between messages.
+    let options = laravel::ai::Agent::options(&custom_agent);
+    assert!(options.cache_instructions && options.cache_tool_definitions);
     let custom_instructions = laravel::ai::Agent::instructions(&custom_agent);
     assert!(custom_instructions.contains("نورة"));
     assert!(custom_instructions.contains("Lead with risks first and keep replies crisp."));
+    // ASST-B19: nor the limit to respectful office work.
+    assert!(custom_instructions.contains("7. Work only, and always respectful."));
     // ASST-B14: a workspace's own personality does not loosen the answer format.
     assert!(custom_instructions.contains("a Markdown table, never bullets"));
     assert!(custom_instructions.contains("Every reply is short and to the point"));
     assert!(custom_instructions.contains("unless they ask for the full list"));
-    assert!(custom_instructions.contains("citation, and answer format rule above"));
+    assert!(custom_instructions.contains("citation, answer format, and conduct rule above"));
     // ASST-B18: a summary of the day has its own shape.
     assert!(custom_instructions.contains("A summary of their day"));
     // ASST-B17: the wording of Arabic holds under any personality.

@@ -1,3 +1,4 @@
+use laravel::ai::Usage;
 use serde::{Deserialize, Serialize};
 
 use crate::models::{AiModality, AiProviderKind};
@@ -683,6 +684,18 @@ pub fn text_cost_micros(pricing: ModelPricing, input_tokens: u64, output_tokens:
     }
 }
 
+/// AI-B04: what a chat reply cost. Saving part of a request to the provider's cache costs a quarter more than sending
+/// it. Reading it back costs far less, by a share that differs per model, so it is counted in full and errs high.
+pub fn reply_cost_micros(pricing: ModelPricing, usage: &Usage) -> Option<u64> {
+    let surcharge = usage.cache_write_input_tokens.unwrap_or(0).div_ceil(4);
+
+    text_cost_micros(
+        pricing,
+        usage.input_tokens.saturating_add(surcharge),
+        usage.output_tokens,
+    )
+}
+
 /// Compute exact integer micro-dollar cost for an audio transcription call (ceiling-rounded).
 pub fn audio_cost_micros(pricing: ModelPricing, audio_seconds: u64) -> Option<u64> {
     match pricing {
@@ -712,5 +725,29 @@ pub fn embedding_cost_micros(pricing: ModelPricing, input_tokens: u64) -> Option
             u64::try_from(cost).ok()
         }
         ModelPricing::TextTokens { .. } | ModelPricing::AudioMinutes { .. } => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ai_b04_saving_to_the_cache_costs_a_quarter_more_and_reading_it_back_is_not_discounted() {
+        let pricing = ModelPricing::TextTokens {
+            input_micros_per_million: 2_000_000,
+            output_micros_per_million: 10_000_000,
+        };
+        let usage = |saved, read| Usage {
+            input_tokens: 10_000,
+            output_tokens: 100,
+            cache_write_input_tokens: saved,
+            cache_read_input_tokens: read,
+            ..Usage::default()
+        };
+
+        assert_eq!(reply_cost_micros(pricing, &usage(None, None)), Some(21_000));
+        assert_eq!(reply_cost_micros(pricing, &usage(Some(8_000), None)), Some(25_000));
+        assert_eq!(reply_cost_micros(pricing, &usage(None, Some(8_000))), Some(21_000));
     }
 }

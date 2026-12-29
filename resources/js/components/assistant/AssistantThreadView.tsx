@@ -147,7 +147,7 @@ export function AssistantThreadView({
     return (
         <div className="@container flex min-h-0 flex-1 flex-col overflow-hidden">
             {(hasThreadActions || headerAction) && (
-                <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border/40 px-5 py-2.5 @xl:px-8">
+                <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border/40 py-2.5 ps-5 pe-2.5 @xl:ps-8">
                     <div className="flex min-w-0 items-center gap-2">
                         <h2 className="truncate text-sm font-medium text-text">
                             {hasThreadActions ? threadTitle || t('untitledThread') : t('newConversation')}
