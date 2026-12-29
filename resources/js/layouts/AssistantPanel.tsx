@@ -138,6 +138,8 @@ function Chat({ open, desktop, about, threadId, onThread, onClose, setup }: Prop
     const showThread = useRef<(id: string) => Promise<void>>(async () => {});
     const { activeThread, setActiveThread, resumeReply, leave, view } = useChat({
         about: offered,
+        draftsOf: user?.email,
+        awaited: threadId,
         created: (thread) => onThread(thread.id),
         applied: () => router.reload(),
         undone: () => {

@@ -74,6 +74,8 @@ type Options = {
     about?: ContextPillView | null;
     /** ASST-B20: whose unsent words are kept while they are on another page; nobody's when left out. */
     draftsOf?: string | undefined;
+    /** The saved chat on its way here, whose unsent words are shown before it arrives. */
+    awaited?: string | null;
     created?: (thread: ThreadSummary) => void;
     titled?: (threadId: string, title: string) => void;
     applied?: () => void;
@@ -82,7 +84,14 @@ type Options = {
 };
 
 /** One chat with the Assistant: its questions, the reply being written and its cards. The page and the panel share it. */
-export function useChat({ initial = null, temporary = false, about = null, draftsOf, ...listeners }: Options) {
+export function useChat({
+    initial = null,
+    temporary = false,
+    about = null,
+    draftsOf,
+    awaited = null,
+    ...listeners
+}: Options) {
     const t = useTranslations('assistant');
     const c = useTranslations('common');
     const undoToast = useUndoToast();
@@ -95,8 +104,14 @@ export function useChat({ initial = null, temporary = false, about = null, draft
     const [activeThread, setActiveThread] = useState<ThreadDetail | null>(initial);
     const [temporaryTurns, setTemporaryTurns] = useState<TurnView[]>([]);
 
-    const draftKey = draftsOf && !temporary ? `${draftsOf}:${activeThread?.id ?? 'new'}` : null;
+    const draftKey = draftsOf && !temporary ? `${draftsOf}:${activeThread?.id ?? awaited ?? 'new'}` : null;
     const [draft, showDraft] = useState(() => (draftKey && drafts.get(draftKey)) || '');
+    // Each chat has its own, so another chat brings its words with it.
+    const [draftShown, setDraftShown] = useState(draftKey);
+    if (draftShown !== draftKey) {
+        setDraftShown(draftKey);
+        showDraft((draftKey && drafts.get(draftKey)) || '');
+    }
     const setDraft = useCallback(
         (value: string) => {
             showDraft(value);
@@ -197,9 +212,10 @@ export function useChat({ initial = null, temporary = false, about = null, draft
         else dropReply();
         setErrorMessage(null);
         setLastFailedPrompt(null);
-        setDraft('');
+        // A chat that keeps its words has them on return.
+        if (!draftKey) showDraft('');
         setTemporaryTurns([]);
-    }, [detachReply, dropReply, setDraft]);
+    }, [detachReply, draftKey, dropReply]);
 
     const ensureThread = useCallback(
         async (signal: AbortSignal): Promise<ThreadDetail | null> => {

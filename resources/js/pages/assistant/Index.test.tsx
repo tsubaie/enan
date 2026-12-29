@@ -382,3 +382,16 @@ test('ASST-B09: a chat with an action to review says so until it is decided', as
     fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
     await waitFor(() => expect(screen.getAllByText('To review')).toHaveLength(1));
 });
+
+test('ASST-B20: a new conversation starts empty, and leaves the words of the chat before it where they were', () => {
+    const saved = thread('busy', []);
+    const { unmount } = render(page(saved));
+    fireEvent.change(composer(), { target: { value: 'Half a question' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'New conversation' })[0]);
+    expect(composer().value).toBe('');
+    unmount();
+
+    render(page(saved));
+    expect(composer().value).toBe('Half a question');
+    fireEvent.change(composer(), { target: { value: '' } });
+});
