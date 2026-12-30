@@ -6,7 +6,7 @@ use laravel::str::{self, Uuid};
 use serde::Serialize;
 use serde_json::json;
 
-use crate::actions::{audit, embeddings, oauth};
+use crate::actions::{audit, embeddings, mobile, oauth};
 use crate::models::{AccessScope, LoginSession, Person, PersonKind, Role, User};
 use crate::support::embeddings::EmbeddingEntity;
 use crate::support::people::search_text as person_search_text;
@@ -305,6 +305,7 @@ pub async fn update(
         if !is_active {
             end_sessions(member.id).await?;
             oauth::disconnect_user(member.id).await?;
+            mobile::end_all(member).await?;
         }
 
         audit::record_change(
@@ -338,6 +339,7 @@ pub async fn reset_password(actor: &User, member: &User) -> laravel::Result<Stri
         .await?;
         end_sessions(member.id).await?;
         oauth::disconnect_user(member.id).await?;
+        mobile::end_all(&member).await?;
 
         audit::record_change(
             Some(actor),
@@ -398,6 +400,18 @@ pub async fn link_person(actor: &User, member: &User, person_id: Option<Uuid>) -
         Ok(Ok(()))
     })
     .await
+}
+
+/// Holds the member's row until the transaction ends. `false` when their password changed since this request came in,
+/// so that a reset at the same moment is neither undone nor missed.
+pub async fn lock_unchanged(user: &User) -> laravel::Result<bool> {
+    let now = User::query()
+        .filter(User::id.eq(user.id))
+        .lock_for_update()
+        .first()
+        .await?;
+
+    Ok(now.is_some_and(|now| now.password == user.password))
 }
 
 /// Removes the member's stored sessions. A session kept elsewhere ends at its next request, when

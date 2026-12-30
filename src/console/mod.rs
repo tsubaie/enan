@@ -18,7 +18,7 @@ fn schedule(schedule: &mut Schedule) {
     schedule.job(PurgeTrash).daily_at("03:30");
     // NOTIF-B13: old notification lines, nightly at 03:15 UTC.
     schedule.job(PurgeNotifications).daily_at("03:15");
-    // MCP-B09: ended connections and unused apps, nightly at 03:45 UTC.
+    // MCP-B09, MOBILE-B14: ended connections, unused apps and phones, nightly at 03:45 UTC.
     schedule.job(PurgeConnections).daily_at("03:45");
     // AI-B12: selected models that are about to retire, daily at 04:00 UTC.
     schedule.job(WarnRetiringModels).daily_at("04:00");

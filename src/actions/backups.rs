@@ -228,8 +228,12 @@ pub async fn restore_database(dir: &Path, id: &str) -> laravel::Result<()> {
 
 /// MCP-B14: a backup can hold connections that were ended after it was taken, so they end in the same
 /// transaction that brings them back. One from before there were connections has no such table.
-const DISCONNECT_EVERYONE: &str = "DO $$ BEGIN IF to_regclass('public.oauth_grants') IS NOT NULL THEN \
-    UPDATE public.oauth_grants SET revoked_at = now() WHERE revoked_at IS NULL; END IF; END $$";
+pub const DISCONNECT_EVERYONE: &str = "DO $$ BEGIN IF to_regclass('public.oauth_grants') IS NOT NULL THEN \
+    UPDATE public.oauth_grants SET revoked_at = now() WHERE revoked_at IS NULL; END IF; \
+    IF to_regclass('public.personal_access_tokens') IS NOT NULL THEN \
+    DELETE FROM public.personal_access_tokens; END IF; \
+    IF to_regclass('public.app_sign_in_codes') IS NOT NULL THEN \
+    DELETE FROM public.app_sign_in_codes; END IF; END $$";
 
 /// ADMIN-B78, VOICE-B07: a backup taken mid-run must not leave stale in-flight AI runs holding monthly budget,
 /// must cancel pending voice captures/uploads, bump `attempt_generation` so replayed queue messages are fenced,

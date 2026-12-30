@@ -337,6 +337,13 @@
         "openTasks": "المهام القائمة"
     },
     "auth": {
+        "appTitle": "المتابعة إلى تطبيق عِنان؟",
+        "appHint": "تابع فقط إن كنت قد فتحت هذه الصفحة الآن من تطبيق عِنان على هذا الهاتف.",
+        "appSignedInAs": "مسجّل الدخول باسم",
+        "appContinue": "متابعة",
+        "appSwitch": "استخدام حساب آخر",
+        "appGone": "تعذّر إكمال هذا الطلب",
+        "appGoneHint": "الطلب ناقص أو لم يأتِ من تطبيق عِنان. ابدأ من جديد من التطبيق.",
         "setupTitle": "إعداد مساحة العمل",
         "setupDescription": "أنشئ حساب المسؤول للبدء.",
         "loginTitle": "مرحبًا بعودتك",
@@ -586,7 +593,7 @@
         "settingsKpisHelp": "تُقارَن آخر قراءة لكل مؤشر بمستهدفه. حدّد من أين تبدأ كل حالة، كنسبة مئوية من المستهدف.",
         "settingsElsewhere": "إعدادات أخرى في صفحاتها:",
         "resetNamed": "إعادة {name} إلى الافتراضي",
-        "auditSignedIn": "تسجيل دخول {method, select, password {بكلمة المرور} code {برمز عبر البريد} google {عبر Google} passkey {بمفتاح مرور} other {}}",
+        "auditSignedIn": "تسجيل دخول {method, select, password {بكلمة المرور} code {برمز عبر البريد} google {عبر Google} passkey {بمفتاح مرور} app {في تطبيق الجوال} other {}}",
         "auditSignInFailed": "محاولة دخول فاشلة {method, select, password {بكلمة المرور} code {برمز عبر البريد} google {عبر Google} passkey {بمفتاح مرور} other {}}",
         "auditEntity_session": "تسجيل دخول",
         "auditType_all": "كل السجلات",
@@ -1631,6 +1638,8 @@
         "setTarget": "تحديد مستهدف"
     },
     "account": {
+        "phoneNote": "الهاتف غير المتصل بالإنترنت تنتهي جلسته عند اتصاله التالي، وحتى ذلك الحين يمكنه عرض ما حفظه.",
+        "unusedSince": "تاريخ الدخول",
         "title": "الحساب",
         "identity": "الهوية",
         "name": "الاسم",

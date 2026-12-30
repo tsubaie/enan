@@ -1,7 +1,7 @@
+use app::actions::mobile::SCOPE;
 use app::actions::settings;
 use app::http::handlers::{assistant_panel, assistant_threads, sessions, workspace};
 use app::models::User;
-use app::routes::api::MOBILE;
 use laravel::auth::PersonalAccessToken;
 use laravel::testing::prelude::*;
 
@@ -29,7 +29,7 @@ async fn mobile_b01_an_address_says_it_is_an_enan_and_nothing_about_its_members(
             "app": "enan",
             "name": "Office of the CEO",
             "version": "1.2.3",
-            "api_version": 1,
+            "api_version": 2,
             "setup_complete": true,
         }));
 
@@ -50,7 +50,7 @@ async fn mobile_b03_the_api_needs_a_signed_in_member_and_the_mobile_scope(app: A
         .assert_forbidden();
     app.get(&threads)
         .acting_as(&user)
-        .with_scopes([MOBILE])
+        .with_scopes([SCOPE])
         .await
         .assert_ok();
 
@@ -90,7 +90,7 @@ async fn mobile_b05_a_deactivated_member_is_refused(app: Application) -> laravel
 
     app.get(route!(assistant_threads::index)?)
         .acting_as(&user)
-        .with_scopes([MOBILE])
+        .with_scopes([SCOPE])
         .await
         .assert_unauthorized();
 
@@ -108,7 +108,7 @@ async fn mobile_b06_today_is_the_workspaces_own_for_a_token(app: Application) ->
     // 22:30 UTC is already tomorrow in Riyadh.
     app.travel_to("2026-12-05T22:30:00Z".parse::<laravel::time::Timestamp>()?);
     let phone = PersonalAccessToken::create(&admin, "Noura's iPhone")
-        .scopes([MOBILE])
+        .scopes([SCOPE])
         .await?;
 
     app.get(route!(assistant_panel::show)?)

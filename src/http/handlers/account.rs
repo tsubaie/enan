@@ -38,6 +38,7 @@ pub async fn show(user: Authenticated<User>, request: Request) -> laravel::Resul
             person => actions::account::person(&user).await?,
             preferences => actions::account::preferences(&user).await?,
             sessions => actions::account::sessions(&user, &current).await?,
+            phones => actions::mobile::phones(&user, None).await?,
             messages => Locale::of(&request).messages(&["common", "account", "admin", "auth", "mcp", "errors"]),
         },
     ))

@@ -1,4 +1,5 @@
 use laravel::auth::Auth;
+use laravel::db;
 use laravel::hash::{self, Password};
 use laravel::inertia;
 use laravel::prelude::*;
@@ -60,7 +61,16 @@ pub(super) async fn check_current(user: &User, current: &Password) -> laravel::R
     Ok(())
 }
 
-/// ACCT-B02: the session that changed the password is kept; every other one is signed out.
+/// First in the transaction that saves a password: the one checked above must still be the member's.
+pub(super) async fn hold_current(user: &User) -> laravel::Result<()> {
+    if !actions::users::lock_unchanged(user).await? {
+        invalid!(current => "current_wrong");
+    }
+
+    Ok(())
+}
+
+/// ACCT-B02: the session that changed the password is kept; every other one is signed out, and every phone (MOBILE-B11).
 pub async fn update(
     auth: Auth<User>,
     user: Authenticated<User>,
@@ -71,10 +81,14 @@ pub async fn update(
     // Capture the current ID before rotation so the outgoing current row is not counted as another browser.
     let current = input.request().session()?.id();
 
-    auth.update_password(&input.password).await?;
-    actions::account::password_changed(&user).await?;
+    let ended = db::transaction(async |_| {
+        hold_current(&user).await?;
+        auth.update_password(&input.password).await?;
+        actions::account::password_changed(&user).await?;
 
-    let ended = actions::account::end_other_sessions(&user, &current).await?;
+        Ok(actions::account::end_other_sessions(&user, &current).await? + actions::mobile::end_all(&user).await?)
+    })
+    .await?;
 
     inertia::flash("sessions_ended", ended)?;
 

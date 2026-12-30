@@ -41,7 +41,9 @@ export function Form({
     function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
 
-        const fields = Object.fromEntries(new FormData(event.currentTarget));
+        // The button that was pressed goes along when it has a name, as the real form sends it.
+        const { submitter } = event.nativeEvent as SubmitEvent;
+        const fields = Object.fromEntries(new FormData(event.currentTarget, submitter));
         const data = transform ? transform(fields) : fields;
 
         if (onBefore?.({ data }) === false) {

@@ -127,6 +127,12 @@ pub mod workspace;
 pub mod workspace_setup;
 
 pub mod account_connections;
+pub mod account_phones;
+pub mod app_authorizations;
+pub mod app_tokens;
+pub mod device_browsers;
+pub mod device_phones;
+pub mod devices;
 pub mod mcp;
 pub mod oauth_clients;
 pub mod oauth_consents;

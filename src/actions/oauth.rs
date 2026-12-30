@@ -11,6 +11,7 @@ use sha2::{Digest, Sha256};
 use crate::actions::settings;
 use crate::models::{OAuthClient, OAuthGrant, OAuthToken, OAuthTokenKind, User};
 use crate::support::digest::sha256;
+use crate::support::names::shown_name;
 
 pub const READ: &str = "enan.read";
 pub const WRITE: &str = "enan.write";
@@ -50,7 +51,6 @@ const IDLE_HOURS: i64 = 30 * 24;
 const CLIENT_IDLE_HOURS: i64 = 2 * IDLE_HOURS;
 const MAX_CLIENTS: u64 = 500;
 const MAX_REDIRECTS: usize = 10;
-const MAX_NAME: usize = 120;
 
 /// The error body OAuth clients read (RFC 6749, section 5.2).
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -111,27 +111,13 @@ pub async fn register(
     }
 
     let client = create!(OAuthClient {
-        name: client_name(name),
+        name: shown_name(name.unwrap_or_default(), "MCP client"),
         redirect_uris: Json(redirect_uris),
         last_used_at: laravel::now().timestamp(),
     })
     .await?;
 
     Ok(Ok(client))
-}
-
-fn client_name(name: Option<&str>) -> String {
-    let shown: String = name
-        .unwrap_or_default()
-        .chars()
-        .filter(|character| !character.is_control())
-        .take(MAX_NAME)
-        .collect();
-
-    match shown.trim() {
-        "" => "MCP client".to_owned(),
-        name => name.to_owned(),
-    }
 }
 
 /// `http://localhost:<port>/callback`, which only a program on the member's own machine can answer.
@@ -183,6 +169,11 @@ pub fn is_challenge(challenge: &str) -> bool {
     URL_SAFE_NO_PAD.decode(challenge).is_ok_and(|digest| digest.len() == 32)
 }
 
+/// RFC 7636, section 4.2: the S256 challenge that a verifier answers.
+pub fn challenge_of(verifier: &str) -> String {
+    URL_SAFE_NO_PAD.encode(Sha256::digest(verifier))
+}
+
 /// MCP-B05: the member said yes. The app gets a code it must exchange within a minute, and until
 /// then there is no connection to list.
 pub async fn approve(user: &User, consent: &Consent) -> laravel::Result<String> {
@@ -225,9 +216,8 @@ pub async fn exchange_code(
         let Some(grant) = redeem(client_id, OAuthTokenKind::Code, code).await? else {
             return Ok(Err(INVALID_GRANT));
         };
-        let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier));
 
-        if grant.redirect_uri != redirect_uri || grant.code_challenge != challenge {
+        if grant.redirect_uri != redirect_uri || grant.code_challenge != challenge_of(verifier) {
             return Ok(Err(INVALID_GRANT));
         }
 
