@@ -861,7 +861,7 @@ async fn asst_b03_chat_toggle_and_monthly_budget(app: Application) -> laravel::R
     );
     fake.assert_not_prompted();
 
-    // A direct chat reservation refuses with AssistantChatLimitExceeded.
+    // A direct chat reservation refuses with AssistantLimitExceeded.
     let chat_refusal = budget::reserve(ReservationRequest {
         actor_id: Some(member.id),
         capability: "assistant_chat".to_owned(),
@@ -878,7 +878,7 @@ async fn asst_b03_chat_toggle_and_monthly_budget(app: Application) -> laravel::R
     .await?;
     assert!(matches!(
         chat_refusal,
-        Err(BudgetRefusal::AssistantChatLimitExceeded { .. })
+        Err(BudgetRefusal::AssistantLimitExceeded { .. })
     ));
 
     // Local-only mode blocks external destinations cleanly.
@@ -2986,6 +2986,59 @@ async fn asst_b16_the_floating_button_is_each_members_own_choice(app: Applicatio
     shown(&admin, true).await;
     choose("shown").await.assert_redirect_back_without_errors();
     shown(&member, true).await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn asst_c01_calls_have_a_switch_and_a_limit_of_their_own(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    enable_assistant_chat_with_provider(&app, &admin).await?;
+    assert!(!assistant_actions::call_enabled_for(&admin).await?);
+
+    set_setting(&app, &admin, "ai.assistant_call_enabled", json!(true)).await?;
+    assert!(assistant_actions::call_enabled_for(&admin).await?);
+    for (key, blocked, open) in [
+        ("ai.local_only", true, false),
+        ("ai.assistant_chat_enabled", false, true),
+        ("ai.enabled", false, true),
+    ] {
+        set_setting(&app, &admin, key, json!(blocked)).await?;
+        assert!(!assistant_actions::call_enabled_for(&admin).await?, "{key}");
+        set_setting(&app, &admin, key, json!(open)).await?;
+    }
+
+    set_setting(&app, &admin, "ai.assistant_call_monthly_budget_micros", json!(1_000)).await?;
+    let reserve = async |capability: &str, cost: u64| {
+        budget::reserve(ReservationRequest {
+            actor_id: Some(admin.id),
+            capability: capability.to_owned(),
+            source_type: None,
+            source_id: None,
+            source_revision: None,
+            generation: 1,
+            provider: "openai".to_owned(),
+            model: "gpt-live-1.2".to_owned(),
+            destination_kind: "external".to_owned(),
+            destination_label: "api.openai.com".to_owned(),
+            max_cost_micros: Some(cost),
+        })
+        .await
+    };
+    // What the chat spends does not count against calls, nor the other way round.
+    assert!(reserve("assistant_chat", 5_000).await?.is_ok());
+    assert!(reserve("assistant_call", 600).await?.is_ok());
+    assert!(matches!(
+        reserve("assistant_call", 600).await?,
+        Err(BudgetRefusal::AssistantLimitExceeded {
+            capability,
+            committed_micros: 600,
+            ..
+        }) if capability == "assistant_call"
+    ));
+    let usage = budget::monthly_summary().await?;
+    assert_eq!(usage.assistant_call.reserved_micros, 600);
+    assert_eq!(usage.assistant_chat.reserved_micros, 5_000);
 
     Ok(())
 }

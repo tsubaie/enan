@@ -135,9 +135,25 @@ function Chat({ open, desktop, about, threadId, onThread, onClose, setup }: Prop
     const [dismissed, setDismissed] = useState<string | null>(null);
     const offered = about && about.id !== dismissed ? about : null;
 
-    const showThread = useRef<(id: string) => Promise<void>>(async () => {});
+    const showThread = useRef<(id: string) => Promise<boolean>>(async () => false);
+    const opening = useRef<{ id: string; read: Promise<boolean> } | null>(null);
+    /** Reads a chat once, however often it is asked for meanwhile: a late second answer would undo what was sent since. */
+    const openThread = (id: string) => {
+        if (opening.current?.id === id) return opening.current.read;
+        const read = showThread
+            .current(id)
+            .catch(() => false)
+            .finally(() => {
+                if (opening.current?.read === read) opening.current = null;
+            });
+        opening.current = { id, read };
+        return read;
+    };
     const { activeThread, setActiveThread, resumeReply, leave, view } = useChat({
         about: offered,
+        draftsOf: user?.email,
+        awaited: threadId,
+        load: openThread,
         created: (thread) => onThread(thread.id),
         applied: () => router.reload(),
         undone: () => {
@@ -153,16 +169,17 @@ function Chat({ open, desktop, about, threadId, onThread, onClose, setup }: Prop
             const res = await fetch(`/api/v1/assistant/threads/${id}`, { headers: assistantFetchHeaders() }).catch(
                 () => null,
             );
-            if (wanted.current !== id) return;
-            // Without a connection the chat may still be there; one in the trash is not carried on.
-            if (!res) return;
+            if (wanted.current !== id) return true;
+            // Without a connection, or from a server in trouble, the chat may still be there; one in the trash is not carried on.
+            if (!res || res.status >= 500) return false;
             const thread = res.ok ? ((await res.json()) as { thread: ThreadDetail }).thread : null;
             if (!thread || thread.deleted_at) {
                 onThread(null);
-                return;
+                return true;
             }
             setActiveThread(thread);
             resumeReply(id);
+            return true;
         };
     });
 
@@ -170,7 +187,7 @@ function Chat({ open, desktop, about, threadId, onThread, onClose, setup }: Prop
     useEffect(() => {
         if (threadId === shown) return;
         if (threadId) {
-            void showThread.current(threadId);
+            void openThread(threadId);
             return;
         }
         leave();

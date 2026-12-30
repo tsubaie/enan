@@ -37,6 +37,9 @@ const baseSettings = (overrides: Record<string, unknown> = {}): Setting[] => [
     { key: 'ai.enabled', value: true, default: false },
     { key: 'ai.assistant_chat_enabled', value: true, default: false },
     { key: 'ai.assistant_chat_monthly_budget_micros', value: null, default: null },
+    { key: 'ai.assistant_call_enabled', value: overrides['ai.assistant_call_enabled'] ?? false, default: false },
+    { key: 'ai.assistant_call_monthly_budget_micros', value: null, default: null },
+    { key: 'ai.local_only', value: overrides['ai.local_only'] ?? false, default: false },
     {
         key: 'ai.assistant_avatar',
         value: overrides['ai.assistant_avatar'] ?? 'classic',
@@ -62,6 +65,7 @@ const usage = {
         limit_micros: 20_000_000,
         limit_reached: true,
     },
+    assistant_call: { spent_micros: 0, reserved_micros: 0, run_count: 0, limit_micros: null, limit_reached: false },
 };
 
 test('ASST-B03: admin Assistant page toggles chat, sets its monthly cap, resets default personality, and saves a face', () => {
@@ -154,4 +158,32 @@ test('ASST-B03: beside the monthly limit stands what one reply sets aside, round
 test('ASST-B03: a face saved before the present ones reads as the default', () => {
     renderWithMessages(<Assistant settings={baseSettings({ 'ai.assistant_avatar': 'female' })} ai={{ usage }} />);
     expect(screen.getByRole('radio', { name: 'Default' }).getAttribute('aria-checked')).toBe('true');
+});
+
+test('ASST-C01: calls have a switch and a monthly limit of their own, and say when local AI blocks them', () => {
+    renderWithMessages(<Assistant settings={baseSettings()} ai={{ usage }} />);
+    expect(screen.queryByRole('checkbox', { name: 'Assistant — Voice calls' })).toBeNull();
+    cleanup();
+
+    renderWithMessages(
+        <Assistant
+            calls_ready={true}
+            settings={baseSettings({ 'ai.assistant_call_enabled': true, 'ai.local_only': true })}
+            ai={{ usage }}
+        />,
+    );
+    expect(screen.getByText(/Calls are blocked while AI is kept local/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Assistant — Voice calls' }));
+    expect(writeSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({ data: { key: 'ai.assistant_call_enabled', value: false } }),
+    );
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Set monthly limit' })[1]);
+    const limit = screen.getByLabelText('Voice calls monthly limit (USD)');
+    fireEvent.change(limit, { target: { value: '15' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save changes' })[0]);
+    expect(writeSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({ data: { key: 'ai.assistant_call_monthly_budget_micros', value: 15_000_000 } }),
+    );
 });

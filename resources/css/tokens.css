@@ -2894,6 +2894,41 @@ html .home-day.home-day[aria-current='date'] .home-bar {
         inset-block-end: calc(env(safe-area-inset-bottom, 0px) + 5.5rem);
     }
 }
+/* ASST-C03: two rings about the face, which grow with the voice of the one talking. */
+.call-face {
+    position: relative;
+    background: color-mix(in oklab, var(--color-accent) 12%, transparent);
+}
+.call-face::before,
+.call-face::after {
+    content: '';
+    position: absolute;
+    border-radius: 50%;
+    pointer-events: none;
+    transition: scale 120ms ease-out;
+}
+.call-face::before {
+    inset: calc(var(--ring, 0.75rem) * -1);
+    border: 2px solid color-mix(in oklab, var(--color-accent) 45%, transparent);
+    scale: calc(1 + var(--level, 0) * 0.12);
+}
+.call-face::after {
+    inset: calc(var(--ring, 0.75rem) * -2);
+    border: 1px solid color-mix(in oklab, var(--color-accent) 22%, transparent);
+    background: radial-gradient(
+        closest-side,
+        transparent 70%,
+        color-mix(in oklab, var(--color-accent) 12%, transparent)
+    );
+    scale: calc(1 + var(--level, 0) * 0.28);
+}
+.call-screen:is([data-call-state='connecting'], [data-call-state='reconnecting']) .call-face {
+    opacity: 0.55;
+}
+/* A receipt stands over the call's three buttons. */
+body:has(.call-screen) [data-slot='toast-viewport'] {
+    inset-block-end: calc(env(safe-area-inset-bottom, 0px) + 8rem);
+}
 /* The last row of a page can always be scrolled clear of the button. */
 .app-canvas:has(.assistant-button[data-corner^='bottom'])
     :is([data-entity-list], .admin-page > section, #content:not(:has(.entity-page, .admin-page, .h-full)))::after {
@@ -2902,6 +2937,10 @@ html .home-day.home-day[aria-current='date'] .home-bar {
     height: 4.5rem;
 }
 @media (prefers-reduced-motion: reduce) {
+    .call-face::before,
+    .call-face::after {
+        scale: 1;
+    }
     .assistant-button,
     .assistant-panel {
         transition: none;

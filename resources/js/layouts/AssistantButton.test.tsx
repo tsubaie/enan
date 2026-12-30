@@ -1,9 +1,10 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ComponentPropsWithRef } from 'react';
 import { IntlProvider } from 'use-intl';
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vite-plus/test';
 
 import { ToastHost } from '@/components/Toast';
+import { useChat } from '@/components/assistant/use-chat';
 
 import en from '../../lang/en.json';
 import { AssistantButton } from './AssistantButton';
@@ -71,6 +72,15 @@ const App = () => (
         </ToastHost>
     </IntlProvider>
 );
+/** The full page's text box, by the hook the page uses. */
+function FullPage() {
+    const { view } = useChat({
+        draftsOf: 'ali@example.com',
+        undone: () => {},
+    });
+
+    return <textarea value={view.draft} onChange={(event) => view.onDraftChange(event.target.value)} />;
+}
 const button = () => screen.getByRole('button', { name: 'Open the Assistant' });
 
 test('ASST-B16: it is not shown on the full page, with chat off, or once put away', () => {
@@ -192,4 +202,91 @@ test('ASST-B16: the full page goes back to where the reader was, with the same c
     await waitFor(() =>
         expect(request.mock.calls.some(([url]) => url === '/api/v1/assistant/threads/chat-1')).toBe(true),
     );
+});
+
+test('ASST-B16: words not sent go along to the full page, and come back with the panel', async () => {
+    const full = (
+        <IntlProvider locale="en" messages={en} timeZone="UTC">
+            <ToastHost label="Notices" closeLabel="Close">
+                <FullPage />
+            </ToastHost>
+        </IntlProvider>
+    );
+    const panel = render(<App />);
+    fireEvent.click(button());
+    fireEvent.change(await screen.findByRole('textbox'), { target: { value: 'Half a question' } });
+    panel.unmount();
+
+    const opened = render(full);
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox').value).toBe('Half a question');
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Half a question more' } });
+    opened.unmount();
+
+    render(<App />);
+    fireEvent.click(button());
+    const composer = await screen.findByRole<HTMLTextAreaElement>('textbox');
+    expect(composer.value).toBe('Half a question more');
+    fireEvent.change(composer, { target: { value: '' } });
+});
+
+test('ASST-B16: a saved chat has its own unsent words when the panel comes back from the full page', async () => {
+    const view = render(<App />);
+    fireEvent.click(button());
+    const composer = await screen.findByRole<HTMLTextAreaElement>('textbox');
+    fireEvent.change(composer, { target: { value: 'What is late?' } });
+    fireEvent.keyDown(composer, { key: 'Enter' });
+    await screen.findByRole('button', { name: 'Try again' });
+    fireEvent.change(composer, { target: { value: 'And next week?' } });
+
+    page.url = '/assistant/chat-1';
+    view.rerender(<App />);
+    expect(screen.queryByRole('textbox')).toBeNull();
+    page.url = '/';
+    view.rerender(<App />);
+    fireEvent.click(button());
+
+    const back = await screen.findByRole<HTMLTextAreaElement>('textbox');
+    expect(back.value).toBe('And next week?');
+    fireEvent.change(back, { target: { value: '' } });
+});
+
+test('ASST-B16: a question sent before its chat has loaded starts no new one, and keeps its words', async () => {
+    const saved = '/api/v1/assistant/threads/chat-1';
+    const view = render(<App />);
+    page.url = '/assistant/chat-1';
+    view.rerender(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Minimize' }));
+
+    let arrive: (answer: Response) => void = () => {};
+    let reads = 0;
+    const usual = request.getMockImplementation();
+    request.mockImplementation((url, init) => {
+        if (url !== saved) return usual!(url, init);
+        reads += 1;
+        // The first read never reaches the server, the second finds it in trouble, and the third is held back.
+        if (reads === 1) return Promise.reject(new TypeError('offline'));
+        if (reads === 2) return answer({}, 502);
+        return new Promise<Response>((resolve) => (arrive = resolve));
+    });
+    page.url = '/';
+    view.rerender(<App />);
+    const composer = await screen.findByRole<HTMLTextAreaElement>('textbox');
+    await waitFor(() => expect(reads).toBe(1));
+    await act(async () => {});
+
+    fireEvent.click(screen.getByRole('button', { name: en.assistant.starterBriefing }));
+    expect((await screen.findByRole('alert')).textContent).toContain(en.assistant.networkError);
+    expect(composer.value).toBe(en.assistant.starterBriefing);
+
+    fireEvent.change(composer, { target: { value: 'And next week?' } });
+    fireEvent.keyDown(composer, { key: 'Enter' });
+    fireEvent.keyDown(composer, { key: 'Enter' });
+    await waitFor(() => expect(reads).toBe(3));
+    expect(composer.value).toBe('And next week?');
+
+    await act(async () => arrive(new Response(JSON.stringify({ thread: { ...summary, turns: [] } }))));
+    expect(composer.value).toBe('And next week?');
+    fireEvent.keyDown(composer, { key: 'Enter' });
+    await waitFor(() => expect(request.mock.calls.some(([url]) => url === `${saved}/messages`)).toBe(true));
+    expect(request.mock.calls.some(([url, init]) => url.endsWith('/threads') && init?.method === 'POST')).toBe(false);
 });
