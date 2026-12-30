@@ -9,14 +9,17 @@ import { cn } from '@/lib/cn';
 import type { AiProviderId } from './ai-types';
 
 export const ALL_PROVIDERS: AiProviderId[] = [
-    'anthropic',
     'openai',
     'gemini',
     'openrouter',
+    'anthropic',
     'elevenlabs',
     'ollama',
     'openai_compatible',
 ];
+
+/** Each does every job here: writing, recordings, search and voice calls. */
+export const RECOMMENDED_PROVIDERS: AiProviderId[] = ['openai', 'gemini'];
 
 export const PROVIDER_LABELS: Record<AiProviderId, string> = {
     openrouter: 'OpenRouter',

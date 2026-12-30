@@ -378,7 +378,26 @@ test('AI-B02: connecting asks only for the provider and its key', () => {
     fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'test-key' } });
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
 
-    expect(posted).toHaveBeenCalledWith('/admin/ai/providers/anthropic', { api_key: 'test-key' });
+    expect(posted).toHaveBeenCalledWith('/admin/ai/providers/openai', { api_key: 'test-key' });
+});
+
+test('AI-B02: OpenAI and Gemini are recommended until both are connected, and whenever one is added', () => {
+    const advice = /highly recommend OpenAI and Google Gemini/;
+    show(makeOverview());
+    expect(screen.getByText(advice).textContent).toContain('only for writing and search');
+    cleanup();
+
+    show(
+        makeOverview({
+            connections: [
+                connection('openai', 'api.openai.com'),
+                connection('gemini', 'generativelanguage.googleapis.com'),
+            ],
+        }),
+    );
+    expect(screen.queryByText(advice)).toBeNull();
+    open(/Add provider/);
+    expect(screen.getByText(advice)).toBeTruthy();
 });
 
 test('AI-B03: a backup appears only when asked for, and local-only is flagged beside the model', () => {

@@ -1,5 +1,5 @@
 import { Form, usePage } from '@inertiajs/react';
-import { CircleCheck, Mic, PenLine, Plus, Search } from 'lucide-react';
+import { CircleCheck, Mic, PenLine, Plus, Search, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslations } from 'use-intl';
 
@@ -10,7 +10,14 @@ import { RecordSection } from '@/components/RecordSection';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/Select';
 import { cn } from '@/lib/cn';
 
-import { ALL_PROVIDERS, isSelfHosted, PROVIDER_LABELS, TextAction, useAiErrorLabel } from './ai-parts';
+import {
+    ALL_PROVIDERS,
+    isSelfHosted,
+    PROVIDER_LABELS,
+    RECOMMENDED_PROVIDERS,
+    TextAction,
+    useAiErrorLabel,
+} from './ai-parts';
 import type {
     AiModality,
     AiOverview,
@@ -44,6 +51,7 @@ export function Providers({
 }) {
     const t = useTranslations('admin');
     const more = ai.connections.length < ALL_PROVIDERS.length;
+    const followed = RECOMMENDED_PROVIDERS.every((each) => ai.connections.some(({ provider }) => provider === each));
 
     return (
         <RecordSection title={t('aiProviders')}>
@@ -54,6 +62,12 @@ export function Providers({
                 {more && (
                     <div className="grid gap-3 px-4 py-3">
                         {ai.connections.length === 0 && <p className="text-sm text-text-muted">{t('aiNoProviders')}</p>}
+                        {(adding || !followed) && (
+                            <p className="flex items-start gap-3 rounded-xl bg-accent/10 p-3 text-sm leading-relaxed text-text">
+                                <Sparkles className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden={true} />
+                                {t('aiProviderAdvice')}
+                            </p>
+                        )}
                         {adding ? (
                             <ConnectForm
                                 connected={ai.connections.map((each) => each.provider)}
@@ -193,6 +207,11 @@ function ConnectForm({
                                             {choices.map((each) => (
                                                 <SelectItem key={each} value={each}>
                                                     {PROVIDER_LABELS[each]}
+                                                    {RECOMMENDED_PROVIDERS.includes(each) && (
+                                                        <span className="rounded-full bg-accent/15 px-2 py-0.5 text-xs font-medium text-accent">
+                                                            {t('aiModelRecommended')}
+                                                        </span>
+                                                    )}
                                                 </SelectItem>
                                             ))}
                                         </SelectContent>

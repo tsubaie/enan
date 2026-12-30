@@ -889,6 +889,7 @@
         "aiChooseNamed": "Choose a model for {name}",
         "aiSearchLanguages": "Arabic and English matching",
         "aiSearchData": "Data, cost and index",
+        "aiProviderAdvice": "We highly recommend OpenAI and Google Gemini. Either one covers writing, recordings, search and voice calls, and Gemini is the best for Arabic calls. OpenRouter reaches both with one key, but only for writing and search.",
         "aiEnabled": "Enable AI assistance",
         "aiEnabledHelp": "Turns AI features on for the workspace.",
         "aiLocalOnly": "Local-only processing",
