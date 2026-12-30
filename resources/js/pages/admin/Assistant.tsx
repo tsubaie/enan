@@ -15,7 +15,7 @@ import { cn } from '@/lib/cn';
 import { formatMicros } from '@/lib/format';
 
 import { AboutMe } from './AboutMe';
-import { CallModel } from './CallModel';
+import { CallModel, type CallVoice } from './CallModel';
 import { useSaveSetting, type Save } from './setting-controls';
 import { settingOf, type Setting } from './types';
 
@@ -39,8 +39,11 @@ type Props = {
     my_name?: string;
     /** The most one reply can cost, set aside before it starts. */
     reply_cost_micros?: number | null;
-    /** ASST-C01: whether there is an OpenAI connection to call through. */
+    /** ASST-C01: whether the chosen model's service can be called, and which services can. */
     calls_ready?: boolean;
+    call_providers?: string[];
+    /** Listed by the service itself, after the page. */
+    call_voices?: CallVoice[];
     ai: {
         usage: AssistantUsage;
     };
@@ -60,6 +63,8 @@ export default function Assistant({
     my_name = '',
     reply_cost_micros,
     calls_ready = false,
+    call_providers = [],
+    call_voices,
     ai,
 }: Props) {
     const t = useTranslations('admin');
@@ -137,7 +142,11 @@ export default function Assistant({
                                     t('aiAssistantCallLocalOnly')
                                 ) : !calls_ready ? (
                                     <>
-                                        {t('aiAssistantCallNeedsOpenai')}{' '}
+                                        {t(
+                                            call_providers.length > 0
+                                                ? 'aiAssistantCallNeedsModel'
+                                                : 'aiAssistantCallNeedsVoice',
+                                        )}{' '}
                                         <Link href="/admin/ai" className="font-medium text-accent underline">
                                             {t('aiAssistantCallConnect')}
                                         </Link>
@@ -156,8 +165,16 @@ export default function Assistant({
                             disabled={pending}
                             saveLabel={c('save')}
                         >
-                            {calls_ready && !localOnly && (
-                                <CallModel settings={settings} save={save} disabled={pending} />
+                            {call_providers.length > 0 && !localOnly && (
+                                <CallModel
+                                    // Another model has other voices.
+                                    key={String(settingOf(settings, 'ai.assistant_call_model').value)}
+                                    settings={settings}
+                                    connected={call_providers}
+                                    voices={call_voices}
+                                    save={save}
+                                    disabled={pending}
+                                />
                             )}
                         </CapabilityCard>
                     </div>

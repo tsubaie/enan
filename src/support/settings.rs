@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 
 use crate::config::mcp::Mcp;
 use crate::config::workspace::Workspace;
-use crate::models::NotificationKind;
+use crate::models::{AiProviderKind, NotificationKind};
 use crate::support::tasks::TaskView;
 
 /// Hidden request-context keys carrying workspace settings and member preferences (ADMIN-B07, ADMIN-B42, ACCT-B04).
@@ -103,11 +103,59 @@ const MAX_GLOW: u64 = 150;
 pub const SIGN_IN_METHODS: &[&str] = &["password", "code", "google", "passkey"];
 /// ASST-B03: the faces the mobile app has too, by the same names.
 pub const ASSISTANT_AVATARS: &[&str] = &["classic", "visor", "arch", "bubble"];
-/// ASST-C01: what a call can be held with. Each model has its prices in `ai::realtime`.
-pub const CALL_MODELS: &[&str] = &["gpt-realtime-2.1", "gpt-realtime-2.1-mini"];
+/// ASST-C01: what a call can be held with, and through whom. Each model has its prices in `ai::realtime`.
+pub const CALL_MODELS: &[(&str, AiProviderKind)] = &[
+    ("gpt-realtime-2.1", AiProviderKind::Openai),
+    ("gpt-realtime-2.1-mini", AiProviderKind::Openai),
+    ("eleven_realtime_v1_max", AiProviderKind::Elevenlabs),
+    ("eleven_realtime_v1_mini", AiProviderKind::Elevenlabs),
+    ("gemini-live-1", AiProviderKind::Gemini),
+];
 /// The first two are the ones OpenAI recommends.
-pub const CALL_VOICES: &[&str] = &[
-    "marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse",
+pub const OPENAI_VOICES: &[(&str, &str)] = &[
+    ("marin", ""),
+    ("cedar", ""),
+    ("alloy", ""),
+    ("ash", ""),
+    ("ballad", ""),
+    ("coral", ""),
+    ("echo", ""),
+    ("sage", ""),
+    ("shimmer", ""),
+    ("verse", ""),
+];
+/// With Google's own word for each.
+pub const GEMINI_VOICES: &[(&str, &str)] = &[
+    ("Kore", "Firm"),
+    ("Charon", "Informative"),
+    ("Zephyr", "Bright"),
+    ("Puck", "Upbeat"),
+    ("Fenrir", "Excitable"),
+    ("Leda", "Youthful"),
+    ("Orus", "Firm"),
+    ("Aoede", "Breezy"),
+    ("Callirrhoe", "Easy-going"),
+    ("Autonoe", "Bright"),
+    ("Enceladus", "Breathy"),
+    ("Iapetus", "Clear"),
+    ("Umbriel", "Easy-going"),
+    ("Algieba", "Smooth"),
+    ("Despina", "Smooth"),
+    ("Erinome", "Clear"),
+    ("Algenib", "Gravelly"),
+    ("Rasalgethi", "Informative"),
+    ("Laomedeia", "Upbeat"),
+    ("Achernar", "Soft"),
+    ("Alnilam", "Firm"),
+    ("Schedar", "Even"),
+    ("Gacrux", "Mature"),
+    ("Pulcherrima", "Forward"),
+    ("Achird", "Friendly"),
+    ("Zubenelgenubi", "Casual"),
+    ("Vindemiatrix", "Gentle"),
+    ("Sadachbia", "Lively"),
+    ("Sadaltager", "Knowledgeable"),
+    ("Sulafat", "Warm"),
 ];
 /// NOTIF-B30: with nothing saved, these kinds are also emailed; every kind shows in the app.
 const EMAILED_BY_DEFAULT: [NotificationKind; 3] = [
@@ -152,8 +200,8 @@ pub fn default_of(key: &str) -> Option<Value> {
         | "ai.assistant_call_monthly_budget_micros"
         | "ai.assistant_name"
         | "ai.assistant_personality" => Value::Null,
-        "ai.assistant_call_model" => json!(CALL_MODELS[0]),
-        "ai.assistant_call_voice" => json!(CALL_VOICES[0]),
+        "ai.assistant_call_model" => json!(CALL_MODELS[0].0),
+        "ai.assistant_call_voice" => json!(OPENAI_VOICES[0].0),
         "ai.semantic_backfill_budget_micros" => json!(5_000_000_u64),
         // AI-B14: who may use AI while it is on; the list counts only when it is `selected`.
         "ai.access" => json!("everyone"),
@@ -187,6 +235,11 @@ pub fn default_of(key: &str) -> Option<Value> {
     })
 }
 
+/// ASST-C11: a name or an id, as the voice services write them.
+pub fn is_voice(text: &str) -> bool {
+    (1..=64).contains(&text.len()) && text.chars().all(|letter| letter.is_ascii_alphanumeric())
+}
+
 /// The value as it is stored, or `None` when the key does not accept it.
 pub fn accept(key: &str, value: &Value) -> Option<Value> {
     let valid = match key {
@@ -218,8 +271,11 @@ pub fn accept(key: &str, value: &Value) -> Option<Value> {
         | "ai.assistant_chat_monthly_budget_micros"
         | "ai.assistant_call_monthly_budget_micros" => value.is_null() || whole_within(value, 10_000_000_000),
         "ai.assistant_avatar" => one_of(value, ASSISTANT_AVATARS),
-        "ai.assistant_call_model" => one_of(value, CALL_MODELS),
-        "ai.assistant_call_voice" => one_of(value, CALL_VOICES),
+        "ai.assistant_call_model" => value
+            .as_str()
+            .is_some_and(|model| CALL_MODELS.iter().any(|(id, _)| *id == model)),
+        // ElevenLabs has a list for each account, so only the shape of a voice is known here.
+        "ai.assistant_call_voice" => value.as_str().is_some_and(is_voice),
         "ai.assistant_name" => value.is_null() || value.as_str().is_some_and(|text| text.trim().chars().count() <= 80),
         "ai.assistant_personality" => {
             value.is_null() || value.as_str().is_some_and(|text| text.trim().chars().count() <= 2_000)

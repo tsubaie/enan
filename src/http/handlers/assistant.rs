@@ -34,7 +34,9 @@ pub(super) fn refused(locale: Locale, error: AssistantError) -> Response {
         AssistantError::BudgetReached => (StatusCode::TOO_MANY_REQUESTS, "budgetReached"),
         AssistantError::NotConfigured => (StatusCode::SERVICE_UNAVAILABLE, "notConfigured"),
         AssistantError::DestinationBlocked(_) => (StatusCode::SERVICE_UNAVAILABLE, "destinationBlocked"),
-        AssistantError::CallUnreachable => (StatusCode::BAD_GATEWAY, "callProblem_unreachable"),
+        AssistantError::CallUnreachable | AssistantError::CallKeyRefused => {
+            (StatusCode::BAD_GATEWAY, "callProblem_unreachable")
+        }
     };
 
     (

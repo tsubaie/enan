@@ -171,6 +171,8 @@ pub enum AssistantError {
     DestinationBlocked(&'static str),
     /// ASST-C04: the voice service did not take the call.
     CallUnreachable,
+    /// ASST-C11: its key is wrong, or may not hold calls.
+    CallKeyRefused,
 }
 
 impl AssistantError {
@@ -181,6 +183,7 @@ impl AssistantError {
             Self::NotConfigured => "not_configured",
             Self::DestinationBlocked(reason) => reason,
             Self::CallUnreachable => "call_unreachable",
+            Self::CallKeyRefused => "call_key_refused",
         }
     }
 }

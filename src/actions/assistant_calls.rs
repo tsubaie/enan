@@ -13,13 +13,14 @@ use crate::actions::assistant::{self, AssistantError, CallSummary, TurnView};
 use crate::actions::assistant_proposals::{self, AssistantProposalView, ProposalActionError};
 use crate::ai::agents::{CallSummaryAgent, ExecutiveAssistantAgent};
 use crate::ai::budget::{self, ReservationRequest, Settlement};
+use crate::ai::realtime::{self, DialError, Join, LONGEST_SECONDS, Session, Voice};
 use crate::ai::tools::assistant::{SharedCollector, ToolRunCollector};
 use crate::ai::tools::relay;
-use crate::ai::{capabilities, providers, realtime};
+use crate::ai::{capabilities, providers};
 use crate::models::{
-    AiModality, AiRun, AiSettingsPolicy, AssistantCall, AssistantCitationRef, AssistantProposal, AssistantProposalKind,
-    AssistantProposalStatus, AssistantThread, AssistantThreadPolicy, AssistantTurn, AssistantTurnRole,
-    AssistantTurnStatus, CallLine, CallSpeaker, CallUsage, User,
+    AiModality, AiProviderKind, AiRun, AiSettingsPolicy, AssistantCall, AssistantCitationRef, AssistantProposal,
+    AssistantProposalKind, AssistantProposalStatus, AssistantThread, AssistantThreadPolicy, AssistantTurn,
+    AssistantTurnRole, AssistantTurnStatus, CallLine, CallSpeaker, CallUsage, User,
 };
 use crate::support::locale::Locale;
 use crate::support::search::normalize;
@@ -29,8 +30,6 @@ const CAPABILITY: &str = "assistant_call";
 /// ASST-C09: a call sets its spending aside a dollar at a time, and the next one before this one is gone.
 const PART_MICROS: u64 = 1_000_000;
 const NEARLY_SPENT_MICROS: u64 = 700_000;
-/// OpenAI cuts a call off after an hour.
-const LONGEST_SECONDS: u64 = 55 * 60;
 /// The browser reports every 15 seconds.
 const GONE_AFTER_SECONDS: i64 = 90;
 /// A sentence of about six seconds, rounded up: nobody reports what a preview used.
@@ -47,14 +46,50 @@ const MAX_SUMMARY_CHARS: usize = 24_000;
 const MAX_SUMMARY_TOKENS: u32 = 1_500;
 const MAX_MENTIONED: usize = 12;
 
-/// ASST-C01: whether the workspace has a voice service to call.
-pub async fn ready() -> laravel::Result<bool> {
+/// ASST-C01: the voice services the workspace has a key for.
+pub async fn providers() -> laravel::Result<Vec<AiProviderKind>> {
+    let mut found = Vec::new();
+    for provider in [
+        AiProviderKind::Openai,
+        AiProviderKind::Elevenlabs,
+        AiProviderKind::Gemini,
+    ] {
+        if connected(provider).await? {
+            found.push(provider);
+        }
+    }
+
+    Ok(found)
+}
+
+async fn connected(provider: AiProviderKind) -> laravel::Result<bool> {
     Ok(!matches!(
-        realtime::service().await?,
+        realtime::service(provider).await?,
         Err(providers::PolicyRefusal::NotConfigured
             | providers::PolicyRefusal::CredentialsUnreadable
             | providers::PolicyRefusal::MissingApiKey)
     ))
+}
+
+async fn chosen_model() -> laravel::Result<String> {
+    realtime::chosen("ai.assistant_call_model").await
+}
+
+/// ASST-C01: whether the service of the chosen model can be called.
+pub async fn ready() -> laravel::Result<bool> {
+    connected(realtime::provider_of(&chosen_model().await?)).await
+}
+
+/// ASST-C11: the voices of the chosen model. None when its service does not list them.
+pub async fn voices(locale: Locale) -> laravel::Result<Vec<Voice>> {
+    let Ok(service) = realtime::service(realtime::provider_of(&chosen_model().await?)).await? else {
+        return Ok(Vec::new());
+    };
+
+    service.voices(locale).await.or_else(|error| {
+        tracing::warn!(%error, "The voices could not be listed");
+        Ok(Vec::new())
+    })
 }
 
 pub async fn available_for(user: &User) -> laravel::Result<bool> {
@@ -65,8 +100,9 @@ pub async fn available_for(user: &User) -> laravel::Result<bool> {
 #[derive(Debug, Serialize)]
 pub struct Connection {
     pub call_id: Uuid,
-    pub answer: String,
-    /// What was said before, for the browser to pass on as soon as it is connected.
+    #[serde(flatten)]
+    pub join: Join,
+    /// What the browser passes on as soon as it is connected.
     pub events: Vec<Value>,
 }
 
@@ -92,7 +128,8 @@ pub async fn start(
     if !assistant::call_enabled_for(user).await? {
         return Ok(Err(AssistantError::Disabled));
     }
-    let service = match realtime::service().await? {
+    let model = chosen_model().await?;
+    let service = match realtime::service(realtime::provider_of(&model)).await? {
         Ok(service) => service,
         Err(refusal) => return Ok(Err(refusal.into())),
     };
@@ -108,7 +145,6 @@ pub async fn start(
         }
     }
 
-    let model = realtime::chosen("ai.assistant_call_model").await?;
     let Some(ai_run_id) = set_aside(user, Some(thread.id), &model, PART_MICROS, &service).await? else {
         return Ok(Err(AssistantError::BudgetReached));
     };
@@ -162,11 +198,11 @@ pub async fn reconnect(
     if let Err(refusal) = keep_alive(user, &call, report).await? {
         return Ok(Err(refusal));
     }
-    let service = match realtime::service().await? {
+    let call = AssistantCall::find_or_fail(call.id).await?;
+    let service = match service_of(&call).await? {
         Ok(service) => service,
         Err(refusal) => return Ok(Err(refusal.into())),
     };
-    let call = AssistantCall::find_or_fail(call.id).await?;
     let thread = AssistantThread::find_or_fail(call.thread_id).await?;
     if let Some(lost) = &call.provider_call_id {
         service.hang_up(lost).await;
@@ -183,17 +219,6 @@ async fn connect(
     offer: &str,
     locale: Locale,
 ) -> laravel::Result<Result<Connection, AssistantError>> {
-    let agent = voice(user, thread, locale, SharedCollector::default()).await?;
-    let session = realtime::session(
-        &model_of(&call).await?,
-        &realtime::chosen("ai.assistant_call_voice").await?,
-        &agent.instructions(),
-        tools_of(&agent),
-    );
-    let Some(dialled) = service.dial(&session, offer).await else {
-        return Ok(Err(AssistantError::CallUnreachable));
-    };
-
     let mut said = assistant::said_before(thread, call.turn_id).await?;
     said.extend(call.lines.0.iter().map(|line| {
         let role = match line.who {
@@ -202,23 +227,48 @@ async fn connect(
         };
         (role, line.text.clone())
     }));
+    let agent = voice(user, thread, locale, SharedCollector::default()).await?;
+    let session = Session {
+        model: &model_of(&call).await?,
+        voice: &service.voice(locale).await?,
+        instructions: &agent.instructions(),
+        tools: tools_of(&agent),
+        locale,
+        said: reminders(said),
+        say: None,
+    };
+    let dialled = match service.dial(session, offer).await {
+        Ok(dialled) => dialled,
+        Err(error) => return Ok(Err(error.into())),
+    };
 
     let call_id = call.id;
     let provider_call_id = dialled.call_id.clone();
     let saved = update!(call {
-        provider_call_id: Some(provider_call_id),
+        provider_call_id: provider_call_id,
     })
     .await;
     if let Err(error) = saved {
-        service.hang_up(&dialled.call_id).await;
+        if let Some(id) = &dialled.call_id {
+            service.hang_up(id).await;
+        }
         return Err(error);
     }
 
     Ok(Ok(Connection {
         call_id,
-        answer: dialled.answer,
-        events: reminders(said),
+        join: dialled.join,
+        events: dialled.events,
     }))
+}
+
+impl From<DialError> for AssistantError {
+    fn from(error: DialError) -> Self {
+        match error {
+            DialError::KeyRefused => Self::CallKeyRefused,
+            DialError::Unreachable => Self::CallUnreachable,
+        }
+    }
 }
 
 /// The Assistant of the chat, told that it is heard and not read.
@@ -235,7 +285,7 @@ async fn voice(
         locale,
         collector,
         "openai".into(),
-        CALL_MODELS[0].to_owned(),
+        CALL_MODELS[0].0.to_owned(),
     )
     .await?;
 
@@ -254,7 +304,6 @@ fn tools_of(agent: &ExecutiveAssistantAgent) -> Vec<Value> {
                 parameters,
                 ..
             } => Some(json!({
-                "type": "function",
                 "name": name,
                 "description": description,
                 "parameters": parameters,
@@ -262,7 +311,6 @@ fn tools_of(agent: &ExecutiveAssistantAgent) -> Vec<Value> {
             ToolDefinition::Provider(_) => None,
         })
         .chain([json!({
-            "type": "function",
             "name": APPLY_TOOL,
             "description": "Apply the one proposed change on the user's screen. Only right after they clearly said yes to it.",
             "parameters": { "type": "object", "properties": {}, "additionalProperties": false },
@@ -270,10 +318,10 @@ fn tools_of(agent: &ExecutiveAssistantAgent) -> Vec<Value> {
         .collect()
 }
 
-/// The newest things said in the chat, oldest first, as messages for the voice service.
-fn reminders(said: Vec<(AssistantTurnRole, String)>) -> Vec<Value> {
+/// The newest things said in the chat, oldest first.
+fn reminders(said: Vec<(AssistantTurnRole, String)>) -> Vec<(CallSpeaker, String)> {
     let mut room = REMINDED_CHARS;
-    let mut kept: Vec<Value> = said
+    let mut kept: Vec<(CallSpeaker, String)> = said
         .into_iter()
         .rev()
         .map(|(role, text)| (role, without_markers(&text)))
@@ -285,14 +333,11 @@ fn reminders(said: Vec<(AssistantTurnRole, String)>) -> Vec<Value> {
             if text.is_empty() {
                 return None;
             }
-            let (role, kind) = match role {
-                AssistantTurnRole::Assistant => ("assistant", "output_text"),
-                AssistantTurnRole::User | AssistantTurnRole::CallSummary => ("user", "input_text"),
+            let who = match role {
+                AssistantTurnRole::Assistant => CallSpeaker::Assistant,
+                AssistantTurnRole::User | AssistantTurnRole::CallSummary => CallSpeaker::User,
             };
-            Some(json!({
-                "type": "conversation.item.create",
-                "item": { "type": "message", "role": role, "content": [{ "type": kind, "text": text }] },
-            }))
+            Some((who, text))
         })
         .collect();
     kept.reverse();
@@ -316,6 +361,10 @@ async fn model_of(call: &AssistantCall) -> laravel::Result<String> {
     Ok(AiRun::find_or_fail(call.ai_run_id).await?.model)
 }
 
+async fn service_of(call: &AssistantCall) -> laravel::Result<Result<realtime::Service, providers::PolicyRefusal>> {
+    realtime::service(realtime::provider_of(&model_of(call).await?)).await
+}
+
 async fn set_aside(
     user: &User,
     thread_id: Option<Uuid>,
@@ -330,7 +379,7 @@ async fn set_aside(
         source_id: thread_id,
         source_revision: None,
         generation: 1,
-        provider: "openai".to_owned(),
+        provider: service.provider.as_str().to_owned(),
         model: model.to_owned(),
         destination_kind: service.endpoint.destination_kind().to_owned(),
         destination_label: service.endpoint.destination_label.clone(),
@@ -362,7 +411,7 @@ pub async fn keep_alive(
         }
         Ok::<_, laravel::Error>(())
     };
-    if !available_for(user).await? {
+    if !assistant::call_enabled_for(user).await? || service_of(&call).await?.is_err() {
         end(&call).await?;
         return Ok(Err(AssistantError::Disabled));
     }
@@ -373,7 +422,7 @@ pub async fn keep_alive(
 
     let unsettled = micros(call.cost_micros - call.settled_micros);
     if unsettled >= NEARLY_SPENT_MICROS && settle_part(&call).await? {
-        let service = match realtime::service().await? {
+        let service = match service_of(&call).await? {
             Ok(service) => service,
             Err(refusal) => return Ok(Err(refusal.into())),
         };
@@ -525,7 +574,7 @@ async fn close(call: &AssistantCall, report: Option<Report>) -> laravel::Result<
 
     settle_part(&call).await?;
     if let Some(id) = &call.provider_call_id
-        && let Ok(service) = realtime::service().await?
+        && let Ok(service) = service_of(&call).await?
     {
         service.hang_up(id).await;
     }
@@ -758,7 +807,8 @@ async fn takeaways_of(user: &User, call: &AssistantCall, transcript: &str) -> la
 /// What the browser needs to hear a voice.
 #[derive(Debug, Serialize)]
 pub struct VoicePreview {
-    pub answer: String,
+    #[serde(flatten)]
+    pub join: Join,
     pub events: Vec<Value>,
 }
 
@@ -770,24 +820,34 @@ pub async fn preview(
     locale: Locale,
 ) -> laravel::Result<Result<VoicePreview, AssistantError>> {
     user.authorize(AiSettingsPolicy::update, ()).await?;
-    let service = match realtime::service().await? {
+    let model = chosen_model().await?;
+    let service = match realtime::service(realtime::provider_of(&model)).await? {
         Ok(service) => service,
         Err(refusal) => return Ok(Err(refusal.into())),
     };
-    let model = realtime::chosen("ai.assistant_call_model").await?;
     let Some(run_id) = set_aside(user, None, &model, PREVIEW_MICROS, &service).await? else {
         return Ok(Err(AssistantError::BudgetReached));
     };
 
-    let session = realtime::session(
-        &model,
+    let sentence = match locale {
+        Locale::Ar => "مرحبًا، أنا مساعدك. كيف أقدر أساعدك اليوم؟",
+        Locale::En => "Hello, I'm your assistant. How can I help you today?",
+    };
+    let session = Session {
+        model: &model,
         voice,
-        "You read one sentence aloud, warmly and at a natural pace.",
-        Vec::new(),
-    );
-    let Some(dialled) = service.dial(&session, offer).await else {
-        budget::settle(run_id, Settlement::Cancelled { attempts: 1 }).await?;
-        return Ok(Err(AssistantError::CallUnreachable));
+        instructions: "You read one sentence aloud, warmly and at a natural pace.",
+        tools: Vec::new(),
+        locale,
+        said: Vec::new(),
+        say: Some(sentence),
+    };
+    let dialled = match service.dial(session, offer).await {
+        Ok(dialled) => dialled,
+        Err(error) => {
+            budget::settle(run_id, Settlement::Cancelled { attempts: 1 }).await?;
+            return Ok(Err(error.into()));
+        }
     };
     budget::settle(
         run_id,
@@ -800,17 +860,10 @@ pub async fn preview(
         },
     )
     .await?;
-    let sentence = match locale {
-        Locale::Ar => "مرحبًا، أنا مساعدك. كيف أقدر أساعدك اليوم؟",
-        Locale::En => "Hello, I'm your assistant. How can I help you today?",
-    };
 
     Ok(Ok(VoicePreview {
-        answer: dialled.answer,
-        events: vec![json!({
-            "type": "response.create",
-            "response": { "instructions": format!("Say exactly this and nothing else: {sentence}") },
-        })],
+        join: dialled.join,
+        events: dialled.events,
     }))
 }
 
@@ -1114,8 +1167,7 @@ mod tests {
         ];
         let events = reminders(said);
         assert_eq!(events.len(), 3);
-        assert_eq!(events[2]["item"]["content"][0]["type"], "output_text");
-        assert_eq!(events[2]["item"]["content"][0]["text"], "newest");
-        assert_eq!(events[1]["item"]["role"], "user");
+        assert_eq!(events[2], (CallSpeaker::Assistant, "newest".to_owned()));
+        assert_eq!(events[1].0, CallSpeaker::User);
     }
 }

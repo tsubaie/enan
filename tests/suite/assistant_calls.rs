@@ -1,8 +1,9 @@
 use app::actions::assistant_calls;
 use app::ai::agents::{CallSummaryAgent, CallTakeaways};
-use app::ai::budget;
+use app::ai::{budget, realtime};
 use app::jobs::EndAbandonedCalls;
 use app::models::{AiRun, AssistantCall, AssistantTurn, AuditEntry, Kpi, Task, TaskStatus, User};
+use app::support::locale::Locale;
 use laravel::ai::Agent;
 use laravel::http::client::{self, HttpFake, Request};
 use laravel::model::create;
@@ -102,7 +103,10 @@ async fn asst_c07_the_server_opens_the_call_in_the_chat(app: Application) -> lar
     let chat = new_chat(&app, &member).await;
     dial(&app, &admin, &chat).await.assert_not_found();
     let started = dial(&app, &member, &chat).await.assert_created().json();
-    assert_eq!(started["answer"], "v=0 answer");
+    assert_eq!(
+        (&started["provider"], &started["answer"]),
+        (&json!("openai"), &json!("v=0 answer"))
+    );
     assert!(!started.to_string().contains("sk-test"));
 
     voice.assert_sent(|request| {
@@ -562,7 +566,7 @@ async fn asst_c01_a_call_keeps_the_model_it_began_with(app: Application) -> lara
     let spent = budget::monthly_summary().await?.assistant_call.spent_micros;
     assert!((200_000..205_000).contains(&spent), "{spent}");
 
-    for (key, value) in [("model", "gpt-4o"), ("voice", "nobody")] {
+    for (key, value) in [("model", "gpt-4o"), ("voice", "not a voice")] {
         let refused = app
             .patch("/admin/settings")
             .acting_as(&admin)
@@ -588,7 +592,7 @@ async fn asst_c11_an_administrator_hears_a_voice_before_choosing_it(app: Applica
     };
 
     hear(&member, "coral").await.assert_forbidden();
-    hear(&admin, "nobody").await.assert_not_found();
+    hear(&admin, "not a voice").await.assert_not_found();
     voice.assert_nothing_sent();
 
     let heard = hear(&admin, "coral").await.assert_ok().json();
@@ -604,6 +608,193 @@ async fn asst_c11_an_administrator_hears_a_voice_before_choosing_it(app: Applica
 
     set_setting(&app, &admin, "ai.assistant_call_monthly_budget_micros", json!(10_000)).await?;
     hear(&admin, "coral").await.assert_status(429);
+
+    Ok(())
+}
+
+/// Connects `provider` and chooses one of its models for calls.
+async fn call_through(app: &Application, admin: &User, provider: &str, model: &str) -> laravel::Result<()> {
+    app.put(format!("/admin/ai/providers/{provider}"))
+        .from("/")
+        .acting_as(admin)
+        .form([("api_key", "its-own-key")])
+        .await
+        .assert_redirect_back_without_errors();
+    set_setting(app, admin, "ai.assistant_call_model", json!(model)).await
+}
+
+fn body(request: &Request) -> Value {
+    serde_json::from_slice(request.body()).unwrap_or(Value::Null)
+}
+
+#[laravel::test]
+async fn asst_c07_gemini_holds_a_call(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    enable_calls(&app, &admin).await?;
+    let voice = client::fake()
+        .with(
+            "generativelanguage.googleapis.com/v1beta/models*",
+            json!({ "models": [] }),
+        )
+        .with(
+            "generativelanguage.googleapis.com/v1beta/interactions",
+            json!({ "id": "v1_1" }),
+        )
+        .with(
+            "generativelanguage.googleapis.com/v1beta/interactions/v1_1:webrtc",
+            json!({ "answer_sdp": "v=0 gemini" }),
+        );
+    call_through(&app, &admin, "gemini", "gemini-live-1").await?;
+
+    let chat = new_chat(&app, &admin).await;
+    let started = dial(&app, &admin, &chat).await.assert_created().json();
+    assert_eq!(
+        (&started["provider"], &started["answer"]),
+        (&json!("gemini"), &json!("v=0 gemini"))
+    );
+    assert!(!started.to_string().contains("its-own-key"));
+    voice.assert_sent(|request| {
+        let sent = body(request);
+        request.url().ends_with("/interactions")
+            && request.has_header("x-goog-api-key", "its-own-key")
+            && sent["store"] == false
+            // The voice chosen for OpenAI is not one of its own.
+            && sent["generation_config"]["speech_config"][0]["voice"] == "Kore"
+            && sent["tools"][0]["type"] == "function"
+            // Nothing was said yet, and it refuses an empty past.
+            && sent.get("input").is_none()
+    });
+    voice.assert_sent(|request| {
+        request.url().ends_with(":webrtc") && body(request)["offer_sdp"].as_str() == Some(OFFER)
+    });
+
+    // Joining again reminds it of what was said, silently.
+    let call = started["call_id"].as_str().expect("an id");
+    app.post(format!("/api/v1/assistant/calls/{call}/connection"))
+        .acting_as(&admin)
+        .json(json!({ "offer": OFFER, "report": { "lines": [line("user", "What is late?")], "usage": {} } }))
+        .await
+        .assert_ok();
+    voice.assert_sent(|request| {
+        let sent = body(request);
+        sent["input_mode"] == "silent"
+            && sent["input"][0]
+                == json!({ "type": "user_input", "content": [{ "type": "text", "text": "What is late?" }] })
+    });
+
+    // Charged at its own prices, 12 dollars a million, whatever is chosen meanwhile.
+    set_setting(&app, &admin, "ai.assistant_call_model", json!("gpt-realtime-2.1")).await?;
+    let report = json!({ "lines": [line("user", "What is late?")], "usage": { "audio_out": 10_000 } });
+    hang_up(&app, &admin, call, report).await.assert_ok();
+    assert_eq!(budget::monthly_summary().await?.assistant_call.spent_micros, 120_000);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn asst_c07_elevenlabs_holds_a_call(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    enable_calls(&app, &admin).await?;
+    let voice = client::fake().with("api.elevenlabs.io/v1/models", json!([])).with(
+        "api.elevenlabs.io/v1/convai/realtime/client_secrets",
+        json!({ "value": "a-pass", "expires_at": 1 }),
+    );
+    call_through(&app, &admin, "elevenlabs", "eleven_realtime_v1_max").await?;
+    set_setting(&app, &admin, "ai.assistant_call_voice", json!("Fahad123")).await?;
+
+    let chat = new_chat(&app, &admin).await;
+    let started = app
+        .post(format!("/api/v1/assistant/threads/{chat}/calls"))
+        .acting_as(&admin)
+        .cookie("locale", "ar")
+        .json(json!({ "offer": OFFER }))
+        .await
+        .assert_created()
+        .json();
+    assert_eq!(started["provider"], "elevenlabs");
+    assert_eq!(started["url"], "wss://api.elevenlabs.io/v1/convai/realtime");
+    assert_eq!(started["pass"], "a-pass");
+    assert!(!started.to_string().contains("its-own-key"));
+    voice.assert_sent(|request| {
+        let sent = body(request);
+        let session = &sent["session"];
+        request.has_header("xi-api-key", "its-own-key")
+            && sent["expires_after"]["seconds"] == 60
+            && session["model"] == "eleven_realtime_v1_max"
+            && session["audio"]["output"]["voice"] == "Fahad123"
+            // It hears one language, and takes English unless told.
+            && session["audio"]["input"]["transcription"]["language"] == "ar"
+            // The server cannot hang up, so the service does.
+            && session["max_duration_seconds"] == 55 * 60
+    });
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn asst_c11_the_voices_are_those_of_the_chosen_model(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    enable_assistant_chat_with_provider(&app, &admin).await?;
+    let named = |voices: Vec<realtime::Voice>| voices.into_iter().map(|voice| voice.name).collect::<Vec<_>>();
+    assert_eq!(
+        named(assistant_calls::voices(Locale::Ar).await?)[..2],
+        ["Marin", "Cedar"]
+    );
+
+    let _service = client::fake()
+        .with("api.elevenlabs.io/v1/models", json!([]))
+        .with(
+            "api.elevenlabs.io/v2/voices*",
+            json!({ "voices": [
+                { "voice_id": "b1", "name": "Bella - Bright, Warm", "labels": { "language": "en" } },
+                { "voice_id": "f1", "name": "Fahad - Saudi, Warm", "labels": { "language": "ar" } },
+                { "voice_id": "p1", "name": "Plain", "labels": {} },
+            ] }),
+        )
+        .with(
+            "api.elevenlabs.io/v1/convai/realtime/client_secrets",
+            client::response()
+                .status(401)
+                .body(r#"{"detail":{"status":"missing_permissions"}}"#),
+        );
+    call_through(&app, &admin, "elevenlabs", "eleven_realtime_v1_mini").await?;
+    let voices = assistant_calls::voices(Locale::Ar).await?;
+    assert_eq!((voices[0].id.as_str(), voices[0].note.as_str()), ("f1", "Saudi, Warm"));
+    assert_eq!(named(voices), ["Fahad", "Bella", "Plain"]);
+    app.get("/admin/assistant")
+        .acting_as(&admin)
+        .await
+        .assert_inertia()
+        .equals("calls_ready", true)
+        .equals("call_providers", json!(["openai", "elevenlabs"]));
+
+    // A key made for something else is told apart, and costs nothing.
+    let refused = app
+        .post("/admin/assistant/voice-previews")
+        .acting_as(&admin)
+        .json(json!({ "voice": "f1", "offer": OFFER }))
+        .await;
+    assert_eq!(refused.assert_status(502).json()["code"], "call_key_refused");
+    assert_eq!(budget::monthly_summary().await?.assistant_call.spent_micros, 0);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn asst_c01_calls_need_the_service_of_the_chosen_model(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    enable_calls(&app, &admin).await?;
+    set_setting(&app, &admin, "ai.assistant_call_model", json!("gemini-live-1")).await?;
+
+    assert!(!assistant_calls::available_for(&admin).await?);
+    let chat = new_chat(&app, &admin).await;
+    dial(&app, &admin, &chat).await.assert_status(503);
+    app.get("/admin/assistant")
+        .acting_as(&admin)
+        .await
+        .assert_inertia()
+        .equals("calls_ready", false)
+        .equals("call_providers", json!(["openai"]));
 
     Ok(())
 }
