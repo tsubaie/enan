@@ -9,8 +9,8 @@ use crate::http::handlers::sessions;
 use crate::models::User;
 use crate::support::settings::{
     ACCENT, AI_ACCESS, AI_ACCESS_MEMBERS, AI_ASSISTANT_AVATAR, AI_ASSISTANT_CHAT_ENABLED, AI_ASSISTANT_NAME,
-    AI_ENABLED, AI_SEMANTIC_SEARCH_ENABLED, ARABIC_NUMERALS, ASSISTANT_BUTTON, GLOW, NAME, PALETTE, TASKS_VIEW, THEME,
-    TIMEZONE, USER_NUMERALS, WALLPAPER,
+    AI_ENABLED, AI_SEMANTIC_SEARCH_ENABLED, ARABIC_NUMERALS, ASSISTANT_BUTTON, ASSISTANT_CAPTIONS, GLOW, NAME, PALETTE,
+    TASKS_VIEW, THEME, TIMEZONE, USER_NUMERALS, WALLPAPER,
 };
 
 /// ADMIN-B07: what every page needs of the settings is read once a request, in one query, so
@@ -54,7 +54,7 @@ pub async fn apply_workspace_settings(
         if !value.is_null()
             && let Some(key) = keys
                 .iter()
-                .chain(&[THEME, USER_NUMERALS, ASSISTANT_BUTTON])
+                .chain(&[THEME, USER_NUMERALS, ASSISTANT_BUTTON, ASSISTANT_CAPTIONS])
                 .find(|known| **known == key)
         {
             context::add_hidden(key, value);

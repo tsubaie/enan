@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use crate::actions::{audit, settings};
 use crate::models::{LoginSession, Person, User};
-use crate::support::settings::{ABOUT_ME, ASSISTANT_BUTTON, USER_KEYS};
+use crate::support::settings::{ABOUT_ME, ASSISTANT_BUTTON, ASSISTANT_CAPTIONS, USER_KEYS};
 
 /// ACCT-B05: the person this member is in the directory: shown, not edited.
 #[derive(Debug, Serialize)]
@@ -88,7 +88,7 @@ pub async fn workspace_value(key: &str) -> laravel::Result<Value> {
                 json!("western")
             }
         }
-        ASSISTANT_BUTTON => json!("shown"),
+        ASSISTANT_BUTTON | ASSISTANT_CAPTIONS => json!("shown"),
         ABOUT_ME => Value::Null,
         _ => json!("dark"),
     })

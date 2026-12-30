@@ -1,6 +1,7 @@
 mod ai_proposal;
 mod ai_run;
 mod ai_settings;
+mod assistant_call;
 mod assistant_proposal;
 mod assistant_thread;
 mod audit;
@@ -32,6 +33,7 @@ pub use ai_proposal::{
 };
 pub use ai_run::AiRun;
 pub use ai_settings::{AiConnection, AiModality, AiProviderKind, AiSettings, AiSettingsPolicy, AiSlot};
+pub use assistant_call::{AssistantCall, AssistantCallPolicy, CallLine, CallSpeaker, CallUsage};
 pub use assistant_proposal::{
     AssistantProposal, AssistantProposalKind, AssistantProposalPolicy, AssistantProposalStatus,
     AssistantProposalWarning, ProposalCandidate, ProposalDuplicateRef,

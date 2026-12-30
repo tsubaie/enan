@@ -6,15 +6,16 @@ use crate::http::handlers::{
     account, account_connections, account_emails, account_other_sessions, account_passwords, account_preferences,
     account_sessions, account_two_factor, account_two_factor_confirmations, account_two_factor_recovery_code_reveals,
     account_two_factor_recovery_codes, admin_overview, ai_connections, ai_proposal_commits, ai_proposals,
-    ai_run_reconciliations, ai_semantic_search, ai_settings, ai_status, ai_tests, assistant, assistant_messages,
-    assistant_panel, assistant_proposal_applications, assistant_proposal_discards, assistant_settings,
-    assistant_temporary_messages, assistant_thread_archives, assistant_thread_trash, assistant_threads,
-    assistant_turn_applications, audit_entries, backup_downloads, backups, connector_settings, exports, fonts,
-    google_settings, google_sign_ins, health, job_retries, jobs, mail_settings, mail_tests, note_settings,
-    oauth_consents, password_confirmations, recovery, settings, sign_in_methods, task_settings, two_factor_challenges,
-    update_checks, update_statuses, updates, user_password_resets, user_people, users, voice_capture_audio,
-    voice_capture_plans, voice_capture_retries, voice_captures, voice_inbox, voice_upload_chunks, voice_upload_commits,
-    voice_upload_limits, voice_uploads, workspace_setup,
+    ai_run_reconciliations, ai_semantic_search, ai_settings, ai_status, ai_tests, assistant,
+    assistant_call_connections, assistant_call_tools, assistant_calls, assistant_messages, assistant_panel,
+    assistant_proposal_applications, assistant_proposal_discards, assistant_settings, assistant_temporary_messages,
+    assistant_thread_archives, assistant_thread_trash, assistant_threads, assistant_turn_applications, audit_entries,
+    backup_downloads, backups, connector_settings, exports, fonts, google_settings, google_sign_ins, health,
+    job_retries, jobs, mail_settings, mail_tests, note_settings, oauth_consents, password_confirmations, recovery,
+    settings, sign_in_methods, task_settings, two_factor_challenges, update_checks, update_statuses, updates,
+    user_password_resets, user_people, users, voice_capture_audio, voice_capture_plans, voice_capture_retries,
+    voice_captures, voice_inbox, voice_upload_chunks, voice_upload_commits, voice_upload_limits, voice_uploads,
+    workspace_setup,
 };
 use crate::http::handlers::{
     code_logins, comment_likes, comment_pins, comments, committee_decision_tasks, committee_decisions,
@@ -241,6 +242,27 @@ pub fn routes(route: &mut Router) {
                 assistant_temporary_messages::store,
             )
             .middleware(Throttle::per_minute(30).bucket("assistant-chat"));
+        // ASST-C07..C10: voice calls. The sound goes between the browser and OpenAI; everything else comes here.
+        route
+            .post(
+                "/api/v1/assistant/threads/{assistant_thread}/calls",
+                assistant_calls::store,
+            )
+            .middleware(Throttle::per_minute(10).bucket("assistant-call"));
+        route.patch("/api/v1/assistant/calls/{assistant_call}", assistant_calls::update);
+        route.delete("/api/v1/assistant/calls/{assistant_call}", assistant_calls::destroy);
+        route
+            .post(
+                "/api/v1/assistant/calls/{assistant_call}/connection",
+                assistant_call_connections::store,
+            )
+            .middleware(Throttle::per_minute(10).bucket("assistant-call"));
+        route
+            .post(
+                "/api/v1/assistant/calls/{assistant_call}/tools",
+                assistant_call_tools::store,
+            )
+            .middleware(Throttle::per_minute(60).bucket("assistant-call-tools"));
         route.post(
             "/api/v1/assistant/proposals/{assistant_proposal}/apply",
             assistant_proposal_applications::store,

@@ -16,6 +16,8 @@ use crate::support::locale::Locale;
 pub struct ApplyAllInput {
     #[serde(default)]
     pub edits_by_id: Option<Value>,
+    /// ASST-C05: the changes on screen during a call, when others of the call were left for later.
+    pub only: Option<Vec<Uuid>>,
 }
 
 /// ASST-W07: apply all remaining pending proposals in one multi-record turn.
@@ -38,6 +40,6 @@ pub async fn store(
         }
     }
 
-    let proposals = assistant_proposals::apply_all(&user, &turn, edits_by_id).await?;
+    let proposals = assistant_proposals::apply_all(&user, &turn, edits_by_id, input.only.as_deref()).await?;
     Ok(Json(json!({ "proposals": proposals })).into_response())
 }

@@ -10,6 +10,7 @@ mod admin_settings;
 mod admin_sign_in;
 mod admin_users;
 mod assistant;
+mod assistant_calls;
 mod comments;
 mod committee_members;
 mod committee_work;

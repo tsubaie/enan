@@ -10,7 +10,7 @@ import { detectTextDirection } from '../direction';
 import type { CallLine } from '../types';
 import { CallClock } from './CallClock';
 
-export type CallState = 'connecting' | 'listening' | 'thinking' | 'speaking' | 'reconnecting';
+export type CallState = 'connecting' | 'listening' | 'thinking' | 'speaking' | 'reconnecting' | 'saving';
 /** Why there is no call, or no longer one. */
 export type CallProblem = 'microphone' | 'unreachable' | 'connection' | 'limit' | 'off';
 
@@ -29,6 +29,8 @@ type Props = {
     captions: boolean;
     /** The last thing each side said, oldest first. */
     lines: CallLine[];
+    /** What the Assistant looked up. */
+    activity?: ReactNode;
     /** The proposal waiting for a decision. */
     children?: ReactNode;
     onInterrupt: () => void;
@@ -54,6 +56,7 @@ export function VoiceCallScreen({
     muted,
     captions,
     lines,
+    activity,
     children,
     onInterrupt,
     onCaptions,
@@ -102,7 +105,7 @@ export function VoiceCallScreen({
         );
     }
 
-    const live = state !== 'connecting' && state !== 'reconnecting';
+    const live = state !== 'connecting' && state !== 'reconnecting' && state !== 'saving';
     const speaking = state === 'speaking';
     const interrupt = t(muted ? 'callInterruptTap' : 'callInterrupt');
     const shown = captions ? lines.slice(children ? -1 : -2) : [];
@@ -215,6 +218,7 @@ export function VoiceCallScreen({
                             ))}
                         </div>
                     )}
+                    {activity}
                     {children && <div className="w-full text-start">{children}</div>}
                 </div>
             </div>

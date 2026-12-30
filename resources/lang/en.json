@@ -1940,6 +1940,7 @@
         "callState_thinking": "Thinking…",
         "callState_speaking": "Speaking…",
         "callState_reconnecting": "Reconnecting…",
+        "callState_saving": "Saving the call…",
         "callMuted": "Your microphone is muted",
         "callInterrupt": "Speak or tap to interrupt",
         "callInterruptTap": "Tap to interrupt",

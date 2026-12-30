@@ -16,7 +16,7 @@ use laravel::stream::StreamExt;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 
-async fn set_setting(app: &Application, admin: &User, key: &str, value: Value) -> laravel::Result<()> {
+pub(crate) async fn set_setting(app: &Application, admin: &User, key: &str, value: Value) -> laravel::Result<()> {
     app.patch(route!(settings::update)?)
         .from("/")
         .acting_as(admin)
@@ -27,7 +27,7 @@ async fn set_setting(app: &Application, admin: &User, key: &str, value: Value) -
     Ok(())
 }
 
-async fn enable_assistant_chat_with_provider(app: &Application, admin: &User) -> laravel::Result<()> {
+pub(crate) async fn enable_assistant_chat_with_provider(app: &Application, admin: &User) -> laravel::Result<()> {
     let _lists = client::fake();
 
     app.put(route!(ai_connections::update, "openai")?)
@@ -594,6 +594,7 @@ async fn asst_b02_the_ai_is_never_given_what_the_reader_may_not_see(_app: Applic
         timezone: "UTC".to_owned(),
         context: None,
         temporary_mode: false,
+        spoken: false,
         collector: std::sync::Arc::new(std::sync::Mutex::new(reads::ToolRunCollector::default())),
         provider: laravel::ai::ProviderTarget::from(laravel::config::ai::OpenAi::with_api_key("test-key")),
         model: "gpt-5.4".to_owned(),
@@ -809,6 +810,7 @@ async fn asst_b03_chat_toggle_and_monthly_budget(app: Application) -> laravel::R
         timezone: "UTC".to_owned(),
         context: None,
         temporary_mode: false,
+        spoken: false,
         collector: std::sync::Arc::new(std::sync::Mutex::new(
             app::ai::tools::assistant::ToolRunCollector::default(),
         )),

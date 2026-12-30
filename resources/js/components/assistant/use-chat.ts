@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { useNotice, useUndoToast } from '@/components/Toast';
+import type { Ended } from './call/voice-session';
 import {
     assistantFetchHeaders,
     type StreamCallbacks,
@@ -132,6 +133,9 @@ export function useChat({
     const [busyProposalIds, setBusyProposalIds] = useState<Set<string>>(() => new Set());
     const [busyApplyAllTurnId, setBusyApplyAllTurnId] = useState<string | null>(null);
 
+    /** ASST-C07: a voice call is in the place of the chat. */
+    const [calling, setCalling] = useState(false);
+
     const replyRef = useRef<Reply | null>(null);
     const view = useMemo<ReplyView>(
         () => ({
@@ -217,6 +221,7 @@ export function useChat({
         // A chat that keeps its words has them on return.
         if (!draftKey) showDraft('');
         setTemporaryTurns([]);
+        setCalling(false);
     }, [detachReply, draftKey, dropReply]);
 
     const ensureThread = useCallback(
@@ -390,6 +395,36 @@ export function useChat({
         });
     }, []);
 
+    const showCall = useCallback(
+        (threadId: string, turn: TurnView) =>
+            view.turns(threadId, (turns) =>
+                turns.some((item) => item.id === turn.id)
+                    ? turns.map((item) => (item.id === turn.id ? turn : item))
+                    : [...turns, turn],
+            ),
+        [view],
+    );
+
+    const showApplied = useCallback(
+        (applied: AssistantProposalView) => {
+            on.current.applied?.();
+            undoToast({
+                message: t('proposalAppliedToast'),
+                completion: true,
+                labels: { undo: c('undo'), failed: t('proposalUndoConflict') },
+                undo: async () => {
+                    const undoRes = await fetch(`/api/v1/assistant/proposals/${applied.id}/undo`, {
+                        method: 'POST',
+                        headers: assistantFetchHeaders(),
+                    });
+                    if (!undoRes.ok) throw new Error('undo_failed');
+                    on.current.undone();
+                },
+            });
+        },
+        [c, t, undoToast],
+    );
+
     const applyProposal = useCallback(
         async (proposal: AssistantProposalView, edits?: Record<string, unknown>) => {
             setBusyProposalIds((prev) => new Set(prev).add(proposal.id));
@@ -411,23 +446,7 @@ export function useChat({
                     return;
                 }
 
-                const applied = payload.proposal;
-                if (applied) {
-                    on.current.applied?.();
-                    undoToast({
-                        message: t('proposalAppliedToast'),
-                        completion: true,
-                        labels: { undo: c('undo'), failed: t('proposalUndoConflict') },
-                        undo: async () => {
-                            const undoRes = await fetch(`/api/v1/assistant/proposals/${applied.id}/undo`, {
-                                method: 'POST',
-                                headers: assistantFetchHeaders(),
-                            });
-                            if (!undoRes.ok) throw new Error('undo_failed');
-                            on.current.undone();
-                        },
-                    });
-                }
+                if (payload.proposal) showApplied(payload.proposal);
             } catch {
                 notice(t('proposalRequestFailed'));
             } finally {
@@ -438,7 +457,7 @@ export function useChat({
                 });
             }
         },
-        [c, notice, replaceProposalsInActiveThread, t, undoToast],
+        [notice, replaceProposalsInActiveThread, showApplied, t],
     );
 
     const discardProposal = useCallback(
@@ -471,7 +490,7 @@ export function useChat({
     );
 
     const applyAllProposals = useCallback(
-        async (turnId: string, editsById: Record<string, Record<string, unknown>>) => {
+        async (turnId: string, editsById: Record<string, Record<string, unknown>>, only?: string[]) => {
             setBusyApplyAllTurnId(turnId);
             // The server answers with the whole group. Undo takes back only what this press applied.
             const waiting = new Set(
@@ -484,7 +503,7 @@ export function useChat({
                 const res = await fetch(`/api/v1/assistant/turns/${turnId}/proposals/apply-all`, {
                     method: 'POST',
                     headers: assistantFetchHeaders(),
-                    body: JSON.stringify({ edits_by_id: editsById }),
+                    body: JSON.stringify({ edits_by_id: editsById, only }),
                 });
                 const payload = (await res.json().catch(() => ({}))) as {
                     proposals?: AssistantProposalView[];
@@ -552,8 +571,25 @@ export function useChat({
             onApplyProposal: (proposal: AssistantProposalView, edits?: Record<string, unknown>) =>
                 void applyProposal(proposal, edits),
             onDiscardProposal: (proposal: AssistantProposalView) => void discardProposal(proposal),
-            onApplyAllProposals: (turnId: string, edits: Record<string, Record<string, unknown>>) =>
-                void applyAllProposals(turnId, edits),
+            onApplyAllProposals: (turnId: string, edits: Record<string, Record<string, unknown>>, only?: string[]) =>
+                void applyAllProposals(turnId, edits, only),
+        },
+        calling,
+        /** Nothing while an answer is written, or before the chat it would belong to is here. */
+        startCall: temporary || (awaited && !activeThread) ? undefined : () => setCalling(!replyRef.current),
+        /** What a voice call in this chat needs and changes, the same wherever the chat is. */
+        call: {
+            thread: async () => (await ensureThread(new AbortController().signal))?.id ?? null,
+            onFound: showCall,
+            onApplied: showApplied,
+            onEnded: (threadId: string, { turn, thread_title }: Ended) => {
+                if (turn) showCall(threadId, turn);
+                setActiveThread((prev) =>
+                    prev && prev.id === threadId ? { ...prev, title: thread_title || prev.title } : prev,
+                );
+                on.current.titled?.(threadId, thread_title);
+            },
+            onClose: () => setCalling(false),
         },
     };
 }

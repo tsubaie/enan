@@ -1742,11 +1742,12 @@ pub async fn undo(user: &User, proposal: AssistantProposal) -> Outcome {
     .await
 }
 
-/// ASST-W07: apply all pending proposals on one grouped multi-record turn in order.
+/// ASST-W07: apply all pending proposals on one grouped multi-record turn in order, or those among them in `only`.
 pub async fn apply_all(
     user: &User,
     turn: &AssistantTurn,
     edits_by_id: HashMap<Uuid, Value>,
+    only: Option<&[Uuid]>,
 ) -> laravel::Result<Vec<AssistantProposalView>> {
     let thread = AssistantThread::find(turn.thread_id).await?.or_abort(404)?;
     user.authorize(AssistantThreadPolicy::update, &thread).await?;
@@ -1760,7 +1761,7 @@ pub async fn apply_all(
 
     let mut out = Vec::with_capacity(rows.len());
     for row in rows {
-        if row.status != AssistantProposalStatus::Pending {
+        if row.status != AssistantProposalStatus::Pending || only.is_some_and(|only| !only.contains(&row.id)) {
             out.push(hydrate_one(user, row).await?);
             continue;
         }

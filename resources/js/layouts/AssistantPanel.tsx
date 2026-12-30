@@ -8,10 +8,12 @@ import { ErrorPanel } from '@/components/ErrorPanel';
 import { SkeletonRows } from '@/components/Skeleton';
 import { AssistantAvatar } from '@/components/assistant/AssistantAvatar';
 import { AssistantThreadView } from '@/components/assistant/AssistantThreadView';
+import { VoiceCall } from '@/components/assistant/call/VoiceCall';
 import { assistantFetchHeaders } from '@/components/assistant/stream';
 import type { CitationRef, ContextPillView, ThreadDetail } from '@/components/assistant/types';
 import { useChat } from '@/components/assistant/use-chat';
 import { useVisibleViewport } from '@/components/use-visible-viewport';
+import { useKeepCaptions } from '@/layouts/use-keep-captions';
 import { intlLocale } from '@/lib/format';
 import type { Assignee } from '@/pages/tasks/types';
 import type { SharedProps } from '@/types/shared';
@@ -24,7 +26,7 @@ const LISTS: Record<string, string> = {
     person: '/people',
 };
 
-type Setup = { messages: AbstractIntlMessages; assignees: Assignee[]; today: string };
+type Setup = { messages: AbstractIntlMessages; calls?: boolean; assignees: Assignee[]; today: string };
 
 type Props = {
     open: boolean;
@@ -129,7 +131,8 @@ export default function AssistantPanel({ open, onClose, ...chat }: Props) {
 }
 
 function Chat({ open, desktop, about, threadId, onThread, onClose, setup }: Props & { setup: Setup }) {
-    const { dir, user, assistant_avatar, assistant_name } = usePage<SharedProps>().props;
+    const { dir, user, assistant_avatar, assistant_name, assistant_captions } = usePage<SharedProps>().props;
+    const keepCaptions = useKeepCaptions();
     const composer = useRef<HTMLTextAreaElement | null>(null);
     // The record the reader took off the chat. Opening another one offers that one.
     const [dismissed, setDismissed] = useState<string | null>(null);
@@ -149,7 +152,7 @@ function Chat({ open, desktop, about, threadId, onThread, onClose, setup }: Prop
         opening.current = { id, read };
         return read;
     };
-    const { activeThread, setActiveThread, resumeReply, leave, view } = useChat({
+    const { activeThread, setActiveThread, resumeReply, leave, view, calling, startCall, call } = useChat({
         about: offered,
         draftsOf: user?.email,
         awaited: threadId,
@@ -198,8 +201,11 @@ function Chat({ open, desktop, about, threadId, onThread, onClose, setup }: Prop
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [threadId]);
 
+    const closeCall = useRef(call.onClose);
     useEffect(() => {
         if (open) composer.current?.focus();
+        // ASST-C10: a call is not carried on out of sight.
+        else closeCall.current();
     }, [open]);
 
     const context = offered ?? activeThread?.context ?? null;
@@ -222,9 +228,28 @@ function Chat({ open, desktop, about, threadId, onThread, onClose, setup }: Prop
         router.visit(`${list}?panel=${citation.id}`);
     };
 
+    if (calling) {
+        return (
+            <VoiceCall
+                {...view}
+                {...call}
+                dir={dir}
+                assistantAvatar={assistant_avatar}
+                assistantName={assistant_name}
+                about={context?.title}
+                captions={assistant_captions ?? true}
+                onCaptions={keepCaptions}
+                onOpenCitation={openRecord}
+                assignees={setup.assignees}
+                today={setup.today}
+            />
+        );
+    }
+
     return (
         <AssistantThreadView
             {...view}
+            onCall={setup.calls ? startCall : undefined}
             dir={dir}
             userName={user?.name}
             assistantAvatar={assistant_avatar}

@@ -17,6 +17,7 @@ pub async fn show(Authenticated(user): Authenticated<User>, request: Request) ->
 
     Ok(Json(json!({
         "messages": locale.messages(ASSISTANT_MESSAGES),
+        "calls": actions::assistant_calls::available_for(&user).await?,
         "assignees": actions::people::assignable().await?,
         "today": today()?.to_string(),
     }))

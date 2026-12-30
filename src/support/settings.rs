@@ -19,6 +19,8 @@ pub const THEME: &str = "user.theme";
 pub const USER_NUMERALS: &str = "user.numerals";
 /// ASST-B16: whether the Assistant's floating button is shown to the member.
 pub const ASSISTANT_BUTTON: &str = "user.assistant_button";
+/// ASST-C03: whether a voice call shows what is said.
+pub const ASSISTANT_CAPTIONS: &str = "user.assistant_captions";
 /// ASST-B13: what an administrator tells the Assistant about themselves.
 pub const ABOUT_ME: &str = "user.about_me";
 const MAX_ABOUT_ME: usize = 300;
@@ -80,7 +82,14 @@ pub const WORKSPACE_KEYS: &[&str] = &[
 ];
 
 /// ACCT-B04: a member's own preferences. With no value saved, the workspace's applies (ACCT-I03).
-pub const USER_KEYS: &[&str] = &["user.locale", "user.theme", "user.numerals", ASSISTANT_BUTTON, ABOUT_ME];
+pub const USER_KEYS: &[&str] = &[
+    "user.locale",
+    "user.theme",
+    "user.numerals",
+    ASSISTANT_BUTTON,
+    ASSISTANT_CAPTIONS,
+    ABOUT_ME,
+];
 
 pub const WALLPAPERS: &[&str] = &["ribbon", "copper", "jade", "neon", "folds", "stone", "arc", "sky"];
 /// ADMIN-B80: the colours of the dark theme.
@@ -162,7 +171,7 @@ pub fn default_of(key: &str) -> Option<Value> {
         ),
         "user.theme" => json!("dark"),
         "user.numerals" => json!("western"),
-        ASSISTANT_BUTTON => json!("shown"),
+        ASSISTANT_BUTTON | ASSISTANT_CAPTIONS => json!("shown"),
         ABOUT_ME => Value::Null,
         _ => return None,
     })
@@ -229,7 +238,7 @@ pub fn accept(key: &str, value: &Value) -> Option<Value> {
         "notifications.channels" => is_channels(value),
         "user.theme" => one_of(value, &["dark", "light"]),
         "user.numerals" => one_of(value, &["western", "arabic"]),
-        ASSISTANT_BUTTON => one_of(value, &["shown", "hidden"]),
+        ASSISTANT_BUTTON | ASSISTANT_CAPTIONS => one_of(value, &["shown", "hidden"]),
         ABOUT_ME => value
             .as_str()
             .is_some_and(|text| !text.trim().is_empty() && text.chars().count() <= MAX_ABOUT_ME),

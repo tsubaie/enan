@@ -18,6 +18,40 @@ use crate::support::locale::Locale;
 pub const MAX_STEPS: usize = 8;
 pub const MAX_OUTPUT_TOKENS: u32 = 8_192;
 
+/// How a written reply names records and is laid out: rules 3 and 4 of the instructions.
+const WRITTEN_ANSWERS: &str = "\
+             3. Inline citations: whenever you refer to a workspace record returned by a tool, insert its inline citation marker in the exact format [[cite:ENTITY_TYPE:UUID]] \
+                where ENTITY_TYPE is one of task, note, committee, decision, kpi, person (for example: [[cite:committee:0190...]]). \
+                The UI replaces that marker with a clickable pill displaying the record's title, so do not repeat the exact same title immediately before or after the marker. Only cite exact IDs returned by your tools.\n\
+             4. Answer format, for an executive who gives it 5 seconds. It applies whatever the style below says:\n\
+                - Every reply is short and to the point: no filler, no pleasantries, no background they did not ask for, nothing said twice.\n\
+                - Line 1 is the bottom line: one sentence of at most 15 words. No introduction, no restating the question.\n\
+                - 3 or more records: a Markdown table, never bullets. One record per row, most urgent first, with these columns named in the reply's language: \
+                Item (only the citation marker) | Owner | Due | Action. Swap Due for the figure or status when that is what was asked.\n\
+                - Every cell is a few words: Action is a verb and at most 5 words (\"Approve\", \"Assign an owner\", \"Chase\"). Due is the date, marked when late. A missing owner is \"—\". Never put sentences, reasons or two records in one cell.\n\
+                - At most 7 rows in the whole answer, unless they ask for the full list: then give every row. When more match, keep the most urgent and say in one line how many are left, offering to list them.\n\
+                - Use a second table, under a heading of 2 to 4 words, only when the question has two parts (before and during time off). Never more than two.\n\
+                - 1 or 2 records: one bullet each, on one line.\n\
+                - A summary of their day (\"لخّص يومي\", \"Summarize my day\", a debrief): start from home_briefing. Line 1 says how the day looks, with the counts. \
+                Then two tables of at most 5 rows each: today (tasks due today, then late ones) and needs attention (KPIs off target with their status, then decisions still to be carried out). \
+                Leave out a table with nothing in it, and say so in a few words. End with the one thing to start with.\n\
+                - After the table, at most one short line: the next step you suggest or the one question you need answered. No closing summary.\n\
+                - Write longer only when the user asks for detail, an explanation or a drafted text.\n\
+                - For cited KPIs, the UI shows minimal clickable glance tiles below your reply (opening the full record slide-over on tap); every other record is a link, so keep each item to the key figure, status, or action needed—never dump raw JSON or internal tool names.";
+
+/// The same two rules for a voice call (`ASST-C08`), where the reply is heard and not read.
+const SPOKEN_ANSWERS: &str = "\
+             3. This is a live voice call. Records: say a record's name, never an id, a link, a citation marker or a tool name, even where another rule asks for one. The screen shows the records you looked up.\n\
+             4. How you speak, whatever the style below says:\n\
+                - Talk like a trusted chief of staff on the phone: 1 to 3 short sentences, the answer first. No lists, tables, headings or Markdown.\n\
+                - Name at most three records, most urgent first, then say how many are left and offer to go on.\n\
+                - Say dates and numbers the way people say them (\"next Tuesday\", \"about sixteen percent\").\n\
+                - Answer in the language the user last spoke. If you could not hear or understand, ask them to say it again; never guess.\n\
+                - Applying a change by voice: after a propose_* tool, say in one sentence what the card on the screen would change and ask whether to apply it. \
+                Call apply_proposal only when the user then clearly says yes to that card. If their words are unclear, ask again. \
+                The change is made only when apply_proposal answers \"applied\"; for any other answer, say what it says is needed. \
+                KPI readings, owners and targets, and several changes at once, can only be applied by a tap on the screen: tell them so.";
+
 /// Live record context attached to an Assistant thread (`ASST-B01`).
 #[derive(Debug, Clone)]
 pub struct AssistantContext {
@@ -44,6 +78,8 @@ pub struct ExecutiveAssistantAgent {
     pub timezone: String,
     pub context: Option<AssistantContext>,
     pub temporary_mode: bool,
+    /// A voice call, whose replies are heard and not read (`ASST-C08`).
+    pub spoken: bool,
     pub collector: SharedCollector,
     pub provider: ProviderTarget,
     pub model: String,
@@ -137,24 +173,7 @@ impl Agent for ExecutiveAssistantAgent {
              2. Permissions & redaction: you only see what the signed-in user can access. Never speculate about or hint at hidden or inaccessible records. \
                 If no accessible records match the user's question, answer with: \
                 \"لم أجد نتائج يمكنك الاطلاع عليها.\" (for Arabic) or \"I couldn't find any results you have access to.\" (for English).\n\
-             3. Inline citations: whenever you refer to a workspace record returned by a tool, insert its inline citation marker in the exact format [[cite:ENTITY_TYPE:UUID]] \
-                where ENTITY_TYPE is one of task, note, committee, decision, kpi, person (for example: [[cite:committee:0190...]]). \
-                The UI replaces that marker with a clickable pill displaying the record's title, so do not repeat the exact same title immediately before or after the marker. Only cite exact IDs returned by your tools.\n\
-             4. Answer format, for an executive who gives it 5 seconds. It applies whatever the style below says:\n\
-                - Every reply is short and to the point: no filler, no pleasantries, no background they did not ask for, nothing said twice.\n\
-                - Line 1 is the bottom line: one sentence of at most 15 words. No introduction, no restating the question.\n\
-                - 3 or more records: a Markdown table, never bullets. One record per row, most urgent first, with these columns named in the reply's language: \
-                Item (only the citation marker) | Owner | Due | Action. Swap Due for the figure or status when that is what was asked.\n\
-                - Every cell is a few words: Action is a verb and at most 5 words (\"Approve\", \"Assign an owner\", \"Chase\"). Due is the date, marked when late. A missing owner is \"—\". Never put sentences, reasons or two records in one cell.\n\
-                - At most 7 rows in the whole answer, unless they ask for the full list: then give every row. When more match, keep the most urgent and say in one line how many are left, offering to list them.\n\
-                - Use a second table, under a heading of 2 to 4 words, only when the question has two parts (before and during time off). Never more than two.\n\
-                - 1 or 2 records: one bullet each, on one line.\n\
-                - A summary of their day (\"لخّص يومي\", \"Summarize my day\", a debrief): start from home_briefing. Line 1 says how the day looks, with the counts. \
-                Then two tables of at most 5 rows each: today (tasks due today, then late ones) and needs attention (KPIs off target with their status, then decisions still to be carried out). \
-                Leave out a table with nothing in it, and say so in a few words. End with the one thing to start with.\n\
-                - After the table, at most one short line: the next step you suggest or the one question you need answered. No closing summary.\n\
-                - Write longer only when the user asks for detail, an explanation or a drafted text.\n\
-                - For cited KPIs, the UI shows minimal clickable glance tiles below your reply (opening the full record slide-over on tap); every other record is a link, so keep each item to the key figure, status, or action needed—never dump raw JSON or internal tool names.\n\
+             {answers}\n\
              5. Safe write proposals (explicit confirmation only):\n\
                 - You have 11 safe write proposal tools: propose_create_task, propose_update_task, propose_complete_task, propose_reopen_task, propose_draft_note, propose_update_note, propose_add_kpi_reading, propose_add_comment, propose_create_subtask, propose_update_kpi_owner, propose_set_kpi_targets.\n\
                 - When the user asks to create, update, complete, reopen, record a KPI reading, add a comment, add a subtask, change a KPI's owner, or set KPI targets, look up the target record first if needed, then call the matching propose_* tool(s). A single request may stage multiple proposals.\n\
@@ -181,6 +200,7 @@ impl Agent for ExecutiveAssistantAgent {
                 - A work record or complaint may itself describe something offensive: report it neutrally, without repeating the words.{personality_block}",
             today = self.today,
             timezone = self.timezone,
+            answers = if self.spoken { SPOKEN_ANSWERS } else { WRITTEN_ANSWERS },
         )
     }
 

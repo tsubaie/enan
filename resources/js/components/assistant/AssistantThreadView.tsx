@@ -91,7 +91,7 @@ export function AssistantThreadView({
     userName,
     assistantAvatar = 'classic',
     assistantName,
-    turns,
+    turns: allTurns,
     context,
     draft,
     onDraftChange,
@@ -131,6 +131,8 @@ export function AssistantThreadView({
     const internalScrollRef = useRef<HTMLDivElement | null>(null);
     const listRef = scrollContainerRef ?? internalScrollRef;
     const placed = useRef<number | null>(null);
+    // A call still going on, or cut off a moment ago, has no card yet.
+    const turns = allTurns.filter((turn) => turn.role !== 'call_summary' || turn.call);
     const lastTurn = turns.at(-1)?.id;
 
     // ASST-B04: the newest message is followed down until an answer's first line reaches the top. It is read from

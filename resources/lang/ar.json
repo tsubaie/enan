@@ -1940,6 +1940,7 @@
         "callState_thinking": "أفكر…",
         "callState_speaking": "أتحدث…",
         "callState_reconnecting": "جارٍ إعادة الاتصال…",
+        "callState_saving": "جارٍ حفظ المكالمة…",
         "callMuted": "الميكروفون مكتوم",
         "callInterrupt": "تحدث أو المس للمقاطعة",
         "callInterruptTap": "المس للمقاطعة",
