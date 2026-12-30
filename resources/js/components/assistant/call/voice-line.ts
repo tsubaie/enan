@@ -46,6 +46,8 @@ export function openLine({ mic, dial, sound, on }: Ends): { line: Line; joined: 
             hushed = false;
             if (voice) voice.enabled = true;
         }
+        // Nobody hears it speak.
+        if (hushed && event.type === 'speaking' && event.on) return;
         on(event);
     };
     const read = (text: string) => {

@@ -528,3 +528,26 @@ test('ASST-C07: Gemini, interrupted, is not heard until its answer and its sound
     tell('output.transcript.start', { transcript_id: 't0', source: 'user' });
     expect(voice.enabled).toBe(true);
 });
+
+test('ASST-C10: an answer of Gemini cut off by leaving the page is not shown as spoken', async () => {
+    answers.mockImplementation(joined);
+    const tell = await joinGemini();
+    const voice = { enabled: true };
+    act(() => FakePeer.last.ontrack?.({ track: voice, streams: [{}] }));
+    tell('interaction.connected');
+    tell('interaction.status_update', { status: 'in_progress' });
+    const hidden = vi.spyOn(document, 'hidden', 'get');
+    for (const away of [true, false]) {
+        hidden.mockReturnValue(away);
+        act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    }
+    hidden.mockRestore();
+
+    tell('output.audio.start');
+    expect(voice.enabled).toBe(false);
+    expect(state()).toBe('Thinking…');
+    tell('output.audio.stop');
+    tell('interaction.status_update', { status: 'idle' });
+    expect(voice.enabled).toBe(true);
+    expect(state()).toBe('Listening…');
+});
