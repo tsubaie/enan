@@ -159,20 +159,30 @@ pub async fn restore(user: &User, rows: &[Task]) -> laravel::Result<usize> {
 }
 
 pub async fn promote(user: &User, task: &Task, revision: i64) -> laravel::Result<Write> {
-    let promote = at_revision(task, revision)
-        .filter(Task::live() & Task::parent_id.is_not_null())
-        .update()
-        .increment(Task::revision, 1)
-        .parent_id(None::<Uuid>)
-        .sort_order(next_order(None).await?)
-        .updated_by(user.id);
-
     db::transaction(async |_| {
-        if promote.await? == 0 {
+        let parent = audit::task(task.parent_id).await?;
+        let promoted = at_revision(task, revision)
+            .filter(Task::live() & Task::parent_id.is_not_null())
+            .update()
+            .increment(Task::revision, 1)
+            .parent_id(None::<Uuid>)
+            .sort_order(next_order(None).await?)
+            .updated_by(user.id)
+            .await?;
+
+        if promoted == 0 {
             return Ok(Write::Stale);
         }
 
-        audit::record(user, "task.promoted", task.id, None).await?;
+        audit::record_diff(
+            user,
+            "task.promoted",
+            task.id,
+            audit::Changes::new()
+                .named(&task.title)
+                .reference("parent", parent, None),
+        )
+        .await?;
 
         Ok(Write::Done)
     })
@@ -182,14 +192,17 @@ pub async fn promote(user: &User, task: &Task, revision: i64) -> laravel::Result
 pub async fn reorder(user: &User, parent: &Task, ids: &[Uuid]) -> laravel::Result<Write> {
     let subtasks = || Task::query().filter(Task::parent_id.eq(parent.id) & Task::live());
 
-    let live: HashSet<Uuid> = subtasks().get().await?.iter().map(|task| task.id).collect();
     let named: HashSet<Uuid> = ids.iter().copied().collect();
 
-    if named != live || named.len() != ids.len() {
-        return Ok(Write::Stale);
-    }
-
     db::transaction(async |_| {
+        // Locked in one order, so two reorders at once wait their turn instead of blocking each other.
+        let locked = subtasks().order_by(Task::id).lock_for_update().get().await?;
+        let live: HashSet<Uuid> = locked.iter().map(|task| task.id).collect();
+
+        if named != live || named.len() != ids.len() {
+            return Ok(Write::Stale);
+        }
+
         // TASKS-I05: positions are unique even mid-way, so every row first leaves the new range...
         for pass in [-(ids.len() as i64), 0] {
             for (position, id) in (0_i64..).zip(ids) {
@@ -209,38 +222,42 @@ pub async fn reorder(user: &User, parent: &Task, ids: &[Uuid]) -> laravel::Resul
 }
 
 pub async fn group(user: &User, title: String, ids: &[Uuid]) -> laravel::Result<Grouping> {
-    let query = Task::query()
-        .filter(Task::id.is_in(ids))
-        .filter(Task::editable_to(user));
-    let chosen = query.get().await?;
-    // Match PostgreSQL's `tasks_depth_check()` trigger, which inspects all rows including trashed subtasks.
-    let parents: HashSet<Uuid> = Task::query()
-        .filter(Task::parent_id.is_in(ids))
-        .get()
-        .await?
-        .iter()
-        .filter_map(|subtask| subtask.parent_id)
-        .collect();
-
-    let refused: Vec<String> = chosen
-        .iter()
-        .filter(|task| task.deleted_at.is_some() || task.parent_id.is_some() || parents.contains(&task.id))
-        .map(|task| task.title.clone())
-        .collect();
-
-    let distinct: HashSet<Uuid> = ids.iter().copied().collect();
-
-    if !refused.is_empty() || chosen.len() != ids.len() || distinct.len() != ids.len() {
-        return Ok(Grouping::Refused(refused));
-    }
-
-    // As in the original: the parent keeps the committee its tasks share, so the work stays counted there.
-    let committee_id = chosen
-        .first()
-        .and_then(|first| first.committee_id)
-        .filter(|shared| chosen.iter().all(|task| task.committee_id == Some(*shared)));
-
     let outcome = db::transaction(async |_| {
+        // Locked, so none of them is trashed or grouped by someone else between the checks and the move.
+        let chosen = Task::query()
+            .filter(Task::id.is_in(ids))
+            .filter(Task::editable_to(user))
+            .order_by(Task::id)
+            .lock_for_update()
+            .get()
+            .await?;
+        // Match PostgreSQL's `tasks_depth_check()` trigger, which inspects all rows including trashed subtasks.
+        let parents: HashSet<Uuid> = Task::query()
+            .filter(Task::parent_id.is_in(ids))
+            .get()
+            .await?
+            .iter()
+            .filter_map(|subtask| subtask.parent_id)
+            .collect();
+
+        let refused: Vec<String> = chosen
+            .iter()
+            .filter(|task| task.deleted_at.is_some() || task.parent_id.is_some() || parents.contains(&task.id))
+            .map(|task| task.title.clone())
+            .collect();
+
+        let distinct: HashSet<Uuid> = ids.iter().copied().collect();
+
+        if !refused.is_empty() || chosen.len() != ids.len() || distinct.len() != ids.len() {
+            return Ok(Grouping::Refused(refused));
+        }
+
+        // As in the original: the parent keeps the committee its tasks share, so the work stays counted there.
+        let committee_id = chosen
+            .first()
+            .and_then(|first| first.committee_id)
+            .filter(|shared| chosen.iter().all(|task| task.committee_id == Some(*shared)));
+
         let parent = create!(Task {
             sort_order: next_order(None).await?,
             search_text: search_text(&title, None),
@@ -264,7 +281,16 @@ pub async fn group(user: &User, title: String, ids: &[Uuid]) -> laravel::Result<
                 .await?;
         }
 
-        audit::record(user, "task.grouped", parent.id, None).await?;
+        audit::record_diff(
+            user,
+            "task.grouped",
+            parent.id,
+            audit::Changes::new().named(&parent.title).about(
+                "task",
+                chosen.iter().map(|task| audit::Reference::new(task.id, &task.title)),
+            ),
+        )
+        .await?;
 
         Ok(Grouping::Done(parent.id))
     })

@@ -207,7 +207,7 @@ export function AssistantThreadView({
                                         variant="ghost"
                                         size="sm"
                                         onClick={onRestore}
-                                        className="h-8 gap-1.5 px-2.5 text-xs text-text-muted hover:text-text"
+                                        className="h-8 pointer-coarse:h-11 gap-1.5 px-2.5 text-xs text-text-muted hover:text-text"
                                     >
                                         <RotateCcw className="size-3.5" aria-hidden={true} />
                                         <span>{t('restore')}</span>
@@ -219,7 +219,7 @@ export function AssistantThreadView({
                                         variant="ghost"
                                         size="sm"
                                         onClick={onForceDelete}
-                                        className="h-8 gap-1.5 px-2.5 text-xs text-danger hover:bg-danger/10 hover:text-danger"
+                                        className="h-8 pointer-coarse:h-11 gap-1.5 px-2.5 text-xs text-danger hover:bg-danger/10 hover:text-danger"
                                     >
                                         <Trash2 className="size-3.5" aria-hidden={true} />
                                         <span>{t('deleteForever')}</span>
@@ -280,7 +280,7 @@ export function AssistantThreadView({
                             <button
                                 type="button"
                                 onClick={onExitTemporary}
-                                className="shrink-0 cursor-pointer rounded-lg px-2 py-1 text-xs font-medium text-text-muted transition-colors hover:bg-text/[0.06] hover:text-text focus-visible:outline-2 focus-visible:outline-accent"
+                                className="shrink-0 cursor-pointer rounded-lg px-2 py-1 pointer-coarse:min-h-11 text-xs font-medium text-text-muted transition-colors hover:bg-text/[0.06] hover:text-text focus-visible:outline-2 focus-visible:outline-accent"
                             >
                                 {t('temporaryExit')}
                             </button>
@@ -299,7 +299,7 @@ export function AssistantThreadView({
                                     type="button"
                                     aria-label={t('removeContext')}
                                     onClick={onDismissContext}
-                                    className="rounded-full p-0.5 opacity-80 transition-colors hover:bg-accent/20 hover:opacity-100 focus-visible:outline-2 focus-visible:outline-accent"
+                                    className="relative rounded-full p-0.5 opacity-80 pointer-coarse:after:absolute pointer-coarse:after:-inset-3.5 transition-colors hover:bg-accent/20 hover:opacity-100 focus-visible:outline-2 focus-visible:outline-accent"
                                 >
                                     <X className="size-3" aria-hidden={true} />
                                 </button>
@@ -350,7 +350,7 @@ export function AssistantThreadView({
                                         key={key}
                                         type="button"
                                         onClick={() => onSend(prompt)}
-                                        className="cursor-pointer rounded-full border border-border/60 bg-surface/60 px-3.5 py-2 text-xs font-medium text-text-muted transition-colors hover:border-border hover:bg-surface hover:text-text focus-visible:outline-2 focus-visible:outline-accent"
+                                        className="cursor-pointer rounded-full border border-border/60 bg-surface/60 px-3.5 py-2 text-xs font-medium text-text-muted transition-colors pointer-coarse:min-h-11 hover:border-border hover:bg-surface hover:text-text focus-visible:outline-2 focus-visible:outline-accent"
                                     >
                                         {prompt}
                                     </button>
@@ -511,7 +511,13 @@ export function AssistantThreadView({
                             >
                                 <span>{errorMessage}</span>
                                 {canRetry && (
-                                    <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        className="pointer-coarse:h-11"
+                                        onClick={onRetry}
+                                    >
                                         <RotateCcw className="size-3.5" aria-hidden={true} />
                                         {t('retry')}
                                     </Button>
@@ -572,7 +578,7 @@ export function AssistantThreadView({
                                 variant="outline"
                                 size="sm"
                                 onClick={onStop}
-                                className="h-9 shrink-0 rounded-xl px-3"
+                                className="h-9 pointer-coarse:h-11 shrink-0 rounded-xl px-3"
                             >
                                 <Square className="size-3.5 fill-current" aria-hidden={true} />
                                 {t('stop')}
@@ -592,7 +598,7 @@ export function AssistantThreadView({
                                 type="submit"
                                 disabled={!draft.trim()}
                                 aria-label={t('send')}
-                                className="size-9 shrink-0 rounded-xl max-lg:size-10 max-lg:rounded-full bg-accent p-0 text-on-accent hover:bg-accent/90 disabled:opacity-35"
+                                className="size-9 shrink-0 rounded-xl max-lg:size-11 max-lg:rounded-full bg-accent p-0 text-on-accent hover:bg-accent/90 disabled:opacity-35"
                             >
                                 <ArrowUp className="size-4" strokeWidth={2.2} aria-hidden={true} />
                             </Button>

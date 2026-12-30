@@ -33,6 +33,8 @@ type Props = {
     desktop: boolean;
     /** The record open on the page. */
     about: ContextPillView | null;
+    /** Counts the times a record's menu asked about it (ASST-B21). */
+    asked: number;
     /** The chat the panel showed last, which it comes back to. */
     threadId: string | null;
     onThread: (id: string | null) => void;
@@ -130,13 +132,14 @@ export default function AssistantPanel({ open, onClose, ...chat }: Props) {
     );
 }
 
-function Chat({ open, desktop, about, threadId, onThread, onClose, setup }: Props & { setup: Setup }) {
+function Chat({ open, desktop, about, asked, threadId, onThread, onClose, setup }: Props & { setup: Setup }) {
     const { dir, user, assistant_avatar, assistant_name, assistant_captions } = usePage<SharedProps>().props;
     const keepCaptions = useKeepCaptions();
     const composer = useRef<HTMLTextAreaElement | null>(null);
     // The record the reader took off the chat. Opening another one offers that one.
     const [dismissed, setDismissed] = useState<string | null>(null);
     const offered = about && about.id !== dismissed ? about : null;
+    useEffect(() => setDismissed(null), [asked]);
 
     const showThread = useRef<(id: string) => Promise<boolean>>(async () => false);
     const opening = useRef<{ id: string; read: Promise<boolean> } | null>(null);

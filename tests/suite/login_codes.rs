@@ -1,8 +1,9 @@
-use app::actions::login_codes::{MAX_ATTEMPTS, MINUTES, attempts_key, code_key};
+use app::actions::login_codes::{MAX_ATTEMPTS, MINUTES, attempts_key, code_key, request};
 use app::http::handlers::{code_logins, home, login_codes, sessions};
 use app::jobs::SendLoginCode;
 use app::mail::LoginCode;
 use app::models::User;
+use app::support::locale::Locale;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel::{cache, mail, queue};
@@ -254,6 +255,9 @@ async fn every_address_gets_the_same_work_queued(app: Application) -> laravel::R
         .assert_redirect_back_without_errors();
 
     queue.assert_pushed_times::<SendLoginCode>(2);
+    for email in [user.email.as_str(), "nobody@example.com"] {
+        queue.assert_pushed_where::<SendLoginCode>(|job| job.email == email && job.locale == Locale::En);
+    }
 
     Ok(())
 }
@@ -360,6 +364,26 @@ async fn admin_b03_a_deactivated_member_is_sent_no_code(app: Application) -> lar
         .assert_redirect_back_without_errors();
 
     mail.assert_nothing_sent();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_b63_the_action_itself_limits_the_codes_sent(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake();
+    let mut sent = 0;
+
+    for _ in 0..3 {
+        for _ in 0..3 {
+            sent += usize::from(request("a@example.com", Locale::En).await?);
+        }
+        assert!(!request("a@example.com", Locale::En).await?);
+        app.travel((MINUTES + 1).minutes());
+    }
+    assert_eq!(sent, 9);
+    assert!(request("a@example.com", Locale::En).await?);
+    assert!(!request("a@example.com", Locale::En).await?);
+    queue.assert_pushed_times::<SendLoginCode>(10);
 
     Ok(())
 }

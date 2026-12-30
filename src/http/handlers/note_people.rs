@@ -2,8 +2,7 @@ use laravel::prelude::*;
 use laravel::validation::invalid;
 
 use crate::actions;
-use crate::actions::people::NewPerson;
-use crate::models::{Note, NotePolicy, PersonKind, PersonPolicy, User};
+use crate::models::{Note, NotePolicy, PersonPolicy, User};
 
 #[laravel::input]
 #[validate(authorize(PersonPolicy::create))]
@@ -22,19 +21,7 @@ pub async fn store(
 ) -> laravel::Result<Redirect> {
     user.authorize(NotePolicy::update, &note).await?;
 
-    let added = actions::people::create(
-        &user,
-        NewPerson {
-            full_name: input.full_name.trim().to_owned(),
-            kind: PersonKind::External,
-            is_assignable: false,
-            notes: None,
-            confirm_duplicate: false,
-        },
-    )
-    .await?;
-
-    if added.is_none() {
+    if actions::people::mention(&user, &input.full_name).await?.is_none() {
         invalid!(full_name => "duplicate");
     }
 

@@ -425,10 +425,12 @@ function SidebarLink({
 }) {
     const t = useTranslations('common');
     const late = key === 'tasks';
+    const shortcut = key === 'assistant' ? shortcutOf('J') : null;
 
     return (
         <Link
             href={href}
+            aria-keyshortcuts={shortcut ? 'Meta+J Control+J' : undefined}
             aria-current={current ? 'page' : undefined}
             className={cn(
                 'relative flex items-center rounded-xl text-text-muted transition-colors duration-150 hover:bg-[var(--nav-hover)] hover:text-text aria-[current=page]:bg-accent/10 aria-[current=page]:text-text',
@@ -443,6 +445,11 @@ function SidebarLink({
                 aria-hidden
             />
             <span className={cn('truncate', collapsed ? 'max-w-full' : 'min-w-0 flex-1')}>{t(key)}</span>
+            {shortcut && !collapsed && !current && (
+                <kbd aria-hidden translate="no" dir="ltr" className="font-sans text-xs text-text-muted">
+                    {shortcut}
+                </kbd>
+            )}
             {badge > 0 ? (
                 <span
                     className={cn(
@@ -726,6 +733,9 @@ function isMacPlatform() {
     return typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform);
 }
 
+/** Ctrl or ⌘ with this letter, as this computer writes it. */
+const shortcutOf = (letter: string) => (isMacPlatform() ? `⌘\u2060${letter}` : `Ctrl\u00a0${letter}`);
+
 // VOICE-B01, AI-B01: header microphone trigger shown only while workspace AI is enabled.
 function VoiceCaptureLauncher() {
     const t = useTranslations('common');
@@ -753,7 +763,7 @@ function VoiceCaptureLauncher() {
 function SearchLauncher() {
     const t = useTranslations('common');
     const search = useGlobalSearch();
-    const shortcut = isMacPlatform() ? '⌘\u2060K' : 'Ctrl\u00a0K';
+    const shortcut = shortcutOf('K');
 
     return (
         <button

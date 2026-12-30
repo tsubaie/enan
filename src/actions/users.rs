@@ -367,6 +367,8 @@ pub async fn link_person(actor: &User, member: &User, person_id: Option<Uuid>) -
             }
         }
 
+        let before = Person::query().filter(Person::user_id.eq(member.id)).first().await?;
+
         Person::query()
             .filter(Person::user_id.eq(member.id))
             .update()
@@ -385,7 +387,11 @@ pub async fn link_person(actor: &User, member: &User, person_id: Option<Uuid>) -
             Some(actor),
             "user.person_linked",
             member.id,
-            json!({ "person_id": person_id, "_name": member.name }),
+            json!({
+                "person_id": person_id,
+                "from_person_id": before.map(|person| person.id),
+                "_name": member.name,
+            }),
         )
         .await?;
 

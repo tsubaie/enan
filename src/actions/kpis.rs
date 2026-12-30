@@ -721,10 +721,10 @@ async fn add_reading(
                     .note(note)
                     .updated_by(user.id)
                     .await?;
-                audit::record(user, "kpi.reading_changed", kpi.id, None).await?;
+                audit_reading(user, kpi, "kpi.reading_changed", &reading).await?;
             }
             None => {
-                create!(KpiReading {
+                let reading = create!(KpiReading {
                     kpi_id: kpi.id,
                     reading_date: reading_date,
                     value: value,
@@ -733,7 +733,7 @@ async fn add_reading(
                     updated_by: user.id,
                 })
                 .await?;
-                audit::record(user, "kpi.reading_added", kpi.id, None).await?;
+                audit_reading(user, kpi, "kpi.reading_added", &reading).await?;
             }
         }
 
@@ -742,6 +742,19 @@ async fn add_reading(
 
         Ok(ReadingWrite::Done)
     })
+    .await
+}
+
+/// ADMIN-B81: the entry says which reading it is about, named by its date.
+async fn audit_reading(user: &User, kpi: &Kpi, action: &str, reading: &KpiReading) -> laravel::Result<()> {
+    let about = audit::Reference::new(reading.id, reading.reading_date.to_string());
+
+    audit::record_diff(
+        user,
+        action,
+        kpi.id,
+        audit::Changes::new().named(&kpi.name).about("reading", [about]),
+    )
     .await
 }
 
@@ -767,7 +780,7 @@ pub async fn edit_reading(
             return Ok(ReadingWrite::Stale);
         }
 
-        audit::record(user, "kpi.reading_changed", kpi.id, None).await?;
+        audit_reading(user, kpi, "kpi.reading_changed", reading).await?;
 
         Ok(ReadingWrite::Done)
     })
@@ -788,7 +801,7 @@ pub async fn remove_reading(user: &User, kpi: &Kpi, reading: &KpiReading) -> lar
 
         // A request that arrives twice has nothing left to remove, and must not audit the first one again.
         if removed > 0 {
-            audit::record(user, "kpi.reading_removed", kpi.id, None).await?;
+            audit_reading(user, kpi, "kpi.reading_removed", reading).await?;
             follow_status(user, kpi, before).await?;
         }
 
@@ -824,9 +837,10 @@ pub async fn set_targets(user: &User, kpi: &Kpi, items: Vec<TargetChange>) -> la
 
     db::transaction(async |_| {
         let before = status(kpi).await?;
-        let mut changed = false;
+        let mut changed = Vec::new();
 
         for item in items {
+            let named = |id| audit::Reference::new(id, format!("{}/{}", item.year, item.period));
             let held = || {
                 KpiTarget::query().filter(
                     KpiTarget::kpi_id.eq(kpi.id)
@@ -838,24 +852,26 @@ pub async fn set_targets(user: &User, kpi: &Kpi, items: Vec<TargetChange>) -> la
 
             match item.target_value {
                 None => {
-                    changed |= held()
+                    let target = held().first().await?;
+                    let removed = held()
                         .update()
                         .deleted_at(laravel::now())
                         .deleted_op_id(laravel::str::uuid7())
-                        .await?
-                        > 0;
+                        .await?;
+
+                    changed.extend(target.filter(|_| removed > 0).map(|target| named(target.id)));
                 }
                 Some(value) => {
                     let value = value.round(4);
 
                     match held().first().await? {
                         Some(target) if target.target_value == value => {}
-                        Some(_) => {
+                        Some(target) => {
                             held().update().target_value(value).await?;
-                            changed = true;
+                            changed.push(named(target.id));
                         }
                         None => {
-                            create!(KpiTarget {
+                            let target = create!(KpiTarget {
                                 kpi_id: kpi.id,
                                 year: item.year,
                                 period: item.period,
@@ -863,7 +879,7 @@ pub async fn set_targets(user: &User, kpi: &Kpi, items: Vec<TargetChange>) -> la
                                 created_by: user.id,
                             })
                             .await?;
-                            changed = true;
+                            changed.push(named(target.id));
                         }
                     }
                 }
@@ -871,8 +887,14 @@ pub async fn set_targets(user: &User, kpi: &Kpi, items: Vec<TargetChange>) -> la
         }
 
         // History names a change, not a press of the button.
-        if changed {
-            audit::record(user, "kpi.targets_changed", kpi.id, None).await?;
+        if !changed.is_empty() {
+            audit::record_diff(
+                user,
+                "kpi.targets_changed",
+                kpi.id,
+                audit::Changes::new().named(&kpi.name).about("target", changed),
+            )
+            .await?;
             follow_status(user, kpi, before).await?;
         }
 
@@ -1228,16 +1250,16 @@ async fn changes(kpi: &Kpi, input: &EditKpi) -> laravel::Result<Vec<(&'static st
     if let Some(next) = input.objective_id.present()
         && *next != kpi.objective_id
     {
-        let from = audit::objective_name(kpi.objective_id).await?;
-        let to = audit::objective_name(*next).await?;
-        out.push(("kpi.objective_changed", named().diff("objective", from, to)));
+        let from = audit::objective(kpi.objective_id).await?;
+        let to = audit::objective(*next).await?;
+        out.push(("kpi.objective_changed", named().reference("objective", from, to)));
     }
     if let Some(next) = input.owner_id.present()
         && *next != kpi.owner_id
     {
-        let from = audit::person_name(kpi.owner_id).await?;
-        let to = audit::person_name(*next).await?;
-        out.push(("kpi.owner_changed", named().diff("owner", from, to)));
+        let from = audit::person(kpi.owner_id).await?;
+        let to = audit::person(*next).await?;
+        out.push(("kpi.owner_changed", named().reference("owner", from, to)));
     }
     if let Some(next) = input.notes.present()
         && *next != kpi.notes

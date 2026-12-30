@@ -8,7 +8,8 @@ use serde::Serialize;
 use crate::config::workspace::Workspace;
 use crate::events::CommentMentioned;
 use crate::models::{
-    Comment, CommentLike, Kpi, KpiPolicy, NotificationSubject, Person, PersonPolicy, Task, TaskPolicy, User,
+    Comment, CommentLike, CommentPolicy, Kpi, KpiPolicy, NotificationSubject, Person, PersonPolicy, Task, TaskPolicy,
+    User,
 };
 use crate::support::notes::{MentionTarget, mentioned};
 
@@ -119,6 +120,14 @@ async fn mentions(entity_type: &str, body: &str) -> laravel::Result<Option<(Noti
     Ok((!named.is_empty()).then_some((subject, named)))
 }
 
+/// EP-B55: its writer or an administrator deletes a comment, on a record that still takes comments.
+pub async fn delete(user: &User, comment: &Comment) -> laravel::Result<()> {
+    commentable(user, &comment.entity_type, comment.entity_id).await?;
+    user.authorize(CommentPolicy::delete, comment).await?;
+
+    remove(comment).await
+}
+
 /// EP-B55: the comment is gone for good, and its thumbs-ups with it (the table's own cascade).
 pub async fn remove(comment: &Comment) -> laravel::Result<()> {
     Comment::query().filter(Comment::id.eq(comment.id)).delete().await?;
@@ -127,6 +136,8 @@ pub async fn remove(comment: &Comment) -> laravel::Result<()> {
 }
 
 pub async fn like(user: &User, comment: &Comment) -> laravel::Result<()> {
+    commentable(user, &comment.entity_type, comment.entity_id).await?;
+
     let liked = create!(CommentLike {
         comment_id: comment.id,
         user_id: user.id,
@@ -141,6 +152,8 @@ pub async fn like(user: &User, comment: &Comment) -> laravel::Result<()> {
 }
 
 pub async fn unlike(user: &User, comment: &Comment) -> laravel::Result<()> {
+    commentable(user, &comment.entity_type, comment.entity_id).await?;
+
     CommentLike::query().filter(mine(user, comment)).delete().await?;
 
     Ok(())
@@ -154,7 +167,9 @@ pub fn max_pinned() -> usize {
     laravel::config().section::<Workspace>().max_pinned_comments
 }
 
-pub async fn pin(comment: &Comment, pinned: bool) -> laravel::Result<()> {
+pub async fn pin(user: &User, comment: &Comment, pinned: bool) -> laravel::Result<()> {
+    commentable(user, &comment.entity_type, comment.entity_id).await?;
+
     let of = |ids: Vec<Uuid>| Comment::query().filter(Comment::id.is_in(&ids)).update();
 
     if !pinned {

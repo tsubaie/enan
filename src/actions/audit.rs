@@ -6,7 +6,7 @@ use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde::Serialize;
 
-use crate::models::{AuditEntry, Committee, Objective, Person, User};
+use crate::models::{AuditEntry, Committee, Note, Objective, Person, Task, User};
 
 const HISTORY: usize = 30;
 
@@ -20,20 +20,43 @@ pub struct Activity {
     pub changes: Option<serde_json::Value>,
 }
 
-/// Before/after values for one audited field (`{ "from": ..., "to": ... }`).
-#[derive(Debug, Clone, Serialize)]
+/// Before/after values for one audited field (`{ "from": ..., "to": ... }`), with the IDs when they name records.
+#[derive(Debug, Default, Clone, Serialize)]
 pub struct FieldDiff {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub from: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub to: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from_id: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub to_id: Option<Uuid>,
 }
 
-/// Structured builder for audit `details` payloads (`{ "name"?, "changes": { field: { from, to } } }`).
+/// ADMIN-B81: another record a change names. The ID follows it through a rename; the name keeps the
+/// entry readable after the record is gone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Reference {
+    pub id: Uuid,
+    pub name: String,
+}
+
+impl Reference {
+    pub fn new(id: Uuid, name: impl Into<String>) -> Self {
+        Self {
+            id,
+            name: clip(&name.into()),
+        }
+    }
+}
+
+/// Structured builder for audit `details` payloads
+/// (`{ "name"?, "changes": { field: { from, to, from_id?, to_id? } }, "about": { kind: [{ id, name }] } }`).
 #[derive(Debug, Default)]
 pub struct Changes {
     name: Option<String>,
     fields: serde_json::Map<String, serde_json::Value>,
+    about: serde_json::Map<String, serde_json::Value>,
 }
 
 impl Changes {
@@ -58,8 +81,41 @@ impl Changes {
         if from != to {
             self.fields.insert(
                 field.to_owned(),
-                serde_json::to_value(FieldDiff { from, to }).unwrap_or_default(),
+                serde_json::to_value(FieldDiff {
+                    from,
+                    to,
+                    ..FieldDiff::default()
+                })
+                .unwrap_or_default(),
             );
+        }
+
+        self
+    }
+
+    /// ADMIN-B81: a field that names another record. Two records with one name are still a change.
+    pub fn reference(mut self, field: &str, from: Option<Reference>, to: Option<Reference>) -> Self {
+        if from != to {
+            let diff = FieldDiff {
+                from_id: from.as_ref().map(|from| from.id),
+                to_id: to.as_ref().map(|to| to.id),
+                from: from.map(|from| from.name).filter(|name| !name.is_empty()),
+                to: to.map(|to| to.name).filter(|name| !name.is_empty()),
+            };
+            self.fields
+                .insert(field.to_owned(), serde_json::to_value(diff).unwrap_or_default());
+        }
+
+        self
+    }
+
+    /// ADMIN-B81: the records an entry is about besides its subject: a member, a reading, the tasks grouped.
+    pub fn about(mut self, kind: &str, records: impl IntoIterator<Item = Reference>) -> Self {
+        let records: Vec<Reference> = records.into_iter().collect();
+
+        if !records.is_empty() {
+            self.about
+                .insert(kind.to_owned(), serde_json::to_value(records).unwrap_or_default());
         }
 
         self
@@ -81,6 +137,9 @@ impl Changes {
         }
         if !self.fields.is_empty() {
             map.insert("changes".to_owned(), serde_json::Value::Object(self.fields));
+        }
+        if !self.about.is_empty() {
+            map.insert("about".to_owned(), serde_json::Value::Object(self.about));
         }
 
         serde_json::Value::Object(map)
@@ -152,31 +211,53 @@ pub fn label<T: Serialize>(value: &T) -> Option<String> {
     }
 }
 
-pub async fn committee_name(id: Option<Uuid>) -> laravel::Result<Option<String>> {
+pub async fn committee(id: Option<Uuid>) -> laravel::Result<Option<Reference>> {
     let Some(id) = id else { return Ok(None) };
-    Ok(Committee::query()
-        .filter(Committee::id.eq(id))
-        .first()
-        .await?
-        .map(|c| c.name))
+    let name = Committee::find(id).await?.map(|record| record.name);
+
+    Ok(Some(Reference::new(id, name.unwrap_or_default())))
 }
 
-pub async fn person_name(id: Option<Uuid>) -> laravel::Result<Option<String>> {
+pub async fn person(id: Option<Uuid>) -> laravel::Result<Option<Reference>> {
     let Some(id) = id else { return Ok(None) };
+    let name = Person::find(id).await?.map(|record| record.full_name);
+
+    Ok(Some(Reference::new(id, name.unwrap_or_default())))
+}
+
+pub async fn people(ids: &[Uuid]) -> laravel::Result<Vec<Reference>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+
     Ok(Person::query()
-        .filter(Person::id.eq(id))
-        .first()
+        .filter(Person::id.is_in(ids))
+        .get()
         .await?
-        .map(|p| p.full_name))
+        .into_iter()
+        .map(|person| Reference::new(person.id, person.full_name))
+        .collect())
 }
 
-pub async fn objective_name(id: Option<Uuid>) -> laravel::Result<Option<String>> {
+pub async fn objective(id: Option<Uuid>) -> laravel::Result<Option<Reference>> {
     let Some(id) = id else { return Ok(None) };
-    Ok(Objective::query()
-        .filter(Objective::id.eq(id))
-        .first()
-        .await?
-        .map(|o| o.name))
+    let name = Objective::find(id).await?.map(|record| record.name);
+
+    Ok(Some(Reference::new(id, name.unwrap_or_default())))
+}
+
+pub async fn note(id: Option<Uuid>) -> laravel::Result<Option<Reference>> {
+    let Some(id) = id else { return Ok(None) };
+    let name = Note::find(id).await?.map(|record| record.title);
+
+    Ok(Some(Reference::new(id, name.unwrap_or_default())))
+}
+
+pub async fn task(id: Option<Uuid>) -> laravel::Result<Option<Reference>> {
+    let Some(id) = id else { return Ok(None) };
+    let name = Task::find(id).await?.map(|record| record.title);
+
+    Ok(Some(Reference::new(id, name.unwrap_or_default())))
 }
 
 pub async fn record_diff(actor: &User, action: &str, subject: Uuid, changes: Changes) -> laravel::Result<()> {
@@ -191,6 +272,28 @@ pub async fn record_diff_with_reason(
     changes: Changes,
 ) -> laravel::Result<()> {
     write(Some(actor.id), action, subject, reason, Some(changes.into_details())).await
+}
+
+/// ADMIN-B81: fields a record's own page leaves out: its reader may not be allowed to open what they name.
+const ADMIN_ONLY: &[&str] = &["source_note", "parent"];
+
+/// The changes as a record's own page shows them: names and values, without the IDs kept for the audit log.
+fn shown(changes: &serde_json::Value) -> Option<serde_json::Value> {
+    let fields: serde_json::Map<String, serde_json::Value> = changes
+        .as_object()?
+        .iter()
+        .filter(|(field, _)| !ADMIN_ONLY.contains(&field.as_str()))
+        .map(|(field, diff)| {
+            let mut diff = diff.clone();
+            if let Some(diff) = diff.as_object_mut() {
+                diff.retain(|key, _| key == "from" || key == "to");
+            }
+
+            (field.clone(), diff)
+        })
+        .collect();
+
+    (!fields.is_empty()).then(|| fields.into())
 }
 
 pub async fn history(
@@ -232,7 +335,7 @@ pub async fn history(
                 .details
                 .as_ref()
                 .and_then(|details| details.get("changes"))
-                .cloned();
+                .and_then(shown);
 
             Activity {
                 action: if about.is_some() {
@@ -273,10 +376,11 @@ pub async fn history(
                 (&mut last.changes, &activity.changes)
             {
                 for (field, old_diff) in older {
-                    if let (Some(serde_json::Value::Object(new_diff)), Some(old_from)) =
-                        (newer.get_mut(field), old_diff.get("from"))
-                    {
-                        new_diff.insert("from".to_owned(), old_from.clone());
+                    if let Some(serde_json::Value::Object(new_diff)) = newer.get_mut(field) {
+                        match old_diff.get("from") {
+                            Some(from) => new_diff.insert("from".to_owned(), from.clone()),
+                            None => new_diff.remove("from"),
+                        };
                     }
                 }
             }

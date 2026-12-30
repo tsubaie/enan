@@ -185,3 +185,33 @@ async fn notes_b08_a_name_that_is_nobodys_becomes_an_external_person_once(app: A
 
     Ok(())
 }
+
+#[laravel::test]
+async fn notes_b08_the_action_makes_a_mentioned_name_an_external_person_once(_app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+
+    let person = app::actions::people::mention(&user, "  Huda Omar ")
+        .await?
+        .expect("nobody has the name");
+    assert_eq!(person.full_name, "Huda Omar");
+    assert_eq!(person.kind, PersonKind::External);
+    assert!(!person.is_assignable);
+    assert!(app::actions::people::mention(&user, "huda omar").await?.is_none());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn notes_i03_the_action_refuses_a_sixth_tag(_app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let note = Note::factory().tagged(&["a", "b", "c", "d", "e"]).create().await?;
+    let six = serde_json::from_value(json!({"revision": 1, "tags": ["a", "b", "c", "d", "e", "f"]}))?;
+
+    assert!(app::actions::notes::change(&user, &note, six).await.is_err());
+    assert_eq!(Note::find_or_fail(note.id).await?.tags.0.len(), 5);
+
+    let four = serde_json::from_value(json!({"revision": 1, "tags": ["a", "b", "c", "d"]}))?;
+    assert_eq!(app::actions::notes::change(&user, &note, four).await?, 2);
+
+    Ok(())
+}

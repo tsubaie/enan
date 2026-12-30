@@ -119,7 +119,7 @@ export function AssistantVisualCards({ cards, note, onOpenCitation }: Props) {
                 <button
                     type="button"
                     onClick={() => setShowAll((prev) => !prev)}
-                    className="mt-2 cursor-pointer rounded-md px-1 py-1 text-xs font-medium text-text-muted transition-colors hover:text-text"
+                    className="mt-2 cursor-pointer rounded-md px-1 py-1 pointer-coarse:min-h-11 text-xs font-medium text-text-muted transition-colors hover:text-text"
                 >
                     {showAll ? t('visualShowLess') : t('visualShowMore', { count: hiddenCount })}
                 </button>

@@ -53,7 +53,7 @@ Invariants:
 | TASKS-I02 | No self-parent. | CHECK | 1 |
 | TASKS-I03 | `completed_at` is set if and only if `status = completed`. | CHECK | 1 |
 | TASKS-I04 | Deleting a parent soft-deletes its live subtasks under the same operation id. Restoring by that id restores exactly those; a subtask deleted earlier stays deleted. A subtask is never restored under a parent that is itself in the trash. | Service | 6b |
-| TASKS-I05 | `sort_order` is unique among a parent's live subtasks; a reorder names every live subtask once and rewrites all their positions in one transaction, or changes nothing. A subtask restored on its own goes to the end. A position is not something a reader wrote, so a reorder does not move `revision`. The original's index also covered top-level tasks; here it is narrowed to subtasks, because nothing lists top-level tasks by position. | Partial unique index and service | 6b |
+| TASKS-I05 | `sort_order` is unique among a parent's live subtasks; a reorder names every live subtask once and rewrites all their positions in one transaction, or changes nothing. Two reorders at once wait their turn, and the last one stands. A subtask restored on its own goes to the end. A position is not something a reader wrote, so a reorder does not move `revision`. The original's index also covered top-level tasks; here it is narrowed to subtasks, because nothing lists top-level tasks by position. | Partial unique index and service | 6b |
 | TASKS-I06 | The link to a note survives the note going to the trash (NOTES-I06). The foreign key clears it only if the note row itself is ever deleted. |
 
 ## Behaviours

@@ -8,6 +8,7 @@ import { ErrorPanel } from '@/components/ErrorPanel';
 import { Segmented } from '@/components/Segmented';
 import { ShowMore } from '@/components/ShowMore';
 import { ShellTitle, useShellPoll } from '@/layouts/AppShell';
+import { AskAssistant } from '@/layouts/quick-chat';
 import { useGlobalSearch, useSearchScope } from '@/layouts/search-palette';
 
 import { EntityBulkBar } from '../core/EntityBulkBar';
@@ -463,7 +464,14 @@ export function RecordPanel<D extends Revised, P extends object>(props: RecordPr
             pending={api.acting}
             remove={record.deleted_at || record.can_delete === false ? undefined : () => void api.remove()}
             actions={record.deleted_at ? undefined : props.actions?.(record, recordApi)}
-            menu={record.deleted_at ? undefined : props.menu?.(record, recordApi)}
+            menu={
+                record.deleted_at ? undefined : (
+                    <>
+                        <AskAssistant leave={api.leave} />
+                        {props.menu?.(record, recordApi)}
+                    </>
+                )
+            }
         >
             <div className="mb-4 grid gap-3 empty:hidden">
                 {api.state === 'conflict' && (

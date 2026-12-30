@@ -20,6 +20,7 @@
         "voiceInbox": "Recordings",
         "assistant": "Assistant",
         "openAssistant": "Open the Assistant",
+        "askAssistant": "Ask the Assistant",
         "assistantChat": "Chat with the Assistant",
         "assistantNewChat": "New conversation",
         "assistantFullPage": "Open in full page",

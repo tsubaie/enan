@@ -1,15 +1,10 @@
 use laravel::inertia::{self, props};
 use laravel::prelude::*;
-use laravel::rate_limit::{self, Limit};
 use laravel::validation::{ValidRequest, invalid};
 
-use crate::actions::login_codes::MINUTES;
-use crate::actions::{setup, sign_in_methods};
+use crate::actions::{login_codes, setup, sign_in_methods};
 use crate::http::handlers::workspace_setup;
-use crate::jobs::SendLoginCode;
 use crate::support::locale::{Locale, sign_in_messages};
-
-const DAILY: u32 = 10;
 
 #[laravel::input]
 #[validate(anyone)]
@@ -37,28 +32,9 @@ pub async fn store(form: ValidRequest<RequestLoginCode>) -> laravel::Result<Redi
         laravel::abort!(404);
     }
 
-    let limited = rate_limit::attempt(
-        &format!("login-code-send:{}", form.email),
-        Limit::per(3, MINUTES.minutes()),
-    )
-    .await?;
-
-    // Each code allows five guesses, so the codes sent in a day bound the guesses made in a day.
-    // A request the first limit refused sends no code, so it is not counted against the day.
-    if limited.is_err()
-        || rate_limit::attempt(&format!("login-code-day:{}", form.email), Limit::per_day(DAILY))
-            .await?
-            .is_err()
-    {
+    if !login_codes::request(&form.email, Locale::of(form.request())).await? {
         invalid!(email => "rate_limited");
     }
-
-    SendLoginCode {
-        email: form.email.clone(),
-        locale: Locale::of(form.request()),
-    }
-    .dispatch()
-    .await?;
 
     Ok(Redirect::back())
 }

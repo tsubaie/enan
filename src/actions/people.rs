@@ -448,6 +448,22 @@ pub async fn create(user: &User, input: NewPerson) -> laravel::Result<Option<Per
     Ok(created)
 }
 
+/// NOTES-B08: a name typed after `@` that is nobody's yet becomes a person from outside, who is given
+/// no tasks. `None` when the directory already holds the name.
+pub async fn mention(user: &User, name: &str) -> laravel::Result<Option<Person>> {
+    create(
+        user,
+        NewPerson {
+            full_name: name.trim().to_owned(),
+            kind: PersonKind::External,
+            is_assignable: false,
+            notes: None,
+            confirm_duplicate: false,
+        },
+    )
+    .await
+}
+
 /// Whether the edit was saved: `false` means the record has changed since the reader loaded it.
 pub async fn update(user: &User, person: &Person, input: EditPerson) -> laravel::Result<bool> {
     let kept = |sent: &Sometimes<Option<String>>, current: &Option<String>| match sent.present() {

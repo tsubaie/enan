@@ -8,7 +8,9 @@ import { useChat } from '@/components/assistant/use-chat';
 
 import en from '../../lang/en.json';
 import { AssistantButton } from './AssistantButton';
-import { QuickChatProvider, PopOutChat } from './quick-chat';
+import { Menu, MenuContent, MenuTrigger } from '@/components/Menu';
+
+import { AskAssistant, PopOutChat, QuickChatProvider, useQuickChat } from './quick-chat';
 
 const page = vi.hoisted(() => ({
     url: '/',
@@ -289,4 +291,84 @@ test('ASST-B16: a question sent before its chat has loaded starts no new one, an
     fireEvent.keyDown(composer, { key: 'Enter' });
     await waitFor(() => expect(request.mock.calls.some(([url]) => url === `${saved}/messages`)).toBe(true));
     expect(request.mock.calls.some(([url, init]) => url.endsWith('/threads') && init?.method === 'POST')).toBe(false);
+});
+
+/** A record's page with its menu, or the full page saying what it was opened to ask about. */
+function Place({ leave = (then) => then() }: { leave?: (then: () => void) => void }) {
+    const chat = useQuickChat();
+
+    return page.url.startsWith('/assistant') ? (
+        <p>About: {chat?.about?.title ?? 'nothing'}</p>
+    ) : (
+        <Menu>
+            <MenuTrigger>More</MenuTrigger>
+            <MenuContent>
+                <AskAssistant leave={leave} />
+            </MenuContent>
+        </Menu>
+    );
+}
+const place = (leave?: (then: () => void) => void) => (
+    <IntlProvider locale="en" messages={en} timeZone="UTC">
+        <ToastHost label="Notices" closeLabel="Close">
+            <QuickChatProvider>
+                <Place leave={leave} />
+                <AssistantButton />
+            </QuickChatProvider>
+        </ToastHost>
+    </IntlProvider>
+);
+const askFromMenu = async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Ask the Assistant' }));
+};
+const lease = { detail: { id: 'task-1', title: 'Renew the lease', deleted_at: null } };
+
+test('ASST-B21: a record menu opens the chat about the record, and offers it again once taken off', async () => {
+    page.url = '/tasks?panel=task-1';
+    page.props = { ...lease, assistant_button: false };
+    render(place());
+
+    await askFromMenu();
+    await screen.findByRole('textbox');
+    fireEvent.click(await screen.findByRole('button', { name: en.assistant.removeContext }));
+    expect(screen.queryByText(/Renew the lease/)).toBeNull();
+
+    await askFromMenu();
+    expect(await screen.findByText(/Renew the lease/)).toBeTruthy();
+});
+
+test('ASST-B21: on a phone the record goes along to the full page once its edits are saved, and not further', async () => {
+    page.url = '/tasks?panel=task-1';
+    page.props = lease;
+    page.desktop = false;
+    let saved = () => {};
+    const leave = (then: () => void) => void (saved = then);
+    const view = render(place(leave));
+
+    await askFromMenu();
+    expect(page.visit).not.toHaveBeenCalled();
+    act(() => saved());
+    expect(page.visit).toHaveBeenCalledWith('/assistant');
+
+    page.url = '/assistant';
+    view.rerender(place(leave));
+    expect(screen.getByText('About: Renew the lease')).toBeTruthy();
+
+    page.url = '/assistant/chat-9';
+    view.rerender(place(leave));
+    expect(screen.getByText('About: nothing')).toBeTruthy();
+});
+
+test('ASST-B21: the menu has no such entry with chat off or for a record in the trash', async () => {
+    page.url = '/tasks?panel=task-1';
+    page.props = { ...lease, assistant_chat_enabled: false };
+    const view = render(place());
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    await screen.findByRole('menu');
+    expect(screen.queryByRole('menuitem')).toBeNull();
+
+    page.props = { detail: { ...lease.detail, deleted_at: '2026-12-30T00:00:00Z' } };
+    view.rerender(place());
+    expect(screen.queryByRole('menuitem')).toBeNull();
 });

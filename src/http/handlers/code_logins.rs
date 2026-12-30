@@ -20,12 +20,8 @@ pub async fn store(auth: Auth<User>, form: ValidRequest<SignInWithCode>) -> lara
     if !sign_in_methods::is_enabled("code").await? {
         laravel::abort!(404);
     }
-    if !login_codes::redeem(&form.email, &form.code).await? {
+    let Some(user) = login_codes::redeem(&form.email, &form.code).await? else {
         sign_in_methods::record_failure(&form.email, "code").await?;
-        invalid!(code => "code_wrong");
-    }
-
-    let Some(user) = User::first_where(User::email.eq(&form.email) & User::is_active.eq(true)).await? else {
         invalid!(code => "code_wrong");
     };
 
