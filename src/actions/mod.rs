@@ -23,6 +23,7 @@ pub mod assistant_proposals;
 pub mod backups;
 pub mod embeddings;
 pub mod exports;
+pub mod idempotency;
 pub mod jobs;
 pub mod mail_settings;
 pub mod mobile;

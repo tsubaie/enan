@@ -25,7 +25,7 @@ mod subtasks;
 mod trends;
 
 pub use completion::{complete, open_subtasks, reopen, undo as undo_completion};
-pub use home::{TaskHome, home};
+pub use home::{TaskHome, home, week_tasks};
 pub use subtasks::{Grouping, Progress, Subtask, group, promote, reorder};
 pub use trends::{PastDay, TaskTrends, past_days, trends};
 
@@ -271,6 +271,18 @@ impl TaskRow {
 
         Self::of(task, today, past_cutoff)
     }
+
+    /// A row of a list, with how far its subtasks are. The query has counted them.
+    fn listed(task: Task, today: Date, past_cutoff: bool, viewer: Option<ViewerScope>) -> Self {
+        let subtasks = (!task.is_subtask_only_for(viewer))
+            .then(|| Progress::of(&task))
+            .flatten();
+
+        Self {
+            subtasks,
+            ..Self::for_viewer(task, today, past_cutoff, viewer)
+        }
+    }
 }
 
 pub async fn list(query: &TaskQuery, page: Option<u64>) -> laravel::Result<Paginator<TaskRow>> {
@@ -293,15 +305,7 @@ pub async fn list_page(query: &TaskQuery, per_page: u64, page: Option<u64>) -> l
         .page(page)
         .await?;
 
-    Ok(page.map(|task| {
-        let subtasks = (!task.is_subtask_only_for(query.viewer))
-            .then(|| Progress::of(&task))
-            .flatten();
-        TaskRow {
-            subtasks,
-            ..TaskRow::for_viewer(task, today, past_cutoff, query.viewer)
-        }
-    }))
+    Ok(page.map(|task| TaskRow::listed(task, today, past_cutoff, query.viewer)))
 }
 
 /// COMM-B03: the first open tasks of a committee, as the tasks list orders and shows them.
@@ -322,15 +326,7 @@ pub async fn of_committee(committee: Uuid, viewer: Option<ViewerScope>) -> larav
 
     Ok(tasks
         .into_iter()
-        .map(|task| {
-            let subtasks = (!task.is_subtask_only_for(viewer))
-                .then(|| Progress::of(&task))
-                .flatten();
-            TaskRow {
-                subtasks,
-                ..TaskRow::for_viewer(task, today, past_cutoff, viewer)
-            }
-        })
+        .map(|task| TaskRow::listed(task, today, past_cutoff, viewer))
         .collect())
 }
 

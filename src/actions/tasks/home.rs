@@ -1,15 +1,17 @@
-use laravel::db;
+use laravel::db::{self, Condition};
 use laravel::time::ToSpan;
 use laravel::time::civil::Date;
 use serde::Serialize;
 
-use super::{TaskQuery, TaskRow, in_view, list_page};
-use crate::models::{Task, TaskStatus, ViewerScope};
+use super::{TaskQuery, TaskRow, in_view, list_page, ordered};
+use crate::models::{Note, Task, TaskStatus, ViewerScope};
 use crate::support::tasks::{TaskView, past_cutoff};
 
 /// HOME-B15: a panel scrolls through its rows; past these, View all has the rest.
 const SHOWN: usize = 20;
 const STALE_DAYS: i64 = 30;
+/// MOBILE-B16: the days' own counts say when there are more.
+const WEEK_SHOWN: u64 = 100;
 
 /// HOME-B01, B09, B10, B14: what the tasks module tells Home.
 #[derive(Debug, Serialize)]
@@ -93,12 +95,39 @@ async fn band(view: TaskView, due: Option<Date>, viewer: Option<ViewerScope>) ->
     })
 }
 
-/// HOME-B14: today and the six days after it, each with the open top-level work due on it.
+/// HOME-B14: the open top-level work due today and in the six days after it.
+fn due_this_week(today: Date, past_cutoff: bool, viewer: Option<ViewerScope>) -> Condition {
+    let due =
+        in_view(TaskView::All, today, past_cutoff) & Task::due_date.between(today, today.saturating_add(6.days()));
+
+    match Task::directly_visible_to(viewer) {
+        Some(visible) => due & visible,
+        None => due,
+    }
+}
+
+/// MOBILE-B16: the tasks that `week` counts, the nearest first.
+pub async fn week_tasks(today: Date, viewer: Option<ViewerScope>) -> laravel::Result<Vec<TaskRow>> {
+    let past_cutoff = past_cutoff()?;
+    let rows = Task::query().filter(due_this_week(today, past_cutoff, viewer));
+    let tasks = ordered(rows, TaskView::All, None)
+        .with((Task::owner, Task::committee))
+        .with_where(Task::source_note, Note::visible_to(viewer))
+        .with_count((Task::subtasks, Task::done_subtasks))
+        .limit(WEEK_SHOWN)
+        .get()
+        .await?;
+
+    Ok(tasks
+        .into_iter()
+        .map(|task| TaskRow::listed(task, today, past_cutoff, viewer))
+        .collect())
+}
+
+/// HOME-B14: each day of the week with how much is due on it.
 async fn week(today: Date, past_cutoff: bool, viewer: Option<ViewerScope>) -> laravel::Result<Vec<Day>> {
-    let last = today.saturating_add(6.days());
     let due: Vec<(Date, i64)> = db::table("tasks")
-        .filter(in_view(TaskView::All, today, past_cutoff) & Task::due_date.between(today, last))
-        .filter(Task::directly_visible_to(viewer))
+        .filter(due_this_week(today, past_cutoff, viewer))
         .select((Task::due_date, db::col("*").count()))
         .group_by([Task::due_date])
         .get()

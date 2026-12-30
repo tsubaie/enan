@@ -1,7 +1,7 @@
 # Feature: Mobile API
 
-**Status:** in progress. MOBILE-B01 to MOBILE-B14 are delivered; Home and Tasks follow.
-**Owner:** `src/routes/api.rs`, `src/actions/mobile.rs`, `src/models/mobile.rs`, `src/http/handlers/{workspace,app_authorizations,app_tokens,devices,device_browsers,device_phones,account_phones}.rs`, `src/http/middleware/{workspace,mobile}.rs`, `resources/js/pages/app`
+**Status:** in progress. MOBILE-B01 to MOBILE-B20 are delivered. Creating, deleting and restoring tasks, subtasks, the other records and an OpenAPI document follow.
+**Owner:** `src/routes/api.rs`, `src/actions/{mobile,idempotency}.rs`, `src/models/mobile.rs`, `src/http/handlers/{workspace,app_authorizations,app_tokens,devices,device_browsers,device_phones,account_phones,me,assignees,api_home,api_tasks,api_task_completions,api_task_reopenings}.rs`, `src/http/middleware/{workspace,mobile}.rs`, `resources/js/pages/app`
 **Decisions:** ADR 0077 (the versioned API and its tokens), ADR 0100 (offline edits and push).
 
 ## Purpose
@@ -14,6 +14,7 @@ The Enan app for phones works with a member's own installation. It asks for what
 |---|---|
 | `personal_access_tokens` | The framework's own table: a member, the device's name, the SHA-256 digest of the token, what it may do, and when it was last used. |
 | `app_sign_in_codes` | The codes on their way from the browser to the app: the member, the SHA-256 digest, the challenge and the end time. |
+| `idempotency_keys` | The edits that phones made: the member, the edit's own ID, the SHA-256 digest of the request, and the record. |
 
 ## Behaviours
 
@@ -31,6 +32,12 @@ The Enan app for phones works with a member's own installation. It asks for what
 - MOBILE-B12 **The audit log** has the sign-in, and names "Enan mobile" beside the member for what a phone changes.
 - MOBILE-B13 **Devices.** Account lists phones beside browsers, with the name, the last use and a way to sign one out, on the web and at `/api/v1/devices`. A phone with no connection learns that it was signed out when it next goes online, and Account says so.
 - MOBILE-B14 **Unused phones** are signed out after 90 days, nightly at 03:45 UTC. Each use starts the 90 days again.
+- MOBILE-B15 **Me.** `GET /api/v1/me` has the member, the person they are linked to, whether they see the whole workspace and may administer it, whether AI and the Assistant are on for them, and the workspace's name, time zone, today's date and the hour from which today's tasks are late. A phone without a connection works out "today" and "overdue" from these.
+- MOBILE-B16 **Home.** `GET /api/v1/home` is the web's Home (HOME-B01) with today's `date` and `week_tasks`: the tasks behind the counts of the week, the nearest first and at most 100. The count of each day says when there are more.
+- MOBILE-B17 **Reading tasks.** `GET /api/v1/tasks` takes the filters of the web's list and gives a page, the count of every view and the view that was used. `GET /api/v1/tasks/{task}` is the web's record. `GET /api/v1/assignees` has the people a task can be given to. What a member may not see is missing, or 404.
+- MOBILE-B18 **Editing a task.** `PATCH /api/v1/tasks/{task}` changes the fields that are sent. Every change answers with the task as it is now, its new `revision` with it. An edit made on an older revision changes nothing and gets `errors.revision = ["conflict"]`. For a field that is refused, `errors` has its name, and the app has its own words.
+- MOBILE-B19 **Completing.** `POST` and `DELETE /api/v1/tasks/{task}/completion` complete and undo, by the `op` of the completion. With open subtasks the answer is 422 with `errors.subtasks = ["rule_violation"]` and `open_subtasks`, how many there are; `force` completes them too. `POST /api/v1/tasks/{task}/reopening` reopens.
+- MOBILE-B20 **An edit sent twice happens once.** Every change of a record needs an `Idempotency-Key`, a UUID that the phone gives the edit; without one the answer is `errors.idempotency_key = ["required"]`. The first request does the work. Another with the same key does nothing and answers with the record as it is now, though its input may no longer be allowed. The key is saved in the transaction of the change, so one that was refused can be used again, and of two at the same moment one waits for the other. It belongs to one member and one request: with a different one the answer is `["reused"]`. Keys are deleted after 90 days, nightly.
 
 ## Tests
 
@@ -38,3 +45,4 @@ The Enan app for phones works with a member's own installation. It asks for what
 - `tests/suite/mobile_sign_in.rs`: MOBILE-B07 to B14. `tests/suite/admin_backups.rs`: MOBILE-B11 for a restore. `tests/suite/setup_recovery.rs`: MOBILE-B11 for recovery.
 - `resources/js/pages/app/Authorize.test.tsx`: MOBILE-B07, B08. `resources/js/pages/account/Index.test.tsx`: MOBILE-B13.
 - `e2e/mobile-sign-in.spec.ts`: MOBILE-B07 and B09 in a browser.
+- `tests/suite/mobile_tasks.rs`: MOBILE-B15 to B20. A test has one database connection, so two sends at the same moment are not tested there.

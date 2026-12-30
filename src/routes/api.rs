@@ -4,10 +4,11 @@ use laravel::prelude::*;
 
 use crate::actions::mobile::SCOPE;
 use crate::http::handlers::{
-    app_tokens, assistant_call_connections, assistant_call_tools, assistant_calls, assistant_messages, assistant_panel,
-    assistant_proposal_applications, assistant_proposal_discards, assistant_temporary_messages,
-    assistant_thread_archives, assistant_thread_trash, assistant_threads, assistant_turn_applications, device_browsers,
-    device_phones, devices, voice_upload_chunks, voice_upload_commits, voice_upload_limits, voice_uploads, workspace,
+    api_home, api_task_completions, api_task_reopenings, api_tasks, app_tokens, assignees, assistant_call_connections,
+    assistant_call_tools, assistant_calls, assistant_messages, assistant_panel, assistant_proposal_applications,
+    assistant_proposal_discards, assistant_temporary_messages, assistant_thread_archives, assistant_thread_trash,
+    assistant_threads, assistant_turn_applications, device_browsers, device_phones, devices, me, voice_upload_chunks,
+    voice_upload_commits, voice_upload_limits, voice_uploads, workspace,
 };
 use crate::http::middleware::{apply_workspace_settings, ensure_ai_enabled, name_mobile_app, refuse_inactive};
 
@@ -32,6 +33,16 @@ pub fn routes(route: &mut Router) {
 
     route.middleware(member).group(|route| {
         route.delete("/tokens/current", app_tokens::destroy);
+        route.get("/me", me::show);
+        route.get("/home", api_home::show);
+        route.get("/assignees", assignees::index);
+        route.get("/tasks", api_tasks::index);
+        route.get("/tasks/{task}", api_tasks::show);
+        route.patch("/tasks/{task}", api_tasks::update);
+        route.post("/tasks/{task}/completion", api_task_completions::store);
+        route.delete("/tasks/{task}/completion", api_task_completions::destroy);
+        route.post("/tasks/{task}/reopening", api_task_reopenings::store);
+
         route.get("/devices", devices::index);
         route.delete("/devices", devices::destroy);
         route.delete("/devices/browsers/{session}", device_browsers::destroy);

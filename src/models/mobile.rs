@@ -14,3 +14,15 @@ pub struct AppSignInCode {
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
+
+/// MOBILE-B20: an edit a phone made. The digest is of the whole request, so one key never stands for two edits.
+#[model(table = "idempotency_keys")]
+pub struct IdempotencyKey {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub key: Uuid,
+    pub digest: String,
+    pub record_id: Uuid,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}

@@ -29,7 +29,7 @@ async fn mobile_b01_an_address_says_it_is_an_enan_and_nothing_about_its_members(
             "app": "enan",
             "name": "Office of the CEO",
             "version": "1.2.3",
-            "api_version": 2,
+            "api_version": 3,
             "setup_complete": true,
         }));
 
