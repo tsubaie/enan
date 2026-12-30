@@ -95,6 +95,10 @@ pub async fn verify(provider: AiProviderKind, endpoint: &ValidatedEndpoint, key:
         // Some self-hosted servers have no list at all.
         404 if !provider.requires_api_key() => Ok(()),
         400 if provider == AiProviderKind::Gemini => Err("auth"),
+        // Its keys are limited to what they were made for, and a real one may not read this list.
+        401 | 403 if provider == AiProviderKind::Elevenlabs && response.text().contains("_permissions") => {
+            Err("key_permissions")
+        }
         status => Err(providers::classify_status(Some(status))),
     }
 }

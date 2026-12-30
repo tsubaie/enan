@@ -648,7 +648,7 @@ pub async fn settle_abandoned() -> laravel::Result<()> {
     let before = (laravel::now() - 1.hours()).timestamp();
     let runs = AiRun::query()
         .filter(AiRun::status.eq(AiRun::STATUS_RESERVED) & AiRun::created_at.lt(before))
-        .filter(AiRun::capability.is_in(["assistant_chat", "note_improve"]))
+        .filter(AiRun::capability.is_in(["assistant_chat", "assistant_call", "note_improve"]))
         .get()
         .await?;
 

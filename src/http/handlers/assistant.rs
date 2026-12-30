@@ -5,7 +5,7 @@ use serde_json::json;
 
 use crate::actions;
 use crate::actions::assistant::{self, AssistantError};
-use crate::actions::assistant_panel;
+use crate::actions::{assistant_calls, assistant_panel};
 use crate::models::{AssistantThread, User};
 use crate::support::locale::Locale;
 use crate::support::tasks::today;
@@ -34,6 +34,7 @@ pub(super) fn refused(locale: Locale, error: AssistantError) -> Response {
         AssistantError::BudgetReached => (StatusCode::TOO_MANY_REQUESTS, "budgetReached"),
         AssistantError::NotConfigured => (StatusCode::SERVICE_UNAVAILABLE, "notConfigured"),
         AssistantError::DestinationBlocked(_) => (StatusCode::SERVICE_UNAVAILABLE, "destinationBlocked"),
+        AssistantError::CallUnreachable => (StatusCode::BAD_GATEWAY, "callProblem_unreachable"),
     };
 
     (
@@ -52,6 +53,7 @@ fn disabled_response(locale: Locale, request: &Request) -> Response {
         "assistant/Index",
         props! {
             chat_enabled => false,
+            calls => false,
             disabled_message => locale.message("assistant", "featureDisabled"),
             threads => Vec::<assistant::ThreadSummary>::new(),
             archived_threads => Vec::<assistant::ThreadSummary>::new(),
@@ -79,6 +81,7 @@ async fn page(
     let archived_threads = assistant::list_threads(&user, true).await?;
     let trashed_threads = assistant::list_trashed_threads(&user).await?;
     let assignees = actions::people::assignable().await?;
+    let calls = assistant_calls::available_for(&user).await?;
     let viewer = user.viewer_scope().await?;
     let detail_type = panel
         .and_then(|_| assistant_panel::canonical_type(panel_type.as_deref()))
@@ -106,6 +109,8 @@ async fn page(
                 }
                 assistant_panel::load_context(&user, panel_type.as_deref()).await
             }),
+            // ASST-C02: whether the call button stands in the text box.
+            calls => calls,
             attachable_tasks => inertia::optional(async move || actions::notes::tasks::attachable(viewer).await),
             today => today()?.to_string(),
             messages => locale.messages(ASSISTANT_MESSAGES),

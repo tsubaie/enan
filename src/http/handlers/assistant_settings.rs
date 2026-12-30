@@ -21,6 +21,8 @@ pub async fn show(user: Authenticated<User>, request: Request) -> laravel::Resul
             about_me => actions::account::preference(&user, ABOUT_ME).await?,
             my_name => my_name,
             reply_cost_micros => actions::assistant::reply_cost(&user).await?,
+            // ASST-C01: calls go through the OpenAI connection, so without one there is nothing to switch on.
+            calls_ready => actions::assistant_calls::ready().await?,
             ai => actions::ai_settings::overview().await?,
             messages => Locale::of(&request).messages(&["common", "admin", "assistant", "errors"]),
         },

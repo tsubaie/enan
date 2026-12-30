@@ -3,8 +3,9 @@ use laravel::schedule::{self, Schedule};
 
 use crate::actions::{backups, embeddings, reminders};
 use crate::jobs::{
-    CreateBackup, PurgeConnections, PurgeNotifications, PurgeTrash, PurgeVoiceData, ReconcileEmbeddings,
-    ReconcileVoiceCaptures, SendKpiReminders, SendTaskReminders, SettleAbandonedAiRuns, WarnRetiringModels,
+    CreateBackup, EndAbandonedCalls, PurgeConnections, PurgeNotifications, PurgeTrash, PurgeVoiceData,
+    ReconcileEmbeddings, ReconcileVoiceCaptures, SendKpiReminders, SendTaskReminders, SettleAbandonedAiRuns,
+    WarnRetiringModels,
 };
 use crate::services::updater::Updater;
 
@@ -27,6 +28,8 @@ fn schedule(schedule: &mut Schedule) {
     schedule.job(ReconcileVoiceCaptures).every_five_minutes();
     // AI-B04: spending that a crash left on hold.
     schedule.job(SettleAbandonedAiRuns).hourly();
+    // ASST-C10: voice calls whose browser went away.
+    schedule.job(EndAbandonedCalls).every_minute();
     // AI-B15: purge trashed embeddings and catch missed dirty events or linked-field renames.
     schedule.job(ReconcileEmbeddings).every_fifteen_minutes();
     // NOTIF-B18, KPIS-B30: reminders go out in the workspace's morning, so each hour asks whether it is.

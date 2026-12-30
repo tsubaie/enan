@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
-use laravel::ai::{Agent, Event as AiEvent, Message as AiMessage, Step};
+use laravel::ai::{Agent, Event as AiEvent, Message as AiMessage, ProviderTarget, Step};
 use laravel::db::Json as DbJson;
 use laravel::http::Json as HttpJson;
 use laravel::http::sse::{Event as SseEvent, EventStream, Sender as SseSender};
@@ -24,8 +24,8 @@ use crate::ai::providers::{self, PolicyRefusal, ResolvedAttempt};
 use crate::ai::tools::assistant::{SharedCollector, ToolRunCollector};
 use crate::models::{
     AiModality, AssistantCitationRef, AssistantProposal, AssistantProposalStatus, AssistantThread,
-    AssistantThreadPolicy, AssistantTurn, AssistantTurnRole, AssistantTurnStatus, Committee, CommitteeDecision, Kpi,
-    Note, Person, Task, ToolActivityStep, User, ViewerScope,
+    AssistantThreadPolicy, AssistantTurn, AssistantTurnRole, AssistantTurnStatus, CallLine, Committee,
+    CommitteeDecision, Kpi, Note, Person, Task, ToolActivityStep, User, ViewerScope,
 };
 use crate::support::kpis::Status as KpiStatus;
 use crate::support::locale::Locale;
@@ -127,7 +127,18 @@ pub struct TurnView {
     pub results_note: Option<ResultsNote>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub proposals: Vec<AssistantProposalView>,
+    /// What a call left behind (`ASST-C06`), once it ended.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub call: Option<CallSummary>,
     pub created_at: Timestamp,
+}
+
+/// ASST-C06: a call that ended, as its card shows it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CallSummary {
+    pub seconds: u64,
+    pub takeaways: Vec<String>,
+    pub transcript: Vec<CallLine>,
 }
 
 /// Prior turn sent in-memory for an ephemeral temporary chat (never persisted to the database).
@@ -158,6 +169,8 @@ pub enum AssistantError {
     BudgetReached,
     NotConfigured,
     DestinationBlocked(&'static str),
+    /// ASST-C04: the voice service did not take the call.
+    CallUnreachable,
 }
 
 impl AssistantError {
@@ -167,6 +180,7 @@ impl AssistantError {
             Self::BudgetReached => "assistant_budget_reached",
             Self::NotConfigured => "not_configured",
             Self::DestinationBlocked(reason) => reason,
+            Self::CallUnreachable => "call_unreachable",
         }
     }
 }
@@ -471,21 +485,19 @@ pub async fn open_thread(user: &User, thread: &AssistantThread) -> laravel::Resu
             .get("kpis")
             .and_then(|kpis| Deserialize::deserialize(kpis).ok());
         let mut view = hydrate_turn(turn, &titles);
-        if view.role == AssistantTurnRole::Assistant {
-            if !view.citations.is_empty() {
-                view.visuals = kpi_cards(user, &view.citations, saved.as_deref(), &mut live).await?;
-                if !view.visuals.is_empty() {
-                    let day = view.created_at.in_tz(&timezone())?.date();
-                    view.results_note = match saved {
-                        None => Some(ResultsNote::Current),
-                        Some(_) if day < today => Some(ResultsNote::Captured { day }),
-                        Some(_) => None,
-                    };
-                }
+        if view.role == AssistantTurnRole::Assistant && !view.citations.is_empty() {
+            view.visuals = kpi_cards(user, &view.citations, saved.as_deref(), &mut live).await?;
+            if !view.visuals.is_empty() {
+                let day = view.created_at.in_tz(&timezone())?.date();
+                view.results_note = match saved {
+                    None => Some(ResultsNote::Current),
+                    Some(_) if day < today => Some(ResultsNote::Captured { day }),
+                    Some(_) => None,
+                };
             }
-            if let Some(proposals) = proposals_by_turn.remove(&view.id) {
-                view.proposals = proposals;
-            }
+        }
+        if let Some(proposals) = proposals_by_turn.remove(&view.id) {
+            view.proposals = proposals;
         }
         turn_views.push(view);
     }
@@ -739,35 +751,18 @@ pub async fn stream_reply(
 
     let message = message.trim().to_owned();
     let viewer = user.viewer_scope().await?;
-    let context = match &thread {
-        Some(thread) => live_context(viewer, thread).await?,
-        None => None,
-    };
     let collector: SharedCollector = Arc::new(Mutex::new(ToolRunCollector::default()));
-    // ASST-B13: only administrators can open the page it is edited on, so nobody else's is sent.
-    let about_user = match user.is_admin() {
-        true => account::preference(&user, ABOUT_ME).await?,
-        false => Value::Null,
-    };
-
     let agent = ExecutiveAssistantAgent {
-        user_id: user.id,
-        user_name: user.name.clone(),
-        user_person: account::person(&user).await?,
-        about_user: about_user.as_str().map(str::to_owned),
-        runs_workspace: user.is_admin(),
-        locale,
-        workspace_name: settings::text("workspace.name").await?,
-        assistant_name: optional_text("ai.assistant_name").await?,
-        personality: optional_text("ai.assistant_personality").await?,
-        today: today()?.to_string(),
-        timezone: timezone(),
-        context,
-        temporary_mode: thread.is_none(),
-        collector: Arc::clone(&collector),
-        provider: primary.target,
-        model: primary.model,
         fallback: attempts.get(1).map(|attempt| attempt.target.clone()),
+        ..agent_for(
+            &user,
+            thread.as_ref(),
+            locale,
+            Arc::clone(&collector),
+            primary.target,
+            primary.model,
+        )
+        .await?
     };
 
     let user_turn = match &mut thread {
@@ -775,7 +770,7 @@ pub async fn stream_reply(
         None => fleeting_turn(AssistantTurnRole::User, message.clone()),
     };
     let history = match &thread {
-        Some(thread) => said_before(thread, &user_turn).await?,
+        Some(thread) => said_before(thread, user_turn.id).await?,
         None => history
             .into_iter()
             .filter_map(|item| match item.role.as_str() {
@@ -820,6 +815,47 @@ pub async fn stream_reply(
     .without_end_event();
 
     Ok(Ok(stream))
+}
+
+/// The Assistant as this member talks to it: who they are, what the chat is about, and how it was told to behave.
+pub(super) async fn agent_for(
+    user: &User,
+    thread: Option<&AssistantThread>,
+    locale: Locale,
+    collector: SharedCollector,
+    provider: ProviderTarget,
+    model: String,
+) -> laravel::Result<ExecutiveAssistantAgent> {
+    let context = match thread {
+        Some(thread) => live_context(user.viewer_scope().await?, thread).await?,
+        None => None,
+    };
+    // ASST-B13: only administrators can open the page it is edited on, so nobody else's is sent.
+    let about_user = match user.is_admin() {
+        true => account::preference(user, ABOUT_ME).await?,
+        false => Value::Null,
+    };
+
+    Ok(ExecutiveAssistantAgent {
+        user_id: user.id,
+        user_name: user.name.clone(),
+        user_person: account::person(user).await?,
+        about_user: about_user.as_str().map(str::to_owned),
+        runs_workspace: user.is_admin(),
+        locale,
+        workspace_name: settings::text("workspace.name").await?,
+        assistant_name: optional_text("ai.assistant_name").await?,
+        personality: optional_text("ai.assistant_personality").await?,
+        today: today()?.to_string(),
+        timezone: timezone(),
+        context,
+        temporary_mode: thread.is_none(),
+        spoken: false,
+        collector,
+        provider,
+        model,
+        fallback: None,
+    })
 }
 
 async fn optional_text(key: &str) -> laravel::Result<Option<String>> {
@@ -910,15 +946,19 @@ fn fleeting_turn(role: AssistantTurnRole, content: String) -> TurnView {
         visuals: Vec::new(),
         results_note: None,
         proposals: Vec::new(),
+        call: None,
         created_at: laravel::now().into(),
     }
 }
 
 /// What was said in a thread before `asked`, stopped answers included. The AI is reminded of the turns alone, never of
 /// what its tools read: it reads a record again, so access taken away holds in old chats too (`ASST-B02`).
-async fn said_before(thread: &AssistantThread, asked: &TurnView) -> laravel::Result<Vec<(AssistantTurnRole, String)>> {
+pub(super) async fn said_before(
+    thread: &AssistantThread,
+    asked: Uuid,
+) -> laravel::Result<Vec<(AssistantTurnRole, String)>> {
     let mut turns = AssistantTurn::query()
-        .filter(AssistantTurn::thread_id.eq(thread.id) & AssistantTurn::id.ne(asked.id))
+        .filter(AssistantTurn::thread_id.eq(thread.id) & AssistantTurn::id.ne(asked))
         .order_by(AssistantTurn::created_at.desc())
         .order_by(AssistantTurn::id.desc())
         .limit(MAX_HISTORY_MESSAGES as u64)
@@ -948,10 +988,11 @@ fn prior_messages(said: Vec<(AssistantTurnRole, String)>) -> Vec<AiMessage> {
 
     kept.into_iter()
         .rev()
-        .skip_while(|(role, _)| *role != AssistantTurnRole::User)
+        .skip_while(|(role, _)| *role == AssistantTurnRole::Assistant)
         .map(|(role, text)| match role {
             AssistantTurnRole::User => AiMessage::user(text),
-            _ => AiMessage::assistant(text),
+            AssistantTurnRole::CallSummary => AiMessage::user(format!("[Notes of our voice call]\n{text}")),
+            AssistantTurnRole::Assistant => AiMessage::assistant(text),
         })
         .collect()
 }
@@ -1204,7 +1245,7 @@ impl Reply {
     }
 }
 
-fn snapshot_collector(collector: &SharedCollector) -> (Vec<ToolActivityStep>, Vec<AssistantCitationRef>) {
+pub(super) fn snapshot_collector(collector: &SharedCollector) -> (Vec<ToolActivityStep>, Vec<AssistantCitationRef>) {
     collector.lock().map(|guard| guard.snapshot()).unwrap_or_default()
 }
 
@@ -1277,7 +1318,26 @@ impl LiveCitationFilter {
     }
 }
 
-fn derive_title(message: &str) -> String {
+/// One saved turn with its proposals, as its owner sees it now.
+pub(super) async fn view_turn(user: &User, turn: AssistantTurn) -> laravel::Result<TurnView> {
+    let mut refs = turn.citations.0.clone();
+    refs.extend(
+        turn.tool_activity
+            .0
+            .iter()
+            .flat_map(|step| step.records.iter().cloned()),
+    );
+    let titles = resolve_live_titles(user.viewer_scope().await?, &refs).await?;
+    let mut view = hydrate_turn(turn, &titles);
+    view.proposals = assistant_proposals::load_proposals_by_turn(user, &[view.id])
+        .await?
+        .remove(&view.id)
+        .unwrap_or_default();
+
+    Ok(view)
+}
+
+pub(super) fn derive_title(message: &str) -> String {
     let collapsed: String = message.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut title: String = collapsed.chars().take(MAX_TITLE_CHARS).collect();
     if collapsed.chars().count() > MAX_TITLE_CHARS {
@@ -1293,7 +1353,7 @@ fn strip_citation_titles(citations: &[AssistantCitationRef]) -> Vec<AssistantCit
         .collect()
 }
 
-fn strip_step_titles(steps: &[ToolActivityStep]) -> Vec<ToolActivityStep> {
+pub(super) fn strip_step_titles(steps: &[ToolActivityStep]) -> Vec<ToolActivityStep> {
     steps
         .iter()
         .map(|step| ToolActivityStep {
@@ -1477,6 +1537,11 @@ fn hydrate_steps_with_map(
 }
 
 fn hydrate_turn(turn: AssistantTurn, titles: &HashMap<(String, Uuid), (String, Option<Uuid>)>) -> TurnView {
+    let call = turn
+        .meta
+        .0
+        .get("call")
+        .and_then(|call| Deserialize::deserialize(call).ok());
     let tool_activity = hydrate_steps_with_map(&turn.tool_activity.0, titles);
     let citations: Vec<AssistantCitationRef> = turn
         .citations
@@ -1503,6 +1568,7 @@ fn hydrate_turn(turn: AssistantTurn, titles: &HashMap<(String, Uuid), (String, O
         visuals: Vec::new(),
         results_note: None,
         proposals: Vec::new(),
+        call,
         created_at: turn.created_at,
     }
 }

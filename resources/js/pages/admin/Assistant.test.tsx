@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import { renderWithMessages } from '@/testing/render';
@@ -25,6 +25,12 @@ vi.mock('./write', () => ({
     }),
 }));
 
+const voice = vi.hoisted(() => ({
+    play: vi.fn<(voice: string, told: { playing: () => void; ended: (heard: boolean) => void }) => () => void>(),
+    stop: vi.fn(),
+}));
+vi.mock('@/components/assistant/call/voice-preview', () => ({ playVoice: voice.play }));
+
 // Tested on its own.
 vi.mock('./AboutMe', () => ({ AboutMe: () => null }));
 
@@ -39,6 +45,8 @@ const baseSettings = (overrides: Record<string, unknown> = {}): Setting[] => [
     { key: 'ai.assistant_chat_monthly_budget_micros', value: null, default: null },
     { key: 'ai.assistant_call_enabled', value: overrides['ai.assistant_call_enabled'] ?? false, default: false },
     { key: 'ai.assistant_call_monthly_budget_micros', value: null, default: null },
+    { key: 'ai.assistant_call_model', value: 'gpt-realtime-2.1', default: 'gpt-realtime-2.1' },
+    { key: 'ai.assistant_call_voice', value: 'cedar', default: 'marin' },
     { key: 'ai.local_only', value: overrides['ai.local_only'] ?? false, default: false },
     {
         key: 'ai.assistant_avatar',
@@ -151,7 +159,7 @@ test('ASST-B03: Reset to default persists null when a custom personality was sav
 test('ASST-B03: beside the monthly limit stands what one reply sets aside, rounded up to the cent', () => {
     renderWithMessages(<Assistant settings={baseSettings()} ai={{ usage }} reply_cost_micros={1_167_361} />);
 
-    fireEvent.click(screen.getByRole('button', { name: /Set monthly limit/i }));
+    fireEvent.click(screen.getAllByRole('button', { name: /Set monthly limit/i })[0]);
     expect(screen.getByText(/can set aside up to \$1\.17 /)).toBeTruthy();
 });
 
@@ -162,7 +170,10 @@ test('ASST-B03: a face saved before the present ones reads as the default', () =
 
 test('ASST-C01: calls have a switch and a monthly limit of their own, and say when local AI blocks them', () => {
     renderWithMessages(<Assistant settings={baseSettings()} ai={{ usage }} />);
-    expect(screen.queryByRole('checkbox', { name: 'Assistant — Voice calls' })).toBeNull();
+    // Without OpenAI there is nothing to call through, and the page says so and where to go.
+    expect(screen.getByText(/need an OpenAI connection/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Set up AI connections' }).getAttribute('href')).toBe('/admin/ai');
+    expect(screen.queryByRole('radiogroup', { name: 'Voice' })).toBeNull();
     cleanup();
 
     renderWithMessages(
@@ -185,5 +196,30 @@ test('ASST-C01: calls have a switch and a monthly limit of their own, and say wh
     fireEvent.click(screen.getAllByRole('button', { name: 'Save changes' })[0]);
     expect(writeSpy).toHaveBeenLastCalledWith(
         expect.objectContaining({ data: { key: 'ai.assistant_call_monthly_budget_micros', value: 15_000_000 } }),
+    );
+});
+
+test('ASST-C11: a voice is heard before it is chosen, one at a time', () => {
+    voice.play.mockReturnValue(voice.stop);
+    renderWithMessages(<Assistant calls_ready={true} settings={baseSettings()} ai={{ usage }} />);
+    expect(screen.getByRole('radio', { name: /Cedar/ }).getAttribute('aria-checked')).toBe('true');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Hear Coral' }));
+    expect(voice.play).toHaveBeenLastCalledWith('coral', expect.anything());
+    // Hearing it chooses nothing.
+    expect(writeSpy).not.toHaveBeenCalled();
+    act(() => voice.play.mock.lastCall![1].playing());
+    fireEvent.click(screen.getByRole('button', { name: 'Hear Ash' }));
+    expect(voice.stop).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Stop Ash' }));
+    expect(voice.stop).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Hear Ash' }));
+    act(() => voice.play.mock.lastCall![1].ended(false));
+    expect(screen.getByRole('alert').textContent).toContain('could not be played');
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Ash' }));
+    expect(writeSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({ data: { key: 'ai.assistant_call_voice', value: 'ash' } }),
     );
 });

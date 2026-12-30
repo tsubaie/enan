@@ -9,7 +9,7 @@ use crate::models::{User, UserPolicy};
 use crate::support::locale::Locale;
 use crate::support::settings::{
     ACCENT, AI_ASSISTANT_AVATAR, AI_ASSISTANT_CHAT_ENABLED, AI_ASSISTANT_NAME, AI_ENABLED, AI_SEMANTIC_SEARCH_ENABLED,
-    ARABIC_NUMERALS, ASSISTANT_BUTTON, GLOW, NAME, PALETTE, THEME, USER_NUMERALS, WALLPAPER,
+    ARABIC_NUMERALS, ASSISTANT_BUTTON, ASSISTANT_CAPTIONS, GLOW, NAME, PALETTE, THEME, USER_NUMERALS, WALLPAPER,
 };
 
 pub struct HandleInertiaRequests;
@@ -113,6 +113,8 @@ impl inertia::Middleware for HandleInertiaRequests {
             assistant_chat_enabled => assistant_chat_enabled,
             // ASST-B16: each member may put the floating button away.
             assistant_button => setting(ASSISTANT_BUTTON, "shown") == "shown",
+            // ASST-C03: a voice call shows what is said until the member hides it.
+            assistant_captions => setting(ASSISTANT_CAPTIONS, "shown") == "shown",
             assistant_avatar => setting(AI_ASSISTANT_AVATAR, "classic"),
             assistant_name => context::get_hidden::<String>(AI_ASSISTANT_NAME)
                 .map(|value| value.trim().to_owned())

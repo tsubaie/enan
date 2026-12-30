@@ -2925,6 +2925,10 @@ html .home-day.home-day[aria-current='date'] .home-bar {
 .call-screen:is([data-call-state='connecting'], [data-call-state='reconnecting']) .call-face {
     opacity: 0.55;
 }
+/* Words fade at the edges, so that a line never looks cut in half. */
+.call-captions {
+    mask-image: linear-gradient(to bottom, transparent, #000 1.25rem, #000 calc(100% - 1.25rem), transparent);
+}
 /* A receipt stands over the call's three buttons. */
 body:has(.call-screen) [data-slot='toast-viewport'] {
     inset-block-end: calc(env(safe-area-inset-bottom, 0px) + 8rem);

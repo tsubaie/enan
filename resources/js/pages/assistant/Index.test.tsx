@@ -69,7 +69,7 @@ function thread(id: string, turns: TurnView[]): ThreadDetail {
     };
 }
 
-function page(active: ThreadDetail | null, threads: ThreadDetail[] = []) {
+function page(active: ThreadDetail | null, threads: ThreadDetail[] = [], calls = false) {
     return (
         <IntlProvider locale="en" messages={en} timeZone="UTC">
             <ToastHost label="Notifications" closeLabel="Close">
@@ -77,6 +77,7 @@ function page(active: ThreadDetail | null, threads: ThreadDetail[] = []) {
                 <AssistantIndex
                     key={active?.id}
                     chat_enabled={true}
+                    calls={calls}
                     disabled_message={null}
                     threads={threads}
                     archived_threads={[]}
@@ -394,4 +395,31 @@ test('ASST-B20: a new conversation starts empty, and leaves the words of the cha
     render(page(saved));
     expect(composer().value).toBe('Half a question');
     fireEvent.change(composer(), { target: { value: '' } });
+});
+
+test('ASST-C02: the call button is there for a member who can call, and the call leaves its card in the chat', async () => {
+    const start = () => screen.queryByRole('button', { name: en.assistant.callStart });
+    const { rerender } = render(page(thread('called', [])));
+    expect(start()).toBeNull();
+
+    // The microphone is refused, which is as far as a call gets here: the rest is VoiceCall's own test.
+    Object.defineProperty(navigator, 'mediaDevices', {
+        configurable: true,
+        value: { getUserMedia: () => Promise.reject(new Error('denied')) },
+    });
+    vi.stubGlobal('Audio', class {});
+    rerender(page(thread('called', []), [], true));
+    fireEvent.click(start()!);
+    expect((await screen.findByRole('alert')).textContent).toContain('Microphone access is unavailable');
+    expect(screen.queryByPlaceholderText(/^Ask/)).toBeNull();
+    cleanup();
+
+    const call: TurnView = { ...turn('c1', 'user', ''), role: 'call_summary' };
+    render(page(thread('called', [call]), [], true));
+    // Cut off a moment ago: it has no card yet.
+    expect(screen.queryByText('Voice call')).toBeNull();
+    cleanup();
+    const summary = { seconds: 134, takeaways: ['Book the hall'], transcript: [] };
+    render(page(thread('called', [{ ...call, call: summary }]), [], true));
+    expect(screen.getByText('Book the hall')).toBeTruthy();
 });

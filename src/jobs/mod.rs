@@ -1,5 +1,6 @@
 mod create_backup;
 mod embeddings;
+mod end_abandoned_calls;
 mod plan_voice_capture;
 mod purge_connections;
 mod purge_notifications;
@@ -18,6 +19,7 @@ pub use embeddings::{
     BackfillEmbeddings, EmbedRecordBatch, IndexSearchAliases, PlanEmbeddingBatch, PlanSearchAliases,
     ReconcileEmbeddings,
 };
+pub use end_abandoned_calls::EndAbandonedCalls;
 pub use plan_voice_capture::PlanVoiceCapture;
 pub use purge_connections::PurgeConnections;
 pub use purge_notifications::PurgeNotifications;

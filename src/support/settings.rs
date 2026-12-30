@@ -19,6 +19,8 @@ pub const THEME: &str = "user.theme";
 pub const USER_NUMERALS: &str = "user.numerals";
 /// ASST-B16: whether the Assistant's floating button is shown to the member.
 pub const ASSISTANT_BUTTON: &str = "user.assistant_button";
+/// ASST-C03: whether a voice call shows what is said.
+pub const ASSISTANT_CAPTIONS: &str = "user.assistant_captions";
 /// ASST-B13: what an administrator tells the Assistant about themselves.
 pub const ABOUT_ME: &str = "user.about_me";
 const MAX_ABOUT_ME: usize = 300;
@@ -74,13 +76,22 @@ pub const WORKSPACE_KEYS: &[&str] = &[
     "ai.assistant_chat_monthly_budget_micros",
     "ai.assistant_call_enabled",
     "ai.assistant_call_monthly_budget_micros",
+    "ai.assistant_call_model",
+    "ai.assistant_call_voice",
     "ai.assistant_avatar",
     "ai.assistant_name",
     "ai.assistant_personality",
 ];
 
 /// ACCT-B04: a member's own preferences. With no value saved, the workspace's applies (ACCT-I03).
-pub const USER_KEYS: &[&str] = &["user.locale", "user.theme", "user.numerals", ASSISTANT_BUTTON, ABOUT_ME];
+pub const USER_KEYS: &[&str] = &[
+    "user.locale",
+    "user.theme",
+    "user.numerals",
+    ASSISTANT_BUTTON,
+    ASSISTANT_CAPTIONS,
+    ABOUT_ME,
+];
 
 pub const WALLPAPERS: &[&str] = &["ribbon", "copper", "jade", "neon", "folds", "stone", "arc", "sky"];
 /// ADMIN-B80: the colours of the dark theme.
@@ -92,6 +103,12 @@ const MAX_GLOW: u64 = 150;
 pub const SIGN_IN_METHODS: &[&str] = &["password", "code", "google", "passkey"];
 /// ASST-B03: the faces the mobile app has too, by the same names.
 pub const ASSISTANT_AVATARS: &[&str] = &["classic", "visor", "arch", "bubble"];
+/// ASST-C01: what a call can be held with. Each model has its prices in `ai::realtime`.
+pub const CALL_MODELS: &[&str] = &["gpt-realtime-2.1", "gpt-realtime-2.1-mini"];
+/// The first two are the ones OpenAI recommends.
+pub const CALL_VOICES: &[&str] = &[
+    "marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse",
+];
 /// NOTIF-B30: with nothing saved, these kinds are also emailed; every kind shows in the app.
 const EMAILED_BY_DEFAULT: [NotificationKind; 3] = [
     NotificationKind::TaskAssigned,
@@ -135,6 +152,8 @@ pub fn default_of(key: &str) -> Option<Value> {
         | "ai.assistant_call_monthly_budget_micros"
         | "ai.assistant_name"
         | "ai.assistant_personality" => Value::Null,
+        "ai.assistant_call_model" => json!(CALL_MODELS[0]),
+        "ai.assistant_call_voice" => json!(CALL_VOICES[0]),
         "ai.semantic_backfill_budget_micros" => json!(5_000_000_u64),
         // AI-B14: who may use AI while it is on; the list counts only when it is `selected`.
         "ai.access" => json!("everyone"),
@@ -162,7 +181,7 @@ pub fn default_of(key: &str) -> Option<Value> {
         ),
         "user.theme" => json!("dark"),
         "user.numerals" => json!("western"),
-        ASSISTANT_BUTTON => json!("shown"),
+        ASSISTANT_BUTTON | ASSISTANT_CAPTIONS => json!("shown"),
         ABOUT_ME => Value::Null,
         _ => return None,
     })
@@ -199,6 +218,8 @@ pub fn accept(key: &str, value: &Value) -> Option<Value> {
         | "ai.assistant_chat_monthly_budget_micros"
         | "ai.assistant_call_monthly_budget_micros" => value.is_null() || whole_within(value, 10_000_000_000),
         "ai.assistant_avatar" => one_of(value, ASSISTANT_AVATARS),
+        "ai.assistant_call_model" => one_of(value, CALL_MODELS),
+        "ai.assistant_call_voice" => one_of(value, CALL_VOICES),
         "ai.assistant_name" => value.is_null() || value.as_str().is_some_and(|text| text.trim().chars().count() <= 80),
         "ai.assistant_personality" => {
             value.is_null() || value.as_str().is_some_and(|text| text.trim().chars().count() <= 2_000)
@@ -229,7 +250,7 @@ pub fn accept(key: &str, value: &Value) -> Option<Value> {
         "notifications.channels" => is_channels(value),
         "user.theme" => one_of(value, &["dark", "light"]),
         "user.numerals" => one_of(value, &["western", "arabic"]),
-        ASSISTANT_BUTTON => one_of(value, &["shown", "hidden"]),
+        ASSISTANT_BUTTON | ASSISTANT_CAPTIONS => one_of(value, &["shown", "hidden"]),
         ABOUT_ME => value
             .as_str()
             .is_some_and(|text| !text.trim().is_empty() && text.chars().count() <= MAX_ABOUT_ME),

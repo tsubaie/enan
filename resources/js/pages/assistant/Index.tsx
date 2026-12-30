@@ -32,6 +32,7 @@ import { Input } from '@/components/Input';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/Menu';
 import { useNotice, useUndoToast } from '@/components/Toast';
 import { AssistantThreadView } from '@/components/assistant/AssistantThreadView';
+import { VoiceCall } from '@/components/assistant/call/VoiceCall';
 import { assistantFetchHeaders } from '@/components/assistant/stream';
 import { groupThreads } from '@/components/assistant/thread-groups';
 import type { CitationRef, ThreadDetail, ThreadSummary } from '@/components/assistant/types';
@@ -41,6 +42,7 @@ import { useBreakpoint } from '@/entity/adapter/useBreakpoint';
 import { still } from '@/entity/core/use-slide';
 import { AppShell, ShellTitle } from '@/layouts/AppShell';
 import { PopOutChat, useQuickChat } from '@/layouts/quick-chat';
+import { useKeepCaptions } from '@/layouts/use-keep-captions';
 import { cn } from '@/lib/cn';
 import { useCount } from '@/lib/format';
 import type { SharedProps } from '@/types/shared';
@@ -51,6 +53,8 @@ import { PhoneHeader } from './PhoneHeader';
 
 type Props = {
     chat_enabled: boolean;
+    /** ASST-C02: this member can call the Assistant. */
+    calls?: boolean;
     disabled_message: string | null;
     threads: ThreadSummary[];
     archived_threads: ThreadSummary[];
@@ -109,6 +113,7 @@ function replaceBrowserUrl(path: string) {
 
 export default function AssistantIndex({
     chat_enabled,
+    calls = false,
     disabled_message,
     threads: initialThreads,
     archived_threads: initialArchived,
@@ -127,11 +132,12 @@ export default function AssistantIndex({
     const count = useCount();
     const desktop = useBreakpoint();
     const quickChat = useQuickChat();
+    const keepCaptions = useKeepCaptions();
     useVisibleViewport(!desktop && chat_enabled);
     const undoToast = useUndoToast();
     const notice = useNotice();
     const page = usePage<SharedProps>();
-    const { dir, assistant_avatar, assistant_name } = page.props;
+    const { dir, assistant_avatar, assistant_name, assistant_captions } = page.props;
     const displayName = assistant_name || t('title');
 
     const [threads, setThreads] = useState<ThreadSummary[]>(initialThreads);
@@ -146,7 +152,7 @@ export default function AssistantIndex({
     const [mobileRailOpen, setMobileRailOpen] = useState(false);
 
     const [temporaryMode, setTemporaryMode] = useState(false);
-    const { activeThread, setActiveThread, dropReply, resumeReply, leave, view } = useChat({
+    const { activeThread, setActiveThread, dropReply, resumeReply, leave, view, calling, startCall, call } = useChat({
         initial: initialActive,
         temporary: temporaryMode,
         draftsOf: user?.email,
@@ -1060,22 +1066,24 @@ export default function AssistantIndex({
                     data-chat-screen
                     className="flex h-full min-h-0 flex-col lg:flex-row lg:gap-5 lg:p-0 lg:ps-6 lg:pe-6"
                 >
-                    <PhoneHeader
-                        title={temporaryMode ? t('temporaryChat') : activeThread?.title || displayName}
-                        thread={temporaryMode ? null : activeThread}
-                        started={temporaryMode || activeThread !== null}
-                        onBack={() => (quickChat ? quickChat.leave() : router.visit('/'))}
-                        onConversations={() => setMobileRailOpen(true)}
-                        onNew={handleNewConversation}
-                        onRename={(thread) => {
-                            setRenameValue(thread.title);
-                            setRenamingOpen(true);
-                        }}
-                        onToggleArchive={(thread) => void handleToggleArchive(thread, !thread.archived_at)}
-                        onTrash={(thread) => void handleTrashThread(thread)}
-                        onRestore={(thread) => void handleRestoreThread(thread)}
-                        onForceDelete={(thread) => void handleForceDeleteThread(thread)}
-                    />
+                    {!calling && (
+                        <PhoneHeader
+                            title={temporaryMode ? t('temporaryChat') : activeThread?.title || displayName}
+                            thread={temporaryMode ? null : activeThread}
+                            started={temporaryMode || activeThread !== null}
+                            onBack={() => (quickChat ? quickChat.leave() : router.visit('/'))}
+                            onConversations={() => setMobileRailOpen(true)}
+                            onNew={handleNewConversation}
+                            onRename={(thread) => {
+                                setRenameValue(thread.title);
+                                setRenamingOpen(true);
+                            }}
+                            onToggleArchive={(thread) => void handleToggleArchive(thread, !thread.archived_at)}
+                            onTrash={(thread) => void handleTrashThread(thread)}
+                            onRestore={(thread) => void handleRestoreThread(thread)}
+                            onForceDelete={(thread) => void handleForceDeleteThread(thread)}
+                        />
+                    )}
                     <div className="lg:hidden">
                         <Dialog open={renamingOpen} onOpenChange={setRenamingOpen}>
                             <DialogContent closeLabel={null}>
@@ -1141,49 +1149,68 @@ export default function AssistantIndex({
                             desktop && 'entity-surface',
                         )}
                     >
-                        <AssistantThreadView
-                            dir={dir}
-                            userName={user?.name}
-                            assistantAvatar={assistant_avatar}
-                            assistantName={assistant_name}
-                            {...view}
-                            fullScreen={!desktop}
-                            context={temporaryMode ? null : (activeThread?.context ?? null)}
-                            onDismissContext={
-                                !temporaryMode && activeThread?.context ? () => void handleDismissContext() : undefined
-                            }
-                            onOpenCitation={(citation, trigger) => handleOpenCitation(citation, trigger)}
-                            scrollContainerRef={scrollRef}
-                            composerRef={composerRef}
-                            temporary={temporaryMode}
-                            onExitTemporary={handleExitTemporaryChat}
-                            headerAction={popOut}
-                            threadTitle={!temporaryMode ? activeThread?.title : null}
-                            isArchived={Boolean(!temporaryMode && activeThread?.archived_at)}
-                            isTrashed={Boolean(!temporaryMode && activeThread?.deleted_at)}
-                            onToggleArchive={
-                                !temporaryMode && activeThread && !activeThread.deleted_at
-                                    ? () => void handleToggleArchive(activeThread, !activeThread.archived_at)
-                                    : undefined
-                            }
-                            onTrash={
-                                !temporaryMode && activeThread && !activeThread.deleted_at
-                                    ? () => void handleTrashThread(activeThread)
-                                    : undefined
-                            }
-                            onRestore={
-                                !temporaryMode && activeThread && activeThread.deleted_at
-                                    ? () => void handleRestoreThread(activeThread)
-                                    : undefined
-                            }
-                            onForceDelete={
-                                !temporaryMode && activeThread && activeThread.deleted_at
-                                    ? () => void handleForceDeleteThread(activeThread)
-                                    : undefined
-                            }
-                            assignees={assignees}
-                            today={today}
-                        />
+                        {calling ? (
+                            <VoiceCall
+                                {...view}
+                                {...call}
+                                dir={dir}
+                                assistantAvatar={assistant_avatar}
+                                assistantName={assistant_name}
+                                about={activeThread?.context?.title}
+                                captions={assistant_captions ?? true}
+                                onCaptions={keepCaptions}
+                                onOpenCitation={handleOpenCitation}
+                                assignees={assignees}
+                                today={today}
+                            />
+                        ) : (
+                            <AssistantThreadView
+                                dir={dir}
+                                userName={user?.name}
+                                assistantAvatar={assistant_avatar}
+                                assistantName={assistant_name}
+                                {...view}
+                                onCall={calls ? startCall : undefined}
+                                fullScreen={!desktop}
+                                context={temporaryMode ? null : (activeThread?.context ?? null)}
+                                onDismissContext={
+                                    !temporaryMode && activeThread?.context
+                                        ? () => void handleDismissContext()
+                                        : undefined
+                                }
+                                onOpenCitation={(citation, trigger) => handleOpenCitation(citation, trigger)}
+                                scrollContainerRef={scrollRef}
+                                composerRef={composerRef}
+                                temporary={temporaryMode}
+                                onExitTemporary={handleExitTemporaryChat}
+                                headerAction={popOut}
+                                threadTitle={!temporaryMode ? activeThread?.title : null}
+                                isArchived={Boolean(!temporaryMode && activeThread?.archived_at)}
+                                isTrashed={Boolean(!temporaryMode && activeThread?.deleted_at)}
+                                onToggleArchive={
+                                    !temporaryMode && activeThread && !activeThread.deleted_at
+                                        ? () => void handleToggleArchive(activeThread, !activeThread.archived_at)
+                                        : undefined
+                                }
+                                onTrash={
+                                    !temporaryMode && activeThread && !activeThread.deleted_at
+                                        ? () => void handleTrashThread(activeThread)
+                                        : undefined
+                                }
+                                onRestore={
+                                    !temporaryMode && activeThread && activeThread.deleted_at
+                                        ? () => void handleRestoreThread(activeThread)
+                                        : undefined
+                                }
+                                onForceDelete={
+                                    !temporaryMode && activeThread && activeThread.deleted_at
+                                        ? () => void handleForceDeleteThread(activeThread)
+                                        : undefined
+                                }
+                                assignees={assignees}
+                                today={today}
+                            />
+                        )}
                     </section>
 
                     {/* Native Enan entity slide-over reusing KpiDetail, TaskDetail, NoteDetail, CommitteeDetail & PersonDetail */}
