@@ -678,9 +678,28 @@
 main:has(.home-page) {
     scrollbar-width: none;
 }
-/* And no elastic bounce at Home's edges: when the page fits, a trackpad flick must not move it. */
-main:has(.home-page) {
-    overscroll-behavior: none;
+/* And no elastic bounce at Home's edges: when the page fits, a trackpad flick must not move it. A
+   finger does move it (EP-B59). */
+@media (hover: hover) and (pointer: fine) {
+    main:has(.home-page) {
+        overscroll-behavior: none;
+    }
+}
+/* EP-B59: iOS bounces only a box that scrolls, so on a phone what is shorter than its box is let
+   scroll by one pixel. */
+@media (max-width: 1023.98px) and (pointer: coarse) {
+    :is([data-entity-list], [data-chat-list], #content:not(:has(.entity-page, [data-chat-screen]))) {
+        position: relative;
+    }
+    :is([data-entity-list], [data-chat-list], #content:not(:has(.entity-page, [data-chat-screen])))::before {
+        content: '';
+        position: absolute;
+        inset-block-start: 0;
+        inset-inline-start: 0;
+        width: 1px;
+        height: calc(100% + 1px);
+        pointer-events: none;
+    }
 }
 .entity-detail::-webkit-scrollbar,
 main:has(.home-page)::-webkit-scrollbar {

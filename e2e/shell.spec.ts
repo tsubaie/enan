@@ -23,6 +23,41 @@ test('the phone bar reaches the pages under More @phone', async ({ page }) => {
     await expect(page.getByRole('heading', { name: 'People', level: 1 })).toBeVisible();
 });
 
+test('EP-B59 a sheet is pulled down to close, and short pages can bounce @phone', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('navigation').last().getByRole('button', { name: 'More' }).click();
+    const sheet = page.getByRole('dialog', { name: 'More' });
+    const box = (await sheet.boundingBox())!;
+    const finger = await page.context().newCDPSession(page);
+    const x = box.x + box.width / 2;
+    const drag = async (distance: number) => {
+        await finger.send('Input.dispatchTouchEvent', {
+            type: 'touchStart',
+            touchPoints: [{ x, y: box.y + 20 }],
+        });
+        for (let step = 1; step <= 10; step++) {
+            await finger.send('Input.dispatchTouchEvent', {
+                type: 'touchMove',
+                touchPoints: [{ x, y: box.y + 20 + (distance * step) / 10 }],
+            });
+            await page.waitForTimeout(30);
+        }
+        await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    };
+
+    await drag(40);
+    await expect(sheet).toBeVisible();
+    await expect.poll(async () => (await sheet.boundingBox())!.y).toBe(box.y);
+
+    await drag(260);
+    await expect(sheet).toBeHidden();
+
+    await page.goto('/people');
+    const list = page.locator('[data-entity-list]');
+    await expect(list).toBeVisible();
+    expect(await list.evaluate((element) => element.scrollHeight - element.clientHeight)).toBeGreaterThan(0);
+});
+
 test('ADMIN-B19 HOME-B16 a phone list runs under the bar and ends above it, and adds from the list @phone', async ({
     page,
 }) => {

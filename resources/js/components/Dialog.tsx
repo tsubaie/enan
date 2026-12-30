@@ -1,15 +1,52 @@
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import { X } from 'lucide-react';
-import type { ComponentProps } from 'react';
+import { createContext, use, useRef, type ComponentProps, type RefObject } from 'react';
+import { flushSync } from 'react-dom';
 
 import { cn } from '@/lib/cn';
 
 import { Button } from './Button';
+import { useSheetDismiss } from './use-sheet-dismiss';
+
+const Actions = createContext<RefObject<DialogPrimitive.Root.Actions | null> | null>(null);
 
 // Ported from Enan's dialog primitive, over Base UI. `sheet` rises from the bottom edge below
 // 1024 px and is a centred dialog from there up.
 export function Dialog(props: DialogPrimitive.Root.Props) {
-    return <DialogPrimitive.Root data-slot="dialog" {...props} />;
+    const actions = useRef<DialogPrimitive.Root.Actions | null>(null);
+
+    return (
+        <Actions value={actions}>
+            <DialogPrimitive.Root data-slot="dialog" actionsRef={actions} {...props} />
+        </Actions>
+    );
+}
+
+// EP-B59: the handle says the sheet can be pulled down, and where it is not drawn the sheet is not
+// a sheet. The close button is the named way out.
+function SheetHandle() {
+    const actions = use(Actions);
+    const handle = useRef<HTMLSpanElement>(null);
+    const sheet = useRef<HTMLElement>(null);
+
+    useSheetDismiss(sheet, {
+        key: 'dialog',
+        phone: () => handle.current !== null && getComputedStyle(handle.current).display !== 'none',
+        // At once, so the sheet can tell whether it was closed or kept open.
+        close: () => flushSync(() => actions?.current?.close()),
+    });
+
+    return (
+        <span
+            ref={(element) => {
+                handle.current = element;
+                sheet.current = element?.parentElement ?? null;
+            }}
+            aria-hidden={true}
+            data-slot="sheet-handle"
+            className="pointer-events-none absolute inset-x-0 top-1.5 z-10 mx-auto h-1 w-9 rounded-full bg-text/25 lg:hidden"
+        />
+    );
 }
 
 export function DialogContent({
@@ -41,6 +78,7 @@ export function DialogContent({
                 )}
                 {...props}
             >
+                {sheet && <SheetHandle />}
                 {children}
                 {closeLabel !== null && (
                     <DialogPrimitive.Close
