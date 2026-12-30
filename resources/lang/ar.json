@@ -1092,6 +1092,7 @@
         "aiStillUsing": "يستمر استخدام {model} حتى تختار نموذجًا.",
         "aiModelId": "النموذج",
         "aiModelAll": "كل النماذج",
+        "aiBackupTrouble": "النموذج الاحتياطي: {problem}",
         "aiBackupHint": "يُستخدم إذا تعذّر النموذج الأساسي",
         "notificationKind_aiBudgetWarning": "اقتراب نفاد ميزانية الذكاء الاصطناعي",
         "notificationKind_aiBudgetReached": "رفض طلب ذكاء اصطناعي بسبب الميزانية",

@@ -849,3 +849,18 @@ test('AI-B03: a model that failed its test says so before it is opened', () => {
     show(makeOverview({ slots: [{ ...text, last_test_ok: false, last_test_error: 'model_not_found' }, ...others] }));
     expect(within(screen.getByRole('region', { name: 'Writing' })).getByRole('status').textContent).not.toBe('');
 });
+
+test('AI-B03: trouble with a backup is not laid on the main model', () => {
+    const base = makeOverview();
+    const [text, , ...others] = base.slots;
+    const backup = { ...text, slot: 'text_fallback' as const, last_test_ok: false, last_test_error: 'auth' };
+    show(makeOverview({ slots: [text, backup, ...others] }), makeSettings({ 'ai.failover_enabled': true }));
+    const writing = within(screen.getByRole('region', { name: 'Writing' }));
+    const said = writing.getByRole('status').textContent ?? '';
+    expect(said).toMatch(/^Backup model: ./);
+
+    open(/Change the model for Writing/);
+    const problem = said.replace('Backup model: ', '');
+    expect(within(writing.getByRole('group', { name: 'Backup model' })).getByText(problem)).toBeTruthy();
+    expect(within(writing.getByRole('group', { name: 'Main model' })).queryByText(problem)).toBeNull();
+});

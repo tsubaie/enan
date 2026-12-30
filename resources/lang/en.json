@@ -1092,6 +1092,7 @@
         "aiStillUsing": "Still using {model} until you choose a model.",
         "aiModelId": "Model",
         "aiModelAll": "All models",
+        "aiBackupTrouble": "Backup model: {problem}",
         "aiBackupHint": "Used if the main model fails",
         "notificationKind_aiBudgetWarning": "AI budget is nearly spent",
         "notificationKind_aiBudgetReached": "An AI call was refused by the budget",

@@ -32,12 +32,17 @@ export function openLine({ mic, dial, sound, on }: Ends): { line: Line; joined: 
     let dialect: Dialect = openAiDialect();
     let voice: MediaStreamTrack | null = null;
     let hushed = false;
+    let answering = false;
+    let sounding = false;
     let closed = false;
 
     const tell = (event: LineEvent) => {
         if (closed) return;
-        // Hushed until the next thing is said to it, or the answer that was cut off is over.
-        if (hushed && (event.type === 'hearing' || event.type === 'answered')) {
+        if (event.type === 'answering') answering = true;
+        if (event.type === 'answered') answering = false;
+        if (event.type === 'speaking') sounding = event.on;
+        // Hushed until the next thing is said to it, or the answer that was cut off is over and its sound too.
+        if (hushed && (event.type === 'hearing' || (!answering && !sounding))) {
             hushed = false;
             if (voice) voice.enabled = true;
         }
@@ -107,11 +112,11 @@ export function openLine({ mic, dial, sound, on }: Ends): { line: Line; joined: 
             goOn: () => {
                 if (dialect.goOn) send(dialect.goOn);
             },
-            interrupt: (answering) => {
-                const events = dialect.interrupt(answering);
+            interrupt: (busy) => {
+                const events = dialect.interrupt(busy);
                 for (const event of events) send(event);
                 // One that cannot be told to stop is not heard instead.
-                if (events.length === 0 && answering) {
+                if (events.length === 0 && busy) {
                     hushed = true;
                     if (voice) voice.enabled = false;
                 }

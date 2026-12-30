@@ -242,7 +242,7 @@ pub fn routes(route: &mut Router) {
                 assistant_temporary_messages::store,
             )
             .middleware(Throttle::per_minute(30).bucket("assistant-chat"));
-        // ASST-C07..C10: voice calls. The sound goes between the browser and OpenAI; everything else comes here.
+        // ASST-C07..C10: voice calls. The sound goes between the browser and the voice service; everything else comes here.
         route
             .post(
                 "/api/v1/assistant/threads/{assistant_thread}/calls",

@@ -80,6 +80,8 @@ export class VoiceSession {
     private closing = false;
     private saving: Promise<void> | null = null;
     private reporting = false;
+    /** One tool at a time, so that a later answer never shows less than an earlier one. */
+    private work: Promise<void> = Promise.resolve();
     private retries = 0;
     private timers: ReturnType<typeof setTimeout>[] = [];
     private reporter: ReturnType<typeof setInterval> | null = null;
@@ -325,20 +327,25 @@ export class VoiceSession {
                 this.used = event.usage;
                 break;
             case 'tool':
-                void this.runTools([event.tool]);
+                this.queue([event.tool]);
                 break;
             case 'answered':
                 this.answering = false;
-                if (event.tools.length > 0) void this.runTools(event.tools);
+                if (event.tools.length > 0) this.queue(event.tools);
                 else if (this.owed) this.askForAnswer();
                 else if (this.state === 'thinking') this.become('listening');
                 break;
         }
     }
 
-    private async runTools(tools: Tool[]): Promise<void> {
+    private queue(tools: Tool[]): void {
         const { voice } = this;
+        this.work = this.work.then(() => this.runTools(voice, tools));
+    }
+
+    private async runTools(voice: VoiceLine | null, tools: Tool[]): Promise<void> {
         for (const tool of tools) {
+            if (this.closing || this.voice !== voice) return;
             const output = await this.runTool(tool);
             if (this.closing || this.voice !== voice) return;
             voice?.answer(tool, output);
@@ -424,6 +431,8 @@ export class VoiceSession {
     private hangUp(): void {
         this.voice?.close();
         this.voice = null;
+        // What the lost connection asked for does not hold up the next.
+        this.work = Promise.resolve();
         this.speaker.srcObject = null;
         this.spoken = null;
     }

@@ -15,12 +15,12 @@ class FakePeer {
     connectionState = 'new';
     localDescription = { sdp: 'offer' };
     onconnectionstatechange: (() => void) | null = null;
-    ontrack: unknown = null;
+    ontrack: ((event: { track: { enabled: boolean }; streams: object[] }) => void) | null = null;
     ondatachannel: ((event: { channel: FakeChannel }) => void) | null = null;
     remote: unknown = null;
     channel = {
         readyState: 'connecting',
-        sent: [] as { type: string; item?: { output?: string } }[],
+        sent: [] as { type: string; call_id?: string; item?: { output?: string } }[],
         onopen: null as (() => void) | null,
         onmessage: null as ((event: { data: string }) => void) | null,
         send(data: string) {
@@ -390,22 +390,27 @@ test('ASST-C10: leaving the page ends the call', async () => {
     await waitFor(() => expect(calls('DELETE')).toHaveLength(1));
 });
 
+/** Calls Gemini, which talks on a channel of its own. */
+async function joinGemini() {
+    renderWithMessages(<Chat />);
+    await waitFor(() => expect(FakePeer.last.remote).toEqual({ type: 'answer', sdp: 'answer' }));
+    const theirs: FakeChannel = {};
+    act(() => FakePeer.last.ondatachannel?.({ channel: theirs }));
+    return (event_type: string, more: object = {}) =>
+        act(() =>
+            theirs.onmessage?.({
+                data: new TextEncoder().encode(JSON.stringify({ event_type, ...more })).buffer,
+            }),
+        );
+}
+
 test('ASST-C07: Gemini holds a call, in its own words', async () => {
     answers.mockImplementation((path, method) => {
         if (method === 'DELETE') return json({ turn: turnWith([]), thread_title: '' });
         if (path.endsWith('/tools')) return json({ output: 'two tasks', turn: turnWith([]), applied: null });
         return json({ call_id: 'call', provider: 'gemini', answer: 'answer', events: [] }, 201);
     });
-    renderWithMessages(<Chat />);
-    await waitFor(() => expect(FakePeer.last.remote).toEqual({ type: 'answer', sdp: 'answer' }));
-    const theirs: FakeChannel = {};
-    act(() => FakePeer.last.ondatachannel?.({ channel: theirs }));
-    const tell = (event_type: string, more: object = {}) =>
-        act(() =>
-            theirs.onmessage?.({
-                data: new TextEncoder().encode(JSON.stringify({ event_type, ...more })).buffer,
-            }),
-        );
+    const tell = await joinGemini();
     // Open, but not listening before it says so.
     expect(state()).toBe('Connecting…');
     tell('interaction.connected');
@@ -473,4 +478,53 @@ test('ASST-C07: Gemini holds a call, in its own words', async () => {
             usage: { text_in: 400, audio_in: 30, text_out: 15, audio_out: 90 },
         },
     });
+});
+
+const joined = () => json({ call_id: 'call', provider: 'gemini', answer: 'answer', events: [] }, 201);
+
+test('ASST-C07: tools asked for together run one after another', async () => {
+    let first: (answer: Response) => void = () => {};
+    vi.stubGlobal(
+        'fetch',
+        vi.fn((path: string, { method, body }: { method: string; body: string }) => {
+            answers(path, method, JSON.parse(body) as Record<string, unknown>);
+            if (!path.endsWith('/tools')) return Promise.resolve(joined());
+            return body.includes('"c1"')
+                ? new Promise<Response>((resolve) => (first = resolve))
+                : Promise.resolve(json({ output: 'b', turn: turnWith([proposal('a'), proposal('b')]), applied: null }));
+        }),
+    );
+    const tell = await joinGemini();
+    tell('interaction.connected');
+    tell('function_call', { call_id: 'c1', name: 'tasks_complete' });
+    tell('function_call', { call_id: 'c2', name: 'tasks_complete' });
+    const asked = () => answers.mock.calls.filter(([path]) => path.endsWith('/tools'));
+    await waitFor(() => expect(asked()).toHaveLength(1));
+
+    await act(async () => first(json({ output: 'a', turn: turnWith([proposal('a')]), applied: null })));
+    await waitFor(() => expect(FakePeer.last.channel.sent.map((event) => event.call_id)).toEqual(['c1', 'c2']));
+});
+
+test('ASST-C07: Gemini, interrupted, is not heard until its answer and its sound are over', async () => {
+    answers.mockImplementation(joined);
+    const tell = await joinGemini();
+    const voice = { enabled: true };
+    act(() => FakePeer.last.ontrack?.({ track: voice, streams: [{}] }));
+    tell('interaction.connected');
+    const speak = () => {
+        tell('interaction.status_update', { status: 'in_progress' });
+        tell('output.audio.start');
+        press('Speak or tap to interrupt');
+        expect(voice.enabled).toBe(false);
+    };
+
+    speak();
+    tell('interaction.status_update', { status: 'idle' });
+    expect(voice.enabled).toBe(false);
+    tell('output.audio.stop');
+    expect(voice.enabled).toBe(true);
+
+    speak();
+    tell('output.transcript.start', { transcript_id: 't0', source: 'user' });
+    expect(voice.enabled).toBe(true);
 });

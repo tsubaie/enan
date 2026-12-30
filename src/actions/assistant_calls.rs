@@ -380,7 +380,7 @@ async fn set_aside(
 }
 
 /// ASST-C09, ASST-C10: the browser is still there. The call goes on while calls are on, the monthly limit has room and
-/// it is not an hour old; otherwise it is ended here, whatever the browser does.
+/// it is not an hour old; otherwise it is ended here. OpenAI is hung up on too; at Gemini that is left to the browser.
 pub async fn keep_alive(
     user: &User,
     call: &AssistantCall,

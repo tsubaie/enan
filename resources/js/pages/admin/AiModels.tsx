@@ -270,12 +270,24 @@ function ConnectForm({
     );
 }
 
+type Trouble = { text: string; bad: boolean };
+
+function TroubleNote({ trouble }: { trouble: Trouble | null }) {
+    return (
+        trouble && (
+            <p role="status" className={cn('text-xs', trouble.bad ? 'text-danger' : 'text-warning')}>
+                {trouble.text}
+            </p>
+        )
+    );
+}
+
 /** What needs an administrator's eye about a chosen model, worst first. */
 function useTrouble(ai: AiOverview, localOnly: boolean) {
     const t = useTranslations('admin');
     const errorFor = useAiErrorLabel();
 
-    return (slot: SlotStatus | undefined): { text: string; bad: boolean } | null => {
+    return (slot: SlotStatus | undefined): Trouble | null => {
         if (!slot?.configured) return null;
         const model = ai.catalog.find(
             (each) => each.modality === slot.modality && each.provider === slot.provider && each.model === slot.model,
@@ -321,7 +333,8 @@ export function Job({
         .filter((provider) => PROVIDERS_BY_MODALITY[modality].includes(provider));
     const backupInUse = Boolean(backup?.configured && failover);
     const showBackup = addingBackup || backupInUse;
-    const trouble = troubleWith(primary) ?? (backupInUse ? troubleWith(backup) : null);
+    const trouble = troubleWith(primary);
+    const backupTrouble = backupInUse ? troubleWith(backup) : null;
     const model = ai.catalog.find(
         (each) => each.modality === modality && each.provider === primary?.provider && each.model === primary.model,
     );
@@ -348,10 +361,11 @@ export function Job({
                             t(`${providers.length > 0 ? 'aiJobHint' : 'aiJobNeeds'}_${modality}`)
                         )}
                     </p>
-                    {trouble && (
-                        <p role="status" className={cn('text-xs', trouble.bad ? 'text-danger' : 'text-warning')}>
-                            {trouble.text}
-                        </p>
+                    {!open && <TroubleNote trouble={trouble} />}
+                    {!open && backupTrouble && (
+                        <TroubleNote
+                            trouble={{ ...backupTrouble, text: t('aiBackupTrouble', { problem: backupTrouble.text }) }}
+                        />
                     )}
                 </div>
                 {providers.length === 0 ? (
@@ -378,6 +392,7 @@ export function Job({
                             key={`${primary.updated_at}-${primary.last_tested_at}`}
                             label={t(`aiSlot_${primary.slot}`)}
                             slot={primary}
+                            trouble={trouble}
                             providers={providers}
                             catalog={ai.catalog}
                         />
@@ -388,6 +403,7 @@ export function Job({
                             label={t(`aiSlot_${backup.slot}`)}
                             hint={t('aiBackupHint')}
                             slot={backup}
+                            trouble={backupTrouble}
                             providers={providers}
                             catalog={ai.catalog}
                             onRemoved={() => setAddingBackup(false)}
@@ -410,6 +426,7 @@ function ModelChoice({
     label,
     hint,
     slot,
+    trouble,
     providers,
     catalog,
     onRemoved,
@@ -417,6 +434,7 @@ function ModelChoice({
     label: string;
     hint?: string;
     slot: SlotStatus;
+    trouble: Trouble | null;
     providers: AiProviderId[];
     catalog: QualifiedModel[];
     onRemoved?: () => void;
@@ -559,6 +577,8 @@ function ModelChoice({
                     {t('aiStillUsing', { model: current?.label ?? slot.model ?? '' })}
                 </p>
             )}
+
+            {saved && <TroubleNote trouble={trouble} />}
 
             {test.errors.ai_test && slot.last_test_ok !== false && (
                 <p role="alert" className="text-xs text-danger">
