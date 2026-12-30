@@ -13,6 +13,10 @@ describe('dismisses', () => {
         expect(dismisses(60, 80, 800)).toBe(true);
         expect(dismisses(60, 400, 800)).toBe(false);
     });
+
+    it('EP-B59: a press that slipped a few pixels does not', () => {
+        expect(dismisses(8, 6, 800)).toBe(false);
+    });
 });
 
 describe('useSheetDismiss', () => {

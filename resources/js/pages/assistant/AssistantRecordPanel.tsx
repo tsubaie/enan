@@ -8,7 +8,7 @@ import type { Mentionable } from '@/components/markdown/mentions';
 import { RecordPanel } from '@/entity/adapter/EntityPage';
 import type { Leave } from '@/entity/adapter/useRecord';
 import { EntityDetailSkeleton, EntityNotFound } from '@/entity/core/EntityStates';
-import { useSheetDismiss } from '@/entity/core/use-sheet-dismiss';
+import { useSheetDismiss } from '@/components/use-sheet-dismiss';
 import { CommitteeDetail } from '@/pages/committees/CommitteeDetail';
 import type { CommitteeChoice, CommitteePatch, CommitteeRecord } from '@/pages/committees/types';
 import { KpiDetail } from '@/pages/kpis/KpiDetail';

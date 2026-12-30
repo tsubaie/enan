@@ -1,9 +1,9 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 
+import { useSheetDismiss } from '@/components/use-sheet-dismiss';
 import { cn } from '@/lib/cn';
 
 import { useEntityKeyboard, type KeyboardOptions } from './use-entity-keyboard';
-import { useSheetDismiss } from './use-sheet-dismiss';
 
 type Props = {
     module?: string;

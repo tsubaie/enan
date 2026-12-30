@@ -302,7 +302,7 @@ export function AssistantThreadView({
                 </div>
             )}
 
-            <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto px-5 py-7 @xl:px-8">
+            <div ref={listRef} data-chat-list={true} className="min-h-0 flex-1 overflow-y-auto px-5 py-7 @xl:px-8">
                 {empty && fullScreen && !temporary ? (
                     <div className="flex h-full flex-col items-center justify-center gap-5 text-center">
                         <AssistantAvatar variant={assistantAvatar} size="lg" className="size-26" />
