@@ -25,11 +25,14 @@ pub fn configure() -> ApplicationBuilder {
         })
         .with_auth(|auth, _| {
             auth.session::<model::Users<User>>();
+            auth.tokens().prefix("enan_");
         })
         .with_routing(|routing, _| {
             routing
                 .routes(routes::mcp::routes)
                 .web(routes::web::routes)
+                .api(routes::api::routes)
+                .api_prefix("/api/v1")
                 .health("/up");
         })
         .with_services(|app| {
@@ -48,6 +51,8 @@ pub fn configure() -> ApplicationBuilder {
             // NOTES-B23: a note's content is settled by its action, which keeps the gap after a list
             // marker that ends it; trimming here would take that gap.
             middleware.replace(TrimStrings::except(["content"]));
+            // The Assistant and the voice uploads call `/api/v1` from the browser with its session...
+            middleware.stateful_api();
             middleware.web(|web| {
                 web.append(apply_workspace_settings);
                 web.append(inertia::middleware(HandleInertiaRequests));

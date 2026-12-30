@@ -1,0 +1,117 @@
+use laravel::auth::{Authenticate, RequireScopes};
+use laravel::http::middleware::{LimitBody, Throttle};
+use laravel::prelude::*;
+
+use crate::http::handlers::{
+    assistant_call_connections, assistant_call_tools, assistant_calls, assistant_messages, assistant_panel,
+    assistant_proposal_applications, assistant_proposal_discards, assistant_temporary_messages,
+    assistant_thread_archives, assistant_thread_trash, assistant_threads, assistant_turn_applications,
+    voice_upload_chunks, voice_upload_commits, voice_upload_limits, voice_uploads, workspace,
+};
+use crate::http::middleware::{apply_workspace_settings, ensure_ai_enabled, refuse_inactive};
+
+/// MOBILE-B03: what a token needs to call the API, so one made for another purpose does not open it.
+pub const MOBILE: &str = "mobile";
+
+/// ADR 0077: what the web calls with its session and the phone with its token, under `/api/v1`.
+pub fn routes(route: &mut Router) {
+    route
+        .get("/workspace", workspace::show)
+        .middleware(Throttle::per_minute(60).bucket("api-workspace"));
+
+    let member = (
+        Authenticate,
+        RequireScopes::all([MOBILE]),
+        refuse_inactive,
+        Throttle::per_minute(600).bucket("api"),
+        apply_workspace_settings,
+    );
+
+    route.middleware(member).group(|route| {
+        // ASST-B01..B07: kept outside `ensure_ai_enabled` so direct requests while disabled receive the localized disabled message.
+        route.get("/assistant/panel", assistant_panel::show);
+        route.get("/assistant/threads", assistant_threads::index);
+        route
+            .post("/assistant/threads", assistant_threads::store)
+            .middleware(Throttle::per_minute(30).bucket("assistant-thread-create"));
+        route.get("/assistant/threads/{assistant_thread}", assistant_threads::show);
+        route.patch("/assistant/threads/{assistant_thread}", assistant_threads::update);
+        route.delete("/assistant/threads/{assistant_thread}", assistant_threads::destroy);
+        route.post(
+            "/assistant/threads/{assistant_thread}/archive",
+            assistant_thread_archives::store,
+        );
+        route.delete(
+            "/assistant/threads/{assistant_thread}/archive",
+            assistant_thread_archives::destroy,
+        );
+        route.post(
+            "/assistant/threads/{assistant_thread}/restore",
+            assistant_thread_trash::store,
+        );
+        route.delete(
+            "/assistant/threads/{assistant_thread}/trash",
+            assistant_thread_trash::destroy,
+        );
+        route
+            .post(
+                "/assistant/threads/{assistant_thread}/messages",
+                assistant_messages::store,
+            )
+            .middleware(Throttle::per_minute(30).bucket("assistant-chat"));
+        route
+            .post("/assistant/temporary/messages", assistant_temporary_messages::store)
+            .middleware(Throttle::per_minute(30).bucket("assistant-chat"));
+        // ASST-C07..C10: voice calls. The sound goes between the browser and the voice service; everything else comes here.
+        route
+            .post("/assistant/threads/{assistant_thread}/calls", assistant_calls::store)
+            .middleware(Throttle::per_minute(10).bucket("assistant-call"));
+        route.patch("/assistant/calls/{assistant_call}", assistant_calls::update);
+        route.delete("/assistant/calls/{assistant_call}", assistant_calls::destroy);
+        route
+            .post(
+                "/assistant/calls/{assistant_call}/connection",
+                assistant_call_connections::store,
+            )
+            .middleware(Throttle::per_minute(10).bucket("assistant-call"));
+        route
+            .post("/assistant/calls/{assistant_call}/tools", assistant_call_tools::store)
+            .middleware(Throttle::per_minute(60).bucket("assistant-call-tools"));
+        route.post(
+            "/assistant/proposals/{assistant_proposal}/apply",
+            assistant_proposal_applications::store,
+        );
+        route.post(
+            "/assistant/proposals/{assistant_proposal}/discard",
+            assistant_proposal_discards::store,
+        );
+        route.post(
+            "/assistant/proposals/{assistant_proposal}/undo",
+            assistant_proposal_applications::destroy,
+        );
+        route.post(
+            "/assistant/turns/{assistant_turn}/proposals/apply-all",
+            assistant_turn_applications::store,
+        );
+
+        route.middleware(ensure_ai_enabled).group(|route| {
+            // VOICE-B02..VOICE-B09: resumable chunked voice upload.
+            route.get("/voice-uploads/limits", voice_upload_limits::show);
+            route
+                .post("/voice-uploads", voice_uploads::store)
+                .middleware(Throttle::per_minute(20).bucket("voice-upload-open"));
+            route
+                .put(
+                    "/voice-uploads/{voice_upload}/chunks/{seq}",
+                    voice_upload_chunks::update,
+                )
+                .middleware(LimitBody::megabytes(26))
+                .middleware(Throttle::per_minute(240).bucket("voice-upload-chunk"));
+            route.get("/voice-uploads/{voice_upload}", voice_uploads::show);
+            route
+                .post("/voice-uploads/{voice_upload}/commit", voice_upload_commits::store)
+                .middleware(Throttle::per_minute(20).bucket("voice-upload-commit"));
+            route.delete("/voice-uploads/{voice_upload}", voice_uploads::destroy);
+        });
+    });
+}

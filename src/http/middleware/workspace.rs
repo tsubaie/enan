@@ -83,3 +83,11 @@ pub async fn ensure_active(auth: Auth<User>, request: Request, next: Next) -> la
 
     Ok(next.run(request).await)
 }
+
+/// MOBILE-B05: a deactivated member is refused at their next request. It ends no session: a token has none.
+#[middleware]
+pub async fn refuse_inactive(member: Authenticated<User>, request: Request, next: Next) -> laravel::Result<Response> {
+    laravel::abort_unless(member.is_active, 401)?;
+
+    Ok(next.run(request).await)
+}
