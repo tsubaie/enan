@@ -42,7 +42,7 @@ type Props = {
     /** ASST-C01: whether the chosen model's service can be called, and which services can. */
     calls_ready?: boolean;
     call_providers?: string[];
-    /** Listed by the service itself, after the page. */
+    /** ASST-C11: the voices of the chosen model. */
     call_voices?: CallVoice[];
     ai: {
         usage: AssistantUsage;
@@ -64,7 +64,7 @@ export default function Assistant({
     reply_cost_micros,
     calls_ready = false,
     call_providers = [],
-    call_voices,
+    call_voices = [],
     ai,
 }: Props) {
     const t = useTranslations('admin');

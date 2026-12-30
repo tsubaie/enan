@@ -21,22 +21,14 @@ const PROVIDERS = [
         ],
     },
     {
-        id: 'elevenlabs',
-        name: 'ElevenLabs',
-        models: [
-            { id: 'eleven_realtime_v1_max', name: 'Eleven Realtime v1 Max', hint: 'callModelElevenMax' },
-            { id: 'eleven_realtime_v1_mini', name: 'Eleven Realtime v1 Mini', hint: 'callModelElevenMini' },
-        ],
-    },
-    {
         id: 'gemini',
         name: 'Google Gemini',
         models: [{ id: 'gemini-live-1', name: 'Gemini Live 1', hint: 'callModelGemini' }],
     },
 ] as const;
-/** The ones OpenAI finds the best. */
-const RECOMMENDED = ['marin', 'cedar'];
-/** ElevenLabs may list a hundred. */
+/** The first two of each service: OpenAI's own advice, and ours for Gemini. */
+const RECOMMENDED = ['marin', 'cedar', 'Kore', 'Iapetus'];
+/** Gemini has 30. */
 const SHOWN = 12;
 
 export type CallVoice = { id: string; name: string; note: string };
@@ -54,8 +46,8 @@ export function CallModel({
     settings: Setting[];
     /** The voice services the workspace has a key for. */
     connected: string[];
-    /** The voices of the chosen model, once its service has listed them. */
-    voices?: CallVoice[];
+    /** The voices of the chosen model. */
+    voices: CallVoice[];
     save: Save;
     disabled: boolean;
 }) {
@@ -65,11 +57,11 @@ export function CallModel({
     const model = provider.models.find((each) => each.id === savedModel) ?? provider.models[0];
     const ready = connected.includes(provider.id);
     const savedVoice = settingOf(settings, 'ai.assistant_call_voice').value;
-    const chosen = voices?.find(({ id }) => id === savedVoice) ?? voices?.[0];
+    const chosen = voices.find(({ id }) => id === savedVoice) ?? voices[0];
 
     const [all, setAll] = useState(false);
     // The chosen one is in sight wherever it stands in the list.
-    const shown = voices?.filter((voice, at) => all || at < SHOWN || voice === chosen) ?? [];
+    const shown = voices.filter((voice, at) => all || at < SHOWN || voice === chosen);
     const [playing, setPlaying] = useState<Playing | null>(null);
     const [failed, setFailed] = useState<Unheard | null>(null);
     const stop = useRef<(() => void) | null>(null);
@@ -116,6 +108,11 @@ export function CallModel({
                                     {models.map((each) => (
                                         <SelectItem key={each.id} value={each.id} disabled={!connected.includes(id)}>
                                             <bdi>{each.name}</bdi>
+                                            {id === 'gemini' && (
+                                                <span className="rounded-full bg-accent/15 px-2 py-0.5 text-xs font-medium text-accent">
+                                                    {t('callModelForArabic')}
+                                                </span>
+                                            )}
                                         </SelectItem>
                                     ))}
                                 </SelectGroup>
@@ -131,16 +128,6 @@ export function CallModel({
                     <p id="call-voice" className="text-sm font-medium">
                         {t('callVoice')}
                     </p>
-                    {!voices && (
-                        <p role="status" className="flex items-center gap-2 text-sm text-text-muted">
-                            <LoaderCircle
-                                className="size-4 animate-spin motion-reduce:animate-none"
-                                aria-hidden={true}
-                            />
-                            {t('callVoicesLoading')}
-                        </p>
-                    )}
-                    {voices?.length === 0 && <p className="text-sm text-text-muted">{t('callVoicesNone')}</p>}
                     <div
                         role="radiogroup"
                         aria-labelledby="call-voice"
@@ -150,7 +137,7 @@ export function CallModel({
                             const active = voice === chosen;
                             const { id, name } = voice;
                             const mine = playing?.voice === id ? playing : null;
-                            const note = RECOMMENDED.includes(id) ? t('callVoiceRecommended') : voice.note;
+                            const recommended = RECOMMENDED.includes(id);
                             return (
                                 <div
                                     key={id}
@@ -170,9 +157,13 @@ export function CallModel({
                                         <span className="text-sm font-medium">
                                             <bdi>{name}</bdi>
                                         </span>
-                                        {note && (
+                                        {(recommended || voice.note) && (
                                             <span className="text-xs text-text-muted">
-                                                <bdi>{note}</bdi>
+                                                {recommended && (
+                                                    <span className="text-accent">{t('callVoiceRecommended')}</span>
+                                                )}
+                                                {recommended && voice.note && ' · '}
+                                                <bdi>{voice.note}</bdi>
                                             </span>
                                         )}
                                     </button>
@@ -197,7 +188,7 @@ export function CallModel({
                             );
                         })}
                     </div>
-                    {voices && voices.length > SHOWN && (
+                    {voices.length > SHOWN && (
                         <Button
                             type="button"
                             variant="ghost"
@@ -213,9 +204,6 @@ export function CallModel({
                         </p>
                     )}
                     <p className="text-xs leading-relaxed text-text-muted">{t('callVoiceHint')}</p>
-                    {provider.id === 'elevenlabs' && (
-                        <p className="text-xs leading-relaxed text-text-muted">{t('callVoicesEleven')}</p>
-                    )}
                 </div>
             )}
         </div>

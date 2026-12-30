@@ -64,26 +64,22 @@ type OpenAiEvent = {
         status?: string;
         output?: { type: string; call_id?: string; name?: string; arguments?: string }[];
         usage?: {
-            input_tokens?: number;
-            output_tokens?: number;
             input_token_details?: Tokens & { cached_tokens_details?: Tokens };
             output_token_details?: Tokens;
         };
     };
 };
 
-/** OpenAI, and ElevenLabs, which speaks the same. */
 export function openAiDialect(): Dialect {
     const spent = { ...NOTHING_USED };
 
     const answered = (response: OpenAiEvent['response']): LineEvent[] => {
-        const { input_token_details: read, output_token_details: wrote, ...all } = response?.usage ?? {};
-        // Tokens that are not told apart are text.
-        spent.text_in += read?.text_tokens ?? (read?.audio_tokens === undefined ? (all.input_tokens ?? 0) : 0);
+        const { input_token_details: read, output_token_details: wrote } = response?.usage ?? {};
+        spent.text_in += read?.text_tokens ?? 0;
         spent.audio_in += read?.audio_tokens ?? 0;
         spent.text_cached += read?.cached_tokens_details?.text_tokens ?? 0;
         spent.audio_cached += read?.cached_tokens_details?.audio_tokens ?? 0;
-        spent.text_out += wrote?.text_tokens ?? (wrote?.audio_tokens === undefined ? (all.output_tokens ?? 0) : 0);
+        spent.text_out += wrote?.text_tokens ?? 0;
         spent.audio_out += wrote?.audio_tokens ?? 0;
 
         const ok = response?.status === 'completed';

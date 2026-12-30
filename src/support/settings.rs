@@ -107,8 +107,6 @@ pub const ASSISTANT_AVATARS: &[&str] = &["classic", "visor", "arch", "bubble"];
 pub const CALL_MODELS: &[(&str, AiProviderKind)] = &[
     ("gpt-realtime-2.1", AiProviderKind::Openai),
     ("gpt-realtime-2.1-mini", AiProviderKind::Openai),
-    ("eleven_realtime_v1_max", AiProviderKind::Elevenlabs),
-    ("eleven_realtime_v1_mini", AiProviderKind::Elevenlabs),
     ("gemini-live-1", AiProviderKind::Gemini),
 ];
 /// The first two are the ones OpenAI recommends.
@@ -124,9 +122,10 @@ pub const OPENAI_VOICES: &[(&str, &str)] = &[
     ("shimmer", ""),
     ("verse", ""),
 ];
-/// With Google's own word for each.
+/// With Google's own word for each. The first two are the ones we recommend.
 pub const GEMINI_VOICES: &[(&str, &str)] = &[
     ("Kore", "Firm"),
+    ("Iapetus", "Clear"),
     ("Charon", "Informative"),
     ("Zephyr", "Bright"),
     ("Puck", "Upbeat"),
@@ -137,7 +136,6 @@ pub const GEMINI_VOICES: &[(&str, &str)] = &[
     ("Callirrhoe", "Easy-going"),
     ("Autonoe", "Bright"),
     ("Enceladus", "Breathy"),
-    ("Iapetus", "Clear"),
     ("Umbriel", "Easy-going"),
     ("Algieba", "Smooth"),
     ("Despina", "Smooth"),
@@ -235,9 +233,9 @@ pub fn default_of(key: &str) -> Option<Value> {
     })
 }
 
-/// ASST-C11: a name or an id, as the voice services write them.
+/// ASST-C11: a voice of one of the services that hold calls.
 pub fn is_voice(text: &str) -> bool {
-    (1..=64).contains(&text.len()) && text.chars().all(|letter| letter.is_ascii_alphanumeric())
+    OPENAI_VOICES.iter().chain(GEMINI_VOICES).any(|(id, _)| *id == text)
 }
 
 /// The value as it is stored, or `None` when the key does not accept it.
@@ -274,7 +272,6 @@ pub fn accept(key: &str, value: &Value) -> Option<Value> {
         "ai.assistant_call_model" => value
             .as_str()
             .is_some_and(|model| CALL_MODELS.iter().any(|(id, _)| *id == model)),
-        // ElevenLabs has a list for each account, so only the shape of a voice is known here.
         "ai.assistant_call_voice" => value.as_str().is_some_and(is_voice),
         "ai.assistant_name" => value.is_null() || value.as_str().is_some_and(|text| text.trim().chars().count() <= 80),
         "ai.assistant_personality" => {

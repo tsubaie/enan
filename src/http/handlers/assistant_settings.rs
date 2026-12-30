@@ -25,8 +25,7 @@ pub async fn show(user: Authenticated<User>, request: Request) -> laravel::Resul
             // ASST-C01: without a voice service to call there is nothing to switch on.
             calls_ready => actions::assistant_calls::ready().await?,
             call_providers => actions::assistant_calls::providers().await?,
-            // Asked of the service itself, which may take a moment.
-            call_voices => inertia::defer(move || actions::assistant_calls::voices(locale)),
+            call_voices => actions::assistant_calls::voices().await?,
             ai => actions::ai_settings::overview().await?,
             messages => locale.messages(&["common", "admin", "assistant", "errors"]),
         },

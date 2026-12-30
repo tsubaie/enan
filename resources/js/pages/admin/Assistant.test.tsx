@@ -173,7 +173,7 @@ test('ASST-B03: a face saved before the present ones reads as the default', () =
 test('ASST-C01: calls have a switch and a monthly limit of their own, and say when local AI blocks them', () => {
     renderWithMessages(<Assistant settings={baseSettings()} ai={{ usage }} />);
     // Without a voice service there is nothing to call through, and the page says so and where to go.
-    expect(screen.getByText(/need a connection to OpenAI, ElevenLabs or Google Gemini/)).toBeTruthy();
+    expect(screen.getByText(/need a connection to OpenAI or Google Gemini/)).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Set up AI connections' }).getAttribute('href')).toBe('/admin/ai');
     expect(screen.queryByRole('radiogroup', { name: 'Voice' })).toBeNull();
     cleanup();
@@ -205,8 +205,8 @@ const VOICES = ['Marin', 'Cedar', 'Coral', 'Ash'].map((name) => ({ id: name.toLo
 
 function Calls({
     model = 'gpt-realtime-2.1',
-    connected = ['openai', 'elevenlabs'],
-    voices,
+    connected = ['openai', 'gemini'],
+    voices = VOICES,
 }: {
     model?: string;
     connected?: string[];
@@ -215,7 +215,7 @@ function Calls({
     const settings = baseSettings().map((each) =>
         each.key === 'ai.assistant_call_model' ? { ...each, value: model } : each,
     );
-    const ready = connected.includes(model.startsWith('gpt') ? 'openai' : 'elevenlabs');
+    const ready = connected.includes(model.startsWith('gpt') ? 'openai' : 'gemini');
     return (
         <Assistant
             calls_ready={ready}
@@ -228,36 +228,41 @@ function Calls({
 }
 
 test('ASST-C01: a model can be chosen when its service is connected', async () => {
-    renderWithMessages(<Calls voices={VOICES} />);
+    renderWithMessages(<Calls connected={['openai']} />);
     fireEvent.click(screen.getByRole('combobox', { name: 'Voice call model' }));
-    const option = (name: string) => screen.findByRole('option', { name });
+    const gemini = await screen.findByRole('option', { name: /Gemini Live 1/ });
     expect(screen.getByText('Google Gemini — not connected')).toBeTruthy();
-    expect((await option('Gemini Live 1')).getAttribute('aria-disabled')).toBe('true');
-    expect((await option('Eleven Realtime v1 Max')).getAttribute('aria-disabled')).not.toBe('true');
+    expect(gemini.getAttribute('aria-disabled')).toBe('true');
+    expect(gemini.textContent).toContain('Highly recommended for Arabic');
+    expect(screen.getAllByRole('option')).toHaveLength(3);
     cleanup();
 
     // The chosen one was disconnected: another can be chosen, and no voice of it is offered.
-    renderWithMessages(<Calls model="eleven_realtime_v1_max" connected={['openai']} />);
+    renderWithMessages(<Calls model="gemini-live-1" connected={['openai']} />);
     expect(screen.getByText(/service is not connected/)).toBeTruthy();
     expect(screen.getByRole('combobox', { name: 'Voice call model' })).toBeTruthy();
     expect(screen.queryByRole('radiogroup', { name: 'Voice' })).toBeNull();
 });
 
-test('ASST-C11: the voices of an ElevenLabs account are listed, and a refused key is explained', () => {
-    const many = Array.from({ length: 15 }, (_, at) => ({ id: `v${at}`, name: `Voice ${at}`, note: 'Saudi' }));
-    renderWithMessages(<Calls model="eleven_realtime_v1_max" />);
-    expect(screen.getByText('Loading the voices…')).toBeTruthy();
-    cleanup();
-
+test('ASST-C11: two voices of Gemini are recommended, the rest are a press away, and a refused key is explained', () => {
+    const many = ['Kore', 'Iapetus', ...Array.from({ length: 13 }, (_, at) => `Voice${at}`)].map((name) => ({
+        id: name,
+        name,
+        note: 'Clear',
+    }));
     voice.play.mockReturnValue(voice.stop);
-    renderWithMessages(<Calls model="eleven_realtime_v1_max" voices={many} />);
+    renderWithMessages(<Calls model="gemini-live-1" voices={many} />);
+    expect(screen.getAllByRole('radio', { name: /Recommended/ }).map((each) => each.textContent)).toEqual([
+        'KoreRecommended · Clear',
+        'IapetusRecommended · Clear',
+    ]);
     // The one saved is another service's, so the first is used, and is shown as chosen.
-    expect(screen.getByRole('radio', { name: /Voice 0/ }).getAttribute('aria-checked')).toBe('true');
-    expect(screen.queryByRole('radio', { name: /Voice 14/ })).toBeNull();
+    expect(screen.getByRole('radio', { name: /Kore/ }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.queryByRole('radio', { name: /Voice12/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Show all 15 voices' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Hear Voice 14' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hear Voice12' }));
     act(() => voice.play.mock.lastCall![1].ended('key'));
-    expect(screen.getByRole('alert').textContent).toContain('convai_write');
+    expect(screen.getByRole('alert').textContent).toContain('refused the key');
 });
 
 test('ASST-C11: a voice is heard before it is chosen, one at a time', () => {

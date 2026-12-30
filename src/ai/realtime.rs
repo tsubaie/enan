@@ -1,8 +1,7 @@
 //! ASST-C07: the live voice services, which the AI SDK does not cover. The server opens each call with the workspace's
 //! key, which the browser never receives; the sound then goes straight between the browser and the service.
 //!
-//! OpenAI and Gemini take the browser's WebRTC offer from here. ElevenLabs speaks OpenAI's events over a WebSocket that
-//! the browser opens with a pass that lasts a minute.
+//! Both take the browser's WebRTC offer from here.
 
 use laravel::http::client::{self, PendingRequest, Response};
 use laravel::prelude::*;
@@ -14,10 +13,9 @@ use crate::actions::settings;
 use crate::ai::egress::{self, ValidatedEndpoint};
 use crate::ai::providers::{self, PolicyRefusal};
 use crate::models::{AiProviderKind, CallSpeaker, CallUsage};
-use crate::support::locale::Locale;
 use crate::support::settings::{CALL_MODELS, GEMINI_VOICES, OPENAI_VOICES};
 
-/// OpenAI cuts a call off after an hour, and the others are held to the same.
+/// OpenAI cuts a call off after an hour, and Gemini is held to the same.
 pub const LONGEST_SECONDS: u64 = 55 * 60;
 /// Writes down what the member says, for the captions and the transcript.
 const TRANSCRIBER: &str = "gpt-transcribe";
@@ -62,25 +60,6 @@ const GEMINI: Prices = Prices {
     text_out: 450,
     audio_out: 1_200,
     second: 0,
-};
-/// ElevenLabs charges 8 cents a minute, and its tokens are all text.
-const ELEVEN_MAX: Prices = Prices {
-    text_in: 180,
-    text_cached: 180,
-    audio_in: 180,
-    audio_cached: 180,
-    text_out: 900,
-    audio_out: 900,
-    second: 133_334,
-};
-const ELEVEN_MINI: Prices = Prices {
-    text_in: 20,
-    text_cached: 20,
-    audio_in: 20,
-    audio_cached: 20,
-    text_out: 600,
-    audio_out: 600,
-    second: 133_334,
 };
 /// What `TRANSCRIBER` costs a second. The whole call is counted, so it errs high.
 const TRANSCRIBED_SECOND: u64 = 7_500;
@@ -136,33 +115,15 @@ pub struct Session<'a> {
     pub instructions: &'a str,
     /// Each with its `name`, `description` and `parameters`.
     pub tools: Vec<Value>,
-    pub locale: Locale,
     /// What was said before, oldest first.
     pub said: Vec<(CallSpeaker, String)>,
     /// One sentence to say, and nothing else.
     pub say: Option<&'a str>,
 }
 
-/// What the browser joins the call with.
-#[derive(Debug, Serialize)]
-#[serde(tag = "provider", rename_all = "snake_case")]
-pub enum Join {
-    /// The SDP answer to its offer.
-    Openai {
-        answer: String,
-    },
-    Gemini {
-        answer: String,
-    },
-    /// Where to connect, and the pass that lets it.
-    Elevenlabs {
-        url: String,
-        pass: String,
-    },
-}
-
 pub struct Dialled {
-    pub join: Join,
+    /// The service's SDP answer to the browser's offer.
+    pub answer: String,
     /// What the browser sends as soon as it is connected.
     pub events: Vec<Value>,
     /// The call's id where the server can end it: at OpenAI alone.
@@ -191,7 +152,6 @@ impl Service {
 
         match self.provider {
             AiProviderKind::Gemini => request.header("x-goog-api-key", &self.key),
-            AiProviderKind::Elevenlabs => request.header("xi-api-key", &self.key),
             _ => request.token(&self.key),
         }
     }
@@ -200,7 +160,6 @@ impl Service {
     pub async fn dial(&self, session: Session<'_>, offer: &str) -> Result<Dialled, DialError> {
         match self.provider {
             AiProviderKind::Gemini => self.dial_gemini(session, offer).await,
-            AiProviderKind::Elevenlabs => self.dial_elevenlabs(session).await,
             _ => self.dial_openai(session, offer).await,
         }
     }
@@ -220,7 +179,7 @@ impl Service {
                 },
                 "output": { "voice": session.voice },
             },
-            "tools": functions(&session.tools, &json!({})),
+            "tools": functions(&session.tools),
             "tool_choice": "auto",
         });
         // Written by hand: the client's multipart fields cannot carry a content type without becoming files.
@@ -251,9 +210,7 @@ impl Service {
             .ok_or_else(|| unexpected("OpenAI"))?;
 
         Ok(Dialled {
-            join: Join::Openai {
-                answer: response.text().into_owned(),
-            },
+            answer: response.text().into_owned(),
             events: openai_events(&session),
             call_id: Some(call_id),
         })
@@ -265,7 +222,7 @@ impl Service {
             // The service keeps nothing of the call.
             "store": false,
             "system_instruction": session.instructions,
-            "tools": functions(&session.tools, &json!({})),
+            "tools": functions(&session.tools),
             "generation_config": {
                 "thinking_level": "low",
                 "speech_config": [{ "voice": session.voice }],
@@ -297,9 +254,7 @@ impl Service {
         let answer = joined["answer_sdp"].as_str().ok_or_else(|| unexpected("Gemini"))?;
 
         Ok(Dialled {
-            join: Join::Gemini {
-                answer: answer.to_owned(),
-            },
+            answer: answer.to_owned(),
             events: session
                 .say
                 .map(|sentence| {
@@ -310,55 +265,6 @@ impl Service {
                 })
                 .into_iter()
                 .collect(),
-            call_id: None,
-        })
-    }
-
-    async fn dial_elevenlabs(&self, session: Session<'_>) -> Result<Dialled, DialError> {
-        let config = json!({
-            "type": "realtime",
-            "model": session.model,
-            "instructions": session.instructions,
-            "output_modalities": ["audio"],
-            "audio": {
-                "input": {
-                    "format": { "type": "audio/pcm", "rate": 24_000 },
-                    // It hears and answers in one language, and takes English when told none.
-                    "transcription": { "language": session.locale.code() },
-                    "turn_detection": { "type": "semantic_vad", "create_response": true, "interrupt_response": true },
-                },
-                "output": { "format": { "type": "audio/pcm" }, "voice": session.voice },
-            },
-            "tools": functions(&session.tools, &json!({ "response_timeout_secs": 60 })),
-            "tool_choice": "auto",
-            // The server cannot hang up here, so the service is told when to.
-            "max_duration_seconds": LONGEST_SECONDS,
-        });
-        let opened: Value = self
-            .send(
-                client::post(format!(
-                    "{}/convai/realtime/client_secrets",
-                    self.endpoint.canonical_url
-                ))
-                .json(json!({
-                    "session": config,
-                    "expires_after": { "anchor": "created_at", "seconds": 60 },
-                })),
-            )
-            .await?
-            .json()
-            .map_err(|_| unexpected("ElevenLabs"))?;
-        let pass = opened["value"].as_str().ok_or_else(|| unexpected("ElevenLabs"))?;
-
-        Ok(Dialled {
-            join: Join::Elevenlabs {
-                url: format!(
-                    "{}/convai/realtime",
-                    self.endpoint.canonical_url.replacen("http", "ws", 1)
-                ),
-                pass: pass.to_owned(),
-            },
-            events: openai_events(&session),
             call_id: None,
         })
     }
@@ -397,82 +303,36 @@ impl Service {
         }
     }
 
-    /// ASST-C11: the voices to choose from. ElevenLabs has those of the workspace's own account, the ones made for the
-    /// reader's language first.
-    pub async fn voices(&self, locale: Locale) -> laravel::Result<Vec<Voice>> {
-        let listed = match self.provider {
-            AiProviderKind::Elevenlabs => {
-                return self.elevenlabs_voices(locale).await;
-            }
-            AiProviderKind::Gemini => GEMINI_VOICES,
-            _ => OPENAI_VOICES,
-        };
-
-        Ok(listed
-            .iter()
-            .map(|(name, note)| Voice {
-                id: (*name).to_owned(),
-                name: name[..1].to_uppercase() + &name[1..],
-                note: (*note).to_owned(),
-            })
-            .collect())
-    }
-
-    async fn elevenlabs_voices(&self, locale: Locale) -> laravel::Result<Vec<Voice>> {
-        // The list is the one thing of theirs in version 2.
-        let base = self.endpoint.canonical_url.trim_end_matches("/v1");
-        let response = self
-            .authorized(client::get(format!("{base}/v2/voices")).query([("page_size", "100")]))
-            .await?;
-        if !response.successful() {
-            tracing::warn!(status = %response.status(), "ElevenLabs did not list its voices");
-            return Ok(Vec::new());
-        }
-        let body: Value = response.json()?;
-        let mut voices: Vec<(bool, Voice)> = body["voices"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|voice| {
-                let whole = voice["name"].as_str()?.trim();
-                let (name, note) = whole.split_once(" - ").unwrap_or((whole, ""));
-                let foreign = voice["labels"]["language"].as_str() != Some(locale.code());
-
-                Some((
-                    foreign,
-                    Voice {
-                        id: voice["voice_id"].as_str()?.to_owned(),
-                        name: name.trim().to_owned(),
-                        note: note.trim().to_owned(),
-                    },
-                ))
-            })
-            .collect();
-        voices.sort_by_key(|(foreign, _)| *foreign);
-
-        Ok(voices.into_iter().map(|(_, voice)| voice).collect())
-    }
-
     /// The voice chosen for calls, or the first of this service when the one chosen belongs to another.
-    pub async fn voice(&self, locale: Locale) -> laravel::Result<String> {
+    pub async fn voice(&self) -> laravel::Result<String> {
         let saved = chosen("ai.assistant_call_voice").await?;
-        let of = |list: &[(&str, &str)]| list.iter().any(|(id, _)| *id == saved);
-        let ours = match self.provider {
-            AiProviderKind::Elevenlabs => !of(OPENAI_VOICES) && !of(GEMINI_VOICES),
-            AiProviderKind::Gemini => of(GEMINI_VOICES),
-            _ => of(OPENAI_VOICES),
-        };
-        if ours {
-            return Ok(saved);
-        }
+        let listed = names(self.provider);
 
-        Ok(self
-            .voices(locale)
-            .await?
-            .into_iter()
-            .next()
-            .map_or_else(|| "default".to_owned(), |voice| voice.id))
+        Ok(if listed.iter().any(|(id, _)| *id == saved) {
+            saved
+        } else {
+            listed[0].0.to_owned()
+        })
     }
+}
+
+fn names(provider: AiProviderKind) -> &'static [(&'static str, &'static str)] {
+    match provider {
+        AiProviderKind::Gemini => GEMINI_VOICES,
+        _ => OPENAI_VOICES,
+    }
+}
+
+/// ASST-C11: the voices to choose from.
+pub fn voices(provider: AiProviderKind) -> Vec<Voice> {
+    names(provider)
+        .iter()
+        .map(|(name, note)| Voice {
+            id: (*name).to_owned(),
+            name: name[..1].to_uppercase() + &name[1..],
+            note: (*note).to_owned(),
+        })
+        .collect()
 }
 
 fn unexpected(service: &str) -> DialError {
@@ -489,12 +349,12 @@ fn say_exactly(sentence: &str) -> String {
     format!("Say exactly this and nothing else: {sentence}")
 }
 
-fn functions(tools: &[Value], more: &Value) -> Vec<Value> {
+fn functions(tools: &[Value]) -> Vec<Value> {
     tools
         .iter()
         .map(|tool| {
             let mut function = json!({ "type": "function" });
-            for (key, value) in tool.as_object().into_iter().chain(more.as_object()).flatten() {
+            for (key, value) in tool.as_object().into_iter().flatten() {
                 function[key] = value.clone();
             }
             function
@@ -529,8 +389,6 @@ pub fn cost_micros(model: &str, usage: CallUsage, seconds: u64) -> u64 {
     let prices = match model {
         "gpt-realtime-2.1-mini" => MINI,
         "gemini-live-1" => GEMINI,
-        "eleven_realtime_v1_max" => ELEVEN_MAX,
-        "eleven_realtime_v1_mini" => ELEVEN_MINI,
         _ => FULL,
     };
     let charge = |tokens: u64, price: u64, cached: u64, cached_price: u64| {
@@ -576,8 +434,6 @@ mod tests {
         assert_eq!(cost_micros("gpt-realtime-2.1", CallUsage::default(), 0), 0);
         // 750 + 6,000 in, 450 + 6,000 out, and nothing for the minute.
         assert_eq!(cost_micros("gemini-live-1", usage, 60), 13_200);
-        // 8 cents for the minute, and its tokens.
-        assert_eq!(cost_micros("eleven_realtime_v1_mini", CallUsage::default(), 60), 80_001);
         // More read back than was sent cannot be: it is the browser that says so.
         let odd = CallUsage {
             audio_in: 10,

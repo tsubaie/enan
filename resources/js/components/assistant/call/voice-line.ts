@@ -1,11 +1,7 @@
 import { type Dialect, geminiDialect, type LineEvent, openAiDialect, type Tool } from './dialects';
-import { openSocket } from './voice-socket';
 
 /** What the server answers a browser that wants to talk. */
-export type Joined = { events: object[] } & (
-    | { provider: 'openai' | 'gemini'; answer: string }
-    | { provider: 'elevenlabs'; url: string; pass: string }
-);
+export type Joined = { provider: 'openai' | 'gemini'; answer: string; events: object[] };
 
 type Ends = {
     /** The microphone. Without one the line only listens. */
@@ -27,17 +23,13 @@ export interface Line {
     close(): void;
 }
 
-/** What carries events to the service, once it is open. */
-export type Carrier = { send: (event: object) => void; hush: () => void; close: () => void };
-
 /**
  * ASST-C07: a line between this browser and the voice service the workspace chose. Which one that is, the server says
- * with its answer; the offer is made before, since two of the three need it. Rejects when the server refuses.
+ * with its answer. Rejects when the server refuses.
  */
 export function openLine({ mic, dial, sound, on }: Ends): { line: Line; joined: Promise<void> } {
     const peer = new RTCPeerConnection();
     let dialect: Dialect = openAiDialect();
-    let carrier: Carrier | null = null;
     let voice: MediaStreamTrack | null = null;
     let hushed = false;
     let closed = false;
@@ -75,20 +67,9 @@ export function openLine({ mic, dial, sound, on }: Ends): { line: Line; joined: 
         if (peer.connectionState === 'disconnected') tell({ type: 'shaky' });
         if (peer.connectionState === 'connected') tell({ type: 'steady' });
     };
-    const direct: Carrier = {
-        send: (event) => {
-            if (channel.readyState === 'open') channel.send(JSON.stringify(event));
-        },
-        hush: () => {
-            if (voice) voice.enabled = false;
-        },
-        close: () => {
-            peer.onconnectionstatechange = null;
-            channel.close();
-            peer.close();
-        },
+    const send = (event: object) => {
+        if (channel.readyState === 'open') channel.send(JSON.stringify(event));
     };
-    carrier = direct;
 
     const join = async () => {
         await peer.setLocalDescription(await peer.createOffer());
@@ -97,13 +78,8 @@ export function openLine({ mic, dial, sound, on }: Ends): { line: Line; joined: 
 
         const open = () => {
             tell({ type: 'open' });
-            for (const event of joined.events) carrier?.send(event);
+            for (const event of joined.events) send(event);
         };
-        if (joined.provider === 'elevenlabs') {
-            direct.close();
-            carrier = openSocket(joined, mic, { open, sound, on: tell, read });
-            return;
-        }
         if (joined.provider === 'gemini') {
             const gemini = geminiDialect();
             dialect = {
@@ -124,26 +100,28 @@ export function openLine({ mic, dial, sound, on }: Ends): { line: Line; joined: 
     return {
         joined: join(),
         line: {
-            answer: (tool, output) => carrier?.send(dialect.toolAnswer(tool, output)),
+            answer: (tool, output) => send(dialect.toolAnswer(tool, output)),
             get waits() {
                 return dialect.goOn !== null;
             },
             goOn: () => {
-                if (dialect.goOn) carrier?.send(dialect.goOn);
+                if (dialect.goOn) send(dialect.goOn);
             },
             interrupt: (answering) => {
                 const events = dialect.interrupt(answering);
-                for (const event of events) carrier?.send(event);
+                for (const event of events) send(event);
                 // One that cannot be told to stop is not heard instead.
                 if (events.length === 0 && answering) {
                     hushed = true;
-                    carrier?.hush();
+                    if (voice) voice.enabled = false;
                 }
             },
             close: () => {
                 if (closed) return;
                 closed = true;
-                carrier?.close();
+                peer.onconnectionstatechange = null;
+                channel.close();
+                peer.close();
             },
         },
     };

@@ -13,7 +13,7 @@ use crate::actions::assistant::{self, AssistantError, CallSummary, TurnView};
 use crate::actions::assistant_proposals::{self, AssistantProposalView, ProposalActionError};
 use crate::ai::agents::{CallSummaryAgent, ExecutiveAssistantAgent};
 use crate::ai::budget::{self, ReservationRequest, Settlement};
-use crate::ai::realtime::{self, DialError, Join, LONGEST_SECONDS, Session, Voice};
+use crate::ai::realtime::{self, DialError, LONGEST_SECONDS, Session, Voice};
 use crate::ai::tools::assistant::{SharedCollector, ToolRunCollector};
 use crate::ai::tools::relay;
 use crate::ai::{capabilities, providers};
@@ -49,11 +49,7 @@ const MAX_MENTIONED: usize = 12;
 /// ASST-C01: the voice services the workspace has a key for.
 pub async fn providers() -> laravel::Result<Vec<AiProviderKind>> {
     let mut found = Vec::new();
-    for provider in [
-        AiProviderKind::Openai,
-        AiProviderKind::Elevenlabs,
-        AiProviderKind::Gemini,
-    ] {
+    for provider in [AiProviderKind::Openai, AiProviderKind::Gemini] {
         if connected(provider).await? {
             found.push(provider);
         }
@@ -80,16 +76,9 @@ pub async fn ready() -> laravel::Result<bool> {
     connected(realtime::provider_of(&chosen_model().await?)).await
 }
 
-/// ASST-C11: the voices of the chosen model. None when its service does not list them.
-pub async fn voices(locale: Locale) -> laravel::Result<Vec<Voice>> {
-    let Ok(service) = realtime::service(realtime::provider_of(&chosen_model().await?)).await? else {
-        return Ok(Vec::new());
-    };
-
-    service.voices(locale).await.or_else(|error| {
-        tracing::warn!(%error, "The voices could not be listed");
-        Ok(Vec::new())
-    })
+/// ASST-C11: the voices of the chosen model.
+pub async fn voices() -> laravel::Result<Vec<Voice>> {
+    Ok(realtime::voices(realtime::provider_of(&chosen_model().await?)))
 }
 
 pub async fn available_for(user: &User) -> laravel::Result<bool> {
@@ -100,8 +89,8 @@ pub async fn available_for(user: &User) -> laravel::Result<bool> {
 #[derive(Debug, Serialize)]
 pub struct Connection {
     pub call_id: Uuid,
-    #[serde(flatten)]
-    pub join: Join,
+    pub provider: AiProviderKind,
+    pub answer: String,
     /// What the browser passes on as soon as it is connected.
     pub events: Vec<Value>,
 }
@@ -230,10 +219,9 @@ async fn connect(
     let agent = voice(user, thread, locale, SharedCollector::default()).await?;
     let session = Session {
         model: &model_of(&call).await?,
-        voice: &service.voice(locale).await?,
+        voice: &service.voice().await?,
         instructions: &agent.instructions(),
         tools: tools_of(&agent),
-        locale,
         said: reminders(said),
         say: None,
     };
@@ -257,7 +245,8 @@ async fn connect(
 
     Ok(Ok(Connection {
         call_id,
-        join: dialled.join,
+        provider: service.provider,
+        answer: dialled.answer,
         events: dialled.events,
     }))
 }
@@ -807,8 +796,8 @@ async fn takeaways_of(user: &User, call: &AssistantCall, transcript: &str) -> la
 /// What the browser needs to hear a voice.
 #[derive(Debug, Serialize)]
 pub struct VoicePreview {
-    #[serde(flatten)]
-    pub join: Join,
+    pub provider: AiProviderKind,
+    pub answer: String,
     pub events: Vec<Value>,
 }
 
@@ -838,7 +827,6 @@ pub async fn preview(
         voice,
         instructions: "You read one sentence aloud, warmly and at a natural pace.",
         tools: Vec::new(),
-        locale,
         said: Vec::new(),
         say: Some(sentence),
     };
@@ -862,7 +850,8 @@ pub async fn preview(
     .await?;
 
     Ok(Ok(VoicePreview {
-        join: dialled.join,
+        provider: service.provider,
+        answer: dialled.answer,
         events: dialled.events,
     }))
 }
