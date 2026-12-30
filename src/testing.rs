@@ -21,6 +21,7 @@ pub fn configure() -> ApplicationBuilder {
             // Each test borrows a numbered copy of this database (`enan_test_1`, ...), so tests run in parallel...
             ("DATABASE_URL", "postgres://enan@127.0.0.1/enan_test"),
             ("DB_CONNECTION", "postgres"),
+            ("ENAN_VERSION", "1.2.3"),
             ("FEATURE_STORE", "memory"),
             ("INERTIA_SSR", "false"),
             ("MAIL_MAILER", "log"),

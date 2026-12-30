@@ -123,6 +123,7 @@ pub mod voice_upload_chunks;
 pub mod voice_upload_commits;
 pub mod voice_upload_limits;
 pub mod voice_uploads;
+pub mod workspace;
 pub mod workspace_setup;
 
 pub mod account_connections;

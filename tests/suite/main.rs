@@ -30,6 +30,7 @@ mod mcp_settings;
 mod mcp_sign_in;
 mod mcp_tools;
 mod mcp_writes;
+mod mobile_api;
 mod note_ai_improvements;
 mod note_ai_proposals;
 mod note_editing;
