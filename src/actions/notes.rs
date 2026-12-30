@@ -468,8 +468,14 @@ async fn create(user: &User, input: NewNote) -> laravel::Result<Note> {
     Ok(note)
 }
 
+/// Who a save added to and took off the note's participants.
+struct Mentions {
+    added: Vec<Uuid>,
+    removed: Vec<Uuid>,
+}
+
 /// NOTES-B08: the note's participants become the people its content mentions, no more and no fewer.
-async fn mention(user: &User, note: &Note, content: Option<&str>) -> laravel::Result<()> {
+async fn mention(user: &User, note: &Note, content: Option<&str>) -> laravel::Result<Mentions> {
     let content = content.unwrap_or_default();
     // Someone in the trash stays a participant while the content names them (NOTES-I04).
     let people = match content.contains('@') {
@@ -486,19 +492,22 @@ async fn mention(user: &User, note: &Note, content: Option<&str>) -> laravel::Re
     if !changes.attached.is_empty() {
         NoteMentioned {
             note_id: note.id,
-            person_ids: changes.attached,
+            person_ids: changes.attached.clone(),
             actor_id: user.id,
         }
         .dispatch()
         .await?;
     }
 
-    Ok(())
+    Ok(Mentions {
+        added: changes.attached,
+        removed: changes.detached,
+    })
 }
 
 /// NOTES-I03: whether the edit would leave the note with more tags than a note may have. A note that
 /// already has more may keep or lose them, never gain one.
-pub fn over_tagged(note: &Note, input: &EditNote) -> bool {
+fn over_tagged(note: &Note, input: &EditNote) -> bool {
     input
         .tags
         .present()
@@ -557,11 +566,19 @@ async fn update(user: &User, note: &Note, mut input: EditNote) -> laravel::Resul
             return Ok(None);
         }
 
-        for (action, diff) in changed {
+        let mentions = match rewritten {
+            true => Some(mention(user, note, content).await?),
+            false => None,
+        };
+
+        for (action, mut diff) in changed {
+            if let Some(mentions) = mentions.as_ref().filter(|_| action == "note.content_changed") {
+                diff = diff
+                    .about("people_added", audit::people(&mentions.added).await?)
+                    .about("people_removed", audit::people(&mentions.removed).await?);
+            }
+
             audit::record_diff(user, action, note.id, diff).await?;
-        }
-        if rewritten {
-            mention(user, note, content).await?;
         }
 
         Ok(Some(input.revision + 1))
@@ -618,9 +635,9 @@ async fn changes(note: &Note, input: &EditNote, title: &str) -> laravel::Result<
     if let Some(next) = input.committee_id.present()
         && *next != note.committee_id
     {
-        let from = audit::committee_name(note.committee_id).await?;
-        let to = audit::committee_name(*next).await?;
-        out.push(("note.committee_changed", named().diff("committee", from, to)));
+        let from = audit::committee(note.committee_id).await?;
+        let to = audit::committee(*next).await?;
+        out.push(("note.committee_changed", named().reference("committee", from, to)));
     }
 
     Ok(out)

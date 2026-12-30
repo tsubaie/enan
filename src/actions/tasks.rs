@@ -742,17 +742,17 @@ pub async fn update(user: &User, task: &Task, input: EditTask) -> laravel::Resul
         save = save.owner_id(*next);
         if *next != task.owner_id {
             assigned = *next;
-            let from = audit::person_name(task.owner_id).await?;
-            let to = audit::person_name(*next).await?;
-            changed.push(("task.owner_changed", named().diff("owner", from, to)));
+            let from = audit::person(task.owner_id).await?;
+            let to = audit::person(*next).await?;
+            changed.push(("task.owner_changed", named().reference("owner", from, to)));
         }
     }
     if let Some(next) = input.committee_id.present() {
         save = save.committee_id(*next);
         if *next != task.committee_id {
-            let from = audit::committee_name(task.committee_id).await?;
-            let to = audit::committee_name(*next).await?;
-            changed.push(("task.committee_changed", named().diff("committee", from, to)));
+            let from = audit::committee(task.committee_id).await?;
+            let to = audit::committee(*next).await?;
+            changed.push(("task.committee_changed", named().reference("committee", from, to)));
         }
     }
     if changed.is_empty() {

@@ -1,3 +1,4 @@
+use app::actions::comments::{self as actions, NewComment};
 use app::http::handlers::{comment_likes, comment_pins, comments, kpis, people, sessions, tasks};
 use app::models::{Comment, CommentLike, Kpi, Person, Task, User};
 use laravel::model::create;
@@ -451,6 +452,34 @@ async fn ep_b55_a_comment_is_deleted_by_its_writer_or_an_administrator(app: Appl
 
     assert_eq!(comments_on(&task).await?, 0);
     assert_eq!(CommentLike::query().count().await?, 0);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn ep_b55_the_actions_refuse_a_record_that_takes_no_comments(_app: Application) -> laravel::Result<()> {
+    let user = User::factory().admin().create().await?;
+    let task = Task::factory().create().await?;
+    let on = |entity_type: &str, entity_id| NewComment {
+        entity_type: entity_type.to_owned(),
+        entity_id,
+        body: "Hello".to_owned(),
+    };
+
+    let comment = actions::create_comment(&user, on("task", task.id)).await?;
+    Task::query()
+        .filter(Task::id.eq(task.id))
+        .update()
+        .deleted_at(laravel::now())
+        .await?;
+
+    assert!(actions::add(&user, on("task", task.id)).await.is_err());
+    assert!(actions::add(&user, on("task", laravel::str::uuid7())).await.is_err());
+    assert!(actions::add(&user, on("note", task.id)).await.is_err());
+    assert!(actions::like(&user, &comment).await.is_err());
+    assert!(actions::unlike(&user, &comment).await.is_err());
+    assert!(actions::pin(&user, &comment, true).await.is_err());
+    assert!(actions::delete(&user, &comment).await.is_err());
 
     Ok(())
 }

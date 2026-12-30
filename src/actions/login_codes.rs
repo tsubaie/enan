@@ -1,7 +1,9 @@
 use laravel::prelude::*;
+use laravel::rate_limit::{self, Limit};
 use laravel::{cache, hash, mail, str};
 
 use crate::actions::settings;
+use crate::jobs::SendLoginCode;
 use crate::mail::LoginCode;
 use crate::models::User;
 use crate::support::locale::Locale;
@@ -9,9 +11,37 @@ use crate::support::locale::Locale;
 pub const MINUTES: i64 = 10;
 pub const MAX_ATTEMPTS: i64 = 5;
 const DIGITS: usize = 6;
+const PER_WINDOW: u32 = 3;
+const DAILY: u32 = 10;
+
+/// Queues a code for this address, whether or not it is a member's. `false` when it has asked too often.
+pub async fn request(email: &str, locale: Locale) -> laravel::Result<bool> {
+    let window = Limit::per(PER_WINDOW, MINUTES.minutes());
+
+    // Each code allows five guesses, so the codes sent in a day bound the guesses made in a day.
+    // A request the first limit refused sends no code, so it is not counted against the day.
+    if rate_limit::attempt(&format!("login-code-send:{email}"), window)
+        .await?
+        .is_err()
+        || rate_limit::attempt(&format!("login-code-day:{email}"), Limit::per_day(DAILY))
+            .await?
+            .is_err()
+    {
+        return Ok(false);
+    }
+
+    SendLoginCode {
+        email: email.to_owned(),
+        locale,
+    }
+    .dispatch()
+    .await?;
+
+    Ok(true)
+}
 
 pub async fn send(email: &str, locale: Locale) -> laravel::Result<()> {
-    let Some(user) = User::first_where(User::email.eq(email) & User::is_active.eq(true)).await? else {
+    let Some(user) = active(email).await? else {
         return Ok(());
     };
 
@@ -33,7 +63,20 @@ pub async fn send(email: &str, locale: Locale) -> laravel::Result<()> {
     Ok(())
 }
 
-pub async fn redeem(email: &str, code: &str) -> laravel::Result<bool> {
+/// The active member the code signs in, or `None` when it is wrong, used up or expired.
+pub async fn redeem(email: &str, code: &str) -> laravel::Result<Option<User>> {
+    if !spend(email, code).await? {
+        return Ok(None);
+    }
+
+    active(email).await
+}
+
+async fn active(email: &str) -> laravel::Result<Option<User>> {
+    User::first_where(User::email.eq(email) & User::is_active.eq(true)).await
+}
+
+async fn spend(email: &str, code: &str) -> laravel::Result<bool> {
     let key = code_key(email);
 
     let Some(hashed) = cache::get::<String>(&key).await? else {

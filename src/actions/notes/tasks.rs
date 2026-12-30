@@ -103,7 +103,13 @@ pub async fn attach(user: &User, note: &Note, task: &Task) -> laravel::Result<bo
         .updated_by(user.id)
         .source_note_id(note.id);
 
-    linked(user, task, "task.note_linked", link).await
+    let change = audit::Changes::new().named(&task.title).reference(
+        "source_note",
+        None,
+        Some(audit::Reference::new(note.id, &note.title)),
+    );
+
+    linked(user, task, "task.note_linked", change, link).await
 }
 
 /// Whether the task was this note's and no longer is.
@@ -115,7 +121,13 @@ pub async fn detach(user: &User, note: &Note, task: &Task) -> laravel::Result<bo
         .updated_by(user.id)
         .source_note_id(None::<Uuid>);
 
-    linked(user, task, "task.note_unlinked", unlink).await
+    let change = audit::Changes::new().named(&task.title).reference(
+        "source_note",
+        Some(audit::Reference::new(note.id, &note.title)),
+        None,
+    );
+
+    linked(user, task, "task.note_unlinked", change, unlink).await
 }
 
 fn unlinked() -> db::Condition {
@@ -126,6 +138,7 @@ async fn linked(
     user: &User,
     task: &Task,
     action: &'static str,
+    change: audit::Changes,
     write: impl IntoFuture<Output = laravel::Result<u64>>,
 ) -> laravel::Result<bool> {
     db::transaction(async |_| {
@@ -133,7 +146,7 @@ async fn linked(
             return Ok(false);
         }
 
-        audit::record(user, action, task.id, None).await?;
+        audit::record_diff(user, action, task.id, change).await?;
 
         Ok(true)
     })

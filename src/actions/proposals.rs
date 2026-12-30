@@ -39,7 +39,6 @@ use crate::support::tasks::today;
 
 const MAX_OUTPUT_TOKENS: u32 = 4096;
 const PROMPT_OVERHEAD_TOKENS: u64 = 1200;
-const NOTE_TAG_LIMIT: usize = 5;
 const MAX_TAG_CHARS: usize = 50;
 const MAX_TITLE_CHARS: usize = 500;
 const MAX_BODY_CHARS: usize = 50_000;
@@ -1373,7 +1372,7 @@ fn ground_tags(note: &Note, planned_tags: Vec<PlannedTag>, workspace_tags: &[Str
     let workspace_by_lower: HashMap<String, &String> =
         workspace_tags.iter().map(|tag| (tag.to_lowercase(), tag)).collect();
 
-    let remaining_slots = NOTE_TAG_LIMIT.saturating_sub(note.tags.0.len());
+    let remaining_slots = notes::TAG_LIMIT.saturating_sub(note.tags.0.len());
     let mut seen: HashSet<String> = HashSet::new();
     let mut suggestions = Vec::new();
     let mut quotes = Vec::new();
@@ -2347,7 +2346,7 @@ async fn execute_proposal(
                 }
             }
 
-            if merged.len() > NOTE_TAG_LIMIT && merged.len() > note.tags.0.len() {
+            if merged.len() > notes::TAG_LIMIT && merged.len() > note.tags.0.len() {
                 invalid!(tags => "rule_violation");
             }
 
@@ -2419,7 +2418,7 @@ async fn execute_proposal(
                 if seen_tags.insert(trimmed.to_lowercase()) {
                     clean_tags.push(trimmed.to_owned());
                 }
-                if clean_tags.len() >= NOTE_TAG_LIMIT {
+                if clean_tags.len() >= notes::TAG_LIMIT {
                     break;
                 }
             }

@@ -657,7 +657,7 @@ function ProposalRow({
                                                         aria-pressed={active}
                                                         onClick={() => updateField('owner_id', cand.id)}
                                                         className={cn(
-                                                            'cursor-pointer rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors',
+                                                            'cursor-pointer rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors pointer-coarse:min-h-11',
                                                             active
                                                                 ? 'border-accent bg-accent text-on-accent'
                                                                 : 'border-border/70 bg-surface text-text hover:border-accent/50',
@@ -782,7 +782,7 @@ function ProposalRow({
                             size="sm"
                             disabled={isBlocked || busy}
                             onClick={onApply}
-                            className="h-8 rounded-lg bg-[#2563EB] px-3.5 text-xs font-medium text-white hover:bg-[#1D4ED8] disabled:opacity-45"
+                            className="h-8 pointer-coarse:h-11 rounded-lg bg-[#2563EB] px-3.5 text-xs font-medium text-white hover:bg-[#1D4ED8] disabled:opacity-45"
                         >
                             {t('proposalApply')}
                         </Button>
@@ -794,7 +794,7 @@ function ProposalRow({
                             size="sm"
                             disabled={busy}
                             onClick={() => setEditing((prev) => !prev)}
-                            className="h-8 rounded-lg px-3 text-xs"
+                            className="h-8 pointer-coarse:h-11 rounded-lg px-3 text-xs"
                         >
                             {editing ? t('proposalDoneEditing') : t('proposalEditDetails')}
                         </Button>
@@ -805,7 +805,7 @@ function ProposalRow({
                         size="sm"
                         disabled={busy}
                         onClick={onDiscard}
-                        className="h-8 rounded-lg px-3 text-xs text-text-muted hover:text-text"
+                        className="h-8 pointer-coarse:h-11 rounded-lg px-3 text-xs text-text-muted hover:text-text"
                     >
                         {t('proposalDiscard')}
                     </Button>
@@ -907,7 +907,7 @@ export function AssistantProposalCard({
                         size="sm"
                         disabled={anyPendingBlocked || busyAll}
                         onClick={() => onApplyAll(turnId, editsById)}
-                        className="h-8 rounded-lg bg-[#2563EB] px-3.5 text-xs font-medium text-white hover:bg-[#1D4ED8] disabled:opacity-45"
+                        className="h-8 pointer-coarse:h-11 rounded-lg bg-[#2563EB] px-3.5 text-xs font-medium text-white hover:bg-[#1D4ED8] disabled:opacity-45"
                     >
                         {t('proposalApplyAll')}
                     </Button>

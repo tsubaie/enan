@@ -210,7 +210,7 @@ function DropRow({ label, onDrop }: { label: string; onDrop: () => void }) {
             aria-label={label}
             title={label}
             onClick={onDrop}
-            className="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-text-muted hover:bg-text/[0.06] hover:text-text"
+            className="flex size-9 pointer-coarse:size-11 shrink-0 cursor-pointer items-center justify-center rounded-lg text-text-muted hover:bg-text/[0.06] hover:text-text"
         >
             <X className="size-4" aria-hidden={true} />
         </button>

@@ -63,7 +63,7 @@ pub async fn add_member(user: &User, committee: &Committee, input: NewCommitteeM
             .await?;
         let sort_order = last.map_or(0, |last| last + 1);
 
-        create!(CommitteeMember {
+        let member = create!(CommitteeMember {
             committee_id: committee.id,
             name: name.clone(),
             role: input.role,
@@ -79,6 +79,7 @@ pub async fn add_member(user: &User, committee: &Committee, input: NewCommitteeM
             committee.id,
             audit::Changes::new()
                 .named(&committee.name)
+                .about("member", [audit::Reference::new(member.id, &name)])
                 .added("member", Some(name.clone()))
                 .added("role", audit::label(&input.role)),
         )
@@ -111,7 +112,9 @@ pub async fn update_member(
         .unwrap_or_else(|| member.name.clone());
     let role = input.role.present().copied().unwrap_or(member.role);
 
-    let mut diff = audit::Changes::new().named(&committee.name);
+    let mut diff = audit::Changes::new()
+        .named(&committee.name)
+        .about("member", [audit::Reference::new(member.id, &name)]);
     let mut changed = false;
 
     if name != member.name {
@@ -176,6 +179,7 @@ pub async fn remove_member(user: &User, committee: &Committee, member: &Committe
             committee.id,
             audit::Changes::new()
                 .named(&committee.name)
+                .about("member", [audit::Reference::new(member.id, &member.name)])
                 .removed("member", Some(member.name.clone())),
         )
         .await?;

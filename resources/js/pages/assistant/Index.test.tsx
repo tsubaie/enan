@@ -33,6 +33,11 @@ vi.mock('@/layouts/AppShell', () => ({
     ShellTitle: () => null,
 }));
 vi.mock('@/entity/adapter/useBreakpoint', () => ({ useBreakpoint: () => inertia.desktop }));
+const chat = vi.hoisted(() => ({ about: null as object | null, dropAbout: vi.fn() }));
+vi.mock('@/layouts/quick-chat', async (original) => ({
+    ...(await original<typeof import('@/layouts/quick-chat')>()),
+    useQuickChat: () => ({ ...chat }),
+}));
 vi.mock('./AssistantRecordPanel', () => ({ AssistantRecordPanel: () => null }));
 
 const request = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
@@ -40,6 +45,8 @@ const request = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
 beforeEach(() => {
     request.mockReset();
     inertia.desktop = true;
+    chat.about = null;
+    chat.dropAbout.mockReset();
     inertia.reload.mockReset();
     window.history.replaceState(null, '', '/assistant');
     vi.stubGlobal('fetch', request);
@@ -422,4 +429,38 @@ test('ASST-C02: the call button is there for a member who can call, and the call
     const summary = { seconds: 134, takeaways: ['Book the hall'], transcript: [] };
     render(page(thread('called', [{ ...call, call: summary }]), [], true));
     expect(screen.getByText('Book the hall')).toBeTruthy();
+});
+
+test('ASST-B21: the full page a record menu opened keeps the record with the first question, unless it is taken off', async () => {
+    inertia.desktop = false;
+    chat.about = { entity_type: 'task', id: 'task-1', title: 'Renew the lease' };
+    request.mockImplementation(async () => new Response('{}', { status: 500 }));
+    const view = render(page(null));
+    expect(screen.getByText(/Renew the lease/)).toBeTruthy();
+
+    fireEvent.change(composer(), { target: { value: 'What is late?' } });
+    fireEvent.keyDown(composer(), { key: 'Enter' });
+    await waitFor(() => expect(request).toHaveBeenCalled());
+    expect(JSON.parse(request.mock.calls[0]?.[1]?.body as string)).toEqual({
+        context_entity_type: 'task',
+        context_entity_id: 'task-1',
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: en.assistant.removeContext }));
+    expect(chat.dropAbout).toHaveBeenCalled();
+    chat.about = null;
+    view.rerender(page(null));
+    expect(screen.queryByText(/Renew the lease/)).toBeNull();
+});
+
+test('ASST-B21: once the chat is made it keeps the record, so the next new chat is not about it', async () => {
+    chat.about = { entity_type: 'task', id: 'task-1', title: 'Renew the lease' };
+    request.mockResolvedValueOnce(Response.json({ thread: thread('new', []) }));
+    request.mockResolvedValue(new Response('{}', { status: 500 }));
+    render(page(null));
+
+    fireEvent.change(composer(), { target: { value: 'What is late?' } });
+    fireEvent.keyDown(composer(), { key: 'Enter' });
+
+    await waitFor(() => expect(chat.dropAbout).toHaveBeenCalled());
 });

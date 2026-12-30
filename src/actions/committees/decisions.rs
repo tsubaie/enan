@@ -130,6 +130,7 @@ pub async fn create_decision(
         }
 
         let search_text = decision_search_text(&reference_code, &title, rationale.as_deref());
+        let source_note = audit::note(input.source_note_id).await?;
 
         let decision = create!(CommitteeDecision {
             committee_id: committee.id,
@@ -151,6 +152,8 @@ pub async fn create_decision(
             committee.id,
             audit::Changes::new()
                 .named(&committee.name)
+                .about("decision", [audit::Reference::new(decision.id, &title)])
+                .reference("source_note", None, source_note)
                 .added("reference_code", Some(reference_code))
                 .added("decision", Some(title)),
         )
@@ -214,7 +217,9 @@ pub async fn update_decision(
         return Ok(DecisionWrite::InvalidSourceNote);
     }
 
-    let mut diff = audit::Changes::new().named(&committee.name);
+    let mut diff = audit::Changes::new()
+        .named(&committee.name)
+        .about("decision", [audit::Reference::new(decision.id, &title)]);
     let mut changed = false;
 
     if reference_code != decision.reference_code {
@@ -246,6 +251,11 @@ pub async fn update_decision(
         changed = true;
     }
     if source_note_id != decision.source_note_id {
+        diff = diff.reference(
+            "source_note",
+            audit::note(decision.source_note_id).await?,
+            audit::note(source_note_id).await?,
+        );
         changed = true;
     }
 
@@ -320,6 +330,7 @@ pub async fn remove_decision(
             committee.id,
             audit::Changes::new()
                 .named(&committee.name)
+                .about("decision", [audit::Reference::new(decision.id, &decision.title)])
                 .removed("reference_code", Some(decision.reference_code.clone())),
         )
         .await?;

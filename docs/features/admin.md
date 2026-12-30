@@ -103,6 +103,7 @@ Status: **done**, **partly** (what is missing), **left out** (why).
 ### Service guarantees
 
 - ADMIN-B36 **done** by convention: an action changes its rows and writes its audit entry in one transaction.
+- ADMIN-B81 **done.** An audit entry that refers to another record keeps that record's ID beside its name, so the past can be followed through a rename and two people with one name are told apart. A field that names a record is written with `audit::Changes::reference`, which takes the ID (`{ "from", "to", "from_id", "to_id" }`: task and KPI owner, committee, objective, a task's or a decision's source note, the parent of a promoted task). The records an entry is about besides its subject are under `about` (`{ kind: [{ id, name }] }`: a committee member, a decision, a KPI reading or target, the tasks grouped, the people a note's text gained or lost). `user.person_linked` keeps `person_id` and `from_person_id`. The IDs, `about`, the source note and the parent are for the audit log only: a record's own History leaves them out, since its reader may not be allowed to open them. Entries written before 30 December 2026 have names only and are not filled in, because a guess by name could be wrong. Making a record still writes no entry, so who a record first belonged to is read from the first change's `from_id`, or from the record when it never changed.
 - ADMIN-B37, ADMIN-B38 **left out.** They describe the original's own queue and API error envelope; the framework's are used as they are.
 
 ### Shell
@@ -186,6 +187,8 @@ Each page is the original's, in `resources/js/pages/admin`: `Overview`, `Setting
 - `tests/suite/admin_backups.rs`: ADMIN-B12, B14, B44, B78. `scripts/build/smoke-image.sh` restores for real, also from a backup older than a table. The snapshot statement (`VACUUM INTO`) cannot run inside a test's transaction, so it is proved on a database file of the test's own; `create` as a whole (the snapshot of the application's own database, then the prune) is not covered.
 - `tests/suite/admin_jobs.rs`: ADMIN-B15 (including native `queue::retry` requeue, queue-outage distinction, and worker fail-retry-succeed coverage), B16, B39.
 - `tests/suite/sessions.rs` and `resources/js/pages/auth/Login.test.tsx`: framework 5/min per-email+network throttling, JSON 429 vs 422 vs route throttle, cross-network 20/15m budget, inactive/disabled generic responses, IPv6 `/64` grouping, concurrent requests, ADMIN-B72 audit counts, and English/Arabic error mapping.
+- `tests/suite/audit_references.rs`: ADMIN-B81. `tests/suite/task_history.rs`: ADMIN-B36 (each task action names the signed-in member, and a change whose entry fails is not made) and TASKS-I05 (two subtasks added at once).
+- `tests/suite/send_login_code_job.rs`: ADMIN-B63 through a real mail transport, in English and Arabic.
 - `tests/suite/trash_purge.rs`: ADMIN-B48, B72.
 - `tests/suite/updater.rs`: ADMIN-B56, B57, B58, B59, B79, against a stand-in for Docker. The real swap is not covered by a test: it was run by hand on a compose project (see the pull request).
 - `resources/js/layouts/admin-sections.test.ts`, `resources/js/pages/admin/*.test.ts(x)`: ADMIN-B08, B09, B15, B39, B40, B43, B64, B65, B72, B73, B80.

@@ -1,5 +1,5 @@
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use app::actions::login_codes::{self, code_key};
 use app::config::mail::WORKSPACE_MAILER;
@@ -148,9 +148,78 @@ async fn a_superseded_code_delivered_late_never_signs_anyone_in(app: Application
     let second_code = mail.queued::<LoginCode>()[1].mailable().code.clone();
 
     if first_code != second_code {
-        assert!(!login_codes::redeem(&user.email, &first_code).await?);
+        assert!(login_codes::redeem(&user.email, &first_code).await?.is_none());
     }
-    assert!(login_codes::redeem(&user.email, &second_code).await?);
+    let signed_in = login_codes::redeem(&user.email, &second_code).await?;
+    assert_eq!(signed_in.map(|member| member.id), Some(user.id));
 
     Ok(())
+}
+
+/// Keeps what would have been sent: address, subject, HTML.
+struct Outbox {
+    sent: Arc<Mutex<Vec<(String, String, String)>>>,
+}
+
+impl Transport for Outbox {
+    async fn send(&self, email: &Email) -> laravel::Result<SentMessage> {
+        let to: Vec<&str> = email.to().iter().map(|to| to.email()).collect();
+        self.sent.lock().unwrap().push((
+            to.join(","),
+            email.subject().to_owned(),
+            email.html().unwrap_or_default().to_owned(),
+        ));
+
+        Ok(SentMessage::new(email.id()))
+    }
+}
+
+#[laravel::test]
+async fn admin_b63_the_email_that_leaves_carries_the_code_in_the_readers_language() -> laravel::Result<()> {
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let outbox = Arc::clone(&sent);
+
+    let app = app::testing::configure()
+        .with_envs([("MAIL_MAILER", WORKSPACE_MAILER)])
+        .with_services(move |app| {
+            let outbox = Arc::clone(&outbox);
+            app.mail().extend(WORKSPACE_MAILER, move |_, _| {
+                let sent = Arc::clone(&outbox);
+                async move { Ok(Outbox { sent }) }
+            });
+        })
+        .create();
+
+    app.scope(async || -> laravel::Result<()> {
+        for (locale, subject, dir, expiry) in [
+            (Locale::En, "Your sign-in code for", "ltr", "expires in 10 minutes"),
+            (Locale::Ar, "رمز دخولك إلى", "rtl", "خلال 10 دقائق"),
+        ] {
+            let user = User::factory().create().await?;
+
+            assert!(login_codes::request(&user.email, locale).await?);
+
+            let (to, sent_subject, html) = sent.lock().unwrap().pop().expect("one email left");
+            assert_eq!(to, user.email);
+            assert!(sent_subject.starts_with(subject), "{sent_subject}");
+            assert!(html.contains(&format!("dir=\"{dir}\"")) && html.contains(expiry));
+
+            let code: String = html
+                .split("tabular-nums;\">")
+                .nth(1)
+                .expect("the code's place")
+                .chars()
+                .take_while(char::is_ascii_digit)
+                .collect();
+            assert_eq!(code.len(), 6);
+            assert!(!sent_subject.contains(&code));
+
+            let member = login_codes::redeem(&user.email, &code).await?;
+            assert_eq!(member.map(|member| member.id), Some(user.id));
+        }
+        assert!(sent.lock().unwrap().is_empty());
+
+        Ok(())
+    })
+    .await
 }

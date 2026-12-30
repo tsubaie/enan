@@ -38,7 +38,6 @@ const MAX_TITLE_CHARS: usize = 500;
 const MAX_BODY_CHARS: usize = 50_000;
 const MAX_COMMENT_CHARS: usize = 1000;
 const MAX_READING_NOTE_CHARS: usize = 2000;
-const NOTE_TAG_LIMIT: usize = 5;
 const MAX_TAG_CHARS: usize = 50;
 
 /// VOICE-B08, VOICE-B09:
@@ -811,7 +810,7 @@ fn ground_voice_note(
                 .cloned()
                 .unwrap_or_else(|| trimmed.to_owned()),
         );
-        if tags.len() >= NOTE_TAG_LIMIT {
+        if tags.len() >= notes::TAG_LIMIT {
             break;
         }
     }

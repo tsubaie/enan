@@ -16,40 +16,19 @@ import { useNotice } from '@/components/Toast';
 import { AssistantAvatar } from '@/components/assistant/AssistantAvatar';
 import type { ContextPillView } from '@/components/assistant/types';
 import { useBreakpoint } from '@/entity/adapter/useBreakpoint';
-import { readPanel } from '@/entity/core/url-state';
 import { still } from '@/entity/core/use-slide';
 import { cn } from '@/lib/cn';
 import { useWrite } from '@/pages/admin/write';
 import type { SharedProps } from '@/types/shared';
 
 import { cornerByKey, nearestCorner, readCorner, rememberCorner, type Corner } from './corner';
-import { dialogOpen, isChatShortcut, onFullPage, useQuickChat } from './quick-chat';
+import { dialogOpen, isChatShortcut, onFullPage, openRecord, useQuickChat } from './quick-chat';
 
 const AssistantPanel = lazy(() => import('./AssistantPanel'));
 
 const DRAG_PX = 8;
 const HOLD_MS = 500;
 const SCROLL_REST_MS = 500;
-
-const KINDS: Record<string, string> = {
-    tasks: 'task',
-    notes: 'note',
-    kpis: 'kpi',
-    committees: 'committee',
-    people: 'person',
-};
-
-/** The record open on the page, which a question from here is about. */
-function openRecord(url: string, detail: unknown): ContextPillView | null {
-    const kind = KINDS[url.split(/[/?]/)[1] ?? ''];
-    const { panel } = readPanel(url);
-    if (!kind || !panel || !detail || typeof detail !== 'object') return null;
-    const record = detail as Record<string, unknown>;
-    const title = record.title ?? record.full_name ?? record.name;
-    if (record.id !== panel || record.deleted_at || typeof title !== 'string') return null;
-
-    return { entity_type: kind, id: panel, title };
-}
 
 /** ASST-B16: the Assistant from any page: a button that rests in a corner, and the chat it opens there. */
 export function AssistantButton() {
@@ -68,6 +47,7 @@ export function AssistantButton() {
             onThread={chat.setThreadId}
             opening={chat.opening}
             onOpened={chat.opened}
+            asked={chat.asked}
         />
     );
 }
@@ -78,9 +58,11 @@ type Props = {
     onThread: (id: string | null) => void;
     opening: boolean;
     onOpened: () => void;
+    /** Counts the times a record's menu asked, each of which offers the record again. */
+    asked: number;
 };
 
-function QuickChat({ about, threadId, onThread, opening, onOpened }: Props) {
+function QuickChat({ about, threadId, onThread, opening, onOpened, asked }: Props) {
     const t = useTranslations('common');
     const { dir, assistant_avatar, assistant_button } = usePage<SharedProps>().props;
     const rtl = dir === 'rtl';
@@ -99,7 +81,10 @@ function QuickChat({ about, threadId, onThread, opening, onOpened }: Props) {
     const pressed = useRef(false);
 
     useEffect(() => {
-        if (opening) onOpened();
+        if (!opening) return;
+        setUsed(true);
+        setOpen(true);
+        onOpened();
     }, [opening, onOpened]);
 
     const fullPage = () => router.visit(threadId ? `/assistant/${threadId}` : '/assistant');
@@ -306,6 +291,7 @@ function QuickChat({ about, threadId, onThread, opening, onOpened }: Props) {
                             open={open}
                             desktop={desktop}
                             about={about}
+                            asked={asked}
                             threadId={threadId}
                             onThread={onThread}
                             onClose={close}

@@ -132,6 +132,7 @@ export default function AssistantIndex({
     const count = useCount();
     const desktop = useBreakpoint();
     const quickChat = useQuickChat();
+    const dropAbout = quickChat?.dropAbout;
     const keepCaptions = useKeepCaptions();
     useVisibleViewport(!desktop && chat_enabled);
     const undoToast = useUndoToast();
@@ -155,8 +156,11 @@ export default function AssistantIndex({
     const { activeThread, setActiveThread, dropReply, resumeReply, leave, view, calling, startCall, call } = useChat({
         initial: initialActive,
         temporary: temporaryMode,
+        about: temporaryMode ? null : (quickChat?.about ?? null),
         draftsOf: user?.email,
         created: (thread) => {
+            // The chat keeps the record itself from here, so the next new chat is not about it.
+            dropAbout?.();
             setThreads((prev) => [thread, ...prev.filter((item) => item.id !== thread.id)]);
             replaceBrowserUrl(`/assistant/${thread.id}`);
         },
@@ -170,6 +174,8 @@ export default function AssistantIndex({
             ),
         undone: readChats,
     });
+
+    const context = temporaryMode ? null : (quickChat?.about ?? activeThread?.context ?? null);
 
     const trashTargetsRef = useRef<Set<HTMLButtonElement>>(new Set());
     const archiveTargetsRef = useRef<Set<HTMLButtonElement>>(new Set());
@@ -305,8 +311,9 @@ export default function AssistantIndex({
 
     const leaveConversation = useCallback(() => {
         leave();
+        dropAbout?.();
         replaceBrowserUrl('/assistant');
-    }, [leave]);
+    }, [dropAbout, leave]);
 
     const handleStartTemporaryChat = useCallback(() => {
         leaveConversation();
@@ -350,11 +357,12 @@ export default function AssistantIndex({
     );
 
     const handleDismissContext = useCallback(async () => {
-        if (!activeThread) return;
+        dropAbout?.();
+        if (!activeThread?.context) return;
         if (!(await changeThread(activeThread.id, 'PATCH', { clear_context: true }))) return;
         setActiveThread((prev) => (prev ? { ...prev, context: null } : prev));
         setThreads((prev) => prev.map((item) => (item.id === activeThread.id ? { ...item, context: null } : item)));
-    }, [activeThread, changeThread]);
+    }, [activeThread, changeThread, dropAbout]);
 
     const handleSaveRename = useCallback(
         async (threadId: string) => {
@@ -1156,7 +1164,7 @@ export default function AssistantIndex({
                                 dir={dir}
                                 assistantAvatar={assistant_avatar}
                                 assistantName={assistant_name}
-                                about={activeThread?.context?.title}
+                                about={context?.title}
                                 captions={assistant_captions ?? true}
                                 onCaptions={keepCaptions}
                                 onOpenCitation={handleOpenCitation}
@@ -1172,12 +1180,8 @@ export default function AssistantIndex({
                                 {...view}
                                 onCall={calls ? startCall : undefined}
                                 fullScreen={!desktop}
-                                context={temporaryMode ? null : (activeThread?.context ?? null)}
-                                onDismissContext={
-                                    !temporaryMode && activeThread?.context
-                                        ? () => void handleDismissContext()
-                                        : undefined
-                                }
+                                context={context}
+                                onDismissContext={context ? () => void handleDismissContext() : undefined}
                                 onOpenCitation={(citation, trigger) => handleOpenCitation(citation, trigger)}
                                 scrollContainerRef={scrollRef}
                                 composerRef={composerRef}
