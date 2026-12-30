@@ -1,5 +1,14 @@
 import { Form, Head, Link, usePage } from '@inertiajs/react';
-import { ArrowUpRight, KeyRound, Laptop, PlugZap, ShieldCheck, SlidersHorizontal, UserRound } from 'lucide-react';
+import {
+    ArrowUpRight,
+    KeyRound,
+    Laptop,
+    PlugZap,
+    ShieldCheck,
+    SlidersHorizontal,
+    Smartphone,
+    UserRound,
+} from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
 
@@ -24,6 +33,7 @@ type Session = {
     last_activity: string;
     current: boolean;
 };
+type Phone = { id: number; name: string; last_used_at: string | null; signed_in_at: string };
 type Preference = { key: string; value: string | null };
 type TwoFactorState = { enabled: boolean; can_enroll: boolean };
 type Props = {
@@ -34,6 +44,7 @@ type Props = {
     person: { id: string; name: string } | null;
     preferences: Preference[];
     sessions: Session[];
+    phones: Phone[];
 };
 
 const sheet = 'entity-surface overflow-hidden rounded-2xl border border-border/60 bg-bg/50 divide-y divide-text/[0.06]';
@@ -44,7 +55,7 @@ const inlineInput =
 
 // ACCT-B08, ported from Enan's AccountPage: what belongs to the signed-in person. The role and
 // whether the account is active are not here: an account cannot change them (ACCT-I02).
-export default function Index({ connector, account, two_factor, person, preferences, sessions }: Props) {
+export default function Index({ connector, account, two_factor, person, preferences, sessions, phones }: Props) {
     const t = useTranslations('account');
     const c = useTranslations('common');
     const m = useTranslations('mcp');
@@ -115,7 +126,7 @@ export default function Index({ connector, account, two_factor, person, preferen
                     </Section>
 
                     <Section icon={Laptop} title={t('sessions')} description={t('sessionsDescription')}>
-                        <Sessions sessions={sessions} />
+                        <Sessions sessions={sessions} phones={phones} />
                     </Section>
 
                     {connector && (
@@ -151,7 +162,7 @@ function Section({
     children: ReactNode;
 }) {
     return (
-        <section className="scroll-mt-20">
+        <section className="min-w-0 scroll-mt-20">
             <div className="mb-3 flex items-center gap-2 px-1">
                 <Icon className="size-4 text-text-muted" aria-hidden={true} />
                 <div className="min-w-0">
@@ -466,14 +477,14 @@ export function PasswordRow({ connector }: { connector: boolean }) {
 }
 
 // ACCT-B03: where the account is signed in, with a way to sign any other device out.
-function Sessions({ sessions }: { sessions: Session[] }) {
+export function Sessions({ sessions, phones }: Pick<Props, 'sessions' | 'phones'>) {
     const t = useTranslations('account');
     const c = useTranslations('common');
     const refusal = useRefusal();
     const when = useDateTime();
     const { send, pending } = useWrite();
     const [confirming, setConfirming] = useState(false);
-    const rest = sessions.filter((session) => !session.current);
+    const others = phones.length + sessions.filter((session) => !session.current).length;
 
     return (
         <div className={sheet}>
@@ -505,8 +516,33 @@ function Sessions({ sessions }: { sessions: Session[] }) {
                     )}
                 </div>
             ))}
+            {/* MOBILE-B13: the phones, beside the browsers. */}
+            {phones.map((phone) => (
+                <div key={phone.id} className="flex min-w-0 flex-wrap items-center gap-3 px-5 py-3.5 text-sm">
+                    <Smartphone className="size-4 shrink-0 text-text-muted" aria-hidden={true} />
+                    <div className="min-w-0 flex-1">
+                        <p className="truncate text-start text-xs font-medium text-text" translate="no">
+                            <bdi>{phone.name}</bdi>
+                        </p>
+                        <p className="mt-0.5 text-xs text-text-muted">
+                            {phone.last_used_at ? t('lastSeen') : t('unusedSince')}{' '}
+                            {when(phone.last_used_at ?? phone.signed_in_at)}
+                        </p>
+                    </div>
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 rounded-full px-3 text-xs"
+                        disabled={pending}
+                        onClick={() => send({ url: `/account/phones/${phone.id}`, method: 'delete' })}
+                    >
+                        {t('revoke')}
+                    </Button>
+                </div>
+            ))}
+            {phones.length > 0 && <p className="px-5 py-3 text-xs text-text-muted">{t('phoneNote')}</p>}
             <div className="flex items-center justify-between gap-3 px-5 py-3">
-                {rest.length === 0 ? (
+                {others === 0 ? (
                     <p className="text-xs text-text-muted">{t('noOtherSessions')}</p>
                 ) : (
                     <>

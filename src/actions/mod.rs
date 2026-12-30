@@ -25,6 +25,7 @@ pub mod embeddings;
 pub mod exports;
 pub mod jobs;
 pub mod mail_settings;
+pub mod mobile;
 pub mod oauth;
 pub mod recovery;
 pub mod reminders;

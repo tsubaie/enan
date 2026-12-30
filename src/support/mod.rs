@@ -6,6 +6,7 @@ pub mod fonts;
 pub mod kpis;
 pub mod locale;
 pub mod markdown;
+pub mod names;
 pub mod net;
 pub mod notes;
 pub mod people;

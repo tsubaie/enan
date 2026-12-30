@@ -471,7 +471,9 @@ fn stored_backup(dir: &Path) -> laravel::Result<String> {
 }
 
 #[laravel::test]
-async fn admin_b78_mcp_b14_a_restore_is_one_transaction_and_ends_connections(_app: Application) -> laravel::Result<()> {
+async fn admin_b78_mcp_b14_mobile_b11_a_restore_is_one_transaction_and_ends_connections(
+    _app: Application,
+) -> laravel::Result<()> {
     let _disk = storage::fake(BACKUPS_DISK)?;
     let dir = backups::dir()?;
     let id = stored_backup(&dir)?;
@@ -555,6 +557,15 @@ async fn admin_b78_mcp_b14_a_restore_is_one_transaction_and_ends_connections(_ap
         .query(backups::CANCEL_PENDING_AI_RUNS)
         .statement()
         .await?;
+
+    laravel::auth::PersonalAccessToken::create(&admin, "iPhone").await?;
+    app::actions::mobile::approve(&admin, "a challenge").await?;
+    laravel::db::default_connection()?
+        .query(backups::DISCONNECT_EVERYONE)
+        .statement()
+        .await?;
+    assert!(laravel::auth::PersonalAccessToken::of(&admin).await?.is_empty());
+    assert_eq!(app::models::AppSignInCode::query().count().await?, 0);
 
     let pending_after = app::models::AiRun::find_or_fail(pending.run_id).await?;
     assert_eq!(pending_after.status, app::models::AiRun::STATUS_CANCELLED);

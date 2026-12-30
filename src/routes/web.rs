@@ -3,15 +3,16 @@ use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    account, account_connections, account_emails, account_other_sessions, account_passwords, account_preferences,
-    account_sessions, account_two_factor, account_two_factor_confirmations, account_two_factor_recovery_code_reveals,
-    account_two_factor_recovery_codes, admin_overview, ai_connections, ai_proposal_commits, ai_proposals,
-    ai_run_reconciliations, ai_semantic_search, ai_settings, ai_status, ai_tests, assistant, assistant_settings,
-    assistant_voice_previews, audit_entries, backup_downloads, backups, connector_settings, exports, fonts,
-    google_settings, google_sign_ins, health, job_retries, jobs, mail_settings, mail_tests, note_settings,
-    oauth_consents, password_confirmations, recovery, settings, sign_in_methods, task_settings, two_factor_challenges,
-    update_checks, update_statuses, updates, user_password_resets, user_people, users, voice_capture_audio,
-    voice_capture_plans, voice_capture_retries, voice_captures, voice_inbox, workspace_setup,
+    account, account_connections, account_emails, account_other_sessions, account_passwords, account_phones,
+    account_preferences, account_sessions, account_two_factor, account_two_factor_confirmations,
+    account_two_factor_recovery_code_reveals, account_two_factor_recovery_codes, admin_overview, ai_connections,
+    ai_proposal_commits, ai_proposals, ai_run_reconciliations, ai_semantic_search, ai_settings, ai_status, ai_tests,
+    app_authorizations, assistant, assistant_settings, assistant_voice_previews, audit_entries, backup_downloads,
+    backups, connector_settings, exports, fonts, google_settings, google_sign_ins, health, job_retries, jobs,
+    mail_settings, mail_tests, note_settings, oauth_consents, password_confirmations, recovery, settings,
+    sign_in_methods, task_settings, two_factor_challenges, update_checks, update_statuses, updates,
+    user_password_resets, user_people, users, voice_capture_audio, voice_capture_plans, voice_capture_retries,
+    voice_captures, voice_inbox, workspace_setup,
 };
 use crate::http::handlers::{
     code_logins, comment_likes, comment_pins, comments, committee_decision_tasks, committee_decisions,
@@ -26,7 +27,7 @@ use crate::http::handlers::{
     kpi_orders, kpi_readings, kpi_restorations, kpi_targets, kpis, notification_read_all, notification_reads,
     notification_settings, notifications, objective_orders, objectives,
 };
-use crate::http::middleware::{ensure_active, ensure_ai_enabled, ensure_mcp_enabled};
+use crate::http::middleware::{ensure_active, ensure_ai_enabled, ensure_mcp_enabled, note_app_sign_in};
 
 pub fn routes(route: &mut Router) {
     route.put("/locale", locale::update);
@@ -63,7 +64,13 @@ pub fn routes(route: &mut Router) {
             .middleware(Throttle::per_minute(10).bucket("two-factor-challenge"));
     });
 
+    // MOBILE-B07: what the app opens in the phone's browser. A guest is noted first, then signs in and returns.
+    route
+        .get("/app/authorize", app_authorizations::show)
+        .middleware((note_app_sign_in, Authenticate, ensure_active));
+
     route.middleware((Authenticate, ensure_active)).group(|route| {
+        route.post("/app/authorize", app_authorizations::store);
         route.get("/", home::show);
         route.get("/search", search::index);
         route.get("/search/recent", recent_searches::index);
@@ -162,6 +169,7 @@ pub fn routes(route: &mut Router) {
         route.put("/account/preferences", account_preferences::update);
         route.delete("/account/sessions", account_other_sessions::destroy);
         route.delete("/account/sessions/{session}", account_sessions::destroy);
+        route.delete("/account/phones/{phone}", account_phones::destroy);
 
         // Recent password confirmation (15-minute window) sits behind active-account auth and outside
         // the `RequirePassword` group it unlocks.

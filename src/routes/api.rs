@@ -2,16 +2,14 @@ use laravel::auth::{Authenticate, RequireScopes};
 use laravel::http::middleware::{LimitBody, Throttle};
 use laravel::prelude::*;
 
+use crate::actions::mobile::SCOPE;
 use crate::http::handlers::{
-    assistant_call_connections, assistant_call_tools, assistant_calls, assistant_messages, assistant_panel,
+    app_tokens, assistant_call_connections, assistant_call_tools, assistant_calls, assistant_messages, assistant_panel,
     assistant_proposal_applications, assistant_proposal_discards, assistant_temporary_messages,
-    assistant_thread_archives, assistant_thread_trash, assistant_threads, assistant_turn_applications,
-    voice_upload_chunks, voice_upload_commits, voice_upload_limits, voice_uploads, workspace,
+    assistant_thread_archives, assistant_thread_trash, assistant_threads, assistant_turn_applications, device_browsers,
+    device_phones, devices, voice_upload_chunks, voice_upload_commits, voice_upload_limits, voice_uploads, workspace,
 };
-use crate::http::middleware::{apply_workspace_settings, ensure_ai_enabled, refuse_inactive};
-
-/// MOBILE-B03: what a token needs to call the API, so one made for another purpose does not open it.
-pub const MOBILE: &str = "mobile";
+use crate::http::middleware::{apply_workspace_settings, ensure_ai_enabled, name_mobile_app, refuse_inactive};
 
 /// ADR 0077: what the web calls with its session and the phone with its token, under `/api/v1`.
 pub fn routes(route: &mut Router) {
@@ -19,15 +17,26 @@ pub fn routes(route: &mut Router) {
         .get("/workspace", workspace::show)
         .middleware(Throttle::per_minute(60).bucket("api-workspace"));
 
+    route
+        .post("/tokens", app_tokens::store)
+        .middleware(Throttle::per_minute(20).bucket("app-tokens"));
+
     let member = (
         Authenticate,
-        RequireScopes::all([MOBILE]),
+        RequireScopes::all([SCOPE]),
         refuse_inactive,
         Throttle::per_minute(600).bucket("api"),
         apply_workspace_settings,
+        name_mobile_app,
     );
 
     route.middleware(member).group(|route| {
+        route.delete("/tokens/current", app_tokens::destroy);
+        route.get("/devices", devices::index);
+        route.delete("/devices", devices::destroy);
+        route.delete("/devices/browsers/{session}", device_browsers::destroy);
+        route.delete("/devices/phones/{phone}", device_phones::destroy);
+
         // ASST-B01..B07: kept outside `ensure_ai_enabled` so direct requests while disabled receive the localized disabled message.
         route.get("/assistant/panel", assistant_panel::show);
         route.get("/assistant/threads", assistant_threads::index);

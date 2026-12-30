@@ -250,6 +250,7 @@ async fn admin_b02_recovery_resets_an_active_administrator_once(app: Application
     assert!(laravel::hash::check("password", &User::find_or_fail(member.id).await?.password).await);
 
     let connected = crate::mcp_sign_in::connect(&admin).await?;
+    laravel::auth::PersonalAccessToken::create(&admin, "iPhone").await?;
     app.post(route!(recovery_page::store)?)
         .from("/")
         .form([
@@ -260,7 +261,8 @@ async fn admin_b02_recovery_resets_an_active_administrator_once(app: Application
         .await
         .assert_redirect_to(route!(sessions::create)?)
         .assert_guest();
-    // MCP-B11: whoever had the account may have connected an app to it.
+    // MOBILE-B11, MCP-B11: whoever had the account may have signed a phone in, or connected an app to it.
+    assert!(laravel::auth::PersonalAccessToken::of(&admin).await?.is_empty());
     assert!(
         app::actions::oauth::authenticate(&connected.access_token)
             .await?

@@ -81,7 +81,7 @@ test('SEARCH-B10 U08 recent records resolve from identities after reload', async
 
 test.describe('with AI shown', () => {
     // The page is told AI is on after the server has left the recorder's words out.
-    test.use({ expectedError: 'MISSING_MESSAGE: voice' });
+    test.use({ expectedError: /MISSING_MESSAGE: voice/u });
 
     test('NOTES-B28 a phone leaves the expanded note, and its row fits, in both languages @phone', async ({ page }) => {
         // The insets of a phone with a notch, which the browser under test has none of.

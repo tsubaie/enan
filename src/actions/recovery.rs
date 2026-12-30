@@ -3,7 +3,7 @@ use laravel::hash::Password;
 use laravel::model::{create, update};
 use serde_json::json;
 
-use crate::actions::{audit, oauth, settings, users};
+use crate::actions::{audit, mobile, oauth, settings, users};
 use crate::config::services::Operations;
 use crate::models::{RecoveryToken, User};
 use crate::support::digest::sha256;
@@ -44,6 +44,7 @@ pub async fn recover(token: &str, email: &str, password: &Password) -> laravel::
         update!(user { password }).await?;
         users::end_sessions(user.id).await?;
         oauth::disconnect_user(user.id).await?;
+        mobile::end_all(&user).await?;
         audit::record_change(Some(&user), "user.recovered", user.id, json!({})).await?;
 
         // ADMIN-B64: the new password must be usable, so password sign-in comes back on.

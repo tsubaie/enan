@@ -337,6 +337,13 @@
         "openTasks": "Open tasks"
     },
     "auth": {
+        "appTitle": "Continue to the Enan app?",
+        "appHint": "Continue only if you just opened this page from the Enan app on this phone.",
+        "appSignedInAs": "Signed in as",
+        "appContinue": "Continue",
+        "appSwitch": "Use another account",
+        "appGone": "This request can't be completed",
+        "appGoneHint": "It is incomplete or did not come from the Enan app. Start again from the app.",
         "setupTitle": "Set up your workspace",
         "setupDescription": "Create your administrator account to get started.",
         "loginTitle": "Welcome back",
@@ -586,7 +593,7 @@
         "settingsKpisHelp": "Each KPI’s latest reading is compared with its target. Set where each status begins, as a percentage of the target.",
         "settingsElsewhere": "More settings on their own pages:",
         "resetNamed": "Reset {name} to default",
-        "auditSignedIn": "Signed in {method, select, password {with a password} code {with an emailed code} google {with Google} passkey {with a passkey} other {}}",
+        "auditSignedIn": "Signed in {method, select, password {with a password} code {with an emailed code} google {with Google} passkey {with a passkey} app {in the mobile app} other {}}",
         "auditSignInFailed": "Failed sign-in {method, select, password {with a password} code {with an emailed code} google {with Google} passkey {with a passkey} other {}}",
         "auditEntity_session": "sign-in",
         "auditType_all": "All entries",
@@ -1631,6 +1638,8 @@
         "setTarget": "Set target"
     },
     "account": {
+        "phoneNote": "A phone with no connection is signed out the next time it goes online. Until then it can still show what it saved.",
+        "unusedSince": "Signed in",
         "title": "Account",
         "identity": "Identity",
         "name": "Name",

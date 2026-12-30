@@ -133,7 +133,7 @@ fn page(request: &Request, consent: Value) -> inertia::Page {
 }
 
 /// The registered addresses have no query of their own.
-fn answer(
+pub(super) fn answer(
     request: &Request,
     redirect_uri: &str,
     (name, value): (&str, &str),
