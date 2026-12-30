@@ -88,6 +88,7 @@ pub mod assistant_thread_archives;
 pub mod assistant_thread_trash;
 pub mod assistant_threads;
 pub mod assistant_turn_applications;
+pub mod assistant_voice_previews;
 pub mod audit_entries;
 pub mod backup_downloads;
 pub mod backups;

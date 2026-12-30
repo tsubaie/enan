@@ -9,13 +9,13 @@ use crate::http::handlers::{
     ai_run_reconciliations, ai_semantic_search, ai_settings, ai_status, ai_tests, assistant,
     assistant_call_connections, assistant_call_tools, assistant_calls, assistant_messages, assistant_panel,
     assistant_proposal_applications, assistant_proposal_discards, assistant_settings, assistant_temporary_messages,
-    assistant_thread_archives, assistant_thread_trash, assistant_threads, assistant_turn_applications, audit_entries,
-    backup_downloads, backups, connector_settings, exports, fonts, google_settings, google_sign_ins, health,
-    job_retries, jobs, mail_settings, mail_tests, note_settings, oauth_consents, password_confirmations, recovery,
-    settings, sign_in_methods, task_settings, two_factor_challenges, update_checks, update_statuses, updates,
-    user_password_resets, user_people, users, voice_capture_audio, voice_capture_plans, voice_capture_retries,
-    voice_captures, voice_inbox, voice_upload_chunks, voice_upload_commits, voice_upload_limits, voice_uploads,
-    workspace_setup,
+    assistant_thread_archives, assistant_thread_trash, assistant_threads, assistant_turn_applications,
+    assistant_voice_previews, audit_entries, backup_downloads, backups, connector_settings, exports, fonts,
+    google_settings, google_sign_ins, health, job_retries, jobs, mail_settings, mail_tests, note_settings,
+    oauth_consents, password_confirmations, recovery, settings, sign_in_methods, task_settings, two_factor_challenges,
+    update_checks, update_statuses, updates, user_password_resets, user_people, users, voice_capture_audio,
+    voice_capture_plans, voice_capture_retries, voice_captures, voice_inbox, voice_upload_chunks, voice_upload_commits,
+    voice_upload_limits, voice_uploads, workspace_setup,
 };
 use crate::http::handlers::{
     code_logins, comment_likes, comment_pins, comments, committee_decision_tasks, committee_decisions,
@@ -353,6 +353,9 @@ pub fn routes(route: &mut Router) {
             route.get("/connector", connector_settings::show);
             route.get("/ai", ai_settings::show);
             route.get("/assistant", assistant_settings::show);
+            route
+                .post("/assistant/voice-previews", assistant_voice_previews::store)
+                .middleware(Throttle::per_minute(20).bucket("voice-preview"));
             route
                 .put("/ai/providers/{provider}", ai_connections::update)
                 .middleware(Throttle::per_minute(10).bucket("ai-connect"));

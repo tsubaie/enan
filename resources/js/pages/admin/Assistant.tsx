@@ -1,6 +1,6 @@
 import { Head, Link } from '@inertiajs/react';
 import { Check, ChevronDown, ChevronRight, RotateCcw } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
 
 import { ASSISTANT_FACES, AssistantAvatar } from '@/components/assistant/AssistantAvatar';
@@ -15,6 +15,7 @@ import { cn } from '@/lib/cn';
 import { formatMicros } from '@/lib/format';
 
 import { AboutMe } from './AboutMe';
+import { CallModel } from './CallModel';
 import { useSaveSetting, type Save } from './setting-controls';
 import { settingOf, type Setting } from './types';
 
@@ -38,7 +39,7 @@ type Props = {
     my_name?: string;
     /** The most one reply can cost, set aside before it starts. */
     reply_cost_micros?: number | null;
-    /** ASST-C01: whether a call can be made at all. Left out until one can, and the settings for calls with it. */
+    /** ASST-C01: whether there is an OpenAI connection to call through. */
     calls_ready?: boolean;
     ai: {
         usage: AssistantUsage;
@@ -127,27 +128,38 @@ export default function Assistant({
                             disabled={pending}
                             saveLabel={c('save')}
                         />
-                        {calls_ready && (
-                            <CapabilityCard
-                                feature="call"
-                                label={t('aiAssistantCallToggle')}
-                                hint={t('aiAssistantCallHelp')}
-                                notice={
-                                    localOnly
-                                        ? t('aiAssistantCallLocalOnly')
-                                        : callEnabled && !chatEnabled
-                                          ? t('aiAssistantCallNeedsChat')
-                                          : null
-                                }
-                                checked={callEnabled}
-                                capLabel={t('aiAssistantCallCapLabel')}
-                                initialCap={settingOf(settings, 'ai.assistant_call_monthly_budget_micros').value}
-                                usage={ai.usage.assistant_call}
-                                save={save}
-                                disabled={pending}
-                                saveLabel={c('save')}
-                            />
-                        )}
+                        <CapabilityCard
+                            feature="call"
+                            label={t('aiAssistantCallToggle')}
+                            hint={t('aiAssistantCallHelp')}
+                            notice={
+                                localOnly ? (
+                                    t('aiAssistantCallLocalOnly')
+                                ) : !calls_ready ? (
+                                    <>
+                                        {t('aiAssistantCallNeedsOpenai')}{' '}
+                                        <Link href="/admin/ai" className="font-medium text-accent underline">
+                                            {t('aiAssistantCallConnect')}
+                                        </Link>
+                                    </>
+                                ) : callEnabled && !chatEnabled ? (
+                                    t('aiAssistantCallNeedsChat')
+                                ) : null
+                            }
+                            checked={callEnabled}
+                            // One that is on can always be switched off.
+                            locked={!calls_ready && !callEnabled}
+                            capLabel={t('aiAssistantCallCapLabel')}
+                            initialCap={settingOf(settings, 'ai.assistant_call_monthly_budget_micros').value}
+                            usage={ai.usage.assistant_call}
+                            save={save}
+                            disabled={pending}
+                            saveLabel={c('save')}
+                        >
+                            {calls_ready && !localOnly && (
+                                <CallModel settings={settings} save={save} disabled={pending} />
+                            )}
+                        </CapabilityCard>
                     </div>
                 </RecordSection>
 
@@ -349,12 +361,14 @@ function CapabilityCard({
     save,
     disabled,
     saveLabel,
+    locked = false,
+    children,
 }: {
     feature: 'chat' | 'call';
     label: string;
     hint: string;
     /** Why it does not work although it is on. */
-    notice?: string | null;
+    notice?: ReactNode;
     checked: boolean;
     capLabel: string;
     initialCap: unknown;
@@ -363,6 +377,9 @@ function CapabilityCard({
     save: Save;
     disabled: boolean;
     saveLabel: string;
+    /** It cannot be switched on as things are. */
+    locked?: boolean;
+    children?: ReactNode;
 }) {
     const t = useTranslations('admin');
     const [capOpen, setCapOpen] = useState(false);
@@ -398,7 +415,7 @@ function CapabilityCard({
                 </span>
                 <Checkbox
                     checked={checked}
-                    disabled={disabled}
+                    disabled={disabled || locked}
                     aria-label={label}
                     onCheckedChange={(value) => save({ key: `ai.assistant_${feature}_enabled`, value: Boolean(value) })}
                 />
@@ -475,6 +492,7 @@ function CapabilityCard({
                     </p>
                 )}
             </div>
+            {children}
         </div>
     );
 }

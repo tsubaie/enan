@@ -17,12 +17,13 @@ use crate::ai::tools::assistant::{SharedCollector, ToolRunCollector};
 use crate::ai::tools::relay;
 use crate::ai::{capabilities, providers, realtime};
 use crate::models::{
-    AiModality, AssistantCall, AssistantCitationRef, AssistantProposal, AssistantProposalKind, AssistantProposalStatus,
-    AssistantThread, AssistantThreadPolicy, AssistantTurn, AssistantTurnRole, AssistantTurnStatus, CallLine,
-    CallSpeaker, CallUsage, User,
+    AiModality, AiRun, AiSettingsPolicy, AssistantCall, AssistantCitationRef, AssistantProposal, AssistantProposalKind,
+    AssistantProposalStatus, AssistantThread, AssistantThreadPolicy, AssistantTurn, AssistantTurnRole,
+    AssistantTurnStatus, CallLine, CallSpeaker, CallUsage, User,
 };
 use crate::support::locale::Locale;
 use crate::support::search::normalize;
+use crate::support::settings::CALL_MODELS;
 
 const CAPABILITY: &str = "assistant_call";
 /// ASST-C09: a call sets its spending aside a dollar at a time, and the next one before this one is gone.
@@ -32,6 +33,8 @@ const NEARLY_SPENT_MICROS: u64 = 700_000;
 const LONGEST_SECONDS: u64 = 55 * 60;
 /// The browser reports every 15 seconds.
 const GONE_AFTER_SECONDS: i64 = 90;
+/// A sentence of about six seconds, rounded up: nobody reports what a preview used.
+const PREVIEW_MICROS: u64 = 10_000;
 const APPLY_TOOL: &str = "apply_proposal";
 
 const MAX_LINES: usize = 1_000;
@@ -105,7 +108,8 @@ pub async fn start(
         }
     }
 
-    let Some(ai_run_id) = set_aside(user, thread.id, &service).await? else {
+    let model = realtime::chosen("ai.assistant_call_model").await?;
+    let Some(ai_run_id) = set_aside(user, Some(thread.id), &model, PART_MICROS, &service).await? else {
         return Ok(Err(AssistantError::BudgetReached));
     };
     let turn = create!(AssistantTurn {
@@ -180,7 +184,12 @@ async fn connect(
     locale: Locale,
 ) -> laravel::Result<Result<Connection, AssistantError>> {
     let agent = voice(user, thread, locale, SharedCollector::default()).await?;
-    let session = realtime::session(&agent.instructions(), tools_of(&agent));
+    let session = realtime::session(
+        &model_of(&call).await?,
+        &realtime::chosen("ai.assistant_call_voice").await?,
+        &agent.instructions(),
+        tools_of(&agent),
+    );
     let Some(dialled) = service.dial(&session, offer).await else {
         return Ok(Err(AssistantError::CallUnreachable));
     };
@@ -226,7 +235,7 @@ async fn voice(
         locale,
         collector,
         "openai".into(),
-        realtime::MODEL.to_owned(),
+        CALL_MODELS[0].to_owned(),
     )
     .await?;
 
@@ -302,19 +311,30 @@ fn without_markers(text: &str) -> String {
     plain.trim().to_owned()
 }
 
-async fn set_aside(user: &User, thread_id: Uuid, service: &realtime::Service) -> laravel::Result<Option<Uuid>> {
+/// A call goes on with the model, and the prices, it began with.
+async fn model_of(call: &AssistantCall) -> laravel::Result<String> {
+    Ok(AiRun::find_or_fail(call.ai_run_id).await?.model)
+}
+
+async fn set_aside(
+    user: &User,
+    thread_id: Option<Uuid>,
+    model: &str,
+    micros: u64,
+    service: &realtime::Service,
+) -> laravel::Result<Option<Uuid>> {
     let reservation = budget::reserve(ReservationRequest {
         actor_id: Some(user.id),
         capability: CAPABILITY.to_owned(),
         source_type: Some("assistant_thread".to_owned()),
-        source_id: Some(thread_id),
+        source_id: thread_id,
         source_revision: None,
         generation: 1,
         provider: "openai".to_owned(),
-        model: realtime::MODEL.to_owned(),
+        model: model.to_owned(),
         destination_kind: service.endpoint.destination_kind().to_owned(),
         destination_label: service.endpoint.destination_label.clone(),
-        max_cost_micros: Some(PART_MICROS),
+        max_cost_micros: Some(micros),
     })
     .await?;
 
@@ -357,7 +377,14 @@ pub async fn keep_alive(
             Ok(service) => service,
             Err(refusal) => return Ok(Err(refusal.into())),
         };
-        let next = set_aside(user, call.thread_id, &service).await?;
+        let next = set_aside(
+            user,
+            Some(call.thread_id),
+            &model_of(&call).await?,
+            PART_MICROS,
+            &service,
+        )
+        .await?;
         let settled = call.cost_micros;
         update!(call {
             settled_micros: settled,
@@ -398,7 +425,12 @@ async fn take_in(mut call: AssistantCall, report: Report) -> laravel::Result<Ass
         lines.clone_from(&call.lines.0);
     }
     let mut usage = report.usage;
-    let mut cost = i64::try_from(realtime::cost_micros(usage, age_seconds(&call))).unwrap_or(i64::MAX);
+    let mut cost = i64::try_from(realtime::cost_micros(
+        &model_of(&call).await?,
+        usage,
+        age_seconds(&call),
+    ))
+    .unwrap_or(i64::MAX);
     if cost < call.cost_micros {
         (usage, cost) = (call.usage.0, call.cost_micros);
     }
@@ -721,6 +753,65 @@ async fn takeaways_of(user: &User, call: &AssistantCall, transcript: &str) -> la
             Ok(None)
         }
     }
+}
+
+/// What the browser needs to hear a voice.
+#[derive(Debug, Serialize)]
+pub struct VoicePreview {
+    pub answer: String,
+    pub events: Vec<Value>,
+}
+
+/// ASST-C11: let an administrator hear a voice say one sentence, as it would in a call with the chosen model.
+pub async fn preview(
+    user: &User,
+    voice: &str,
+    offer: &str,
+    locale: Locale,
+) -> laravel::Result<Result<VoicePreview, AssistantError>> {
+    user.authorize(AiSettingsPolicy::update, ()).await?;
+    let service = match realtime::service().await? {
+        Ok(service) => service,
+        Err(refusal) => return Ok(Err(refusal.into())),
+    };
+    let model = realtime::chosen("ai.assistant_call_model").await?;
+    let Some(run_id) = set_aside(user, None, &model, PREVIEW_MICROS, &service).await? else {
+        return Ok(Err(AssistantError::BudgetReached));
+    };
+
+    let session = realtime::session(
+        &model,
+        voice,
+        "You read one sentence aloud, warmly and at a natural pace.",
+        Vec::new(),
+    );
+    let Some(dialled) = service.dial(&session, offer).await else {
+        budget::settle(run_id, Settlement::Cancelled { attempts: 1 }).await?;
+        return Ok(Err(AssistantError::CallUnreachable));
+    };
+    budget::settle(
+        run_id,
+        Settlement::Completed {
+            actual_micros: PREVIEW_MICROS,
+            input_tokens: 0,
+            output_tokens: 0,
+            audio_seconds: 0,
+            attempts: 1,
+        },
+    )
+    .await?;
+    let sentence = match locale {
+        Locale::Ar => "مرحبًا، أنا مساعدك. كيف أقدر أساعدك اليوم؟",
+        Locale::En => "Hello, I'm your assistant. How can I help you today?",
+    };
+
+    Ok(Ok(VoicePreview {
+        answer: dialled.answer,
+        events: vec![json!({
+            "type": "response.create",
+            "response": { "instructions": format!("Say exactly this and nothing else: {sentence}") },
+        })],
+    }))
 }
 
 /// ASST-C10: end the calls whose browser has not been heard from.

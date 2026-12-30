@@ -10,20 +10,44 @@ use crate::actions::settings;
 use crate::ai::egress::{self, ValidatedEndpoint};
 use crate::ai::providers::{self, PolicyRefusal};
 use crate::models::{AiProviderKind, CallUsage};
+use crate::support::settings::CALL_MODELS;
 
-pub const MODEL: &str = "gpt-realtime-2.1";
-const VOICE: &str = "marin";
 /// Writes down what the member says, for the captions and the transcript.
 const TRANSCRIBER: &str = "gpt-transcribe";
 
-/// Tenths of a micro-dollar a token, from OpenAI's price list of December 2026.
-const TEXT_IN: u64 = 40;
-const AUDIO_IN: u64 = 320;
-const CACHED: u64 = 4;
-const TEXT_OUT: u64 = 240;
-const AUDIO_OUT: u64 = 640;
-/// Tenths of a micro-dollar for a second of `TRANSCRIBER`. The whole call is counted, so it errs high.
-const TRANSCRIBED_SECOND: u64 = 750;
+/// Hundredths of a micro-dollar a token, from OpenAI's price list of December 2026.
+struct Prices {
+    text_in: u64,
+    text_cached: u64,
+    audio_in: u64,
+    audio_cached: u64,
+    text_out: u64,
+    audio_out: u64,
+}
+
+const FULL: Prices = Prices {
+    text_in: 400,
+    text_cached: 40,
+    audio_in: 3_200,
+    audio_cached: 40,
+    text_out: 2_400,
+    audio_out: 6_400,
+};
+const MINI: Prices = Prices {
+    text_in: 60,
+    text_cached: 6,
+    audio_in: 1_000,
+    audio_cached: 30,
+    text_out: 240,
+    audio_out: 2_000,
+};
+/// Hundredths of a micro-dollar for a second of `TRANSCRIBER`. The whole call is counted, so it errs high.
+const TRANSCRIBED_SECOND: u64 = 7_500;
+
+/// What the workspace chose for its calls: `ai.assistant_call_model` or `ai.assistant_call_voice`.
+pub async fn chosen(key: &str) -> laravel::Result<String> {
+    Ok(settings::get(key).await?.as_str().unwrap_or_default().to_owned())
+}
 
 pub struct Service {
     pub endpoint: ValidatedEndpoint,
@@ -52,10 +76,10 @@ pub async fn service() -> laravel::Result<Result<Service, PolicyRefusal>> {
 }
 
 /// How the voice behaves for the whole call. The browser may change it, so nothing here is relied on for permission.
-pub fn session(instructions: &str, tools: Vec<Value>) -> Value {
+pub fn session(model: &str, voice: &str, instructions: &str, tools: Vec<Value>) -> Value {
     json!({
         "type": "realtime",
-        "model": MODEL,
+        "model": model,
         "instructions": instructions,
         "output_modalities": ["audio"],
         "max_output_tokens": 4096,
@@ -65,7 +89,7 @@ pub fn session(instructions: &str, tools: Vec<Value>) -> Value {
                 // Waits for the end of the thought rather than for a pause, and falls silent when spoken over.
                 "turn_detection": { "type": "semantic_vad", "create_response": true, "interrupt_response": true },
             },
-            "output": { "voice": VOICE },
+            "output": { "voice": voice },
         },
         "tools": tools,
         "tool_choice": "auto",
@@ -143,22 +167,28 @@ impl Service {
     }
 }
 
-/// ASST-C09: what a call cost so far, in micro-dollars.
-pub fn cost_micros(usage: CallUsage, seconds: u64) -> u64 {
-    let charge = |tokens: u64, cached: u64, price: u64| {
+/// ASST-C09: what a call held with `model` cost so far, in micro-dollars.
+pub fn cost_micros(model: &str, usage: CallUsage, seconds: u64) -> u64 {
+    let prices = if model == CALL_MODELS[1] { MINI } else { FULL };
+    let charge = |tokens: u64, price: u64, cached: u64, cached_price: u64| {
         let cached = cached.min(tokens);
 
         (tokens - cached)
             .saturating_mul(price)
-            .saturating_add(cached.saturating_mul(CACHED))
+            .saturating_add(cached.saturating_mul(cached_price))
     };
 
-    charge(usage.text_in, usage.text_cached, TEXT_IN)
-        .saturating_add(charge(usage.audio_in, usage.audio_cached, AUDIO_IN))
-        .saturating_add(charge(usage.text_out, 0, TEXT_OUT))
-        .saturating_add(charge(usage.audio_out, 0, AUDIO_OUT))
+    charge(usage.text_in, prices.text_in, usage.text_cached, prices.text_cached)
+        .saturating_add(charge(
+            usage.audio_in,
+            prices.audio_in,
+            usage.audio_cached,
+            prices.audio_cached,
+        ))
+        .saturating_add(usage.text_out.saturating_mul(prices.text_out))
+        .saturating_add(usage.audio_out.saturating_mul(prices.audio_out))
         .saturating_add(seconds.saturating_mul(TRANSCRIBED_SECOND))
-        .div_ceil(10)
+        .div_ceil(100)
 }
 
 #[cfg(test)]
@@ -177,8 +207,10 @@ mod tests {
         };
 
         // 1,600 + 240 for text, 32,000 + 400 for sound in, 2,400 + 32,000 out, and 4,500 for a minute written down.
-        assert_eq!(cost_micros(usage, 60), 73_140);
-        assert_eq!(cost_micros(CallUsage::default(), 0), 0);
+        assert_eq!(cost_micros(CALL_MODELS[0], usage, 60), 73_140);
+        // 240 + 36, 10,000 + 300, 240 + 10,000, and the same 4,500.
+        assert_eq!(cost_micros(CALL_MODELS[1], usage, 60), 25_316);
+        assert_eq!(cost_micros(CALL_MODELS[0], CallUsage::default(), 0), 0);
         // More read back than was sent cannot be: it is the browser that says so.
         let odd = CallUsage {
             audio_in: 10,
@@ -186,6 +218,6 @@ mod tests {
             audio_out: u64::MAX,
             ..CallUsage::default()
         };
-        assert!(cost_micros(odd, u64::MAX) > 0);
+        assert!(cost_micros(CALL_MODELS[0], odd, u64::MAX) > 0);
     }
 }

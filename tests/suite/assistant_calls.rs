@@ -541,3 +541,69 @@ async fn asst_c03_captions_stay_as_the_member_left_them(app: Application) -> lar
 
     Ok(())
 }
+
+#[laravel::test]
+async fn asst_c01_a_call_keeps_the_model_it_began_with(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    enable_calls(&app, &admin).await?;
+    set_setting(&app, &admin, "ai.assistant_call_model", json!("gpt-realtime-2.1-mini")).await?;
+    set_setting(&app, &admin, "ai.assistant_call_voice", json!("cedar")).await?;
+    let voice = voice_service();
+    let (_, call) = start(&app, &admin).await;
+    voice.assert_sent(|request| {
+        let sent = String::from_utf8_lossy(request.body());
+        sent.contains(r#""model":"gpt-realtime-2.1-mini""#) && sent.contains(r#""voice":"cedar""#)
+    });
+
+    set_setting(&app, &admin, "ai.assistant_call_model", json!("gpt-realtime-2.1")).await?;
+    let report = json!({ "lines": [line("user", "Hello")], "usage": { "audio_out": 10_000 } });
+    hang_up(&app, &admin, &call, report).await.assert_ok();
+    // At 20 dollars a million, not 64.
+    let spent = budget::monthly_summary().await?.assistant_call.spent_micros;
+    assert!((200_000..205_000).contains(&spent), "{spent}");
+
+    for (key, value) in [("model", "gpt-4o"), ("voice", "nobody")] {
+        let refused = app
+            .patch("/admin/settings")
+            .acting_as(&admin)
+            .json(json!({ "key": format!("ai.assistant_call_{key}"), "value": value }))
+            .await;
+        refused.assert_status(422);
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn asst_c11_an_administrator_hears_a_voice_before_choosing_it(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let member = User::factory().create().await?;
+    enable_assistant_chat_with_provider(&app, &admin).await?;
+    let voice = voice_service();
+    let hear = async |user: &User, voice: &str| {
+        app.post("/admin/assistant/voice-previews")
+            .acting_as(user)
+            .json(json!({ "voice": voice, "offer": OFFER }))
+            .await
+    };
+
+    hear(&member, "coral").await.assert_forbidden();
+    hear(&admin, "nobody").await.assert_not_found();
+    voice.assert_nothing_sent();
+
+    let heard = hear(&admin, "coral").await.assert_ok().json();
+    assert_eq!(heard["answer"], "v=0 answer");
+    assert_eq!(heard["events"][0]["type"], "response.create");
+    voice.assert_sent(|request| {
+        let sent = String::from_utf8_lossy(request.body());
+        sent.contains(r#""voice":"coral""#) && sent.contains(r#""tools":[]"#)
+    });
+    let usage = budget::monthly_summary().await?.assistant_call;
+    assert_eq!((usage.spent_micros, usage.reserved_micros), (10_000, 0));
+    assert_eq!(AssistantTurn::query().count().await?, 0);
+
+    set_setting(&app, &admin, "ai.assistant_call_monthly_budget_micros", json!(10_000)).await?;
+    hear(&admin, "coral").await.assert_status(429);
+
+    Ok(())
+}

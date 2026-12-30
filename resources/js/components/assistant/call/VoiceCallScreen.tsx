@@ -6,8 +6,8 @@ import { Button } from '@/components/Button';
 import { cn } from '@/lib/cn';
 
 import { AssistantAvatar, type AssistantAvatarStyle } from '../AssistantAvatar';
-import { detectTextDirection } from '../direction';
 import type { CallLine } from '../types';
+import { CallCaptions } from './CallCaptions';
 import { CallClock } from './CallClock';
 
 export type CallState = 'connecting' | 'listening' | 'thinking' | 'speaking' | 'reconnecting' | 'saving';
@@ -17,6 +17,8 @@ export type CallProblem = 'microphone' | 'unreachable' | 'connection' | 'limit' 
 type Props = {
     dir: 'rtl' | 'ltr';
     assistantName?: string | null | undefined;
+    /** False where the name stands above the call already. */
+    titled?: boolean | undefined;
     assistantAvatar?: AssistantAvatarStyle | undefined;
     /** The record the chat is about. */
     about?: string | null | undefined;
@@ -27,7 +29,7 @@ type Props = {
     level?: number;
     muted: boolean;
     captions: boolean;
-    /** The last thing each side said, oldest first. */
+    /** What was said, oldest first. */
     lines: CallLine[];
     /** What the Assistant looked up. */
     activity?: ReactNode;
@@ -47,6 +49,7 @@ const RETRIED: CallProblem[] = ['microphone', 'unreachable', 'connection'];
 export function VoiceCallScreen({
     dir,
     assistantName,
+    titled = true,
     assistantAvatar = 'classic',
     about,
     state,
@@ -108,7 +111,8 @@ export function VoiceCallScreen({
     const live = state !== 'connecting' && state !== 'reconnecting' && state !== 'saving';
     const speaking = state === 'speaking';
     const interrupt = t(muted ? 'callInterruptTap' : 'callInterrupt');
-    const shown = captions ? lines.slice(children ? -1 : -2) : [];
+    const name = assistantName || t('title');
+    const reading = captions && lines.length > 0;
 
     return (
         <section
@@ -138,7 +142,7 @@ export function VoiceCallScreen({
                     )}
                 </button>
                 <div className="min-w-0 text-center">
-                    <h2 className="truncate text-base font-semibold">{assistantName || t('title')}</h2>
+                    <h2 className={cn('truncate text-base font-semibold', !titled && 'sr-only')}>{name}</h2>
                     {about && (
                         <p dir="auto" className="truncate text-xs text-text-muted">
                             {about}
@@ -151,77 +155,82 @@ export function VoiceCallScreen({
                 />
             </header>
 
-            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-5 py-4">
-                <div className={cn('m-auto flex w-full max-w-xl flex-col items-center', children ? 'gap-3' : 'gap-5')}>
-                    <button
-                        type="button"
-                        disabled={!speaking}
-                        aria-label={interrupt}
-                        onClick={onInterrupt}
-                        className={cn(
-                            'call-face grid shrink-0 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-accent enabled:cursor-pointer',
-                            children ? 'my-4 size-16 [--ring:0.375rem]' : 'my-12 size-40',
-                        )}
-                    >
-                        <AssistantAvatar
-                            variant={assistantAvatar}
-                            size="lg"
-                            className={children ? 'size-14' : 'size-36'}
-                            searching={state === 'thinking'}
-                            alive={live}
-                        />
-                    </button>
-
-                    <div className="grid justify-items-center gap-1 text-center">
-                        <p
-                            role="status"
-                            className="flex items-center gap-2 rounded-full bg-text/[0.06] px-4 py-1.5 text-sm font-medium"
-                        >
-                            {muted && state === 'listening' ? (
-                                <>
-                                    <MicOff className="size-4 text-status-warn-ink" aria-hidden={true} />
-                                    {t('callMuted')}
-                                </>
-                            ) : (
-                                <>
-                                    <span
-                                        className={cn('size-2 rounded-full', live ? 'bg-accent' : 'bg-status-warn')}
-                                        aria-hidden={true}
-                                    />
-                                    {t(`callState_${state}`)}
-                                </>
-                            )}
-                        </p>
-                        {(speaking || !children) && (
-                            <p className={cn('text-xs text-text-muted', !speaking && 'invisible')}>{interrupt}</p>
-                        )}
-                    </div>
-
-                    {captions && (
-                        <div className={cn('grid w-full content-start gap-2 text-center', !children && 'min-h-24')}>
-                            {shown.map((line, index) => (
-                                <p
-                                    key={index}
-                                    dir={detectTextDirection(line.text, dir)}
-                                    className={cn(
-                                        'text-balance',
-                                        index === shown.length - 1
-                                            ? cn('text-text', children ? 'text-base' : 'text-xl leading-9')
-                                            : 'line-clamp-2 text-sm text-text-muted',
-                                    )}
-                                >
-                                    <span className="sr-only">
-                                        {line.who === 'user' ? t('callYou') : assistantName || t('title')}:{' '}
-                                    </span>
-                                    {line.text}
-                                </p>
-                            ))}
-                        </div>
+            <div
+                className={cn(
+                    'flex w-full flex-col items-center px-5',
+                    reading || children
+                        ? 'shrink-0 gap-2 pt-2'
+                        : 'min-h-0 flex-1 justify-center gap-5 overflow-y-auto py-4',
+                )}
+            >
+                <button
+                    type="button"
+                    disabled={!speaking}
+                    aria-label={interrupt}
+                    onClick={onInterrupt}
+                    className={cn(
+                        'call-face grid shrink-0 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-accent enabled:cursor-pointer',
+                        'transition-[width,height,margin] duration-300 ease-out motion-reduce:transition-none',
+                        children
+                            ? 'my-4 size-16 [--ring:0.375rem]'
+                            : reading
+                              ? 'my-6 size-26 [--ring:0.5rem] [@media(max-height:44rem)]:my-4 [@media(max-height:44rem)]:size-16 [@media(max-height:44rem)]:[--ring:0.375rem]'
+                              : 'my-12 size-40',
                     )}
-                    {activity}
-                    {children && <div className="w-full text-start">{children}</div>}
+                >
+                    <AssistantAvatar
+                        variant={assistantAvatar}
+                        size="lg"
+                        className={cn(
+                            'transition-[width,height] duration-300 ease-out motion-reduce:transition-none',
+                            children ? 'size-14' : reading ? 'size-23 [@media(max-height:44rem)]:size-14' : 'size-36',
+                        )}
+                        searching={state === 'thinking'}
+                        alive={live}
+                    />
+                </button>
+
+                <div className="grid justify-items-center gap-1 text-center">
+                    <p
+                        role="status"
+                        className="flex items-center gap-2 rounded-full bg-text/[0.06] px-4 py-1.5 text-sm font-medium"
+                    >
+                        {muted && state === 'listening' ? (
+                            <>
+                                <MicOff className="size-4 text-status-warn-ink" aria-hidden={true} />
+                                {t('callMuted')}
+                            </>
+                        ) : (
+                            <>
+                                <span
+                                    className={cn('size-2 rounded-full', live ? 'bg-accent' : 'bg-status-warn')}
+                                    aria-hidden={true}
+                                />
+                                {t(`callState_${state}`)}
+                            </>
+                        )}
+                    </p>
+                    {(speaking || !children) && (
+                        <p className={cn('text-xs text-text-muted', !speaking && 'invisible')}>{interrupt}</p>
+                    )}
                 </div>
+
+                {!reading && !children && activity}
             </div>
+
+            {(reading || children) && (
+                <CallCaptions
+                    dir={dir}
+                    name={name}
+                    lines={captions ? (children ? lines.slice(-1) : lines) : []}
+                    answering={speaking || state === 'thinking'}
+                    speaking={speaking}
+                    deciding={Boolean(children)}
+                >
+                    {activity}
+                    {children}
+                </CallCaptions>
+            )}
 
             <div className="mx-auto grid w-full max-w-sm shrink-0 grid-cols-3 px-5 pt-3 pb-[max(20px,env(safe-area-inset-bottom))]">
                 <Control

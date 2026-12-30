@@ -236,6 +236,7 @@ function Chat({ open, desktop, about, threadId, onThread, onClose, setup }: Prop
                 dir={dir}
                 assistantAvatar={assistant_avatar}
                 assistantName={assistant_name}
+                titled={false}
                 about={context?.title}
                 captions={assistant_captions ?? true}
                 onCaptions={keepCaptions}

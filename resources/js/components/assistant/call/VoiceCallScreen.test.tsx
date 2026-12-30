@@ -101,3 +101,37 @@ test('ASST-C04: a call that cannot go on says why and offers the chat, and anoth
     expect(screen.getByRole('alert').textContent).toContain('The monthly limit for calls has been reached');
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
 });
+
+test('ASST-C03: the words follow the voice, and wait while the reader scrolls back', () => {
+    const lines = [
+        { who: 'user' as const, text: 'What is late?' },
+        { who: 'assistant' as const, text: 'A long answer.' },
+        { who: 'user' as const, text: 'And next week?' },
+        { who: 'assistant' as const, text: 'Three tasks.' },
+    ];
+    const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(900);
+    const seen = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(300);
+    try {
+        show({ lines });
+        // Everything said can be read again, not only the last of it.
+        expect(screen.getByText('What is late?')).toBeTruthy();
+        const words = screen.getByRole('region', { name: 'Captions' });
+        expect(words.scrollTop).toBe(600);
+        expect(screen.queryByRole('button', { name: 'Latest' })).toBeNull();
+
+        fireEvent.scroll(words);
+        words.scrollTop = 100;
+        fireEvent.scroll(words);
+        height.mockReturnValue(1000);
+        press('Latest');
+        expect(words.scrollTop).toBeGreaterThanOrEqual(700);
+        expect(screen.queryByRole('button', { name: 'Latest' })).toBeNull();
+
+        // The wheel is heard before it moves anything, so words still arriving do not pull it back.
+        fireEvent.wheel(words, { deltaY: -90 });
+        expect(screen.getByRole('button', { name: 'Latest' })).toBeTruthy();
+    } finally {
+        height.mockRestore();
+        seen.mockRestore();
+    }
+});

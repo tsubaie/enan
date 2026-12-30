@@ -17,6 +17,7 @@ type CardProps = React.ComponentProps<typeof AssistantProposalCard>;
 type Props = {
     dir: 'rtl' | 'ltr';
     assistantName?: string | null | undefined;
+    titled?: boolean | undefined;
     assistantAvatar?: AssistantAvatarStyle | undefined;
     about?: string | null | undefined;
     turns: TurnView[];
@@ -115,6 +116,7 @@ export function VoiceCall({ turns, captions: captionsWanted, ...props }: Props) 
         <VoiceCallScreen
             dir={props.dir}
             assistantName={props.assistantName}
+            titled={props.titled}
             assistantAvatar={props.assistantAvatar}
             about={props.about}
             state={saving ? 'saving' : view.state}

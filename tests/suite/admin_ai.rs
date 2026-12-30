@@ -1541,3 +1541,28 @@ async fn ai_b21_only_an_administrator_is_sent_the_months_spending_while_ai_is_on
 
     Ok(())
 }
+
+#[laravel::test]
+async fn ai_b02_a_real_elevenlabs_key_without_permissions_is_not_called_wrong(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    for (status, reason, told) in [
+        (401, "invalid_api_key", "auth"),
+        (401, "missing_permissions", "key_permissions"),
+        (403, "insufficient_permissions", "key_permissions"),
+    ] {
+        let _provider = client::fake().with(
+            "api.elevenlabs.io/v1/models",
+            client::response()
+                .status(status)
+                .body(json!({ "detail": { "status": reason } }).to_string()),
+        );
+        app.put(route!(ai_connections::update, "elevenlabs")?)
+            .from("/")
+            .acting_as(&admin)
+            .form([("api_key", "el-key")])
+            .await
+            .assert_invalid_messages(&[("api_key", told)]);
+    }
+
+    Ok(())
+}
