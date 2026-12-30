@@ -1,8 +1,9 @@
 use laravel::queue::{Queueable, job};
 
-use crate::actions::{mobile, oauth};
+use crate::actions::{idempotency, mobile, oauth};
 
-/// MCP-B09, MOBILE-B14: clears ended connections, spent tokens, apps nobody uses and phones left unused.
+/// MCP-B09, MOBILE-B14, B20: clears ended connections, spent tokens, apps nobody uses, phones left unused
+/// and the keys of old edits.
 #[derive(Queueable)]
 pub struct PurgeConnections;
 
@@ -10,6 +11,7 @@ pub struct PurgeConnections;
 impl PurgeConnections {
     pub async fn handle(self) -> laravel::Result<()> {
         oauth::prune_idle().await?;
-        mobile::prune_idle().await
+        mobile::prune_idle().await?;
+        idempotency::prune().await
     }
 }

@@ -67,7 +67,7 @@ pub use backup::{Backup, BackupFile, BackupPolicy};
 pub use google_settings::GoogleSettings;
 pub use job::{FailedJob, JobPolicy};
 pub use mail_settings::{MailSettings, MailSettingsPolicy};
-pub use mobile::AppSignInCode;
+pub use mobile::{AppSignInCode, IdempotencyKey};
 pub use oauth::{OAuthClient, OAuthGrant, OAuthGrantPolicy, OAuthToken, OAuthTokenKind};
 pub use session::{LoginSession, LoginSessionFactory};
 pub use setting::{Setting, SettingPolicy};

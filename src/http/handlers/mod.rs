@@ -128,12 +128,18 @@ pub mod workspace_setup;
 
 pub mod account_connections;
 pub mod account_phones;
+pub mod api_home;
+pub mod api_task_completions;
+pub mod api_task_reopenings;
+pub mod api_tasks;
 pub mod app_authorizations;
 pub mod app_tokens;
+pub mod assignees;
 pub mod device_browsers;
 pub mod device_phones;
 pub mod devices;
 pub mod mcp;
+pub mod me;
 pub mod oauth_clients;
 pub mod oauth_consents;
 pub mod oauth_metadata;
