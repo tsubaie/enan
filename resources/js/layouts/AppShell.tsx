@@ -266,7 +266,7 @@ function DesktopNavigation() {
     const t = useTranslations('common');
     const { url, props } = usePage<SharedProps>();
     const count = useCount();
-    const path = url.split('?')[0] ?? '/';
+    const path = url.split(/[?#]/)[0] ?? '/';
     const [collapsed, setCollapsed] = useState(readCollapsed);
     const Toggle = collapsed ? PanelLeftOpen : PanelLeftClose;
     const counts: Partial<Record<Destination['key'], number>> = {
@@ -474,7 +474,7 @@ function MobileNav() {
     const count = useCount();
     const unread = props.nav?.notifications ?? 0;
     const voicePending = props.nav?.voice ?? 0;
-    const path = url.split('?')[0] ?? '/';
+    const path = url.split(/[?#]/)[0] ?? '/';
     const inOverflow =
         secondary.some(({ href }) => isPathActive(path, href)) ||
         (props.assistant_chat_enabled === true && isPathActive(path, '/assistant')) ||
@@ -671,7 +671,7 @@ function Header({ title }: { title: (slot: HTMLElement | null) => void }) {
     const t = useTranslations('common');
     const { url, props } = usePage<SharedProps>();
     const { user } = props;
-    const path = url.split('?')[0] ?? '/';
+    const path = url.split(/[?#]/)[0] ?? '/';
 
     return (
         <header className="app-header flex min-h-[var(--app-header)] shrink-0 items-center gap-1 px-2 pt-[env(safe-area-inset-top)] sm:gap-3 sm:px-5 lg:px-6 xl:px-10">

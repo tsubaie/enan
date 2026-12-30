@@ -1,5 +1,7 @@
 import { assistantFetchHeaders } from '../stream';
 import type { AssistantProposalView, CallLine, TurnView } from '../types';
+import { type LineEvent, NOTHING_USED, type Tool, type Usage } from './dialects';
+import { type Joined, type Line as VoiceLine, openLine } from './voice-line';
 import type { CallProblem, CallState } from './VoiceCallScreen';
 
 const REPORT_EVERY_MS = 15_000;
@@ -13,36 +15,9 @@ const WORDS_WITHIN_MS = 3_000;
 /** The browser drops what a closing page sends beyond 64 KB. The server then has all but the last few seconds. */
 const MAX_PARTING_CHARS = 20_000;
 
-type Usage = {
-    text_in: number;
-    text_cached: number;
-    audio_in: number;
-    audio_cached: number;
-    text_out: number;
-    audio_out: number;
-};
-
-type Tokens = { text_tokens?: number; audio_tokens?: number };
-
-/** The events of OpenAI's Realtime API that a call acts on, with only the fields it reads. */
-type VoiceEvent = {
-    type: string;
-    item_id?: string;
-    delta?: string;
-    transcript?: string;
-    response?: {
-        status?: string;
-        output?: { type: string; call_id?: string; name?: string; arguments?: string }[];
-        usage?: {
-            input_token_details?: Tokens & { cached_tokens_details?: Tokens };
-            output_token_details?: Tokens;
-        };
-    };
-};
-
 type Line = CallLine & { id: string; done: boolean };
 
-type Connection = { call_id: string; answer: string; events: object[] };
+type Connection = { call_id: string } & Joined;
 
 type ToolAnswer = { output: string; turn: TurnView; applied: AssistantProposalView | null };
 
@@ -64,19 +39,29 @@ type Options = {
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+function sum(one: Usage, other: Usage): Usage {
+    return {
+        text_in: one.text_in + other.text_in,
+        text_cached: one.text_cached + other.text_cached,
+        audio_in: one.audio_in + other.audio_in,
+        audio_cached: one.audio_cached + other.audio_cached,
+        text_out: one.text_out + other.text_out,
+        audio_out: one.audio_out + other.audio_out,
+    };
+}
+
 function problemOf(status: number, code: string | undefined): CallProblem {
     if (code === 'assistant_budget_reached') return 'limit';
     return status === 403 ? 'off' : 'unreachable';
 }
 
 /**
- * ASST-C07: one voice call. The sound goes straight to OpenAI; whatever the voice wants to read or change goes to our
+ * ASST-C07: one voice call. The sound goes straight to the voice service; whatever the voice wants to read or change goes to our
  * server, which decides.
  */
 export class VoiceSession {
     private mic: MediaStream | null = null;
-    private peer: RTCPeerConnection | null = null;
-    private channel: RTCDataChannel | null = null;
+    private voice: VoiceLine | null = null;
     private readonly speaker = new Audio();
     private context: AudioContext | null = null;
     private heard: AnalyserNode | null = null;
@@ -86,20 +71,17 @@ export class VoiceSession {
     private state: CallState = 'connecting';
     private problem: CallProblem | null = null;
     private readonly lines: Line[] = [];
-    private readonly usage: Usage = {
-        text_in: 0,
-        text_cached: 0,
-        audio_in: 0,
-        audio_cached: 0,
-        text_out: 0,
-        audio_out: 0,
-    };
+    /** Used by the connections that were lost, and by the one there is. */
+    private before: Usage = NOTHING_USED;
+    private used: Usage = NOTHING_USED;
 
     private threadId: string | null = null;
     private callId: string | null = null;
     private closing = false;
     private saving: Promise<void> | null = null;
     private reporting = false;
+    /** One tool at a time, so that a later answer never shows less than an earlier one. */
+    private work: Promise<void> = Promise.resolve();
     private retries = 0;
     private timers: ReturnType<typeof setTimeout>[] = [];
     private reporter: ReturnType<typeof setInterval> | null = null;
@@ -181,8 +163,7 @@ export class VoiceSession {
     }
 
     interrupt(): void {
-        if (this.answering) this.send({ type: 'response.cancel' });
-        this.send({ type: 'output_audio_buffer.clear' });
+        this.voice?.interrupt(this.answering || this.state === 'speaking');
         if (this.state === 'speaking') this.become('listening');
     }
 
@@ -211,83 +192,68 @@ export class VoiceSession {
 
     private sofar() {
         const lines = this.lines.map(({ who, text }) => ({ who, text })).filter((line) => line.text.trim());
-        return { lines, usage: this.usage };
+        return { lines, usage: sum(this.before, this.used) };
     }
 
     private async connect(path: string): Promise<void> {
-        const peer = new RTCPeerConnection();
-        this.peer = peer;
-        for (const track of this.mic?.getTracks() ?? []) peer.addTrack(track, this.mic!);
-        peer.ontrack = ({ streams }) => {
-            this.speaker.srcObject = streams[0];
-            this.spoken = this.listenTo(streams[0]);
-        };
-        const channel = peer.createDataChannel('oai-events');
-        this.channel = channel;
-        channel.onmessage = ({ data }) => this.receive(JSON.parse(data as string) as VoiceEvent);
-
         const again = this.callId !== null;
-        const current = () => !this.closing && this.peer === peer;
+        let open = false;
+        const current = () => !this.closing && this.voice === voice;
         const giveUp = () => {
             if (!current()) return;
-            if (again) void this.reconnect();
+            if (again || open) void this.reconnect();
             else this.fail('unreachable');
         };
-        this.later(CONNECT_WITHIN_MS, () => {
-            if (channel.readyState !== 'open') giveUp();
-        });
-
-        try {
-            await peer.setLocalDescription(await peer.createOffer());
+        const dial = async (offer: string): Promise<Joined | null> => {
             const res = await fetch(`/api/v1/assistant/${path}`, {
                 method: 'POST',
                 headers: assistantFetchHeaders(),
-                body: JSON.stringify({
-                    offer: peer.localDescription?.sdp,
-                    ...(again && { report: this.sofar() }),
-                }),
+                body: JSON.stringify({ offer, ...(again && { report: this.sofar() }) }),
             });
             if (!res.ok) {
                 const { code } = (await res.json().catch(() => ({}))) as { code?: string };
-                if (!current()) return;
+                if (!current()) return null;
                 const problem = problemOf(res.status, code);
                 if (again && res.status >= 500) giveUp();
                 else this.fail(again && problem === 'unreachable' ? 'connection' : problem);
-                return;
+                return null;
             }
-            const { call_id, answer, events } = (await res.json()) as Connection;
-            this.callId = call_id;
-            if (!current()) {
-                // Left while the call was being opened.
-                if (this.closing) await this.save();
-                return;
+            const joined = (await res.json()) as Connection;
+            this.callId = joined.call_id;
+            if (current()) {
+                this.reporter ??= setInterval(() => void this.report(), REPORT_EVERY_MS);
+                return joined;
             }
-            channel.onopen = () => {
-                for (const event of events) this.send(event);
-                this.retries = 0;
-                this.answering = false;
-                this.become('listening');
-            };
-            peer.onconnectionstatechange = () => {
+            // Left while the call was being opened.
+            if (this.closing) await this.save();
+            return null;
+        };
+        const { line: voice, joined } = openLine({
+            mic: this.mic,
+            dial,
+            sound: (stream) => {
                 if (!current()) return;
-                if (peer.connectionState === 'failed' || peer.connectionState === 'closed') void this.reconnect();
-                if (peer.connectionState === 'connected' && this.state === 'reconnecting') this.become('listening');
-                if (peer.connectionState === 'disconnected') {
-                    this.become('reconnecting');
-                    this.later(HEAL_WITHIN_MS, () => {
-                        if (current() && peer.connectionState === 'disconnected') void this.reconnect();
-                    });
-                }
-            };
-            await peer.setRemoteDescription({ type: 'answer', sdp: answer });
-            this.reporter ??= setInterval(() => void this.report(), REPORT_EVERY_MS);
-        } catch {
-            giveUp();
-        }
+                this.speaker.srcObject = stream;
+                this.spoken = this.listenTo(stream);
+            },
+            on: (event) => {
+                if (!current()) return;
+                if (event.type === 'open') open = true;
+                if (event.type === 'lost') giveUp();
+                else this.receive(event);
+            },
+        });
+        this.voice = voice;
+        this.later(CONNECT_WITHIN_MS, () => {
+            if (!open) giveUp();
+        });
+        await joined.catch(giveUp);
     }
 
     private async reconnect(): Promise<void> {
         this.hangUp();
+        this.before = sum(this.before, this.used);
+        this.used = NOTHING_USED;
         this.become('reconnecting');
         this.retries += 1;
         if (this.retries > MAX_RETRIES) {
@@ -316,80 +282,78 @@ export class VoiceSession {
         else if (res.status === 410) this.fail('connection');
     }
 
-    private receive(event: VoiceEvent): void {
-        if (this.closing) return;
-        const id = event.item_id ?? '';
+    private receive(event: LineEvent): void {
         switch (event.type) {
-            case 'input_audio_buffer.speech_started':
+            case 'open':
+                this.retries = 0;
+                this.answering = false;
                 this.become('listening');
                 break;
-            case 'input_audio_buffer.committed':
-                // Its words come later, often after the answer began.
-                this.line(id, 'user');
+            case 'shaky': {
+                const { voice } = this;
+                this.become('reconnecting');
+                this.later(HEAL_WITHIN_MS, () => {
+                    if (!this.closing && this.voice === voice && this.state === 'reconnecting') void this.reconnect();
+                });
+                break;
+            }
+            case 'steady':
+                if (this.state === 'reconnecting' && this.retries === 0) this.become('listening');
+                break;
+            case 'hearing':
+                this.become('listening');
+                break;
+            case 'heard':
+                // Its words may come later, often after the answer began.
+                this.line(event.id, 'user');
                 this.become('thinking');
                 break;
-            case 'conversation.item.input_audio_transcription.completed':
-                Object.assign(this.line(id, 'user'), { text: event.transcript ?? '', done: true });
+            case 'words': {
+                const line = this.line(event.id, event.who);
+                line.text = event.whole ? event.text : line.text + event.text;
+                line.done ||= event.whole;
                 this.show();
                 break;
-            case 'conversation.item.input_audio_transcription.failed':
-                this.line(id, 'user').done = true;
-                break;
-            case 'response.output_audio_transcript.delta':
-                this.line(id, 'assistant').text += event.delta ?? '';
-                this.show();
-                break;
-            case 'response.output_audio_transcript.done':
-                Object.assign(this.line(id, 'assistant'), { text: event.transcript ?? '', done: true });
-                this.show();
-                break;
-            case 'response.created':
+            }
+            case 'answering':
                 this.answering = true;
                 if (this.state !== 'speaking') this.become('thinking');
                 break;
-            case 'output_audio_buffer.started':
-                this.become('speaking');
+            case 'speaking':
+                if (event.on) this.become('speaking');
+                else if (this.state === 'speaking') this.become(this.answering ? 'thinking' : 'listening');
                 break;
-            case 'output_audio_buffer.stopped':
-            case 'output_audio_buffer.cleared':
-                if (this.state === 'speaking') this.become(this.answering ? 'thinking' : 'listening');
+            case 'spent':
+                this.used = event.usage;
                 break;
-            case 'response.done':
-                this.answered(event.response);
+            case 'tool':
+                this.queue([event.tool]);
+                break;
+            case 'answered':
+                this.answering = false;
+                if (event.tools.length > 0) this.queue(event.tools);
+                else if (this.owed) this.askForAnswer();
+                else if (this.state === 'thinking') this.become('listening');
                 break;
         }
     }
 
-    private answered(response: VoiceEvent['response']): void {
-        this.answering = false;
-        const { input_token_details: read, output_token_details: wrote } = response?.usage ?? {};
-        this.usage.text_in += read?.text_tokens ?? 0;
-        this.usage.audio_in += read?.audio_tokens ?? 0;
-        this.usage.text_cached += read?.cached_tokens_details?.text_tokens ?? 0;
-        this.usage.audio_cached += read?.cached_tokens_details?.audio_tokens ?? 0;
-        this.usage.text_out += wrote?.text_tokens ?? 0;
-        this.usage.audio_out += wrote?.audio_tokens ?? 0;
-
-        const calls = response?.status === 'completed' ? (response.output ?? []) : [];
-        const tools = calls.filter((item) => item.type === 'function_call');
-        if (tools.length > 0) void this.runTools(tools);
-        else if (this.owed) this.askForAnswer();
-        else if (this.state === 'thinking') this.become('listening');
+    private queue(tools: Tool[]): void {
+        const { voice } = this;
+        this.work = this.work.then(() => this.runTools(voice, tools));
     }
 
-    private async runTools(tools: { call_id?: string; name?: string; arguments?: string }[]): Promise<void> {
-        for (const { call_id = '', name = '', arguments: args = '{}' } of tools) {
-            const output = await this.runTool(call_id, name, args);
-            if (this.closing) return;
-            this.send({
-                type: 'conversation.item.create',
-                item: { type: 'function_call_output', call_id, output },
-            });
+    private async runTools(voice: VoiceLine | null, tools: Tool[]): Promise<void> {
+        for (const tool of tools) {
+            if (this.closing || this.voice !== voice) return;
+            const output = await this.runTool(tool);
+            if (this.closing || this.voice !== voice) return;
+            voice?.answer(tool, output);
         }
-        this.askForAnswer();
+        if (voice?.waits) this.askForAnswer();
     }
 
-    private async runTool(id: string, name: string, args: string): Promise<string> {
+    private async runTool({ id, name, args }: Tool): Promise<string> {
         const failed = 'The tool could not be reached. Say so, and offer to try again.';
         const said = name === 'apply_proposal' ? await this.lastWords() : '';
         const res = await fetch(`/api/v1/assistant/calls/${this.callId}/tools`, {
@@ -419,7 +383,7 @@ export class VoiceSession {
     private askForAnswer(): void {
         // The voice refuses a second answer beside the first.
         this.owed = this.answering;
-        if (!this.owed) this.send({ type: 'response.create' });
+        if (!this.owed) this.voice?.goOn();
     }
 
     private line(id: string, who: CallLine['who']): Line {
@@ -428,10 +392,6 @@ export class VoiceSession {
         const line: Line = { id, who, text: '', done: false };
         this.lines.push(line);
         return line;
-    }
-
-    private send(event: object): void {
-        if (this.channel?.readyState === 'open') this.channel.send(JSON.stringify(event));
     }
 
     private become(state: CallState): void {
@@ -469,11 +429,10 @@ export class VoiceSession {
     }
 
     private hangUp(): void {
-        const { peer, channel } = this;
-        this.peer = null;
-        this.channel = null;
-        channel?.close();
-        peer?.close();
+        this.voice?.close();
+        this.voice = null;
+        // What the lost connection asked for does not hold up the next.
+        this.work = Promise.resolve();
         this.speaker.srcObject = null;
         this.spoken = null;
     }

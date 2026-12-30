@@ -11,6 +11,7 @@ use crate::support::settings::ABOUT_ME;
 pub async fn show(user: Authenticated<User>, request: Request) -> laravel::Result<Page> {
     user.authorize(AiSettingsPolicy::view, ()).await?;
 
+    let locale = Locale::of(&request);
     let person = actions::account::person(&user).await?;
     let my_name = person.map_or_else(|| user.name.clone(), |person| person.name);
 
@@ -21,10 +22,12 @@ pub async fn show(user: Authenticated<User>, request: Request) -> laravel::Resul
             about_me => actions::account::preference(&user, ABOUT_ME).await?,
             my_name => my_name,
             reply_cost_micros => actions::assistant::reply_cost(&user).await?,
-            // ASST-C01: calls go through the OpenAI connection, so without one there is nothing to switch on.
+            // ASST-C01: without a voice service to call there is nothing to switch on.
             calls_ready => actions::assistant_calls::ready().await?,
+            call_providers => actions::assistant_calls::providers().await?,
+            call_voices => actions::assistant_calls::voices().await?,
             ai => actions::ai_settings::overview().await?,
-            messages => Locale::of(&request).messages(&["common", "admin", "assistant", "errors"]),
+            messages => locale.messages(&["common", "admin", "assistant", "errors"]),
         },
     ))
 }

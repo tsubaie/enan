@@ -5,12 +5,12 @@ use crate::actions::assistant_calls;
 use crate::http::handlers::assistant::refused;
 use crate::models::{AiSettingsPolicy, User};
 use crate::support::locale::Locale;
-use crate::support::settings::CALL_VOICES;
+use crate::support::settings::is_voice;
 
 #[laravel::input]
 #[validate(authorize(AiSettingsPolicy::update))]
 pub struct VoicePreviewInput {
-    #[validate(required, max_length(40))]
+    #[validate(required, max_length(64))]
     pub voice: String,
     /// The browser's WebRTC offer.
     #[validate(required, max_length(20000))]
@@ -22,7 +22,7 @@ pub async fn store(
     Authenticated(user): Authenticated<User>,
     input: ValidRequest<VoicePreviewInput>,
 ) -> laravel::Result<Response> {
-    if !CALL_VOICES.contains(&input.voice.as_str()) {
+    if !is_voice(&input.voice) {
         laravel::abort!(404);
     }
     let locale = Locale::of(input.request());

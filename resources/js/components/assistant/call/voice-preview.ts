@@ -1,13 +1,16 @@
 import { assistantFetchHeaders } from '../stream';
+import { type Joined, openLine } from './voice-line';
 
 /** A sentence takes about six seconds. */
 const OVER_AFTER_MS = 20_000;
 
-type Told = { playing: () => void; ended: (heard: boolean) => void };
+/** Why a voice was not heard: its service refused the key, or anything else. */
+export type Unheard = 'key' | 'failed';
+
+type Told = { playing: () => void; ended: (unheard: Unheard | null) => void };
 
 /** ASST-C11: says one sentence in `voice`. Returns how to stop it; `ended` is told once, unless it was stopped. */
 export function playVoice(voice: string, { playing, ended }: Told): () => void {
-    const peer = new RTCPeerConnection();
     const sound = new MediaStream();
     const speaker = new Audio();
     speaker.srcObject = sound;
@@ -15,47 +18,47 @@ export function playVoice(voice: string, { playing, ended }: Told): () => void {
     void speaker.play().catch(() => null);
 
     let over = false;
+    let unheard: Unheard = 'failed';
     const stop = () => {
         over = true;
         clearTimeout(timer);
-        peer.close();
+        line.close();
         speaker.pause();
         speaker.srcObject = null;
     };
-    const finish = (heard: boolean) => {
+    const finish = (why: Unheard | null) => {
         if (over) return;
         stop();
-        ended(heard);
+        ended(why);
     };
-    const timer = setTimeout(() => finish(false), OVER_AFTER_MS);
+    const timer = setTimeout(() => finish('failed'), OVER_AFTER_MS);
 
-    // Only listens: no microphone is asked for.
-    peer.addTransceiver('audio', { direction: 'recvonly' });
-    peer.ontrack = ({ track }) => sound.addTrack(track);
-    const channel = peer.createDataChannel('oai-events');
-    channel.onmessage = ({ data }) => {
-        const event = JSON.parse(data as string) as { type: string; response?: { status?: string } };
-        if (event.type === 'output_audio_buffer.started') playing();
-        if (event.type === 'output_audio_buffer.stopped') finish(true);
-        if (event.type === 'response.done' && event.response?.status !== 'completed') finish(false);
-    };
-
-    const connect = async () => {
-        await peer.setLocalDescription(await peer.createOffer());
+    const dial = async (offer: string) => {
         const res = await fetch('/admin/assistant/voice-previews', {
             method: 'POST',
             headers: assistantFetchHeaders(),
-            body: JSON.stringify({ voice, offer: peer.localDescription?.sdp }),
+            body: JSON.stringify({ voice, offer }),
         });
-        if (!res.ok) throw new Error('refused');
-        const { answer, events } = (await res.json()) as { answer: string; events: object[] };
-        if (over) return;
-        channel.onopen = () => {
-            for (const event of events) channel.send(JSON.stringify(event));
-        };
-        await peer.setRemoteDescription({ type: 'answer', sdp: answer });
+        if (res.ok) return (await res.json()) as Joined;
+        const { code } = (await res.json().catch(() => ({}))) as { code?: string };
+        if (code === 'call_key_refused') unheard = 'key';
+        throw new Error('refused');
     };
-    connect().catch(() => finish(false));
+    const { line, joined } = openLine({
+        mic: null,
+        dial,
+        sound: (stream) => {
+            for (const track of stream.getTracks()) sound.addTrack(track);
+        },
+        on: (event) => {
+            if (event.type === 'speaking') {
+                if (event.on) playing();
+                else finish(null);
+            }
+            if (event.type === 'lost' || (event.type === 'answered' && !event.ok)) finish('failed');
+        },
+    });
+    joined.catch(() => finish(unheard));
 
     return stop;
 }

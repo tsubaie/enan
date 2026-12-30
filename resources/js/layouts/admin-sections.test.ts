@@ -15,3 +15,8 @@ test('ADMIN-B40: a path names its page, and the overview names none', () => {
     expect(adminPageOf('/admin/audit?kind=tasks')).toBe('audit');
     expect(adminPageOf('/admin/nowhere')).toBeNull();
 });
+
+test('AI-B21: a link into a part of a page is still that page', () => {
+    expect(adminPageOf('/admin/ai#budget')).toBe(adminPageOf('/admin/ai'));
+    expect(adminPageOf('/admin/ai#budget')).not.toBe(adminPageOf('/admin'));
+});

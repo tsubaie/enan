@@ -74,7 +74,7 @@ const adminPages = adminSections.flatMap((section) => section.pages.map((entry) 
 
 /** The Administration page a path shows, or `null` for the overview. */
 export function adminPageOf(path: string): AdminPage | null {
-    const segment = path.split('?')[0]?.split('/').filter(Boolean)[1];
+    const segment = path.split(/[?#]/)[0]?.split('/').filter(Boolean)[1];
 
     return adminPages.find((page) => page === segment) ?? null;
 }

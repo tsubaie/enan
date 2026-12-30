@@ -5,7 +5,9 @@ import { playVoice } from './voice-preview';
 const channel = {
     onopen: null as (() => void) | null,
     onmessage: null as ((event: { data: string }) => void) | null,
+    readyState: 'open',
     send: vi.fn(),
+    close: vi.fn(),
 };
 const close = vi.fn();
 const addTransceiver = vi.fn();
@@ -37,7 +39,7 @@ beforeEach(() => {
     );
     vi.stubGlobal('fetch', request);
     request.mockResolvedValue(
-        new Response(JSON.stringify({ answer: 'answer', events: [{ type: 'response.create' }] })),
+        new Response(JSON.stringify({ provider: 'openai', answer: 'answer', events: [{ type: 'response.create' }] })),
     );
 });
 afterEach(() => {
@@ -60,13 +62,17 @@ test('ASST-C11: a voice says its sentence without a microphone, and the session 
     expect(close).not.toHaveBeenCalled();
     say({ type: 'output_audio_buffer.stopped' });
     expect(close).toHaveBeenCalledTimes(1);
-    expect(told.ended).toHaveBeenCalledWith(true);
+    expect(told.ended).toHaveBeenCalledWith(null);
 });
 
 test('ASST-C11: a voice that cannot be played says so, and one that was stopped does not', async () => {
     request.mockResolvedValue(new Response('{}', { status: 502 }));
     playVoice('coral', told);
-    await vi.waitFor(() => expect(told.ended).toHaveBeenCalledWith(false));
+    await vi.waitFor(() => expect(told.ended).toHaveBeenCalledWith('failed'));
+
+    request.mockResolvedValue(new Response('{"code":"call_key_refused"}', { status: 502 }));
+    playVoice('coral', told);
+    await vi.waitFor(() => expect(told.ended).toHaveBeenLastCalledWith('key'));
 
     told.ended.mockClear();
     playVoice('coral', told)();

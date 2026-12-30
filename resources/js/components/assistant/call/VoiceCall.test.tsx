@@ -7,17 +7,20 @@ import { renderWithMessages } from '@/testing/render';
 import type { AssistantProposalView, TurnView } from '../types';
 import { VoiceCall } from './VoiceCall';
 
+type FakeChannel = { onmessage?: (event: { data: ArrayBuffer }) => void };
+
 /** The browser's side of the connection, played by hand. */
 class FakePeer {
     static last: FakePeer;
     connectionState = 'new';
     localDescription = { sdp: 'offer' };
     onconnectionstatechange: (() => void) | null = null;
-    ontrack: unknown = null;
+    ontrack: ((event: { track: { enabled: boolean }; streams: object[] }) => void) | null = null;
+    ondatachannel: ((event: { channel: FakeChannel }) => void) | null = null;
     remote: unknown = null;
     channel = {
         readyState: 'connecting',
-        sent: [] as { type: string; item?: { output?: string } }[],
+        sent: [] as { type: string; call_id?: string; item?: { output?: string } }[],
         onopen: null as (() => void) | null,
         onmessage: null as ((event: { data: string }) => void) | null,
         send(data: string) {
@@ -166,8 +169,16 @@ beforeEach(() => {
     answers.mockImplementation((path, method) => {
         if (method === 'DELETE') return json({ turn: turnWith([]), thread_title: 'Late tasks' });
         if (path.endsWith('/calls'))
-            return json({ call_id: 'call', answer: 'answer', events: [{ type: 'conversation.item.create' }] }, 201);
-        return json({ call_id: 'call', answer: 'answer', events: [] });
+            return json(
+                {
+                    call_id: 'call',
+                    provider: 'openai',
+                    answer: 'answer',
+                    events: [{ type: 'conversation.item.create' }],
+                },
+                201,
+            );
+        return json({ call_id: 'call', provider: 'openai', answer: 'answer', events: [] });
     });
 });
 afterEach(() => {
@@ -377,4 +388,166 @@ test('ASST-C10: leaving the page ends the call', async () => {
     const { unmount } = await connect();
     unmount();
     await waitFor(() => expect(calls('DELETE')).toHaveLength(1));
+});
+
+/** Calls Gemini, which talks on a channel of its own. */
+async function joinGemini() {
+    renderWithMessages(<Chat />);
+    await waitFor(() => expect(FakePeer.last.remote).toEqual({ type: 'answer', sdp: 'answer' }));
+    const theirs: FakeChannel = {};
+    act(() => FakePeer.last.ondatachannel?.({ channel: theirs }));
+    return (event_type: string, more: object = {}) =>
+        act(() =>
+            theirs.onmessage?.({
+                data: new TextEncoder().encode(JSON.stringify({ event_type, ...more })).buffer,
+            }),
+        );
+}
+
+test('ASST-C07: Gemini holds a call, in its own words', async () => {
+    answers.mockImplementation((path, method) => {
+        if (method === 'DELETE') return json({ turn: turnWith([]), thread_title: '' });
+        if (path.endsWith('/tools')) return json({ output: 'two tasks', turn: turnWith([]), applied: null });
+        return json({ call_id: 'call', provider: 'gemini', answer: 'answer', events: [] }, 201);
+    });
+    const tell = await joinGemini();
+    // Open, but not listening before it says so.
+    expect(state()).toBe('Connecting…');
+    tell('interaction.connected');
+    expect(state()).toBe('Listening…');
+
+    tell('interaction.status_update', { status: 'in_progress' });
+    tell('output.transcript.start', { transcript_id: 't0', source: 'user' });
+    expect(state()).toBe('Listening…');
+    tell('output.transcript.delta', { transcript_id: 't0', text: 'What is late?', transcription_type: 'final' });
+    tell('output.transcript.stop', { transcript_id: 't0' });
+    expect(state()).toBe('Thinking…');
+
+    tell('function_call', { call_id: 'c1', name: 'tasks_list', arguments: { view: 'overdue' } });
+    await waitFor(() =>
+        expect(FakePeer.last.channel.sent).toEqual([
+            {
+                event_type: 'function_result',
+                call_id: 'c1',
+                name: 'tasks_list',
+                is_error: false,
+                result: { output: 'two tasks' },
+            },
+        ]),
+    );
+    expect(answers).toHaveBeenLastCalledWith(
+        '/api/v1/assistant/calls/call/tools',
+        'POST',
+        expect.objectContaining({ arguments: '{"view":"overdue"}' }),
+    );
+
+    tell('output.audio.start');
+    expect(state()).toBe('Speaking…');
+    tell('output.transcript.start', { transcript_id: 't1', source: 'model' });
+    tell('output.transcript.delta', { transcript_id: 't1', text: 'Two ', transcription_type: 'final' });
+    tell('output.transcript.delta', { transcript_id: 't1', text: 'tasks.', transcription_type: 'final' });
+    tell('output.transcript.stop', { transcript_id: 't1' });
+    tell('output.audio.stop');
+    // It counts from the start by itself, so the newest count is the whole.
+    for (const tokens of [50, 90])
+        tell('interaction.status_update', {
+            status: 'in_progress',
+            usage: {
+                total_thought_tokens: 10,
+                input_tokens_by_modality: [
+                    { modality: 'text', tokens: 400 },
+                    { modality: 'audio', tokens: 30 },
+                ],
+                output_tokens_by_modality: [
+                    { modality: 'audio', tokens },
+                    { modality: 'text', tokens: 5 },
+                ],
+            },
+        });
+    tell('interaction.status_update', { status: 'idle' });
+    expect(state()).toBe('Listening…');
+
+    press('End');
+    await waitFor(() => expect(calls('DELETE')).toHaveLength(1));
+    expect(calls('DELETE')[0][2]).toMatchObject({
+        report: {
+            lines: [
+                { who: 'user', text: 'What is late?' },
+                { who: 'assistant', text: 'Two tasks.' },
+            ],
+            usage: { text_in: 400, audio_in: 30, text_out: 15, audio_out: 90 },
+        },
+    });
+});
+
+const joined = () => json({ call_id: 'call', provider: 'gemini', answer: 'answer', events: [] }, 201);
+
+test('ASST-C07: tools asked for together run one after another', async () => {
+    let first: (answer: Response) => void = () => {};
+    vi.stubGlobal(
+        'fetch',
+        vi.fn((path: string, { method, body }: { method: string; body: string }) => {
+            answers(path, method, JSON.parse(body) as Record<string, unknown>);
+            if (!path.endsWith('/tools')) return Promise.resolve(joined());
+            return body.includes('"c1"')
+                ? new Promise<Response>((resolve) => (first = resolve))
+                : Promise.resolve(json({ output: 'b', turn: turnWith([proposal('a'), proposal('b')]), applied: null }));
+        }),
+    );
+    const tell = await joinGemini();
+    tell('interaction.connected');
+    tell('function_call', { call_id: 'c1', name: 'tasks_complete' });
+    tell('function_call', { call_id: 'c2', name: 'tasks_complete' });
+    const asked = () => answers.mock.calls.filter(([path]) => path.endsWith('/tools'));
+    await waitFor(() => expect(asked()).toHaveLength(1));
+
+    await act(async () => first(json({ output: 'a', turn: turnWith([proposal('a')]), applied: null })));
+    await waitFor(() => expect(FakePeer.last.channel.sent.map((event) => event.call_id)).toEqual(['c1', 'c2']));
+});
+
+test('ASST-C07: Gemini, interrupted, is not heard until its answer and its sound are over', async () => {
+    answers.mockImplementation(joined);
+    const tell = await joinGemini();
+    const voice = { enabled: true };
+    act(() => FakePeer.last.ontrack?.({ track: voice, streams: [{}] }));
+    tell('interaction.connected');
+    const speak = () => {
+        tell('interaction.status_update', { status: 'in_progress' });
+        tell('output.audio.start');
+        press('Speak or tap to interrupt');
+        expect(voice.enabled).toBe(false);
+    };
+
+    speak();
+    tell('interaction.status_update', { status: 'idle' });
+    expect(voice.enabled).toBe(false);
+    tell('output.audio.stop');
+    expect(voice.enabled).toBe(true);
+
+    speak();
+    tell('output.transcript.start', { transcript_id: 't0', source: 'user' });
+    expect(voice.enabled).toBe(true);
+});
+
+test('ASST-C10: an answer of Gemini cut off by leaving the page is not shown as spoken', async () => {
+    answers.mockImplementation(joined);
+    const tell = await joinGemini();
+    const voice = { enabled: true };
+    act(() => FakePeer.last.ontrack?.({ track: voice, streams: [{}] }));
+    tell('interaction.connected');
+    tell('interaction.status_update', { status: 'in_progress' });
+    const hidden = vi.spyOn(document, 'hidden', 'get');
+    for (const away of [true, false]) {
+        hidden.mockReturnValue(away);
+        act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    }
+    hidden.mockRestore();
+
+    tell('output.audio.start');
+    expect(voice.enabled).toBe(false);
+    expect(state()).toBe('Thinking…');
+    tell('output.audio.stop');
+    tell('interaction.status_update', { status: 'idle' });
+    expect(voice.enabled).toBe(true);
+    expect(state()).toBe('Listening…');
 });
