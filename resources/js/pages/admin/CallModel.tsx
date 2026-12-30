@@ -28,8 +28,6 @@ const PROVIDERS = [
 ] as const;
 /** The first two of each service: OpenAI's own advice, and ours for Gemini. */
 const RECOMMENDED = ['marin', 'cedar', 'Kore', 'Iapetus'];
-/** Gemini has 30. */
-const SHOWN = 12;
 
 export type CallVoice = { id: string; name: string; note: string };
 
@@ -60,8 +58,8 @@ export function CallModel({
     const chosen = voices.find(({ id }) => id === savedVoice) ?? voices[0];
 
     const [all, setAll] = useState(false);
-    // The chosen one is in sight wherever it stands in the list.
-    const shown = voices.filter((voice, at) => all || at < SHOWN || voice === chosen);
+    // Gemini has 30: the recommended ones and the chosen one are enough to begin with.
+    const shown = voices.filter((voice) => all || RECOMMENDED.includes(voice.id) || voice === chosen);
     const [playing, setPlaying] = useState<Playing | null>(null);
     const [failed, setFailed] = useState<Unheard | null>(null);
     const stop = useRef<(() => void) | null>(null);
@@ -86,7 +84,7 @@ export function CallModel({
     };
 
     return (
-        <div className="grid gap-4 border-t border-border/50 pt-3">
+        <div className="grid gap-5 p-4">
             <Field label={t('callModel')}>
                 {(control) => (
                     <Select
@@ -188,11 +186,11 @@ export function CallModel({
                             );
                         })}
                     </div>
-                    {voices.length > SHOWN && (
+                    {(all || shown.length < voices.length) && (
                         <Button
                             type="button"
                             variant="ghost"
-                            className="justify-self-start"
+                            className="-ms-3 justify-self-start"
                             onClick={() => setAll(!all)}
                         >
                             {all ? t('callVoicesFewer') : t('callVoicesAll', { count: voices.length })}
