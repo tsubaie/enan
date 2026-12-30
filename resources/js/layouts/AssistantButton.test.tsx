@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ComponentPropsWithRef } from 'react';
 import { IntlProvider } from 'use-intl';
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vite-plus/test';
@@ -248,4 +248,45 @@ test('ASST-B16: a saved chat has its own unsent words when the panel comes back 
     const back = await screen.findByRole<HTMLTextAreaElement>('textbox');
     expect(back.value).toBe('And next week?');
     fireEvent.change(back, { target: { value: '' } });
+});
+
+test('ASST-B16: a question sent before its chat has loaded starts no new one, and keeps its words', async () => {
+    const saved = '/api/v1/assistant/threads/chat-1';
+    const view = render(<App />);
+    page.url = '/assistant/chat-1';
+    view.rerender(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Minimize' }));
+
+    let arrive: (answer: Response) => void = () => {};
+    let reads = 0;
+    const usual = request.getMockImplementation();
+    request.mockImplementation((url, init) => {
+        if (url !== saved) return usual!(url, init);
+        reads += 1;
+        // The first read never reaches the server, the second finds it in trouble, and the third is held back.
+        if (reads === 1) return Promise.reject(new TypeError('offline'));
+        if (reads === 2) return answer({}, 502);
+        return new Promise<Response>((resolve) => (arrive = resolve));
+    });
+    page.url = '/';
+    view.rerender(<App />);
+    const composer = await screen.findByRole<HTMLTextAreaElement>('textbox');
+    await waitFor(() => expect(reads).toBe(1));
+    await act(async () => {});
+
+    fireEvent.click(screen.getByRole('button', { name: en.assistant.starterBriefing }));
+    expect((await screen.findByRole('alert')).textContent).toContain(en.assistant.networkError);
+    expect(composer.value).toBe(en.assistant.starterBriefing);
+
+    fireEvent.change(composer, { target: { value: 'And next week?' } });
+    fireEvent.keyDown(composer, { key: 'Enter' });
+    fireEvent.keyDown(composer, { key: 'Enter' });
+    await waitFor(() => expect(reads).toBe(3));
+    expect(composer.value).toBe('And next week?');
+
+    await act(async () => arrive(new Response(JSON.stringify({ thread: { ...summary, turns: [] } }))));
+    expect(composer.value).toBe('And next week?');
+    fireEvent.keyDown(composer, { key: 'Enter' });
+    await waitFor(() => expect(request.mock.calls.some(([url]) => url === `${saved}/messages`)).toBe(true));
+    expect(request.mock.calls.some(([url, init]) => url.endsWith('/threads') && init?.method === 'POST')).toBe(false);
 });

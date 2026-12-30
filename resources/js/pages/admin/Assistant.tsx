@@ -38,6 +38,8 @@ type Props = {
     my_name?: string;
     /** The most one reply can cost, set aside before it starts. */
     reply_cost_micros?: number | null;
+    /** ASST-C01: whether a call can be made at all. Left out until one can, and the settings for calls with it. */
+    calls_ready?: boolean;
     ai: {
         usage: AssistantUsage;
     };
@@ -51,7 +53,14 @@ const MAX_PERSONALITY_CHARS = 2000;
  * Controls the text chat and voice call switches (ASST-C01), a monthly limit for each,
  * assistant name & personality prompt, and avatar style.
  */
-export default function Assistant({ settings, about_me, my_name = '', reply_cost_micros, ai }: Props) {
+export default function Assistant({
+    settings,
+    about_me,
+    my_name = '',
+    reply_cost_micros,
+    calls_ready = false,
+    ai,
+}: Props) {
     const t = useTranslations('admin');
     const a = useTranslations('assistant');
     const c = useTranslations('common');
@@ -118,25 +127,27 @@ export default function Assistant({ settings, about_me, my_name = '', reply_cost
                             disabled={pending}
                             saveLabel={c('save')}
                         />
-                        <CapabilityCard
-                            feature="call"
-                            label={t('aiAssistantCallToggle')}
-                            hint={t('aiAssistantCallHelp')}
-                            notice={
-                                localOnly
-                                    ? t('aiAssistantCallLocalOnly')
-                                    : callEnabled && !chatEnabled
-                                      ? t('aiAssistantCallNeedsChat')
-                                      : null
-                            }
-                            checked={callEnabled}
-                            capLabel={t('aiAssistantCallCapLabel')}
-                            initialCap={settingOf(settings, 'ai.assistant_call_monthly_budget_micros').value}
-                            usage={ai.usage.assistant_call}
-                            save={save}
-                            disabled={pending}
-                            saveLabel={c('save')}
-                        />
+                        {calls_ready && (
+                            <CapabilityCard
+                                feature="call"
+                                label={t('aiAssistantCallToggle')}
+                                hint={t('aiAssistantCallHelp')}
+                                notice={
+                                    localOnly
+                                        ? t('aiAssistantCallLocalOnly')
+                                        : callEnabled && !chatEnabled
+                                          ? t('aiAssistantCallNeedsChat')
+                                          : null
+                                }
+                                checked={callEnabled}
+                                capLabel={t('aiAssistantCallCapLabel')}
+                                initialCap={settingOf(settings, 'ai.assistant_call_monthly_budget_micros').value}
+                                usage={ai.usage.assistant_call}
+                                save={save}
+                                disabled={pending}
+                                saveLabel={c('save')}
+                            />
+                        )}
                     </div>
                 </RecordSection>
 

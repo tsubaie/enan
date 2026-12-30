@@ -13,6 +13,7 @@ type CardProps = ComponentProps<typeof AssistantProposalCard>;
 
 type Props = Pick<CardProps, 'assignees' | 'today' | 'busyAll' | 'onOpenCitation'> & {
     turn: TurnView;
+    assistantName?: string | null | undefined;
     busyProposalIds?: CardProps['busyIds'];
     onApplyProposal?: CardProps['onApply'] | undefined;
     onDiscardProposal?: CardProps['onDiscard'] | undefined;
@@ -22,6 +23,7 @@ type Props = Pick<CardProps, 'assignees' | 'today' | 'busyAll' | 'onOpenCitation
 /** ASST-C06: what a call leaves behind in its chat. */
 export function CallSummaryCard({
     turn,
+    assistantName,
     assignees,
     today,
     busyProposalIds,
@@ -116,7 +118,7 @@ export function CallSummaryCard({
                             {call.transcript.map((line, index) => (
                                 <div key={index}>
                                     <dt className="text-xs font-medium text-text-muted">
-                                        {t(line.who === 'user' ? 'callYou' : 'title')}
+                                        {line.who === 'user' ? t('callYou') : assistantName || t('title')}
                                     </dt>
                                     <dd dir="auto">{line.text}</dd>
                                 </div>

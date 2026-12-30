@@ -54,15 +54,9 @@ pub enum BudgetRefusal {
         committed_micros: u64,
         requested_micros: u64,
     },
-    /// Separate Assistant Text Chat monthly spending cap would be exceeded by this reservation.
-    AssistantChatLimitExceeded {
-        month: String,
-        limit_micros: u64,
-        committed_micros: u64,
-        requested_micros: u64,
-    },
-    /// ASST-C01: the separate monthly limit for calls would be exceeded by this reservation.
-    AssistantCallLimitExceeded {
+    /// ASST-B03, ASST-C01: the monthly limit of the Assistant's chat, or of its calls, would be exceeded.
+    AssistantLimitExceeded {
+        capability: String,
         month: String,
         limit_micros: u64,
         committed_micros: u64,
@@ -77,8 +71,7 @@ impl BudgetRefusal {
         match self {
             Self::MonthlyLimitExceeded { .. } => "budget_exceeded",
             Self::BackfillLimitExceeded { .. } => "backfill_budget_exceeded",
-            Self::AssistantChatLimitExceeded { .. } => "assistant_chat_budget_exceeded",
-            Self::AssistantCallLimitExceeded { .. } => "assistant_call_budget_exceeded",
+            Self::AssistantLimitExceeded { .. } => "assistant_budget_exceeded",
             Self::UnpricedUnderHardCap => "unpriced_model",
         }
     }
@@ -201,16 +194,15 @@ async fn configured_backfill_limit_micros() -> laravel::Result<Option<u64>> {
     Ok(value.as_u64())
 }
 
-async fn configured_assistant_chat_limit_micros() -> laravel::Result<Option<u64>> {
-    let value = settings::get("ai.assistant_chat_monthly_budget_micros").await?;
+/// The limit of the Assistant's chat or of its calls; other features have none here.
+async fn configured_assistant_limit_micros(capability: &str) -> laravel::Result<Option<u64>> {
+    let key = match capability {
+        "assistant_chat" => "ai.assistant_chat_monthly_budget_micros",
+        "assistant_call" => "ai.assistant_call_monthly_budget_micros",
+        _ => return Ok(None),
+    };
 
-    Ok(value.as_u64())
-}
-
-async fn configured_assistant_call_limit_micros() -> laravel::Result<Option<u64>> {
-    let value = settings::get("ai.assistant_call_monthly_budget_micros").await?;
-
-    Ok(value.as_u64())
+    Ok(settings::get(key).await?.as_u64())
 }
 
 async fn configured_warning_percent() -> laravel::Result<u64> {
@@ -227,20 +219,10 @@ pub async fn reserve(request: ReservationRequest) -> laravel::Result<Result<Budg
     } else {
         None
     };
-    let assistant_chat_limit = if request.capability == "assistant_chat" {
-        configured_assistant_chat_limit_micros().await?
-    } else {
-        None
-    };
-    let assistant_call_limit = if request.capability == "assistant_call" {
-        configured_assistant_call_limit_micros().await?
-    } else {
-        None
-    };
+    let assistant_limit = configured_assistant_limit_micros(&request.capability).await?;
     let warning_percent = configured_warning_percent().await?;
 
-    let any_cap =
-        limit.is_some() || backfill_limit.is_some() || assistant_chat_limit.is_some() || assistant_call_limit.is_some();
+    let any_cap = limit.is_some() || backfill_limit.is_some() || assistant_limit.is_some();
 
     let reserved_micros = match request.max_cost_micros {
         Some(cost) => cost,
@@ -311,25 +293,14 @@ pub async fn reserve(request: ReservationRequest) -> laravel::Result<Result<Budg
             }
         }
 
-        if let Some(cap) = assistant_chat_limit {
-            let chat_committed = capability_committed_in_tx(tx, &month, "assistant_chat").await?;
-            if chat_committed.saturating_add(reserved_micros) > cap {
-                return Ok(Err(BudgetRefusal::AssistantChatLimitExceeded {
+        if let Some(cap) = assistant_limit {
+            let assistant_committed = capability_committed_in_tx(tx, &month, &request.capability).await?;
+            if assistant_committed.saturating_add(reserved_micros) > cap {
+                return Ok(Err(BudgetRefusal::AssistantLimitExceeded {
+                    capability: request.capability.clone(),
                     month: month.clone(),
                     limit_micros: cap,
-                    committed_micros: chat_committed,
-                    requested_micros: reserved_micros,
-                }));
-            }
-        }
-
-        if let Some(cap) = assistant_call_limit {
-            let call_committed = capability_committed_in_tx(tx, &month, "assistant_call").await?;
-            if call_committed.saturating_add(reserved_micros) > cap {
-                return Ok(Err(BudgetRefusal::AssistantCallLimitExceeded {
-                    month: month.clone(),
-                    limit_micros: cap,
-                    committed_micros: call_committed,
+                    committed_micros: assistant_committed,
                     requested_micros: reserved_micros,
                 }));
             }
@@ -797,7 +768,7 @@ impl Standing {
 /// Whether an Assistant reply of this cost would be let through now. Holds nothing: `reserve` still decides.
 pub async fn has_room_for_chat(max_cost_micros: Option<u64>) -> laravel::Result<bool> {
     let limit = configured_limit_micros().await?;
-    let chat_limit = configured_assistant_chat_limit_micros().await?;
+    let chat_limit = configured_assistant_limit_micros("assistant_chat").await?;
     if limit.is_none() && chat_limit.is_none() {
         return Ok(true);
     }
@@ -898,14 +869,14 @@ pub async fn monthly_summary() -> laravel::Result<MonthlyUsageSummary> {
     let assistant_chat = feature_usage(
         &month,
         "assistant_chat",
-        configured_assistant_chat_limit_micros().await?,
+        configured_assistant_limit_micros("assistant_chat").await?,
     )
     .await?;
 
     let assistant_call = feature_usage(
         &month,
         "assistant_call",
-        configured_assistant_call_limit_micros().await?,
+        configured_assistant_limit_micros("assistant_call").await?,
     )
     .await?;
 

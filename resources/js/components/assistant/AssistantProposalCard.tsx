@@ -837,11 +837,15 @@ export function AssistantProposalCard({
     const grouped = proposals.length > 1;
     const pendingItems = proposals.filter((p) => p.status === 'pending');
     // ASST-W07: the server marks a record that is gone and goes on with the rest.
-    const anyPendingBlocked = pendingItems.some((p) => !p.hidden && hasUnresolvedBlocker(p, editsById[p.id]));
+    const anyPendingBlocked = pendingItems.some(
+        (p) => !(grouped && p.hidden) && hasUnresolvedBlocker(p, editsById[p.id]),
+    );
 
     const duringCall = onLater && pendingItems.length > 0 && (
         <div className="grid gap-3">
-            <p className="text-xs text-text-muted">{t(needsTap(proposals) ? 'callTapOnly' : 'callSayYes')}</p>
+            <p className="text-xs text-text-muted">
+                {t(anyPendingBlocked ? 'callNotReady' : needsTap(proposals) ? 'callTapOnly' : 'callSayYes')}
+            </p>
             <div className="flex gap-2">
                 <Button
                     type="button"

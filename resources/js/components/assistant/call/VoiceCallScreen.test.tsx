@@ -50,6 +50,10 @@ test('ASST-C03: the call says in words what it is doing, and is interrupted by a
 
     show({ muted: true });
     expect(screen.getByRole('status').textContent).toBe('Your microphone is muted');
+    cleanup();
+
+    show({ muted: true, state: 'speaking' });
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Tap to interrupt' }).disabled).toBe(false);
 });
 
 test('ASST-C03: captions follow the language spoken, and can be put away', () => {
@@ -58,6 +62,10 @@ test('ASST-C03: captions follow the language spoken, and can be put away', () =>
     expect(screen.getByText('Three tasks are late.').getAttribute('dir')).toBe('ltr');
     press('Captions');
     expect(on.onCaptions).toHaveBeenCalledWith(false);
+    cleanup();
+
+    show({ assistantName: 'Noura' });
+    expect(screen.getByText('Noura:')).toBeTruthy();
     cleanup();
 
     show({ captions: false });
@@ -81,6 +89,12 @@ test('ASST-C04: a call that cannot go on says why and offers the chat, and anoth
     expect(on.onType).toHaveBeenCalled();
     press('Try again');
     expect(on.onRetry).toHaveBeenCalled();
+    cleanup();
+
+    show({ problem: 'unreachable' });
+    expect(screen.getByRole('alert').textContent).toContain('The call could not start');
+    expect(screen.getByRole('alert').textContent).not.toContain('saved');
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
     cleanup();
 
     show({ problem: 'limit' });

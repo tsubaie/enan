@@ -523,6 +523,7 @@ test('ASST-C02, ASST-C06: a call starts where nothing is typed yet, and leaves i
             <AssistantThreadView
                 today="2026-12-29"
                 dir="ltr"
+                assistantName="Noura"
                 turns={[
                     {
                         id: 'c1',
@@ -567,6 +568,7 @@ test('ASST-C02, ASST-C06: a call starts where nothing is typed yet, and leaves i
     expect(screen.queryByText('It moved the launch.')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Show transcript' }));
     expect(screen.getByText('It moved the launch.')).toBeTruthy();
+    expect(screen.getByText('Noura')).toBeTruthy();
 
     rerender(view('Hello'));
     expect(screen.queryByRole('button', { name: 'Talk to the Assistant' })).toBeNull();

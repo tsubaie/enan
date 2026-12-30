@@ -459,17 +459,40 @@ test('ASST-C05: during a call one task is applied by voice or tap, with the pers
             ],
         }),
     ]);
-    expect(screen.getByText('Say “Yes, apply it”, or tap Apply.')).toBeTruthy();
+    expect(screen.queryByText('Say “Yes, apply it”, or tap Apply.')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Discard' })).toBeNull();
 
     const apply = screen.getByRole<HTMLButtonElement>('button', { name: 'Apply' });
     expect(apply.disabled).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: /Al-Otaibi/ }));
+    expect(screen.getByText('Say “Yes, apply it”, or tap Apply.')).toBeTruthy();
     fireEvent.click(apply);
     expect(on.onApply).toHaveBeenCalledWith(expect.objectContaining({ id: 'prop-1' }), { owner_id: 'sara-1' });
 
     fireEvent.click(screen.getByRole('button', { name: 'Review after call' }));
     expect(on.onLater).toHaveBeenCalled();
+});
+
+test('ASST-C05: during a call a change to a record that can no longer be seen is not offered', () => {
+    duringCall([makeProposal({ kind: 'complete_task', hidden: true })]);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Apply' }).disabled).toBe(true);
+    expect(screen.queryByText('Say “Yes, apply it”, or tap Apply.')).toBeNull();
+});
+
+test('ASST-C05: during a call a card with something missing says it can be finished after the call', () => {
+    duringCall([
+        makeProposal({
+            kind: 'add_kpi_reading',
+            payload: { value: null, reading_date: '2026-12-29' },
+            has_blocking_warning: true,
+            warnings: [{ code: 'missing_required', blocking: true, field: 'value' }],
+        }),
+    ]);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Apply' }).disabled).toBe(true);
+    expect(
+        screen.getByText('This can’t be applied as it is. Choose what the card asks for, or review it after the call.'),
+    ).toBeTruthy();
+    expect(screen.queryByText('This change requires tap confirmation.')).toBeNull();
 });
 
 test('ASST-C05: a KPI reading and several changes at once ask for a tap', () => {

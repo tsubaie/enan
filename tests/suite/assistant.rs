@@ -861,7 +861,7 @@ async fn asst_b03_chat_toggle_and_monthly_budget(app: Application) -> laravel::R
     );
     fake.assert_not_prompted();
 
-    // A direct chat reservation refuses with AssistantChatLimitExceeded.
+    // A direct chat reservation refuses with AssistantLimitExceeded.
     let chat_refusal = budget::reserve(ReservationRequest {
         actor_id: Some(member.id),
         capability: "assistant_chat".to_owned(),
@@ -878,7 +878,7 @@ async fn asst_b03_chat_toggle_and_monthly_budget(app: Application) -> laravel::R
     .await?;
     assert!(matches!(
         chat_refusal,
-        Err(BudgetRefusal::AssistantChatLimitExceeded { .. })
+        Err(BudgetRefusal::AssistantLimitExceeded { .. })
     ));
 
     // Local-only mode blocks external destinations cleanly.
@@ -3030,10 +3030,11 @@ async fn asst_c01_calls_have_a_switch_and_a_limit_of_their_own(app: Application)
     assert!(reserve("assistant_call", 600).await?.is_ok());
     assert!(matches!(
         reserve("assistant_call", 600).await?,
-        Err(BudgetRefusal::AssistantCallLimitExceeded {
+        Err(BudgetRefusal::AssistantLimitExceeded {
+            capability,
             committed_micros: 600,
             ..
-        })
+        }) if capability == "assistant_call"
     ));
     let usage = budget::monthly_summary().await?;
     assert_eq!(usage.assistant_call.reserved_micros, 600);

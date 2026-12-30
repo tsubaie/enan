@@ -12,7 +12,7 @@ import { CallClock } from './CallClock';
 
 export type CallState = 'connecting' | 'listening' | 'thinking' | 'speaking' | 'reconnecting';
 /** Why there is no call, or no longer one. */
-export type CallProblem = 'microphone' | 'connection' | 'limit' | 'off';
+export type CallProblem = 'microphone' | 'unreachable' | 'connection' | 'limit' | 'off';
 
 type Props = {
     dir: 'rtl' | 'ltr';
@@ -39,7 +39,7 @@ type Props = {
     onRetry: () => void;
 };
 
-const RETRIED: CallProblem[] = ['microphone', 'connection'];
+const RETRIED: CallProblem[] = ['microphone', 'unreachable', 'connection'];
 
 /** ASST-C02..C04: a voice call, in the place of the chat it belongs to. */
 export function VoiceCallScreen({
@@ -104,6 +104,7 @@ export function VoiceCallScreen({
 
     const live = state !== 'connecting' && state !== 'reconnecting';
     const speaking = state === 'speaking';
+    const interrupt = t(muted ? 'callInterruptTap' : 'callInterrupt');
     const shown = captions ? lines.slice(children ? -1 : -2) : [];
 
     return (
@@ -152,7 +153,7 @@ export function VoiceCallScreen({
                     <button
                         type="button"
                         disabled={!speaking}
-                        aria-label={t('callInterrupt')}
+                        aria-label={interrupt}
                         onClick={onInterrupt}
                         className={cn(
                             'call-face grid shrink-0 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-accent enabled:cursor-pointer',
@@ -189,9 +190,7 @@ export function VoiceCallScreen({
                             )}
                         </p>
                         {(speaking || !children) && (
-                            <p className={cn('text-xs text-text-muted', !speaking && 'invisible')}>
-                                {t('callInterrupt')}
-                            </p>
+                            <p className={cn('text-xs text-text-muted', !speaking && 'invisible')}>{interrupt}</p>
                         )}
                     </div>
 
@@ -208,7 +207,9 @@ export function VoiceCallScreen({
                                             : 'line-clamp-2 text-sm text-text-muted',
                                     )}
                                 >
-                                    <span className="sr-only">{t(line.who === 'user' ? 'callYou' : 'title')}: </span>
+                                    <span className="sr-only">
+                                        {line.who === 'user' ? t('callYou') : assistantName || t('title')}:{' '}
+                                    </span>
                                     {line.text}
                                 </p>
                             ))}

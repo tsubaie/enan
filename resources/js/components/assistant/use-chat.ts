@@ -76,6 +76,8 @@ type Options = {
     draftsOf?: string | undefined;
     /** The saved chat on its way here, whose unsent words are shown before it arrives. */
     awaited?: string | null;
+    /** Reads the awaited chat, and says whether the server could answer. */
+    load?: (threadId: string) => Promise<boolean>;
     created?: (thread: ThreadSummary) => void;
     titled?: (threadId: string, title: string) => void;
     applied?: () => void;
@@ -247,6 +249,13 @@ export function useChat({
         async (message: string) => {
             // Set before anything is awaited, so a second Enter finds it and sends nothing.
             if (replyRef.current) return;
+            // ASST-B16: sent before its chat is here, the question would start a new one. Its words wait in the box.
+            if (awaited && !activeThread) {
+                if (!draft) setDraft(message);
+                setErrorMessage(null);
+                if (!(await on.current.load?.(awaited))) setErrorMessage(t('networkError'));
+                return;
+            }
             const controller = new AbortController();
             const reply: Reply = { controller, threadId: null, text: '', steps: [], view };
             replyRef.current = reply;
@@ -351,7 +360,7 @@ export function useChat({
                 reply.view?.end();
             }
         },
-        [ensureThread, t, temporary, temporaryTurns, view],
+        [activeThread, awaited, draft, ensureThread, setDraft, t, temporary, temporaryTurns, view],
     );
 
     const stop = useCallback(() => {

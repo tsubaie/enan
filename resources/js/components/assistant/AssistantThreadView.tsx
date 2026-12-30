@@ -364,6 +364,7 @@ export function AssistantThreadView({
                                     <div key={turn.id} data-role={turn.role}>
                                         <CallSummaryCard
                                             turn={turn}
+                                            assistantName={assistantName}
                                             assignees={assignees}
                                             today={today}
                                             busyProposalIds={busyProposalIds}

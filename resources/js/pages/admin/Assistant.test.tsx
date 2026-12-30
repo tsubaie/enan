@@ -151,7 +151,7 @@ test('ASST-B03: Reset to default persists null when a custom personality was sav
 test('ASST-B03: beside the monthly limit stands what one reply sets aside, rounded up to the cent', () => {
     renderWithMessages(<Assistant settings={baseSettings()} ai={{ usage }} reply_cost_micros={1_167_361} />);
 
-    fireEvent.click(screen.getAllByRole('button', { name: /Set monthly limit/i })[0]);
+    fireEvent.click(screen.getByRole('button', { name: /Set monthly limit/i }));
     expect(screen.getByText(/can set aside up to \$1\.17 /)).toBeTruthy();
 });
 
@@ -161,8 +161,13 @@ test('ASST-B03: a face saved before the present ones reads as the default', () =
 });
 
 test('ASST-C01: calls have a switch and a monthly limit of their own, and say when local AI blocks them', () => {
+    renderWithMessages(<Assistant settings={baseSettings()} ai={{ usage }} />);
+    expect(screen.queryByRole('checkbox', { name: 'Assistant — Voice calls' })).toBeNull();
+    cleanup();
+
     renderWithMessages(
         <Assistant
+            calls_ready={true}
             settings={baseSettings({ 'ai.assistant_call_enabled': true, 'ai.local_only': true })}
             ai={{ usage }}
         />,
