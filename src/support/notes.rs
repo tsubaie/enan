@@ -1,6 +1,7 @@
 use laravel::prelude::Enum;
 use laravel::time::ToSpan;
 use laravel::time::civil::Date;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use laravel::str::Uuid;
@@ -9,7 +10,7 @@ use crate::models::NoteType;
 use crate::support::markdown::{self, plain_text, prose};
 use crate::support::search::normalize;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum NoteView {
     #[default]
@@ -39,15 +40,16 @@ impl NoteView {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum NoteSort {
     Title,
     CreatedAt,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
+#[schemars(rename = "NoteBand")]
 pub enum Band {
     Upcoming,
     Today,

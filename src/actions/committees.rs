@@ -16,8 +16,9 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 pub use self::decisions::{
-    CommitteeDecisionSummary, DecisionSourceNote, DecisionWrite, EditCommitteeDecision, NewCommitteeDecision,
-    add_decision, add_decision_task, create_decision, remove_decision, update_decision,
+    CommitteeDecisionSummary, DecisionDetail, DecisionSourceNote, DecisionWrite, EditCommitteeDecision,
+    NewCommitteeDecision, add_decision, add_decision_task, change_decision_status, committee_of, create_decision,
+    open_decision, remove_decision, settle_decision, update_decision,
 };
 pub use self::members::{
     CommitteeMemberSummary, EditCommitteeMember, MemberWrite, NewCommitteeMember, add_member, remove_member,
@@ -30,18 +31,22 @@ use crate::models::{
 };
 use crate::support::committees::{CommitteeSort, CommitteeView, search_text};
 use crate::support::embeddings::EmbeddingEntity;
+use crate::support::json_schema::{Day, Moment};
 use crate::support::search::normalize;
 use crate::support::tasks::{overdue_before, past_cutoff, today};
 
 const PAGE: u64 = 50;
 
 #[laravel::query]
+#[derive(JsonSchema)]
 pub struct CommitteeFilters {
     pub view: Option<CommitteeView>,
     #[validate(max_length(500))]
     pub q: Option<String>,
     pub scope: Option<CommitteeScope>,
     pub sort: Option<CommitteeSort>,
+    /// The web's open record; the API has an address for each.
+    #[schemars(skip)]
     pub panel: Option<Uuid>,
 }
 
@@ -66,7 +71,7 @@ pub struct CommitteeQuery {
     pub viewer: Option<ViewerScope>,
 }
 
-#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Default, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct CommitteeCounts {
     pub all: u64,
     pub active: u64,
@@ -120,7 +125,8 @@ pub enum Write {
 }
 
 /// COMM-B02: the four task figures a card carries.
-#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Default, PartialEq, Eq, Serialize, JsonSchema)]
+#[schemars(rename = "CommitteeStats")]
 pub struct Stats {
     pub open: u64,
     pub completed: u64,
@@ -128,7 +134,7 @@ pub struct Stats {
     pub today: u64,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct CommitteeRow {
     pub id: Uuid,
     pub revision: i64,
@@ -137,13 +143,15 @@ pub struct CommitteeRow {
     pub scope: CommitteeScope,
     pub status: CommitteeStatus,
     pub stats: Stats,
+    #[schemars(with = "Option<Day>")]
     pub last_note_date: Option<Date>,
     pub chair: Option<String>,
     pub member_count: u64,
+    #[schemars(with = "Option<Moment>")]
     pub deleted_at: Option<Timestamp>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct CommitteeDetail {
     #[serde(flatten)]
     pub row: CommitteeRow,
@@ -155,7 +163,9 @@ pub struct CommitteeDetail {
     pub tasks: Vec<tasks::TaskRow>,
     pub notes: Vec<notes::NoteRow>,
     pub note_count: u64,
+    #[schemars(with = "Moment")]
     pub created_at: Timestamp,
+    #[schemars(with = "Moment")]
     pub updated_at: Timestamp,
     pub deleted_op_id: Option<Uuid>,
     pub activity: Vec<audit::Activity>,

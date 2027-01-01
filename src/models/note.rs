@@ -5,12 +5,13 @@ use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::civil::Date;
 use laravel::time::{Timestamp, ToSpan};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::models::{Committee, Person, Task, TaskStatus, User, ViewerScope};
 use crate::support::notes::search_text;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum NoteType {
     BoardMeeting,

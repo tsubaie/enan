@@ -2,6 +2,7 @@ use laravel::db;
 use laravel::model::create;
 use laravel::str::Uuid;
 use laravel::validation::Sometimes;
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::actions::audit;
@@ -36,7 +37,7 @@ pub struct EditCommitteeMember {
 }
 
 /// One member seat on a committee's roster.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct CommitteeMemberSummary {
     pub id: Uuid,
     pub revision: i64,

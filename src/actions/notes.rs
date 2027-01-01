@@ -7,6 +7,7 @@ use laravel::task;
 use laravel::time::civil::Date;
 use laravel::time::{Timestamp, ToSpan};
 use laravel::validation::{Sometimes, invalid};
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::actions::audit;
@@ -17,6 +18,7 @@ use crate::events::NoteMentioned;
 use crate::models::{Note, NotePolicy, NoteType, Person, Task, User, ViewerScope};
 use crate::support::embeddings::EmbeddingEntity;
 use crate::support::export::{Document, Format};
+use crate::support::json_schema::{Day, Moment};
 use crate::support::markdown;
 use crate::support::notes::{Band, MentionTarget, NoteSort, NoteView, band_of, mentioned, search_text};
 use crate::support::search::normalize;
@@ -30,6 +32,7 @@ const PAGE: u64 = 20;
 pub const TAG_LIMIT: usize = 5;
 
 #[laravel::query]
+#[derive(JsonSchema)]
 pub struct NoteFilters {
     pub view: Option<NoteView>,
     pub sort: Option<NoteSort>,
@@ -40,6 +43,8 @@ pub struct NoteFilters {
     pub tag: Option<String>,
     pub person: Option<Uuid>,
     pub committee: Option<Uuid>,
+    /// The web's open record; the API has an address for each.
+    #[schemars(skip)]
     pub panel: Option<Uuid>,
 }
 
@@ -71,7 +76,7 @@ pub struct NoteQuery {
     pub viewer: Option<ViewerScope>,
 }
 
-#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Default, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct NoteCounts {
     pub all: u64,
     pub this_week: u64,
@@ -131,15 +136,17 @@ impl EditNote {
     }
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct NoteRow {
     pub id: Uuid,
     pub revision: i64,
     pub title: String,
     pub note_type: Option<NoteType>,
+    #[schemars(with = "Day")]
     pub note_date: Date,
     pub band: Band,
     pub tags: Vec<String>,
+    #[schemars(with = "Option<Moment>")]
     pub archived_at: Option<Timestamp>,
     pub committee: Option<CommitteeChoice>,
     /// NOTES-B09: the tasks that came out of the note, when the list counted them.
@@ -147,7 +154,7 @@ pub struct NoteRow {
     pub done_tasks: u64,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct NoteDetail {
     #[serde(flatten)]
     pub row: NoteRow,
@@ -158,8 +165,11 @@ pub struct NoteDetail {
     pub participants: Vec<Assignee>,
     /// NOTES-B09.
     pub tasks: Vec<tasks::NoteTask>,
+    #[schemars(with = "Moment")]
     pub created_at: Timestamp,
+    #[schemars(with = "Moment")]
     pub updated_at: Timestamp,
+    #[schemars(with = "Option<Moment>")]
     pub deleted_at: Option<Timestamp>,
     pub deleted_op_id: Option<Uuid>,
     pub activity: Vec<audit::Activity>,
