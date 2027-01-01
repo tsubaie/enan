@@ -192,6 +192,10 @@ An _enan_ (عِنان) is a horse's rein, the strap a rider holds to steer. In A
 
 </div>
 
+## Security
+
+To report a security problem privately, see [SECURITY.md](SECURITY.md).
+
 ## License
 
 MIT; see [LICENSE.md](LICENSE.md). The project started from the Laravel for Rust application skeleton, which is MIT-licensed by Laravel Holdings Inc. The first Enan, [enan-old](https://github.com/tsubaie/enan-old), is under Apache-2.0.
