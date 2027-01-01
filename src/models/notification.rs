@@ -3,11 +3,12 @@ use laravel::model::{BelongsTo, model};
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::models::User;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Enum, JsonSchema)]
 pub enum NotificationKind {
     #[serde(rename = "task.assigned")]
     TaskAssigned,
@@ -36,7 +37,7 @@ pub enum NotificationKind {
 }
 
 /// The kind of record a line is about, named as the comments table names them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Enum, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum NotificationSubject {
     Task,

@@ -7,7 +7,7 @@ use crate::config::services::Operations;
 use crate::support::settings::NAME;
 
 /// MOBILE-B02: raised by one with each addition to the API that the app has to ask for.
-pub const API_VERSION: u32 = 3;
+pub const API_VERSION: u32 = 4;
 
 #[derive(Serialize, JsonSchema)]
 pub struct Workspace {

@@ -1,11 +1,13 @@
 use laravel::prelude::*;
 use laravel::str::Uuid;
+use schemars::JsonSchema;
 
 use super::tasks::answer;
 use crate::actions;
 use crate::models::{Task, TaskPolicy, User};
 
 #[laravel::input]
+#[derive(JsonSchema)]
 #[validate(authorize(TaskPolicy::view, route))]
 pub struct RestoreTask {
     #[validate(required)]

@@ -23,6 +23,8 @@ pub struct CompletionRefusal {
 
 /// MOBILE-B19: completing a task with open subtasks says how many are open, and `force` completes them too.
 pub async fn store(user: Authenticated<User>, task: Task, request: Request) -> laravel::Result<Response> {
+    user.authorize(TaskPolicy::view, &task).await?;
+
     let mut open = None;
     let completed = idempotency::once(&user, &request, task.id, async || {
         let input: CompleteTask = request.validate().await?;
@@ -53,6 +55,8 @@ pub async fn store(user: Authenticated<User>, task: Task, request: Request) -> l
 }
 
 pub async fn destroy(user: Authenticated<User>, task: Task, request: Request) -> laravel::Result<Json<TaskDetail>> {
+    user.authorize(TaskPolicy::view, &task).await?;
+
     idempotency::once(&user, &request, task.id, async || {
         let input: UndoCompletion = request.validate().await?;
         user.authorize(TaskPolicy::work, &task).await?;

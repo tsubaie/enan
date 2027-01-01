@@ -9,9 +9,13 @@ use laravel::validation::Sometimes;
 use schemars::JsonSchema;
 use serde::Serialize;
 
+use crate::actions::tasks::Progress;
 use crate::actions::{audit, comments, embeddings};
-use crate::models::{Note, Person, PersonKind, PersonPolicy, Role, Task, TaskStatus, User, UserPolicy, ViewerScope};
+use crate::models::{
+    Note, Person, PersonKind, PersonPolicy, Role, Task, TaskPriority, TaskStatus, User, UserPolicy, ViewerScope,
+};
 use crate::support::embeddings::EmbeddingEntity;
+use crate::support::json_schema::{Day, Moment};
 use crate::support::people::{PersonView, search_text};
 use crate::support::search::normalize;
 use crate::support::tasks::{Band, band_of, overdue_before, past_cutoff, today};
@@ -22,6 +26,7 @@ const ASSIGNED_SHOWN: u64 = 5;
 const NOTES_SHOWN: u64 = 5;
 
 #[laravel::query]
+#[derive(JsonSchema)]
 pub struct PersonFilters {
     pub view: Option<PersonView>,
     #[validate(max_length(200))]
@@ -30,6 +35,8 @@ pub struct PersonFilters {
     pub tag: Option<String>,
     #[validate(max_length(500))]
     pub organization: Option<String>,
+    /// The web's open record; the API has an address for each.
+    #[schemars(skip)]
     pub panel: Option<Uuid>,
 }
 
@@ -54,7 +61,7 @@ pub struct PersonQuery {
     pub viewer: Option<ViewerScope>,
 }
 
-#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Default, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct PersonCounts {
     pub all: u64,
     pub assignable: u64,
@@ -113,7 +120,7 @@ pub struct EditPerson {
     pub initials: Sometimes<Option<String>>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct PersonRow {
     pub id: Uuid,
     pub revision: i64,
@@ -137,14 +144,15 @@ pub struct PersonRow {
 }
 
 /// NOTES-B15: a note as the record of someone it mentions lists it.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct MentioningNote {
     pub id: Uuid,
     pub title: String,
+    #[schemars(with = "Day")]
     pub note_date: Date,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct PersonAccount {
     pub id: Uuid,
     pub email: String,
@@ -152,7 +160,7 @@ pub struct PersonAccount {
     pub is_active: bool,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct PersonDetail {
     #[serde(flatten)]
     pub row: PersonRow,
@@ -162,8 +170,11 @@ pub struct PersonDetail {
     pub tasks: Vec<AssignedTask>,
     /// PEOPLE-B03: the completed tasks of theirs the Tasks list's Completed view shows.
     pub completed_tasks: u64,
+    #[schemars(with = "Moment")]
     pub created_at: Timestamp,
+    #[schemars(with = "Moment")]
     pub updated_at: Timestamp,
+    #[schemars(with = "Option<Moment>")]
     pub deleted_at: Option<Timestamp>,
     pub deleted_op_id: Option<Uuid>,
     pub activity: Vec<audit::Activity>,
@@ -178,17 +189,23 @@ pub struct PersonDetail {
     pub can_grant_access: bool,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct AssignedTask {
     pub id: Uuid,
+    pub revision: i64,
     pub title: String,
+    pub status: TaskStatus,
+    pub priority: Option<TaskPriority>,
+    #[schemars(with = "Option<Day>")]
     pub due_date: Option<Date>,
     pub band: Option<Band>,
+    /// How far its own subtasks are, when it has any.
+    pub subtasks: Option<Progress>,
     /// For a subtask, the task whose checklist it is on: the record it is opened in.
     pub parent: Option<AssignedParent>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct AssignedParent {
     pub id: Uuid,
     pub title: String,
@@ -329,6 +346,7 @@ pub async fn detail(person: Person, viewer: &User, can_comment: bool) -> laravel
         .order_by(db::raw!("due_date is null"))
         .order_by(Task::due_date)
         .order_by(Task::id.desc())
+        .with_count((Task::subtasks, Task::done_subtasks))
         .limit(ASSIGNED_SHOWN)
         .get()
         .await?;
@@ -345,7 +363,11 @@ pub async fn detail(person: Person, viewer: &User, can_comment: bool) -> laravel
                     id: parent.id,
                     title: parent.title.clone(),
                 }),
+            subtasks: Progress::of(&task),
             id: task.id,
+            revision: task.revision,
+            status: task.status,
+            priority: task.priority,
             title: task.title,
             due_date: task.due_date,
         })

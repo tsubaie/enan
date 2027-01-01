@@ -6,6 +6,7 @@ use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::{Timestamp, ToSpan};
 use laravel::{notification, task};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::actions::{ai_settings as ai_settings_actions, mail_settings, settings};
@@ -15,6 +16,7 @@ use crate::models::{
     VoiceCapture, VoiceCaptureStatus,
 };
 use crate::notifications::Notified;
+use crate::support::json_schema::Moment;
 use crate::support::locale::Locale;
 
 /// NOTIF-B09: the page reads this many lines and shows them a screen at a time.
@@ -26,8 +28,9 @@ const READ_DAYS: i64 = 30;
 const UNREAD_DAYS: i64 = 180;
 
 /// NOTIF-B10: the kinds the page's filter offers together.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum, JsonSchema)]
 #[serde(rename_all = "snake_case")]
+#[schemars(rename = "NotificationGroup")]
 pub enum KindGroup {
     #[default]
     All,
@@ -60,18 +63,23 @@ pub struct FeedQuery {
     pub group: KindGroup,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct Notice {
     pub id: Uuid,
     pub kind: NotificationKind,
     /// The record's name as it is now, not as it was when the line was written.
     pub title: String,
+    /// What the line is about, and its ID. A month of AI spending has no record, so its ID opens nothing.
+    pub subject_type: NotificationSubject,
+    pub subject_id: Uuid,
     pub actor: Option<String>,
+    #[schemars(with = "Moment")]
     pub created_at: Timestamp,
     pub read: bool,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(rename = "NotificationFeed")]
 pub struct Feed {
     pub items: Vec<Notice>,
     /// Every unread line, whatever the filter: the bell's number.
@@ -586,6 +594,8 @@ async fn notices(rows: Vec<Notification>) -> laravel::Result<Vec<Notice>> {
                     .map(|user| user.name.clone()),
                 id: row.id,
                 kind: row.kind,
+                subject_type: row.subject_type,
+                subject_id: row.subject_id,
                 created_at: row.created_at,
                 read: row.read_at.is_some(),
             })

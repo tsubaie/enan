@@ -24,7 +24,7 @@ pub enum Status {
     NoTarget,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, Enum, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum KpiView {
     #[default]
@@ -40,7 +40,7 @@ pub enum KpiView {
 }
 
 /// The orders a reader can choose; with none chosen the scorecard is in the workspace's own order (KPIS-B27).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum KpiSort {
     Attention,
@@ -50,8 +50,9 @@ pub enum KpiSort {
 }
 
 /// KPIS-B26: the period the whole page is read against, when it is not the effective one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Enum, JsonSchema)]
 #[serde(rename_all = "snake_case")]
+#[schemars(rename = "KpiCompare")]
 pub enum Compare {
     Previous,
     Next,
@@ -223,7 +224,8 @@ pub struct Meta {
 }
 
 /// KPIS-B03: one period as the record's toggle reads it.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, JsonSchema)]
+#[schemars(rename = "KpiPeriodView")]
 pub struct PeriodView {
     pub year: i32,
     pub period: i32,

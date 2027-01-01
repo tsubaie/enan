@@ -1,17 +1,21 @@
 use laravel::auth::Authorizable;
-use laravel::db;
+use laravel::db::{self, Builder};
 use laravel::model::create;
 use laravel::str::Uuid;
+use laravel::time::Timestamp;
 use laravel::time::civil::Date;
-use laravel::validation::Sometimes;
+use laravel::validation::{Sometimes, invalid};
+use schemars::JsonSchema;
 use serde::Serialize;
 
+use super::CommitteeChoice;
 use crate::actions::{audit, embeddings, tasks};
 use crate::models::{
     Committee, CommitteeDecision, CommitteePolicy, DecisionStatus, Note, NotePolicy, Task, TaskStatus, User,
     ViewerScope,
 };
 use crate::support::embeddings::EmbeddingEntity;
+use crate::support::json_schema::{Day, Moment};
 use crate::support::search::normalize;
 use crate::support::tasks::today;
 
@@ -58,25 +62,59 @@ pub struct EditCommitteeDecision {
     pub source_note_id: Sometimes<Option<Uuid>>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct DecisionSourceNote {
     pub id: Uuid,
     pub title: String,
 }
 
 /// One formal decision/resolution on a committee.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct CommitteeDecisionSummary {
     pub id: Uuid,
     pub revision: i64,
     pub reference_code: String,
     pub title: String,
     pub rationale: Option<String>,
+    #[schemars(with = "Day")]
     pub decision_date: Date,
     pub status: DecisionStatus,
     pub source_note: Option<DecisionSourceNote>,
     pub tasks_total: u64,
     pub tasks_completed: u64,
+}
+
+/// A decision read by its own ID, with the committee that took it.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct DecisionDetail {
+    #[serde(flatten)]
+    pub row: CommitteeDecisionSummary,
+    pub committee: CommitteeChoice,
+    #[schemars(with = "Moment")]
+    pub created_at: Timestamp,
+    #[schemars(with = "Moment")]
+    pub updated_at: Timestamp,
+    pub can_edit: bool,
+}
+
+impl From<CommitteeDecision> for CommitteeDecisionSummary {
+    fn from(decision: CommitteeDecision) -> Self {
+        Self {
+            source_note: decision.source_note.as_ref().map(|note| DecisionSourceNote {
+                id: note.id,
+                title: note.title.clone(),
+            }),
+            tasks_total: decision.tasks.count(),
+            tasks_completed: decision.completed_tasks.count(),
+            id: decision.id,
+            revision: decision.revision,
+            reference_code: decision.reference_code,
+            title: decision.title,
+            rationale: decision.rationale,
+            decision_date: decision.decision_date,
+            status: decision.status,
+        }
+    }
 }
 
 pub async fn add_decision(
@@ -413,50 +451,98 @@ pub(super) async fn decisions_of(
     committee: &Committee,
     scope: Option<ViewerScope>,
 ) -> laravel::Result<Vec<CommitteeDecisionSummary>> {
+    let rows = held_by(committee, scope)
+        .order_by(CommitteeDecision::decision_date.desc())
+        .order_by(CommitteeDecision::created_at.desc())
+        .order_by(CommitteeDecision::id.desc())
+        .get()
+        .await?;
+
+    Ok(rows.into_iter().map(CommitteeDecisionSummary::from).collect())
+}
+
+/// The committee a decision is read and changed through. A decision is hidden with its committee.
+pub async fn committee_of(user: &User, decision: &CommitteeDecision) -> laravel::Result<Committee> {
+    let committee = Committee::find_or_fail(decision.committee_id).await?;
+    user.authorize(CommitteePolicy::view, &committee).await?;
+
+    Ok(committee)
+}
+
+/// `None` when the committee does not list the decision any more.
+pub async fn open_decision(
+    user: &User,
+    committee: &Committee,
+    decision: Uuid,
+) -> laravel::Result<Option<DecisionDetail>> {
+    let Some(decision) = held_by(committee, user.viewer_scope().await?)
+        .filter(CommitteeDecision::id.eq(decision))
+        .first()
+        .await?
+    else {
+        return Ok(None);
+    };
+
+    Ok(Some(DecisionDetail {
+        can_edit: committee.deleted_at.is_none() && user.can(CommitteePolicy::update, committee).await?,
+        created_at: decision.created_at,
+        updated_at: decision.updated_at,
+        committee: CommitteeChoice::from(committee),
+        row: CommitteeDecisionSummary::from(decision),
+    }))
+}
+
+/// Authorized change of nothing but a decision's status.
+pub async fn change_decision_status(
+    user: &User,
+    committee: &Committee,
+    decision: &CommitteeDecision,
+    revision: i64,
+    status: DecisionStatus,
+) -> laravel::Result<()> {
+    user.authorize(CommitteePolicy::update, committee).await?;
+
+    let input = EditCommitteeDecision {
+        revision,
+        reference_code: Sometimes::Missing,
+        title: Sometimes::Missing,
+        rationale: Sometimes::Missing,
+        decision_date: Sometimes::Missing,
+        status: Sometimes::Present(status),
+        source_note_id: Sometimes::Missing,
+    };
+
+    settle_decision(update_decision(user, committee, decision, input).await?)
+}
+
+pub fn settle_decision(write: DecisionWrite) -> laravel::Result<()> {
+    match write {
+        DecisionWrite::Done => Ok(()),
+        DecisionWrite::DuplicateCode => invalid!(reference_code => "duplicate"),
+        DecisionWrite::Stale => invalid!(revision => "conflict"),
+        DecisionWrite::CommitteeDeleted => invalid!(committee_id => "deleted"),
+        DecisionWrite::InvalidSourceNote => invalid!(source_note_id => "invalid"),
+    }
+}
+
+/// The decisions a committee lists, each with what the viewer may know of its tasks and its note.
+fn held_by(committee: &Committee, scope: Option<ViewerScope>) -> Builder<CommitteeDecision> {
     let filter = match (committee.deleted_at, committee.deleted_op_id) {
         (Some(_), Some(op)) => {
             CommitteeDecision::committee_id.eq(committee.id) & CommitteeDecision::deleted_op_id.eq(op)
         }
         _ => CommitteeDecision::committee_id.eq(committee.id) & CommitteeDecision::live(),
     };
-
     let visible = Task::directly_visible_to(scope);
-    let rows = CommitteeDecision::query()
+
+    CommitteeDecision::query()
         .filter(filter)
-        .order_by(CommitteeDecision::decision_date.desc())
-        .order_by(CommitteeDecision::created_at.desc())
-        .order_by(CommitteeDecision::id.desc())
         .with_count_where(CommitteeDecision::tasks, visible.clone())
         .with_count_where(CommitteeDecision::completed_tasks, visible)
         .with_where(
             CommitteeDecision::source_note,
             db::all([Some(Note::live()), Note::visible_to(scope)]),
         )
-        .get()
-        .await?;
-
-    Ok(rows
-        .into_iter()
-        .map(|decision| {
-            let source_note = decision.source_note.as_ref().map(|note| DecisionSourceNote {
-                id: note.id,
-                title: note.title.clone(),
-            });
-
-            CommitteeDecisionSummary {
-                id: decision.id,
-                revision: decision.revision,
-                reference_code: decision.reference_code,
-                title: decision.title,
-                rationale: decision.rationale,
-                decision_date: decision.decision_date,
-                status: decision.status,
-                source_note,
-                tasks_total: decision.tasks.count(),
-                tasks_completed: decision.completed_tasks.count(),
-            }
-        })
-        .collect())
 }
 
 async fn suggest_decision_code(committee_id: Uuid, year: i16) -> laravel::Result<String> {

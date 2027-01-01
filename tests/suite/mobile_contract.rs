@@ -2,11 +2,16 @@ use std::collections::BTreeSet;
 
 use app::actions::comments::{self, NewComment};
 use app::actions::mobile::{self, SCOPE};
+use app::actions::notifications::emit_to_users;
 use app::http::api_document;
-use app::models::{Committee, CommitteeDecision, Kpi, LoginSession, Person, Task, User};
+use app::models::{
+    Committee, CommitteeDecision, CommitteeMember, Kpi, KpiReading, KpiTarget, LoginSession, Note, NotificationKind,
+    NotificationSubject, Person, Task, User,
+};
 use laravel::auth::PersonalAccessToken;
 use laravel::http::Method;
 use laravel::model::create;
+use laravel::numeric::Decimal;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel::time::ToSpan;
@@ -173,17 +178,49 @@ async fn mobile_b21_every_answer_is_as_the_document_says(app: Application) -> la
     let person = create!(Person::factory().assignable() { user_id: user.id }).await?;
     let committee = Committee::factory().create().await?;
     let today = laravel::now().in_tz("UTC")?.date();
-    create!(CommitteeDecision {
+    let note = create!(Note::factory().written("Ask finance").of_committee(&committee) { created_by: user.id }).await?;
+    note.participants().attach(person.id).await?;
+    let decision = create!(CommitteeDecision {
         committee_id: committee.id,
         reference_code: "DEC-001",
         title: "Approve the budget",
         decision_date: today,
+        source_note_id: note.id,
     })
     .await?;
-    Kpi::factory().owned_by(&person).create().await?;
+    create!(CommitteeMember {
+        committee_id: committee.id,
+        name: "Noura"
+    })
+    .await?;
+    let kpi = Kpi::factory().owned_by(&person).create().await?;
+    create!(KpiReading {
+        kpi_id: kpi.id,
+        reading_date: today,
+        value: Decimal::from(5)
+    })
+    .await?;
+    create!(KpiTarget {
+        kpi_id: kpi.id,
+        year: i32::from(today.year()),
+        period: 1,
+        target_value: Decimal::from(9)
+    })
+    .await?;
     let task = create!(Task::factory().due(today).owned_by(&person) { committee_id: committee.id }).await?;
     Task::factory().subtask_of(&task).create().await?;
-    Task::factory().due(today.saturating_sub(40.days())).create().await?;
+    Task::factory()
+        .due(today.saturating_sub(40.days()))
+        .owned_by(&person)
+        .from_note(&note)
+        .create()
+        .await?;
+    for subject in [
+        (NotificationSubject::Task, task.id),
+        (NotificationSubject::Note, note.id),
+    ] {
+        emit_to_users(None, NotificationKind::TaskAssigned, subject, &[user.id]).await?;
+    }
     comments::add(
         &user,
         NewComment {
@@ -271,6 +308,136 @@ async fn mobile_b21_every_answer_is_as_the_document_says(app: Application) -> la
             "/tasks/{task}/reopening",
             &reopening,
             json!({ "revision": done["revision"] }),
+        )
+        .await;
+
+    for (pattern, path, parts) in [
+        (
+            "/notes",
+            "/notes?sort=title&view=all".to_owned(),
+            &["/notes/data/0/committee"][..],
+        ),
+        (
+            "/notes/{note}",
+            format!("/notes/{}", note.id),
+            &["/participants/0", "/tasks/0/owner/id", "/committee/id"],
+        ),
+        (
+            "/kpis",
+            "/kpis?sort=name&period=previous".to_owned(),
+            &["/kpis/data/0/owner/id"],
+        ),
+        (
+            "/kpis/{kpi}",
+            format!("/kpis/{}", kpi.id),
+            &["/readings/0", "/targets/0", "/periods/0", "/history/0"],
+        ),
+        (
+            "/committees",
+            "/committees?scope=internal".to_owned(),
+            &["/committees/data/0/stats"],
+        ),
+        (
+            "/committees/{committee}",
+            format!("/committees/{}", committee.id),
+            &["/members/0", "/decisions/0/source_note/id", "/tasks/0", "/notes/0"],
+        ),
+        ("/people", "/people?view=assignable".to_owned(), &["/people/data/0"]),
+        (
+            "/people/{person}",
+            format!("/people/{}", person.id),
+            &["/tasks/0", "/recent_notes/0", "/account/id"],
+        ),
+        (
+            "/decisions/{committee_decision}",
+            format!("/decisions/{}", decision.id),
+            &["/committee/id", "/source_note/id"],
+        ),
+        (
+            "/notifications",
+            "/notifications?kind=all&unread=true".to_owned(),
+            &["/items/0/subject_id"],
+        ),
+    ] {
+        let answer = phone.get(pattern, &path).await;
+        for part in parts {
+            assert!(
+                answer.pointer(part).is_some_and(|part| !part.is_null()),
+                "{path} has no {part} to check"
+            );
+        }
+    }
+    for missing in [
+        "notes/{note}",
+        "kpis/{kpi}",
+        "committees/{committee}",
+        "people/{person}",
+    ] {
+        let (list, _) = missing.split_once('/').unwrap_or_default();
+        phone.get(&format!("/{missing}"), &format!("/{list}/{OP}")).await;
+    }
+
+    let feed = phone.get("/notifications", "/notifications").await;
+    let line = format!(
+        "/notifications/{}/read",
+        feed["items"][0]["id"].as_str().unwrap_or_default()
+    );
+    phone
+        .send(Method::POST, "/notifications/{notification}/read", &line, json!({}))
+        .await;
+    phone
+        .send(
+            Method::POST,
+            "/notifications/read-all",
+            "/notifications/read-all",
+            json!({ "kind": "tasks" }),
+        )
+        .await;
+    let resolution = format!("/decisions/{}", decision.id);
+    for status in ["implemented", "deferred"] {
+        let edit = json!({ "revision": 1, "status": status });
+        phone
+            .send(Method::PATCH, "/decisions/{committee_decision}", &resolution, edit)
+            .await;
+    }
+
+    phone
+        .send(Method::POST, "/tasks", "/tasks", json!({ "title": "" }))
+        .await;
+    let made = phone
+        .send(
+            Method::POST,
+            "/tasks",
+            "/tasks",
+            json!({ "title": "Ask twice", "parent_id": task.id, "due_date": today, "owner_id": person.id }),
+        )
+        .await;
+    let step = format!("/tasks/{}", made["id"].as_str().unwrap_or_default());
+    let op = "0195c1f0-0000-7000-8000-000000000005";
+    phone
+        .send(
+            Method::DELETE,
+            "/tasks/{task}",
+            &step,
+            json!({ "revision": 1, "op": op, "reason": "Twice" }),
+        )
+        .await;
+    phone.get("/tasks/{task}", &one).await;
+    let back = json!({ "revision": 2, "op": op });
+    phone
+        .send(
+            Method::POST,
+            "/tasks/{task}/restoration",
+            &format!("{step}/restoration"),
+            back,
+        )
+        .await;
+    phone
+        .send(
+            Method::POST,
+            "/tasks/{task}/promotion",
+            &format!("{step}/promotion"),
+            json!({ "revision": 3 }),
         )
         .await;
 

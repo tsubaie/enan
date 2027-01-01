@@ -5,7 +5,8 @@ use laravel::time::civil::Date;
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use crate::actions::tasks::{EditTask, TaskCounts, TaskDetail, TaskFilters, TaskRow};
+use super::tasks::DeleteTask;
+use crate::actions::tasks::{EditTask, NewTask, TaskCounts, TaskDetail, TaskFilters, TaskRow};
 use crate::actions::{self, idempotency};
 use crate::models::{Task, TaskPolicy, User};
 use crate::support::json_schema::{Day, Page};
@@ -42,12 +43,41 @@ pub async fn show(user: Authenticated<User>, task: Task) -> laravel::Result<Json
     record(&user, &task).await
 }
 
+/// MOBILE-B31: a task, or a subtask when it names its parent.
+pub async fn store(user: Authenticated<User>, request: Request) -> laravel::Result<Json<TaskDetail>> {
+    let id = idempotency::once_created(&user, &request, async || {
+        let input: NewTask = request.validate().await?;
+
+        Ok(actions::tasks::add(&user, input).await?.id)
+    })
+    .await?;
+
+    Ok(Json(actions::tasks::open_record(&user, Some(id)).await?.or_abort(404)?))
+}
+
 /// MOBILE-B18: changes only the fields that are sent.
 pub async fn update(user: Authenticated<User>, task: Task, request: Request) -> laravel::Result<Json<TaskDetail>> {
+    user.authorize(TaskPolicy::view, &task).await?;
+
     idempotency::once(&user, &request, task.id, async || {
         let input: EditTask = request.validate().await?;
 
         actions::tasks::change(&user, &task, input).await
+    })
+    .await?;
+
+    record(&user, &task).await
+}
+
+/// MOBILE-B32.
+pub async fn destroy(user: Authenticated<User>, task: Task, request: Request) -> laravel::Result<Json<TaskDetail>> {
+    user.authorize(TaskPolicy::view, &task).await?;
+
+    idempotency::once(&user, &request, task.id, async || {
+        let input: DeleteTask = request.validate().await?;
+        user.authorize(TaskPolicy::delete, &task).await?;
+
+        actions::tasks::settle(actions::tasks::delete(&user, &task, input.revision, input.op, input.reason).await?)
     })
     .await?;
 

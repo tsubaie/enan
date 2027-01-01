@@ -4,12 +4,13 @@ use laravel::model::{BelongsToMany, Faker, HasMany, IntoCreate, create, factory,
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::{Timestamp, ToSpan};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::models::{Note, Task, TaskStatus, User};
 use crate::support::people::search_text;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PersonKind {
     Internal,

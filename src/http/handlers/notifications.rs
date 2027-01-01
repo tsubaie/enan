@@ -1,5 +1,6 @@
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::actions;
@@ -8,9 +9,19 @@ use crate::models::User;
 use crate::support::locale::Locale;
 
 #[laravel::query]
+#[derive(JsonSchema)]
 pub struct NotificationFilters {
     unread: Option<bool>,
     kind: Option<KindGroup>,
+}
+
+impl NotificationFilters {
+    pub fn query(&self) -> FeedQuery {
+        FeedQuery {
+            unread: self.unread.unwrap_or(false),
+            group: self.kind.unwrap_or_default(),
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -25,10 +36,7 @@ pub async fn index(
     Query(filters): Query<NotificationFilters>,
     request: Request,
 ) -> laravel::Result<Page> {
-    let query = FeedQuery {
-        unread: filters.unread.unwrap_or(false),
-        group: filters.kind.unwrap_or_default(),
-    };
+    let query = filters.query();
 
     Ok(inertia::render(
         "notifications/Index",

@@ -1,20 +1,28 @@
 use laravel::db::{self, IntoExpr};
 use laravel::str::Uuid;
+use laravel::time::civil::Date;
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::actions::audit;
-use crate::actions::tasks::{self, NewTask};
+use crate::actions::tasks::{self, NewTask, Owner};
 use crate::models::{Note, Task, TaskStatus, User, ViewerScope};
+use crate::support::json_schema::Day;
+use crate::support::tasks::{Band, band_of, past_cutoff, today};
 
 const ATTACHABLE: u64 = 50;
 
 /// NOTES-B09: a task as the note it came out of lists it.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct NoteTask {
     pub id: Uuid,
     pub revision: i64,
     pub title: String,
     pub status: TaskStatus,
+    #[schemars(with = "Option<Day>")]
+    pub due_date: Option<Date>,
+    pub band: Option<Band>,
+    pub owner: Option<Owner>,
 }
 
 #[derive(Debug, Serialize)]
@@ -25,9 +33,12 @@ pub struct Attachable {
 
 /// The note's tasks as it lists them: the open ones first, each group in the order it was added.
 pub async fn list(note: &Note, viewer: Option<ViewerScope>) -> laravel::Result<Vec<NoteTask>> {
+    let today = today()?;
+    let past_cutoff = past_cutoff()?;
     let tasks = note
         .tasks()
         .filter(Task::directly_visible_to(viewer))
+        .with(Task::owner)
         .order_by(Task::status.eq(TaskStatus::Completed).into_expr())
         .order_by(Task::created_at)
         .order_by(Task::id)
@@ -37,10 +48,13 @@ pub async fn list(note: &Note, viewer: Option<ViewerScope>) -> laravel::Result<V
     Ok(tasks
         .into_iter()
         .map(|task| NoteTask {
+            band: band_of(task.status.is_finished(), task.due_date, today, past_cutoff),
+            owner: task.owner.as_ref().map(Owner::from),
             id: task.id,
             revision: task.revision,
             title: task.title,
             status: task.status,
+            due_date: task.due_date,
         })
         .collect())
 }

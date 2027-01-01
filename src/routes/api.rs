@@ -4,10 +4,12 @@ use laravel::prelude::*;
 
 use crate::actions::mobile::SCOPE;
 use crate::http::handlers::{
-    api_home, api_task_completions, api_task_reopenings, api_tasks, app_tokens, assignees, assistant_call_connections,
-    assistant_call_tools, assistant_calls, assistant_messages, assistant_panel, assistant_proposal_applications,
-    assistant_proposal_discards, assistant_temporary_messages, assistant_thread_archives, assistant_thread_trash,
-    assistant_threads, assistant_turn_applications, device_browsers, device_phones, devices, me, voice_upload_chunks,
+    api_committees, api_decisions, api_home, api_kpis, api_notes, api_notification_read_all, api_notification_reads,
+    api_notifications, api_people, api_task_completions, api_task_promotions, api_task_reopenings,
+    api_task_restorations, api_tasks, app_tokens, assignees, assistant_call_connections, assistant_call_tools,
+    assistant_calls, assistant_messages, assistant_panel, assistant_proposal_applications, assistant_proposal_discards,
+    assistant_temporary_messages, assistant_thread_archives, assistant_thread_trash, assistant_threads,
+    assistant_turn_applications, device_browsers, device_phones, devices, me, voice_upload_chunks,
     voice_upload_commits, voice_upload_limits, voice_uploads, workspace,
 };
 use crate::http::middleware::{apply_workspace_settings, ensure_ai_enabled, name_mobile_app, refuse_inactive};
@@ -37,11 +39,30 @@ pub fn routes(route: &mut Router) {
         route.get("/home", api_home::show);
         route.get("/assignees", assignees::index);
         route.get("/tasks", api_tasks::index);
+        route.post("/tasks", api_tasks::store);
         route.get("/tasks/{task}", api_tasks::show);
         route.patch("/tasks/{task}", api_tasks::update);
+        route.delete("/tasks/{task}", api_tasks::destroy);
         route.post("/tasks/{task}/completion", api_task_completions::store);
         route.delete("/tasks/{task}/completion", api_task_completions::destroy);
         route.post("/tasks/{task}/reopening", api_task_reopenings::store);
+        route.post("/tasks/{task}/restoration", api_task_restorations::store);
+        route.post("/tasks/{task}/promotion", api_task_promotions::store);
+
+        route.get("/notes", api_notes::index);
+        route.get("/notes/{note}", api_notes::show);
+        route.get("/kpis", api_kpis::index);
+        route.get("/kpis/{kpi}", api_kpis::show);
+        route.get("/committees", api_committees::index);
+        route.get("/committees/{committee}", api_committees::show);
+        route.get("/decisions/{committee_decision}", api_decisions::show);
+        route.patch("/decisions/{committee_decision}", api_decisions::update);
+        route.get("/people", api_people::index);
+        route.get("/people/{person}", api_people::show);
+
+        route.get("/notifications", api_notifications::index);
+        route.post("/notifications/read-all", api_notification_read_all::store);
+        route.post("/notifications/{notification}/read", api_notification_reads::store);
 
         route.get("/devices", devices::index);
         route.delete("/devices", devices::destroy);

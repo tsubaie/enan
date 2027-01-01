@@ -1,9 +1,10 @@
 use laravel::prelude::Enum;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::support::search::normalize;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CommitteeView {
     All,
@@ -17,7 +18,7 @@ pub enum CommitteeView {
     Completed,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CommitteeSort {
     Name,

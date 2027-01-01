@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::models::{Note, Task, TaskStatus, User, ViewerScope};
 use crate::support::committees::search_text;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CommitteeScope {
     #[default]
@@ -27,7 +27,7 @@ pub enum CommitteeStatus {
     Archived,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CommitteeMemberRole {
     Chair,
@@ -50,7 +50,7 @@ impl CommitteeMemberRole {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum DecisionStatus {
     #[default]

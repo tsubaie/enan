@@ -1,10 +1,12 @@
 use laravel::prelude::*;
+use schemars::JsonSchema;
 
 use crate::actions;
 use crate::actions::notifications::KindGroup;
 use crate::models::User;
 
 #[laravel::input]
+#[derive(JsonSchema)]
 #[validate(authenticated)]
 pub struct ReadAll {
     pub kind: Option<KindGroup>,

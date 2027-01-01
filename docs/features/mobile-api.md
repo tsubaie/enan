@@ -1,7 +1,7 @@
 # Feature: Mobile API
 
-**Status:** in progress. MOBILE-B01 to MOBILE-B22 are delivered. Creating, deleting and restoring tasks, subtasks and the other records follow.
-**Owner:** `src/routes/api.rs`, `src/actions/{mobile,idempotency}.rs`, `src/models/mobile.rs`, `src/http/api_document.rs`, `src/support/json_schema.rs`, `docs/api/v1.json`, `scripts/build/api-breaking.sh`, `src/http/handlers/{workspace,app_authorizations,app_tokens,devices,device_browsers,device_phones,account_phones,me,assignees,api_home,api_tasks,api_task_completions,api_task_reopenings}.rs`, `src/http/middleware/{workspace,mobile}.rs`, `resources/js/pages/app`
+**Status:** in progress. MOBILE-B01 to MOBILE-B33 are delivered. Writing notes, KPIs and people, recordings and push follow.
+**Owner:** `src/routes/api.rs`, `src/actions/{mobile,idempotency}.rs`, `src/models/mobile.rs`, `src/http/api_document.rs`, `src/support/json_schema.rs`, `docs/api/v1.json`, `scripts/build/api-breaking.sh`, `src/http/handlers/{workspace,app_authorizations,app_tokens,devices,device_browsers,device_phones,account_phones,me,assignees,api_home,api_tasks,api_task_completions,api_task_reopenings,api_task_restorations,api_task_promotions,api_notes,api_kpis,api_committees,api_decisions,api_people,api_notifications,api_notification_reads,api_notification_read_all}.rs`, `src/http/middleware/{workspace,mobile}.rs`, `resources/js/pages/app`
 **Decisions:** ADR 0077 (the versioned API and its tokens), ADR 0100 (offline edits and push).
 
 ## Purpose
@@ -14,7 +14,7 @@ The Enan app for phones works with a member's own installation. It asks for what
 |---|---|
 | `personal_access_tokens` | The framework's own table: a member, the device's name, the SHA-256 digest of the token, what it may do, and when it was last used. |
 | `app_sign_in_codes` | The codes on their way from the browser to the app: the member, the SHA-256 digest, the challenge and the end time. |
-| `idempotency_keys` | The edits that phones made: the member, the edit's own ID, the SHA-256 digest of the request, and the record. |
+| `idempotency_keys` | The edits that phones made: the member, the edit's own ID, the SHA-256 digest of the request, and the record (the member themselves for "read all"). |
 
 ## Behaviours
 
@@ -40,6 +40,17 @@ The Enan app for phones works with a member's own installation. It asks for what
 - MOBILE-B20 **An edit sent twice happens once.** Every change of a record needs an `Idempotency-Key`, a UUID that the phone gives the edit; without one the answer is `errors.idempotency_key = ["required"]`. The first request does the work. Another with the same key does nothing and answers with the record as it is now, though its input may no longer be allowed. The key is saved in the transaction of the change, so one that was refused can be used again, and of two at the same moment one waits for the other. It belongs to one member and one request: with a different one the answer is `["reused"]`. Keys are deleted after 90 days, nightly.
 - MOBILE-B21 **The document.** `docs/api/v1.json` is the OpenAPI 3.1 document of what the app calls. It is made from the types that the handlers take and answer with, by `laravel api:document`, and never edited by hand. A test fails when it is out of date, when an address is missing from it, or when an answer is not as it says. The addresses that only the web calls, the Assistant's and the voice uploads', are not in it yet: they join it when the app uses them.
 - MOBILE-B22 **No breaking changes.** The app on a phone is not updated together with the server. CI compares the document with the one before the change and fails when an app written for the old one could break: an address, a field of an answer or its type that changes or goes, an answer's list of values that grows, or an input that asks for more. Such a change needs `/api/v2` (ADR 0077). Something new that is added passes. `scripts/build/api-breaking.sh` does the same on a developer's machine.
+- MOBILE-B23 **Notes.** `GET /api/v1/notes` and `GET /api/v1/notes/{note}` are the web's list and record. The lists of MOBILE-B23 to B25 and B27 each take the filters of the web's list and give today's date, the view that was used, the count of every view and a page. Each task of a note has its due date, its owner and how late it is.
+- MOBILE-B24 **KPIs.** `GET /api/v1/kpis` and `GET /api/v1/kpis/{kpi}`, with the readings, the targets and the periods.
+- MOBILE-B25 **Committees.** `GET /api/v1/committees` and `GET /api/v1/committees/{committee}`, with the members, the decisions, the open tasks and the notes.
+- MOBILE-B26 **Decisions.** `GET /api/v1/decisions/{committee_decision}` is one decision by its own ID, with its committee. It is hidden with its committee, and 404 once the committee no longer lists it. `PATCH` takes the `revision` and the `status`, and nothing else of the decision. Who may change the committee may change it; for a member who only reads the committee it is 403.
+- MOBILE-B27 **People.** `GET /api/v1/people` and `GET /api/v1/people/{person}`. Each task of a person has its `revision`, status, priority and how far its subtasks are, so the app can complete it from there.
+- MOBILE-B28 **Notifications.** `GET /api/v1/notifications` is the member's own feed (NOTIF-B09), at most 100 lines and not in pages, with the filters `kind` and `unread`. `unread` in the answer counts every unread line, whatever the filter. Each line has the `subject_type` and the `subject_id` of the record it is about. A month of AI spending (`ai_budget`) is not a record, so its ID opens nothing.
+- MOBILE-B29 **Reading notifications.** `POST /api/v1/notifications/{notification}/read` and `POST /api/v1/notifications/read-all`, for all or for one `kind`, answer with how many are still unread. They need an `Idempotency-Key` like every edit, so "read all" that is sent again leaves alone what arrived in between.
+- MOBILE-B30 **Hidden records.** For every record and every change, one that the member may not see gets the same 404 as one that does not exist, also when the request has no `Idempotency-Key` or is not valid. It is in no list and no count, and no notification names it. The people's directory is open to every member, but a person's tasks and notes are only those the member may see.
+- MOBILE-B31 **Making a task.** `POST /api/v1/tasks` makes a task, or a subtask when it has a `parent_id`, and answers with it. The key is saved with the ID of the new task, so the same request sent again makes nothing and gets that task (MOBILE-B20).
+- MOBILE-B32 **Deleting and restoring.** `DELETE /api/v1/tasks/{task}` moves a task and its subtasks to the trash under the `op` that the phone gives, and `POST /api/v1/tasks/{task}/restoration` with that `op` brings back what it removed. A subtask has the same addresses as a task. Only the creator, or a member who sees the whole workspace, may do either.
+- MOBILE-B33 **A subtask of its own.** `POST /api/v1/tasks/{task}/promotion` makes a subtask a task.
 
 ## Tests
 
@@ -48,4 +59,5 @@ The Enan app for phones works with a member's own installation. It asks for what
 - `resources/js/pages/app/Authorize.test.tsx`: MOBILE-B07, B08. `resources/js/pages/account/Index.test.tsx`: MOBILE-B13.
 - `e2e/mobile-sign-in.spec.ts`: MOBILE-B07 and B09 in a browser.
 - `tests/suite/mobile_tasks.rs`: MOBILE-B15 to B20. A test has one database connection, so two sends at the same moment are not tested there.
+- `tests/suite/mobile_entities.rs`: MOBILE-B23 to B33.
 - `tests/suite/mobile_contract.rs`: MOBILE-B21. MOBILE-B22 is the **API contract** job in CI.

@@ -1,6 +1,5 @@
 use laravel::prelude::*;
 use laravel::str::Uuid;
-use laravel::validation::invalid;
 use serde::Deserialize;
 
 use crate::actions;
@@ -59,11 +58,7 @@ async fn held(user: &User, committee: &Committee, decision: Uuid) -> laravel::Re
 }
 
 fn answer(write: DecisionWrite) -> laravel::Result<Redirect> {
-    match write {
-        DecisionWrite::Done => Ok(Redirect::back()),
-        DecisionWrite::DuplicateCode => invalid!(reference_code => "duplicate"),
-        DecisionWrite::Stale => invalid!(revision => "conflict"),
-        DecisionWrite::CommitteeDeleted => invalid!(committee_id => "deleted"),
-        DecisionWrite::InvalidSourceNote => invalid!(source_note_id => "invalid"),
-    }
+    actions::committees::settle_decision(write)?;
+
+    Ok(Redirect::back())
 }

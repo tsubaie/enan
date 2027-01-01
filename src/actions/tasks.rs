@@ -118,7 +118,7 @@ pub struct TaskCounts {
 }
 
 #[laravel::input(fills = Task)]
-#[derive(Clone)]
+#[derive(Clone, JsonSchema)]
 #[validate(authorize(TaskPolicy::create))]
 pub struct NewTask {
     #[validate(required, max_length(500))]
@@ -129,6 +129,7 @@ pub struct NewTask {
     #[validate(not_one_of([TaskStatus::Completed, TaskStatus::Closed]))]
     pub status: TaskStatus,
     pub priority: Option<TaskPriority>,
+    #[schemars(with = "Option<Day>")]
     pub due_date: Option<Date>,
     pub parent_id: Option<Uuid>,
     /// TASKS-B10: only someone who can be given tasks.
@@ -231,18 +232,24 @@ pub struct TaskDetail {
     pub max_pinned_comments: usize,
 }
 
+impl From<&Person> for Owner {
+    fn from(person: &Person) -> Self {
+        Self {
+            id: person.id,
+            name: person.name().to_owned(),
+            full_name: person.full_name.clone(),
+            color_hue: person.color_hue,
+            initials: person.initials.clone(),
+            deleted: person.deleted_at.is_some(),
+        }
+    }
+}
+
 impl TaskRow {
     fn of(task: Task, today: Date, past_cutoff: bool) -> Self {
         Self {
             band: band_of(task.status.is_finished(), task.due_date, today, past_cutoff),
-            owner: task.owner.try_loaded().and_then(Option::as_ref).map(|owner| Owner {
-                id: owner.id,
-                name: owner.name().to_owned(),
-                full_name: owner.full_name.clone(),
-                color_hue: owner.color_hue,
-                initials: owner.initials.clone(),
-                deleted: owner.deleted_at.is_some(),
-            }),
+            owner: task.owner.try_loaded().and_then(Option::as_ref).map(Owner::from),
             committee: task
                 .committee
                 .try_loaded()
@@ -640,7 +647,7 @@ pub async fn create(user: &User, input: NewTask) -> laravel::Result<Option<Task>
 
     let search_text = search_text(&input.title, input.description.as_deref());
     let id = laravel::str::uuid7();
-    let insert = async |input: NewTask| {
+    let place = async |input: NewTask| {
         let sort_order = subtasks::next_order(input.parent_id).await?;
 
         create!(Task {
@@ -652,6 +659,14 @@ pub async fn create(user: &User, input: NewTask) -> laravel::Result<Option<Task>
             ..input
         })
         .await
+    };
+    // A refused insert ends the transaction it is in, so inside one it gets a savepoint to go back to.
+    let insert = async |input: NewTask| {
+        if db::in_transaction()? {
+            db::transaction(async |_| place(input).await).await
+        } else {
+            place(input).await
+        }
     };
 
     // TASKS-I05: two members adding to one checklist at once pick the same position, so the one refused asks again.
