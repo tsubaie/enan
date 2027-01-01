@@ -57,6 +57,8 @@ pub async fn store(user: Authenticated<User>, request: Request) -> laravel::Resu
 
 /// MOBILE-B18: changes only the fields that are sent.
 pub async fn update(user: Authenticated<User>, task: Task, request: Request) -> laravel::Result<Json<TaskDetail>> {
+    user.authorize(TaskPolicy::view, &task).await?;
+
     idempotency::once(&user, &request, task.id, async || {
         let input: EditTask = request.validate().await?;
 
@@ -69,6 +71,8 @@ pub async fn update(user: Authenticated<User>, task: Task, request: Request) -> 
 
 /// MOBILE-B32.
 pub async fn destroy(user: Authenticated<User>, task: Task, request: Request) -> laravel::Result<Json<TaskDetail>> {
+    user.authorize(TaskPolicy::view, &task).await?;
+
     idempotency::once(&user, &request, task.id, async || {
         let input: DeleteTask = request.validate().await?;
         user.authorize(TaskPolicy::delete, &task).await?;

@@ -8,6 +8,8 @@ use crate::models::{Task, TaskPolicy, User};
 
 /// MOBILE-B32.
 pub async fn store(user: Authenticated<User>, task: Task, request: Request) -> laravel::Result<Json<TaskDetail>> {
+    user.authorize(TaskPolicy::view, &task).await?;
+
     idempotency::once(&user, &request, task.id, async || {
         let input: RestoreTask = request.validate().await?;
         user.authorize(TaskPolicy::restore, &task).await?;

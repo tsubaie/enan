@@ -379,6 +379,9 @@ async fn mobile_b30_a_hidden_record_is_as_a_missing_one(app: Application) -> lar
     for (method, path, body) in [
         (Method::PATCH, "/tasks/{}", json!({ "revision": 1, "title": "Mine" })),
         (Method::DELETE, "/tasks/{}", trash.clone()),
+        (Method::POST, "/tasks/{}/completion", trash.clone()),
+        (Method::DELETE, "/tasks/{}/completion", trash.clone()),
+        (Method::POST, "/tasks/{}/reopening", json!({ "revision": 1 })),
         (Method::POST, "/tasks/{}/restoration", trash),
         (Method::POST, "/tasks/{}/promotion", json!({ "revision": 1 })),
         (Method::PATCH, "/decisions/{}", status),
@@ -389,10 +392,13 @@ async fn mobile_b30_a_hidden_record_is_as_a_missing_one(app: Application) -> lar
             decision.id
         };
         for id in [hidden.to_string(), OP.to_owned()] {
-            phone
-                .send(method.clone(), path.replace("{}", &id), FIRST, body.clone())
-                .await
-                .assert_not_found();
+            // Nor does a request that would be refused anyway tell them apart.
+            for (key, body) in [(FIRST, body.clone()), ("", body.clone()), (FIRST, json!({}))] {
+                phone
+                    .send(method.clone(), path.replace("{}", &id), key, body)
+                    .await
+                    .assert_not_found();
+            }
         }
     }
     phone
