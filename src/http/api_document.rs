@@ -5,15 +5,30 @@ use schemars::generate::{SchemaGenerator, SchemaSettings};
 use schemars::{JsonSchema, Schema};
 use serde_json::{Map, Value, json};
 
-use crate::actions::people::Assignee;
-use crate::actions::tasks::{AtRevision, EditTask, TaskDetail, TaskFilters};
+use crate::actions::committees::{CommitteeDetail, CommitteeFilters, DecisionDetail};
+use crate::actions::kpis::{KpiDetail, KpiFilters};
+use crate::actions::notes::{NoteDetail, NoteFilters};
+use crate::actions::notifications::Feed;
+use crate::actions::people::{Assignee, PersonDetail, PersonFilters};
+use crate::actions::tasks::{AtRevision, EditTask, NewTask, TaskDetail, TaskFilters};
+use crate::http::handlers::api_committees::Committees;
+use crate::http::handlers::api_decisions::EditDecision;
 use crate::http::handlers::api_home::HomeAnswer;
+use crate::http::handlers::api_kpis::Kpis;
+use crate::http::handlers::api_notes::Notes;
+use crate::http::handlers::api_notifications::Unread;
+use crate::http::handlers::api_people::People;
 use crate::http::handlers::api_task_completions::CompletionRefusal;
 use crate::http::handlers::api_tasks::Tasks;
 use crate::http::handlers::app_tokens::{Exchange, Issued};
 use crate::http::handlers::devices::{Devices, SignOutElsewhere};
 use crate::http::handlers::me::Me;
+use crate::http::handlers::notification_read_all::ReadAll;
+use crate::http::handlers::notifications::NotificationFilters;
 use crate::http::handlers::task_completions::{CompleteTask, UndoCompletion};
+use crate::http::handlers::task_promotions::PromoteTask;
+use crate::http::handlers::task_restorations::RestoreTask;
+use crate::http::handlers::tasks::DeleteTask;
 use crate::http::handlers::workspace::{API_VERSION, Workspace};
 
 /// Where the document is kept, for the app's build and for the check on breaking changes.
@@ -89,7 +104,17 @@ fn operations() -> Vec<Operation> {
             "A page of tasks, with the count of every view",
         )
         .filtered_by::<TaskFilters>()
+        .in_pages()
         .answers::<Tasks>(),
+        Operation::new(
+            "post",
+            "/tasks",
+            "createTask",
+            "Make a task, or a subtask of the parent it names",
+        )
+        .sent_once()
+        .takes::<NewTask>()
+        .answers::<TaskDetail>(),
         Operation::new("get", "/tasks/{task}", "showTask", "One task")
             .on::<Uuid>("task")
             .answers::<TaskDetail>(),
@@ -102,6 +127,16 @@ fn operations() -> Vec<Operation> {
         .on::<Uuid>("task")
         .sent_once()
         .takes::<EditTask>()
+        .answers::<TaskDetail>(),
+        Operation::new(
+            "delete",
+            "/tasks/{task}",
+            "deleteTask",
+            "Move a task and its subtasks to the trash",
+        )
+        .on::<Uuid>("task")
+        .sent_once()
+        .takes::<DeleteTask>()
         .answers::<TaskDetail>(),
         Operation::new("post", "/tasks/{task}/completion", "completeTask", "Complete a task")
             .on::<Uuid>("task")
@@ -129,6 +164,123 @@ fn operations() -> Vec<Operation> {
         .sent_once()
         .takes::<AtRevision>()
         .answers::<TaskDetail>(),
+        Operation::new(
+            "post",
+            "/tasks/{task}/restoration",
+            "restoreTask",
+            "Bring back what one deletion removed",
+        )
+        .on::<Uuid>("task")
+        .sent_once()
+        .takes::<RestoreTask>()
+        .answers::<TaskDetail>(),
+        Operation::new(
+            "post",
+            "/tasks/{task}/promotion",
+            "promoteTask",
+            "Make a subtask a task of its own",
+        )
+        .on::<Uuid>("task")
+        .sent_once()
+        .takes::<PromoteTask>()
+        .answers::<TaskDetail>(),
+        Operation::new(
+            "get",
+            "/notes",
+            "listNotes",
+            "A page of notes, with the count of every view",
+        )
+        .filtered_by::<NoteFilters>()
+        .in_pages()
+        .answers::<Notes>(),
+        Operation::new("get", "/notes/{note}", "showNote", "One note")
+            .on::<Uuid>("note")
+            .answers::<NoteDetail>(),
+        Operation::new(
+            "get",
+            "/kpis",
+            "listKpis",
+            "A page of KPIs, with the count of every view",
+        )
+        .filtered_by::<KpiFilters>()
+        .in_pages()
+        .answers::<Kpis>(),
+        Operation::new("get", "/kpis/{kpi}", "showKpi", "One KPI")
+            .on::<Uuid>("kpi")
+            .answers::<KpiDetail>(),
+        Operation::new(
+            "get",
+            "/committees",
+            "listCommittees",
+            "A page of committees, with the count of every view",
+        )
+        .filtered_by::<CommitteeFilters>()
+        .in_pages()
+        .answers::<Committees>(),
+        Operation::new(
+            "get",
+            "/committees/{committee}",
+            "showCommittee",
+            "One committee, with its members, decisions, tasks and notes",
+        )
+        .on::<Uuid>("committee")
+        .answers::<CommitteeDetail>(),
+        Operation::new(
+            "get",
+            "/people",
+            "listPeople",
+            "A page of people, with the count of every view",
+        )
+        .filtered_by::<PersonFilters>()
+        .in_pages()
+        .answers::<People>(),
+        Operation::new("get", "/people/{person}", "showPerson", "One person")
+            .on::<Uuid>("person")
+            .answers::<PersonDetail>(),
+        Operation::new(
+            "get",
+            "/decisions/{committee_decision}",
+            "showDecision",
+            "One decision, with its committee",
+        )
+        .on::<Uuid>("committee_decision")
+        .answers::<DecisionDetail>(),
+        Operation::new(
+            "patch",
+            "/decisions/{committee_decision}",
+            "updateDecision",
+            "Change a decision's status",
+        )
+        .on::<Uuid>("committee_decision")
+        .sent_once()
+        .takes::<EditDecision>()
+        .answers::<DecisionDetail>(),
+        Operation::new(
+            "get",
+            "/notifications",
+            "listNotifications",
+            "The latest notifications, and how many are unread",
+        )
+        .filtered_by::<NotificationFilters>()
+        .answers::<Feed>(),
+        Operation::new(
+            "post",
+            "/notifications/{notification}/read",
+            "readNotification",
+            "Mark one as read",
+        )
+        .on::<Uuid>("notification")
+        .sent_once()
+        .answers::<Unread>(),
+        Operation::new(
+            "post",
+            "/notifications/read-all",
+            "readAllNotifications",
+            "Mark all as read, or those of one kind",
+        )
+        .sent_once()
+        .takes::<ReadAll>()
+        .answers::<Unread>(),
         Operation::new("get", "/devices", "listDevices", "Where the member is signed in").answers::<Devices>(),
         Operation::new("delete", "/devices", "deleteOtherDevices", "Sign out everywhere else")
             .takes::<SignOutElsewhere>(),
@@ -154,6 +306,7 @@ struct Operation {
     sent_once: bool,
     record: Option<(&'static str, Describe)>,
     filters: Option<Describe>,
+    in_pages: bool,
     input: Option<Describe>,
     answer: Option<Describe>,
     refusal: Describe,
@@ -170,6 +323,7 @@ impl Operation {
             sent_once: false,
             record: None,
             filters: None,
+            in_pages: false,
             input: None,
             answer: None,
             refusal: SchemaGenerator::subschema_for::<Refusal>,
@@ -203,6 +357,10 @@ impl Operation {
             filters: Some(T::json_schema),
             ..self
         }
+    }
+
+    fn in_pages(self) -> Self {
+        Self { in_pages: true, ..self }
     }
 
     fn takes<T: JsonSchema>(self) -> Self {
@@ -280,6 +438,8 @@ impl Operation {
                     .flatten()
                     .map(|(name, schema)| json!({ "name": name, "in": "query", "schema": given(schema) })),
             );
+        }
+        if self.in_pages {
             parameters.push(json!({
                 "name": "page",
                 "in": "query",
@@ -308,7 +468,7 @@ impl Operation {
                 schemas.response("Missing, or hidden from the member", failure),
             );
         }
-        if self.input.is_some() || self.filters.is_some() {
+        if self.input.is_some() || self.filters.is_some() || self.sent_once {
             responses.insert(
                 "422".to_owned(),
                 schemas.response("Refused, and nothing changed", self.refusal),

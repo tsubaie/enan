@@ -2,6 +2,7 @@ use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::civil::Date;
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::actions;
@@ -11,6 +12,7 @@ use crate::support::locale::Locale;
 use crate::support::tasks::{TaskSort, TaskView, today};
 
 #[laravel::input]
+#[derive(JsonSchema)]
 #[validate(authorize(TaskPolicy::view, route))]
 pub struct DeleteTask {
     #[validate(required)]
