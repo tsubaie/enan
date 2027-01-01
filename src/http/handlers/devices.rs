@@ -3,6 +3,7 @@ use laravel::db;
 use laravel::hash::Password;
 use laravel::http::NoContent;
 use laravel::prelude::*;
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::account_passwords::{check_current, hold_current};
@@ -11,16 +12,18 @@ use crate::actions::mobile::{self, Phone};
 use crate::actions::users;
 use crate::models::User;
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 pub struct Devices {
     browsers: Vec<SessionRow>,
     phones: Vec<Phone>,
 }
 
 #[laravel::input]
+#[derive(JsonSchema)]
 #[validate(authenticated)]
 pub struct SignOutElsewhere {
     #[validate(required)]
+    #[schemars(with = "String")]
     current: Password,
 }
 

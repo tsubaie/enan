@@ -6,6 +6,7 @@ use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use laravel::time::civil::Date;
 use laravel::validation::Sometimes;
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::actions::{audit, comments, embeddings};
@@ -194,7 +195,7 @@ pub struct AssignedParent {
 }
 
 /// Someone a task can be given to, as the owner picker and the owner facet name them.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct Assignee {
     pub id: Uuid,
     pub name: String,

@@ -6,14 +6,16 @@ use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::civil::Date;
 use laravel::time::{Timestamp, ToSpan};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::models::{Objective, Person, User, ViewerScope};
 use crate::support::kpis::search_text;
 
 /// Which way is better.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum, JsonSchema)]
 #[serde(rename_all = "snake_case")]
+#[schemars(rename = "KpiDirection")]
 pub enum Direction {
     #[default]
     Higher,
@@ -21,8 +23,9 @@ pub enum Direction {
 }
 
 /// The cadence a KPI is reported on. It decides what a period is everywhere.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum, JsonSchema)]
 #[serde(rename_all = "snake_case")]
+#[schemars(rename = "KpiFrequency")]
 pub enum Frequency {
     Monthly,
     #[default]
@@ -41,8 +44,9 @@ impl Frequency {
 }
 
 /// A closed list, so a value always carries a symbol a reader recognises.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum, JsonSchema)]
 #[serde(rename_all = "snake_case")]
+#[schemars(rename = "KpiUnit")]
 pub enum Unit {
     #[default]
     Count,

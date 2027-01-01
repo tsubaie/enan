@@ -2,6 +2,7 @@ use laravel::inertia;
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::validation::invalid;
+use schemars::JsonSchema;
 
 use super::tasks::answer;
 use crate::actions;
@@ -9,6 +10,7 @@ use crate::actions::tasks::Completion;
 use crate::models::{Task, TaskPolicy, User};
 
 #[laravel::input]
+#[derive(JsonSchema)]
 #[validate(authorize(TaskPolicy::view, route))]
 pub struct CompleteTask {
     #[validate(required)]
@@ -20,6 +22,7 @@ pub struct CompleteTask {
 }
 
 #[laravel::input]
+#[derive(JsonSchema)]
 #[validate(authorize(TaskPolicy::view, route))]
 pub struct UndoCompletion {
     #[validate(required)]

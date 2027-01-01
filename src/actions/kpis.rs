@@ -12,6 +12,7 @@ use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use laravel::time::civil::Date;
 use laravel::validation::{Sometimes, invalid};
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::actions::tasks::{Owner, PastDay};
@@ -21,6 +22,7 @@ use crate::models::{
     Direction, Frequency, Kpi, KpiPolicy, KpiReading, KpiTarget, Objective, Person, Unit, User, ViewerScope,
 };
 use crate::support::embeddings::EmbeddingEntity;
+use crate::support::json_schema::Moment;
 use crate::support::kpis::{
     Compare, Facts, KpiSort, KpiView, MeasuredAt, Meta, Period, PeriodView, Point, Status, Target, Thresholds,
     needs_attention, search_text, severity,
@@ -177,7 +179,7 @@ pub struct TargetChange {
 }
 
 /// A KPI as a tile and a table row show it. The answers in `meta` are worked out on every read.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, JsonSchema)]
 pub struct KpiRow {
     pub id: Uuid,
     pub revision: i64,
@@ -195,7 +197,9 @@ pub struct KpiRow {
     pub owner: Option<Owner>,
     pub sort_order: i64,
     pub reminders_enabled: bool,
+    #[schemars(with = "Moment")]
     pub updated_at: Timestamp,
+    #[schemars(with = "Option<Moment>")]
     pub deleted_at: Option<Timestamp>,
     pub deleted_op_id: Option<Uuid>,
     pub meta: Meta,

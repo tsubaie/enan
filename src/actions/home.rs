@@ -4,12 +4,14 @@ use laravel::task;
 use laravel::time::civil::Date;
 use laravel::time::{Timestamp, ToSpan};
 use laravel::{cache, db};
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::actions::kpis::{KpiQuery, KpiRow};
 use crate::actions::tasks::{PastDay, TaskTrends};
 use crate::actions::{kpis, tasks};
 use crate::models::{Committee, CommitteeDecision, DecisionStatus, Kpi, Task, ViewerScope};
+use crate::support::json_schema::Day;
 use crate::support::kpis::{KpiSort, KpiView};
 use crate::support::tasks::today;
 
@@ -17,7 +19,7 @@ const KPIS_SHOWN: usize = 20;
 const DECISIONS_SHOWN: usize = 5;
 
 /// HOME-B01: every section the page draws, each with its count and its first rows.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct Home {
     #[serde(flatten)]
     pub tasks: tasks::TaskHome,
@@ -27,7 +29,7 @@ pub struct Home {
 }
 
 /// HOME-B20: each counter over two weeks, oldest first, ending with where it stands now.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct Trends {
     pub today: Vec<u64>,
     pub overdue: Vec<u64>,
@@ -35,16 +37,18 @@ pub struct Trends {
     pub kpis: Vec<u64>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct PendingDecision {
     pub id: Uuid,
     pub title: String,
+    #[schemars(with = "Day")]
     pub decision_date: Date,
     pub committee_id: Uuid,
     pub committee_name: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(rename = "SectionOf{T}")]
 pub struct Section<T> {
     pub count: u64,
     pub items: Vec<T>,

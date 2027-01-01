@@ -1,17 +1,20 @@
 use laravel::numeric::Decimal;
 use laravel::prelude::Enum;
 use laravel::time::civil::Date;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::models::{Direction, Frequency};
+use crate::support::json_schema::Day;
 use crate::support::search::normalize;
 
 /// KPIS-B05: ten years of months; the chart's `TREND_PERIODS` is the same.
 const HISTORY_PERIODS: i32 = 120;
 
 /// KPIS-B01: "off target" and "no data" are different answers, so they are different statuses.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
+#[schemars(rename = "KpiStatus")]
 pub enum Status {
     OnTarget,
     NearTarget,
@@ -101,7 +104,8 @@ impl Default for Thresholds {
 }
 
 /// One reporting period of a KPI's cadence: 1 to 12 monthly, 1 to 4 quarterly, 1 annually.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[schemars(rename = "KpiPeriod")]
 pub struct Period {
     pub year: i32,
     pub period: i32,
@@ -199,10 +203,12 @@ pub struct MeasuredAt {
     pub offset: i32,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, JsonSchema)]
+#[schemars(rename = "KpiMeta")]
 pub struct Meta {
     /// The last reading taken, whichever period it falls in.
     pub current: Option<f64>,
+    #[schemars(with = "Option<Day>")]
     pub current_date: Option<Date>,
     /// KPIS-B31: the period's figure, falling back to the last reading on or before it.
     pub value: Option<f64>,

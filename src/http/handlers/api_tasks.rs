@@ -2,19 +2,23 @@ use laravel::pagination::Paginator;
 use laravel::prelude::*;
 use laravel::task;
 use laravel::time::civil::Date;
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::actions::tasks::{EditTask, TaskCounts, TaskDetail, TaskFilters, TaskRow};
 use crate::actions::{self, idempotency};
 use crate::models::{Task, TaskPolicy, User};
+use crate::support::json_schema::{Day, Page};
 use crate::support::tasks::{TaskView, today};
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 pub struct Tasks {
+    #[schemars(with = "Day")]
     today: Date,
     /// The view that was asked for, or the member's usual one.
     view: TaskView,
     counts: TaskCounts,
+    #[schemars(with = "Page<TaskRow>")]
     tasks: Paginator<TaskRow>,
 }
 
