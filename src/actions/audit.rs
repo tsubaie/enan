@@ -1,23 +1,37 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use laravel::context;
 use laravel::model::create;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::models::{AuditEntry, Committee, Note, Objective, Person, Task, User};
+use crate::support::json_schema::Moment;
 
 const HISTORY: usize = 30;
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct Activity {
     pub action: String,
     pub actor: Option<String>,
+    #[schemars(with = "Moment")]
     pub at: Timestamp,
     pub about: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<BTreeMap<String, ShownDiff>>")]
     pub changes: Option<serde_json::Value>,
+}
+
+/// One changed field as a record's own page shows it. Only the document of the API reads this type: `shown` makes the values.
+#[derive(JsonSchema)]
+#[expect(dead_code, reason = "names the shape for the API's document")]
+struct ShownDiff {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    from: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    to: Option<String>,
 }
 
 /// Before/after values for one audited field (`{ "from": ..., "to": ... }`), with the IDs when they name records.

@@ -1,13 +1,25 @@
+use std::collections::BTreeMap;
+
 use laravel::http::StatusCode;
 use laravel::prelude::*;
 use laravel::validation::invalid;
-use serde_json::json;
+use schemars::JsonSchema;
+use serde::Serialize;
 
 use super::api_tasks::record;
 use super::task_completions::{CompleteTask, UndoCompletion};
 use crate::actions::idempotency;
 use crate::actions::tasks::{self, Completion, TaskDetail};
 use crate::models::{Task, TaskPolicy, User};
+
+#[derive(Serialize, JsonSchema)]
+pub struct CompletionRefusal {
+    message: String,
+    errors: BTreeMap<String, Vec<String>>,
+    /// How many subtasks are open, when they are what stands in the way.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    open_subtasks: Option<usize>,
+}
 
 /// MOBILE-B19: completing a task with open subtasks says how many are open, and `force` completes them too.
 pub async fn store(user: Authenticated<User>, task: Task, request: Request) -> laravel::Result<Response> {
@@ -27,11 +39,11 @@ pub async fn store(user: Authenticated<User>, task: Task, request: Request) -> l
     .await;
 
     if let Some(open) = open {
-        let refusal = json!({
-            "message": "rule_violation",
-            "errors": { "subtasks": ["rule_violation"] },
-            "open_subtasks": open,
-        });
+        let refusal = CompletionRefusal {
+            message: "rule_violation".to_owned(),
+            errors: BTreeMap::from([("subtasks".to_owned(), vec!["rule_violation".to_owned()])]),
+            open_subtasks: Some(open),
+        };
 
         return Ok((StatusCode::UNPROCESSABLE_ENTITY, Json(refusal)).into_response());
     }

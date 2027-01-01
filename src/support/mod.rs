@@ -3,6 +3,7 @@ pub mod digest;
 pub mod embeddings;
 pub mod export;
 pub mod fonts;
+pub mod json_schema;
 pub mod kpis;
 pub mod locale;
 pub mod markdown;

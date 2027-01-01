@@ -12,6 +12,7 @@ use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use laravel::time::civil::Date;
 use laravel::validation::{Sometimes, invalid};
+use schemars::JsonSchema;
 use serde::Serialize;
 
 pub use self::decisions::{
@@ -163,7 +164,7 @@ pub struct CommitteeDetail {
 }
 
 /// A committee as a task or a note names it, and as their pickers offer it.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, JsonSchema)]
 pub struct CommitteeChoice {
     pub id: Uuid,
     pub name: String,

@@ -1,6 +1,7 @@
 use laravel::prelude::Enum;
 use laravel::time::ToSpan;
 use laravel::time::civil::Date;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::config::workspace::Workspace;
@@ -9,8 +10,9 @@ pub use crate::support::search::normalize;
 /// Tasks due today become overdue at 18:00 (6:00 PM) in the workspace time zone.
 pub const END_OF_DAY_HOUR: i8 = 18;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
+#[schemars(rename = "TaskBand")]
 pub enum Band {
     Overdue,
     Today,
@@ -19,7 +21,7 @@ pub enum Band {
     Nodate,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum TaskView {
     Inbox,
@@ -36,7 +38,7 @@ pub enum TaskView {
     All,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum TaskSort {
     DueDate,

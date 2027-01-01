@@ -8,6 +8,7 @@ use laravel::task;
 use laravel::time::civil::Date;
 use laravel::time::{Timestamp, ToSpan};
 use laravel::validation::{Sometimes, invalid};
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::actions::committees::{self, CommitteeChoice};
@@ -15,6 +16,7 @@ use crate::actions::{audit, comments, embeddings};
 use crate::events::TaskAssigned;
 use crate::models::{Note, NotePolicy, Person, Task, TaskPolicy, TaskPriority, TaskStatus, User, ViewerScope};
 use crate::support::embeddings::EmbeddingEntity;
+use crate::support::json_schema::{Day, Moment};
 use crate::support::tasks::{
     Band, TaskSort, TaskView, band_of, normalize, overdue_before, past_cutoff, search_text, today,
 };
@@ -34,15 +36,19 @@ const PAGE: u64 = 20;
 const COMPLETED_DAYS: i64 = 90;
 
 #[laravel::query]
+#[derive(JsonSchema)]
 pub struct TaskFilters {
     pub view: Option<TaskView>,
     #[validate(max_length(200))]
     pub q: Option<String>,
     pub sort: Option<TaskSort>,
     pub priority: Option<TaskPriority>,
+    #[schemars(with = "Option<Day>")]
     pub due: Option<Date>,
     pub owner: Option<Uuid>,
     pub committee: Option<Uuid>,
+    /// The web's open record; the API has an address for each.
+    #[schemars(skip)]
     pub panel: Option<Uuid>,
 }
 
@@ -62,6 +68,7 @@ impl TaskFilters {
 }
 
 #[laravel::input]
+#[derive(JsonSchema)]
 #[validate(authorize(TaskPolicy::view, route))]
 pub struct AtRevision {
     #[validate(required)]
@@ -94,7 +101,7 @@ pub enum Write {
     Refused,
 }
 
-#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Default, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct TaskCounts {
     pub all: u64,
     pub today: u64,
@@ -134,23 +141,32 @@ pub struct NewTask {
 }
 
 #[laravel::input]
+#[derive(JsonSchema)]
 #[validate(authorize(TaskPolicy::view, route))]
+#[schemars(extend("required" = ["revision"]))]
 pub struct EditTask {
     #[validate(required)]
     pub revision: i64,
     #[validate(required, max_length(500))]
+    #[schemars(with = "String")]
     pub title: Sometimes<String>,
     #[validate(max_length(50000))]
+    #[schemars(with = "Option<String>")]
     pub description: Sometimes<Option<String>>,
+    #[schemars(with = "TaskStatus")]
     pub status: Sometimes<TaskStatus>,
+    #[schemars(with = "Option<TaskPriority>")]
     pub priority: Sometimes<Option<TaskPriority>>,
+    #[schemars(with = "Option<Day>")]
     pub due_date: Sometimes<Option<Date>>,
     #[validate(exists(Person::id, filter = Person::assignable()))]
+    #[schemars(with = "Option<Uuid>")]
     pub owner_id: Sometimes<Option<Uuid>>,
+    #[schemars(with = "Option<Uuid>")]
     pub committee_id: Sometimes<Option<Uuid>>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct TaskRow {
     pub id: Uuid,
     pub revision: i64,
@@ -158,7 +174,9 @@ pub struct TaskRow {
     pub description: Option<String>,
     pub status: TaskStatus,
     pub priority: Option<TaskPriority>,
+    #[schemars(with = "Option<Day>")]
     pub due_date: Option<Date>,
+    #[schemars(with = "Option<Day>")]
     pub snoozed_until: Option<Date>,
     pub band: Option<Band>,
     pub owner: Option<Owner>,
@@ -172,7 +190,7 @@ pub struct TaskRow {
     pub subtask_only: bool,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct SourceNote {
     pub id: Uuid,
     pub title: String,
@@ -180,7 +198,7 @@ pub struct SourceNote {
     pub deleted: bool,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, JsonSchema)]
 pub struct Owner {
     pub id: Uuid,
     pub name: String,
@@ -192,12 +210,15 @@ pub struct Owner {
     pub deleted: bool,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct TaskDetail {
     #[serde(flatten)]
     pub row: TaskRow,
+    #[schemars(with = "Moment")]
     pub created_at: Timestamp,
+    #[schemars(with = "Moment")]
     pub updated_at: Timestamp,
+    #[schemars(with = "Option<Moment>")]
     pub deleted_at: Option<Timestamp>,
     pub deleted_op_id: Option<Uuid>,
     pub subtasks: Vec<Subtask>,

@@ -1,7 +1,10 @@
+use std::fs;
+
 use laravel::console::{Console, command};
 use laravel::schedule::{self, Schedule};
 
 use crate::actions::{backups, embeddings, reminders};
+use crate::http::api_document;
 use crate::jobs::{
     CreateBackup, EndAbandonedCalls, PurgeConnections, PurgeNotifications, PurgeTrash, PurgeVoiceData,
     ReconcileEmbeddings, ReconcileVoiceCaptures, SendKpiReminders, SendTaskReminders, SettleAbandonedAiRuns,
@@ -46,6 +49,16 @@ pub async fn run_updater(console: &mut Console) -> laravel::Result<u8> {
     Updater::from_config().run().await?;
 
     Ok(0)
+}
+
+/// Write the OpenAPI document of `/api/v1` after a change to what the phone sends or gets (MOBILE-B21).
+#[command("api:document")]
+pub async fn write_api_document(console: &mut Console) -> laravel::Result<()> {
+    let document = serde_json::to_string_pretty(&api_document::document())?;
+    fs::write(api_document::PATH, document + "\n")?;
+    console.info(format!("Wrote {}.", api_document::PATH));
+
+    Ok(())
 }
 
 /// Write a backup now, as the nightly schedule does, and print its ID as JSON.

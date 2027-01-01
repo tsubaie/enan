@@ -35,6 +35,7 @@ This is a full-stack Laravel for Rust application with an Inertia + React + Type
 - Lint/format frontend: `npm run check` / `npm run check:fix`
 - Test frontend: `npm run test` (files named `*.test.ts(x)` beside the code, using `vite-plus/test`)
 - Browser journeys (`e2e/`, Playwright): `npm run test:e2e:docker` (or `scripts/build/e2e-docker.sh [playwright arguments]`) runs them entirely in Docker: the image built from this checkout, an empty database, Redis, and Playwright in its own image. Nothing is installed on the machine; failure traces land in `test-results/e2e/`. CI runs them on every change with `scripts/build/e2e.sh`
+- After a change to what `/api/v1` takes or answers: `laravel api:document` (or `cargo run -- api:document`) writes `docs/api/v1.json`, and `scripts/build/api-breaking.sh` says whether it breaks the app on phones
 - Build frontend assets: `npm run build` (or `npm run build:ssr` for SSR)
 
 ## Conventions

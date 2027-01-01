@@ -127,6 +127,24 @@ jobs:
             - name: Build assets
               run: npm run build
 
+    # MOBILE-B22: the app on a member's phone is not updated with the server, so what it calls may grow
+    # but not change. The Rust job checks that the document is the code's own.
+    contract:
+        name: API contract
+        runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
+        timeout-minutes: 10
+        steps:
+            # With the commit before this one: on a pull request that is the branch it goes into.
+            - uses: actions/checkout@v7
+              with:
+                  fetch-depth: 2
+            - uses: actions/setup-go@v6
+              with:
+                  go-version: stable
+                  cache: false
+            - name: Look for breaking changes
+              run: scripts/build/api-breaking.sh HEAD^1
+
     # The container image, one job for both purposes. On a pull request it proves the Dockerfile
     # still builds (kept local, never published). On a push to main it builds the production image
     # (linux/amd64) and publishes it to GHCR tagged with the commit only. Either way it is then
@@ -262,7 +280,7 @@ jobs:
     gate:
         name: Gate
         runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
-        needs: [changes, rust, frontend, browser, docker]
+        needs: [changes, rust, frontend, contract, browser, docker]
         if: always()
         steps:
             - name: Check the groups
@@ -271,14 +289,16 @@ jobs:
                   IMAGE_CHANGED: ${{ needs.changes.outputs.image }}
                   RUST_RESULT: ${{ needs.rust.result }}
                   FRONTEND_RESULT: ${{ needs.frontend.result }}
+                  CONTRACT_RESULT: ${{ needs.contract.result }}
                   BROWSER_RESULT: ${{ needs.browser.result }}
                   DOCKER_RESULT: ${{ needs.docker.result }}
                   EVENT: ${{ github.event_name }}
               run: |
-                  echo "changes=$CHANGES_RESULT image-changed=$IMAGE_CHANGED rust=$RUST_RESULT frontend=$FRONTEND_RESULT browser=$BROWSER_RESULT docker=$DOCKER_RESULT event=$EVENT"
+                  echo "changes=$CHANGES_RESULT image-changed=$IMAGE_CHANGED rust=$RUST_RESULT frontend=$FRONTEND_RESULT contract=$CONTRACT_RESULT browser=$BROWSER_RESULT docker=$DOCKER_RESULT event=$EVENT"
                   test "$CHANGES_RESULT" = success
                   test "$RUST_RESULT" = success
                   test "$FRONTEND_RESULT" = success
+                  test "$CONTRACT_RESULT" = success
                   test "$BROWSER_RESULT" = success
                   if [ "$EVENT" = push ] || [ "$IMAGE_CHANGED" = true ]; then
                     test "$DOCKER_RESULT" = success

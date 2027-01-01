@@ -2,13 +2,15 @@ use laravel::context;
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::civil::Date;
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::models::{Person, User, UserPolicy};
+use crate::support::json_schema::Day;
 use crate::support::settings::{AI_ASSISTANT_CHAT_ENABLED, AI_ENABLED, NAME};
 use crate::support::tasks::{END_OF_DAY_HOUR, timezone, today};
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 pub struct Me {
     id: Uuid,
     name: String,
@@ -19,29 +21,30 @@ pub struct Me {
     workspace: MyWorkspace,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 struct LinkedPerson {
     id: Uuid,
     name: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 struct Abilities {
     see_all: bool,
     administer: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 struct Features {
     ai: bool,
     assistant: bool,
 }
 
 /// With these a phone without a connection can tell what is due today and what is late.
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 struct MyWorkspace {
     name: String,
     timezone: String,
+    #[schemars(with = "Day")]
     today: Date,
     /// TASKS-B03: from this hour on, what is due today is late.
     day_ends_at: i8,

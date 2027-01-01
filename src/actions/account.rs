@@ -2,11 +2,13 @@ use laravel::db;
 use laravel::model::update;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
+use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::actions::{audit, settings};
 use crate::models::{LoginSession, Person, User};
+use crate::support::json_schema::Moment;
 use crate::support::settings::{ABOUT_ME, ASSISTANT_BUTTON, ASSISTANT_CAPTIONS, USER_KEYS};
 
 /// ACCT-B05: the person this member is in the directory: shown, not edited.
@@ -17,11 +19,12 @@ pub struct LinkedPerson {
 }
 
 /// ACCT-B03: a browser the member is signed in from.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct SessionRow {
     pub id: String,
     pub ip_address: Option<String>,
     pub user_agent: Option<String>,
+    #[schemars(with = "Moment")]
     pub last_activity: Timestamp,
     pub current: bool,
 }

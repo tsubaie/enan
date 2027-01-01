@@ -1,17 +1,20 @@
 use laravel::prelude::*;
 use laravel::task;
 use laravel::time::civil::Date;
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::actions;
 use crate::actions::home::Home;
 use crate::actions::tasks::TaskRow;
 use crate::models::User;
+use crate::support::json_schema::Day;
 use crate::support::tasks::today;
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 pub struct HomeAnswer {
     /// Not `today`, which is Home's own list of what is due.
+    #[schemars(with = "Day")]
     date: Date,
     #[serde(flatten)]
     home: Home,

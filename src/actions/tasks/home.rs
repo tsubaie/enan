@@ -1,10 +1,12 @@
 use laravel::db::{self, Condition};
 use laravel::time::ToSpan;
 use laravel::time::civil::Date;
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::{TaskQuery, TaskRow, in_view, list_page, ordered};
 use crate::models::{Note, Task, TaskStatus, ViewerScope};
+use crate::support::json_schema;
 use crate::support::tasks::{TaskView, past_cutoff};
 
 /// HOME-B15: a panel scrolls through its rows; past these, View all has the rest.
@@ -14,7 +16,7 @@ const STALE_DAYS: i64 = 30;
 const WEEK_SHOWN: u64 = 100;
 
 /// HOME-B01, B09, B10, B14: what the tasks module tells Home.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct TaskHome {
     pub overdue: Band,
     pub today: Band,
@@ -24,7 +26,8 @@ pub struct TaskHome {
     pub waiting: Waiting,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(rename = "TaskSection")]
 pub struct Band {
     pub count: u64,
     /// HOME-B09: how much of the band is a month or more late.
@@ -32,14 +35,16 @@ pub struct Band {
     pub items: Vec<TaskRow>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct Day {
+    #[schemars(with = "json_schema::Day")]
     pub date: Date,
     pub count: i64,
 }
 
 /// HOME-B10: open top-level tasks waiting on others, ordered by urgency (overdue and soonest due first).
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(rename = "WaitingTasks")]
 pub struct Waiting {
     pub count: u64,
     pub items: Vec<TaskRow>,

@@ -5,6 +5,7 @@ use laravel::model::create;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use laravel::time::civil::Date;
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::{TaskRow, Write, at_revision};
@@ -13,7 +14,7 @@ use crate::models::{Task, User};
 use crate::support::embeddings::EmbeddingEntity;
 use crate::support::tasks::search_text;
 
-#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Default, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct Progress {
     pub done: u64,
     pub total: u64,
@@ -30,7 +31,7 @@ impl Progress {
     }
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct Subtask {
     #[serde(flatten)]
     pub row: TaskRow,

@@ -5,11 +5,13 @@ use laravel::model::create;
 use laravel::str;
 use laravel::time::Timestamp;
 use laravel::{context, time::ToSpan};
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::actions::{audit, oauth, sign_in_methods, users};
 use crate::models::{AppSignInCode, User};
 use crate::support::digest::sha256;
+use crate::support::json_schema::Moment;
 use crate::support::names::shown_name;
 
 /// MOBILE-B03: what a token needs to call the API, so one made for another purpose does not open it.
@@ -85,11 +87,13 @@ pub async fn exchange(code: &Password, verifier: &Password, device: &str) -> lar
 }
 
 /// MOBILE-B13: a phone the member is signed in on.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct Phone {
     pub id: i64,
     pub name: String,
+    #[schemars(with = "Option<Moment>")]
     pub last_used_at: Option<Timestamp>,
+    #[schemars(with = "Moment")]
     pub signed_in_at: Timestamp,
     pub current: bool,
 }

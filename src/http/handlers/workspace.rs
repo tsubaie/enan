@@ -1,4 +1,5 @@
 use laravel::prelude::*;
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::actions::{settings, setup};
@@ -6,9 +7,9 @@ use crate::config::services::Operations;
 use crate::support::settings::NAME;
 
 /// MOBILE-B02: raised by one with each addition to the API that the app has to ask for.
-const API_VERSION: u32 = 3;
+pub const API_VERSION: u32 = 3;
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 pub struct Workspace {
     /// Tells the app that the address it was given is an Enan.
     app: &'static str,

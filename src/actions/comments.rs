@@ -3,6 +3,7 @@ use laravel::model::{Relation, create};
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::config::workspace::Workspace;
@@ -11,6 +12,7 @@ use crate::models::{
     Comment, CommentLike, CommentPolicy, Kpi, KpiPolicy, NotificationSubject, Person, PersonPolicy, Task, TaskPolicy,
     User,
 };
+use crate::support::json_schema::Moment;
 use crate::support::notes::{MentionTarget, mentioned};
 
 #[laravel::input]
@@ -25,17 +27,20 @@ pub struct NewComment {
     pub body: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(rename = "CommentAuthor")]
 pub struct Author {
     pub id: Uuid,
     pub name: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(rename = "Comment")]
 pub struct Posted {
     pub id: Uuid,
     pub author: Option<Author>,
     pub body: String,
+    #[schemars(with = "Moment")]
     pub created_at: Timestamp,
     pub pinned: bool,
     pub likes: u64,
