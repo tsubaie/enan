@@ -523,62 +523,35 @@
             "name": "view",
             "in": "query",
             "schema": {
-              "anyOf": [
-                {
-                  "$ref": "#/components/schemas/TaskView"
-                },
-                {
-                  "type": "null"
-                }
-              ]
+              "$ref": "#/components/schemas/TaskView"
             }
           },
           {
             "name": "q",
             "in": "query",
             "schema": {
-              "type": [
-                "string",
-                "null"
-              ]
+              "type": "string"
             }
           },
           {
             "name": "sort",
             "in": "query",
             "schema": {
-              "anyOf": [
-                {
-                  "$ref": "#/components/schemas/TaskSort"
-                },
-                {
-                  "type": "null"
-                }
-              ]
+              "$ref": "#/components/schemas/TaskSort"
             }
           },
           {
             "name": "priority",
             "in": "query",
             "schema": {
-              "anyOf": [
-                {
-                  "$ref": "#/components/schemas/TaskPriority"
-                },
-                {
-                  "type": "null"
-                }
-              ]
+              "$ref": "#/components/schemas/TaskPriority"
             }
           },
           {
             "name": "due",
             "in": "query",
             "schema": {
-              "type": [
-                "string",
-                "null"
-              ],
+              "type": "string",
               "format": "date"
             }
           },
@@ -586,10 +559,7 @@
             "name": "owner",
             "in": "query",
             "schema": {
-              "type": [
-                "string",
-                "null"
-              ],
+              "type": "string",
               "format": "uuid"
             }
           },
@@ -597,10 +567,7 @@
             "name": "committee",
             "in": "query",
             "schema": {
-              "type": [
-                "string",
-                "null"
-              ],
+              "type": "string",
               "format": "uuid"
             }
           },
@@ -1372,7 +1339,58 @@
           "revision"
         ]
       },
-      "Author": {
+      "Comment": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "author": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CommentAuthor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "body": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "pinned": {
+            "type": "boolean"
+          },
+          "likes": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "liked": {
+            "type": "boolean"
+          },
+          "can_delete": {
+            "type": "boolean",
+            "description": "EP-B55: the reader wrote it, or is an administrator."
+          }
+        },
+        "required": [
+          "id",
+          "author",
+          "body",
+          "created_at",
+          "pinned",
+          "likes",
+          "liked",
+          "can_delete"
+        ]
+      },
+      "CommentAuthor": {
         "type": "object",
         "properties": {
           "id": {
@@ -1386,16 +1404,6 @@
         "required": [
           "id",
           "name"
-        ]
-      },
-      "Band": {
-        "type": "string",
-        "enum": [
-          "overdue",
-          "today",
-          "week",
-          "later",
-          "nodate"
         ]
       },
       "CommitteeChoice": {
@@ -1520,14 +1528,6 @@
           "phones"
         ]
       },
-      "Direction": {
-        "type": "string",
-        "enum": [
-          "higher",
-          "lower"
-        ],
-        "description": "Which way is better."
-      },
       "EditTask": {
         "type": "object",
         "properties": {
@@ -1629,15 +1629,6 @@
           "assistant"
         ]
       },
-      "Frequency": {
-        "type": "string",
-        "enum": [
-          "monthly",
-          "quarterly",
-          "annual"
-        ],
-        "description": "The cadence a KPI is reported on. It decides what a period is everywhere."
-      },
       "HomeAnswer": {
         "type": "object",
         "properties": {
@@ -1665,13 +1656,13 @@
             }
           },
           "waiting": {
-            "$ref": "#/components/schemas/Waiting"
+            "$ref": "#/components/schemas/WaitingTasks"
           },
           "kpis": {
-            "$ref": "#/components/schemas/Section"
+            "$ref": "#/components/schemas/SectionOfKpiRow"
           },
           "decisions": {
-            "$ref": "#/components/schemas/Section2"
+            "$ref": "#/components/schemas/SectionOfPendingDecision"
           },
           "trends": {
             "$ref": "#/components/schemas/Trends"
@@ -1709,6 +1700,113 @@
           "token"
         ]
       },
+      "KpiDirection": {
+        "type": "string",
+        "enum": [
+          "higher",
+          "lower"
+        ],
+        "description": "Which way is better."
+      },
+      "KpiFrequency": {
+        "type": "string",
+        "enum": [
+          "monthly",
+          "quarterly",
+          "annual"
+        ],
+        "description": "The cadence a KPI is reported on. It decides what a period is everywhere."
+      },
+      "KpiMeta": {
+        "type": "object",
+        "properties": {
+          "current": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The last reading taken, whichever period it falls in."
+          },
+          "current_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "value": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "KPIS-B31: the period's figure, falling back to the last reading on or before it."
+          },
+          "percent_change": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "effective_target": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "effective_target_period": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KpiPeriod"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/KpiStatus"
+          },
+          "achievement": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          }
+        },
+        "required": [
+          "current",
+          "current_date",
+          "value",
+          "percent_change",
+          "effective_target",
+          "effective_target_period",
+          "status",
+          "achievement"
+        ]
+      },
+      "KpiPeriod": {
+        "type": "object",
+        "properties": {
+          "year": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "period": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "required": [
+          "year",
+          "period"
+        ],
+        "description": "One reporting period of a KPI's cadence: 1 to 12 monthly, 1 to 4 quarterly, 1 annually."
+      },
       "KpiRow": {
         "type": "object",
         "properties": {
@@ -1724,13 +1822,13 @@
             "type": "string"
           },
           "unit": {
-            "$ref": "#/components/schemas/Unit"
+            "$ref": "#/components/schemas/KpiUnit"
           },
           "direction": {
-            "$ref": "#/components/schemas/Direction"
+            "$ref": "#/components/schemas/KpiDirection"
           },
           "frequency": {
-            "$ref": "#/components/schemas/Frequency"
+            "$ref": "#/components/schemas/KpiFrequency"
           },
           "category": {
             "type": [
@@ -1791,7 +1889,7 @@
             "format": "uuid"
           },
           "meta": {
-            "$ref": "#/components/schemas/Meta"
+            "$ref": "#/components/schemas/KpiMeta"
           }
         },
         "required": [
@@ -1814,6 +1912,29 @@
           "meta"
         ],
         "description": "A KPI as a tile and a table row show it. The answers in `meta` are worked out on every read."
+      },
+      "KpiStatus": {
+        "type": "string",
+        "enum": [
+          "on_target",
+          "near_target",
+          "off_target",
+          "no_data",
+          "stale",
+          "no_target"
+        ],
+        "description": "KPIS-B01: \"off target\" and \"no data\" are different answers, so they are different statuses."
+      },
+      "KpiUnit": {
+        "type": "string",
+        "enum": [
+          "count",
+          "percent",
+          "sar",
+          "usd",
+          "points"
+        ],
+        "description": "A closed list, so a value always carries a symbol a reader recognises."
       },
       "LinkedPerson": {
         "type": "object",
@@ -1872,78 +1993,6 @@
           "can",
           "features",
           "workspace"
-        ]
-      },
-      "Meta": {
-        "type": "object",
-        "properties": {
-          "current": {
-            "type": [
-              "number",
-              "null"
-            ],
-            "format": "double",
-            "description": "The last reading taken, whichever period it falls in."
-          },
-          "current_date": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date"
-          },
-          "value": {
-            "type": [
-              "number",
-              "null"
-            ],
-            "format": "double",
-            "description": "KPIS-B31: the period's figure, falling back to the last reading on or before it."
-          },
-          "percent_change": {
-            "type": [
-              "number",
-              "null"
-            ],
-            "format": "double"
-          },
-          "effective_target": {
-            "type": [
-              "number",
-              "null"
-            ],
-            "format": "double"
-          },
-          "effective_target_period": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Period"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "status": {
-            "$ref": "#/components/schemas/Status"
-          },
-          "achievement": {
-            "type": [
-              "number",
-              "null"
-            ],
-            "format": "double"
-          }
-        },
-        "required": [
-          "current",
-          "current_date",
-          "value",
-          "percent_change",
-          "effective_target",
-          "effective_target_period",
-          "status",
-          "achievement"
         ]
       },
       "MyWorkspace": {
@@ -2168,24 +2217,6 @@
           "committee_name"
         ]
       },
-      "Period": {
-        "type": "object",
-        "properties": {
-          "year": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "period": {
-            "type": "integer",
-            "format": "int32"
-          }
-        },
-        "required": [
-          "year",
-          "period"
-        ],
-        "description": "One reporting period of a KPI's cadence: 1 to 12 monthly, 1 to 4 quarterly, 1 annually."
-      },
       "Phone": {
         "type": "object",
         "properties": {
@@ -2219,57 +2250,6 @@
           "current"
         ],
         "description": "MOBILE-B13: a phone the member is signed in on."
-      },
-      "Posted": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "author": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Author"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "body": {
-            "type": "string"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "pinned": {
-            "type": "boolean"
-          },
-          "likes": {
-            "type": "integer",
-            "format": "uint64",
-            "minimum": 0
-          },
-          "liked": {
-            "type": "boolean"
-          },
-          "can_delete": {
-            "type": "boolean",
-            "description": "EP-B55: the reader wrote it, or is an administrator."
-          }
-        },
-        "required": [
-          "id",
-          "author",
-          "body",
-          "created_at",
-          "pinned",
-          "likes",
-          "liked",
-          "can_delete"
-        ]
       },
       "Progress": {
         "type": "object",
@@ -2312,7 +2292,7 @@
         ],
         "description": "What an input gets that was refused: stable codes, by field."
       },
-      "Section": {
+      "SectionOfKpiRow": {
         "type": "object",
         "properties": {
           "count": {
@@ -2332,7 +2312,7 @@
           "items"
         ]
       },
-      "Section2": {
+      "SectionOfPendingDecision": {
         "type": "object",
         "properties": {
           "count": {
@@ -2437,18 +2417,6 @@
           "deleted"
         ]
       },
-      "Status": {
-        "type": "string",
-        "enum": [
-          "on_target",
-          "near_target",
-          "off_target",
-          "no_data",
-          "stale",
-          "no_target"
-        ],
-        "description": "KPIS-B01: \"off target\" and \"no data\" are different answers, so they are different statuses."
-      },
       "Subtask": {
         "type": "object",
         "properties": {
@@ -2499,7 +2467,7 @@
           "band": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/Band"
+                "$ref": "#/components/schemas/TaskBand"
               },
               {
                 "type": "null"
@@ -2581,6 +2549,16 @@
           "deleted_op_id",
           "can_edit",
           "can_delete"
+        ]
+      },
+      "TaskBand": {
+        "type": "string",
+        "enum": [
+          "overdue",
+          "today",
+          "week",
+          "later",
+          "nodate"
         ]
       },
       "TaskCounts": {
@@ -2712,7 +2690,7 @@
           "band": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/Band"
+                "$ref": "#/components/schemas/TaskBand"
               },
               {
                 "type": "null"
@@ -2797,7 +2775,7 @@
           "comments": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/Posted"
+              "$ref": "#/components/schemas/Comment"
             }
           },
           "can_comment": {
@@ -2901,7 +2879,7 @@
           "band": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/Band"
+                "$ref": "#/components/schemas/TaskBand"
               },
               {
                 "type": "null"
@@ -3115,18 +3093,7 @@
           "op"
         ]
       },
-      "Unit": {
-        "type": "string",
-        "enum": [
-          "count",
-          "percent",
-          "sar",
-          "usd",
-          "points"
-        ],
-        "description": "A closed list, so a value always carries a symbol a reader recognises."
-      },
-      "Waiting": {
+      "WaitingTasks": {
         "type": "object",
         "properties": {
           "count": {

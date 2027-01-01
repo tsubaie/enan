@@ -140,6 +140,7 @@ async fn mobile_b21_every_address_the_phone_calls_is_in_the_document(app: Applic
         .routes()
         .iter()
         .filter(|route| route.uri.starts_with("/api/v1/"))
+        .filter(|route| route.uri != "/api/v1/{fallback}")
         .filter(|route| !FOR_THE_WEB.iter().any(|web| route.uri.starts_with(web)))
         .flat_map(|route| {
             route

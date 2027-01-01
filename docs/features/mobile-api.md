@@ -1,7 +1,7 @@
 # Feature: Mobile API
 
-**Status:** in progress. MOBILE-B01 to MOBILE-B20 are delivered. Creating, deleting and restoring tasks, subtasks, the other records and an OpenAPI document follow.
-**Owner:** `src/routes/api.rs`, `src/actions/{mobile,idempotency}.rs`, `src/models/mobile.rs`, `src/http/handlers/{workspace,app_authorizations,app_tokens,devices,device_browsers,device_phones,account_phones,me,assignees,api_home,api_tasks,api_task_completions,api_task_reopenings}.rs`, `src/http/middleware/{workspace,mobile}.rs`, `resources/js/pages/app`
+**Status:** in progress. MOBILE-B01 to MOBILE-B22 are delivered. Creating, deleting and restoring tasks, subtasks and the other records follow.
+**Owner:** `src/routes/api.rs`, `src/actions/{mobile,idempotency}.rs`, `src/models/mobile.rs`, `src/http/api_document.rs`, `src/support/json_schema.rs`, `docs/api/v1.json`, `scripts/build/api-breaking.sh`, `src/http/handlers/{workspace,app_authorizations,app_tokens,devices,device_browsers,device_phones,account_phones,me,assignees,api_home,api_tasks,api_task_completions,api_task_reopenings}.rs`, `src/http/middleware/{workspace,mobile}.rs`, `resources/js/pages/app`
 **Decisions:** ADR 0077 (the versioned API and its tokens), ADR 0100 (offline edits and push).
 
 ## Purpose
@@ -38,6 +38,8 @@ The Enan app for phones works with a member's own installation. It asks for what
 - MOBILE-B18 **Editing a task.** `PATCH /api/v1/tasks/{task}` changes the fields that are sent. Every change answers with the task as it is now, its new `revision` with it. An edit made on an older revision changes nothing and gets `errors.revision = ["conflict"]`. For a field that is refused, `errors` has its name, and the app has its own words.
 - MOBILE-B19 **Completing.** `POST` and `DELETE /api/v1/tasks/{task}/completion` complete and undo, by the `op` of the completion. With open subtasks the answer is 422 with `errors.subtasks = ["rule_violation"]` and `open_subtasks`, how many there are; `force` completes them too. `POST /api/v1/tasks/{task}/reopening` reopens.
 - MOBILE-B20 **An edit sent twice happens once.** Every change of a record needs an `Idempotency-Key`, a UUID that the phone gives the edit; without one the answer is `errors.idempotency_key = ["required"]`. The first request does the work. Another with the same key does nothing and answers with the record as it is now, though its input may no longer be allowed. The key is saved in the transaction of the change, so one that was refused can be used again, and of two at the same moment one waits for the other. It belongs to one member and one request: with a different one the answer is `["reused"]`. Keys are deleted after 90 days, nightly.
+- MOBILE-B21 **The document.** `docs/api/v1.json` is the OpenAPI 3.1 document of what the app calls. It is made from the types that the handlers take and answer with, by `laravel api:document`, and never edited by hand. A test fails when it is out of date, when an address is missing from it, or when an answer is not as it says. The addresses that only the web calls, the Assistant's and the voice uploads', are not in it yet: they join it when the app uses them.
+- MOBILE-B22 **No breaking changes.** The app on a phone is not updated together with the server. CI compares the document with the one before the change and fails when an app written for the old one could break: an address, a field of an answer or its type that changes or goes, an answer's list of values that grows, or an input that asks for more. Such a change needs `/api/v2` (ADR 0077). Something new that is added passes. `scripts/build/api-breaking.sh` does the same on a developer's machine.
 
 ## Tests
 
@@ -46,3 +48,4 @@ The Enan app for phones works with a member's own installation. It asks for what
 - `resources/js/pages/app/Authorize.test.tsx`: MOBILE-B07, B08. `resources/js/pages/account/Index.test.tsx`: MOBILE-B13.
 - `e2e/mobile-sign-in.spec.ts`: MOBILE-B07 and B09 in a browser.
 - `tests/suite/mobile_tasks.rs`: MOBILE-B15 to B20. A test has one database connection, so two sends at the same moment are not tested there.
+- `tests/suite/mobile_contract.rs`: MOBILE-B21. MOBILE-B22 is the **API contract** job in CI.
